@@ -11,6 +11,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Input } from '@/components/ui/input';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -76,13 +78,30 @@ export default function CustomerSuccessReportingClient() {
   const [availableCampaigns, setAvailableCampaigns] = useState<LeadCampaign[]>([]);
 
   // Filters
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedCsRep, setSelectedCsRep] = useState<string>('all');
-  const [selectedCampaign, setSelectedCampaign] = useState<string>('all');
-  const [quickDateRange, setQuickDateRange] = useState<string>('30days');
-  const [dateRange, setDateRange] = useState<DateRange | undefined>({
-    from: subDays(new Date(), 30),
-    to: new Date(),
+  const {
+    draftFilters,
+    appliedFilters,
+    setDraftFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    searchQuery: string;
+    selectedCsRep: string;
+    selectedCampaign: string;
+    quickDateRange: string;
+    dateRange: DateRange | undefined;
+  }>({
+    searchQuery: '',
+    selectedCsRep: 'all',
+    selectedCampaign: 'all',
+    quickDateRange: '30days',
+    dateRange: {
+      from: subDays(new Date(), 30),
+      to: new Date(),
+    },
   });
 
   useEffect(() => {
@@ -180,19 +199,24 @@ export default function CustomerSuccessReportingClient() {
 
   // Quick Date Range Handler
   const handleQuickDateChange = (value: string) => {
-    setQuickDateRange(value);
     const now = new Date();
+    let nextRange: DateRange | undefined;
     if (value === 'today') {
-      setDateRange({ from: startOfDay(now), to: endOfDay(now) });
+      nextRange = { from: startOfDay(now), to: endOfDay(now) };
     } else if (value === '7days') {
-      setDateRange({ from: subDays(now, 7), to: now });
+      nextRange = { from: subDays(now, 7), to: now };
     } else if (value === '30days') {
-      setDateRange({ from: subDays(now, 30), to: now });
+      nextRange = { from: subDays(now, 30), to: now };
     } else if (value === 'month') {
-      setDateRange({ from: startOfMonth(now), to: endOfMonth(now) });
+      nextRange = { from: startOfMonth(now), to: endOfMonth(now) };
     } else if (value === 'all') {
-      setDateRange(undefined);
+      nextRange = undefined;
     }
+    setDraftFilters((prev) => ({
+      ...prev,
+      quickDateRange: value,
+      dateRange: nextRange,
+    }));
   };
 
   // Distinct CS Reps list for filtering
@@ -211,32 +235,32 @@ export default function CustomerSuccessReportingClient() {
   const filteredCalls = useMemo(() => {
     return csCalls.filter(call => {
       // Campaign filter
-      if (selectedCampaign !== 'all') {
+      if (appliedFilters.selectedCampaign !== 'all') {
         const lead = rawLeads.find(l => l.id === call.leadId);
         const camp = lead?.campaign || lead?.customerCampaign;
-        if (camp !== selectedCampaign) return false;
+        if (camp !== appliedFilters.selectedCampaign) return false;
       }
 
       // Rep filter
-      if (selectedCsRep !== 'all') {
-        const matchesAuthor = call.author.toLowerCase() === selectedCsRep.toLowerCase();
-        const matchesAssigned = call.customerSuccessAssigned?.toLowerCase() === selectedCsRep.toLowerCase();
+      if (appliedFilters.selectedCsRep !== 'all') {
+        const matchesAuthor = call.author.toLowerCase() === appliedFilters.selectedCsRep.toLowerCase();
+        const matchesAssigned = call.customerSuccessAssigned?.toLowerCase() === appliedFilters.selectedCsRep.toLowerCase();
         if (!matchesAuthor && !matchesAssigned) return false;
       }
 
       // Date range filter
-      if (dateRange?.from) {
+      if (appliedFilters.dateRange?.from) {
         const callDate = new Date(call.date);
-        const fromDate = startOfDay(dateRange.from);
-        const toDate = dateRange.to ? endOfDay(dateRange.to) : endOfDay(dateRange.from);
+        const fromDate = startOfDay(appliedFilters.dateRange.from);
+        const toDate = appliedFilters.dateRange.to ? endOfDay(appliedFilters.dateRange.to) : endOfDay(appliedFilters.dateRange.from);
         if (!isWithinInterval(callDate, { start: fromDate, end: toDate })) {
           return false;
         }
       }
 
       // Search query filter
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (appliedFilters.searchQuery.trim()) {
+        const q = appliedFilters.searchQuery.toLowerCase();
         const matchesLead = call.leadName?.toLowerCase().includes(q);
         const matchesCompany = call.companyName?.toLowerCase().includes(q);
         const matchesAuthor = call.author.toLowerCase().includes(q);
@@ -249,15 +273,15 @@ export default function CustomerSuccessReportingClient() {
 
       return true;
     });
-  }, [csCalls, rawLeads, selectedCampaign, selectedCsRep, dateRange, searchQuery]);
+  }, [csCalls, rawLeads, appliedFilters]);
 
   // Filtered CS Leads cohort
   const filteredLeads = useMemo(() => {
     return rawLeads.filter(lead => {
       // Campaign filter
-      if (selectedCampaign !== 'all') {
+      if (appliedFilters.selectedCampaign !== 'all') {
         const camp = lead.campaign || lead.customerCampaign;
-        if (camp !== selectedCampaign) return false;
+        if (camp !== appliedFilters.selectedCampaign) return false;
       }
 
       // Only include leads with CS activity or assigned CS
@@ -265,14 +289,14 @@ export default function CustomerSuccessReportingClient() {
       const isCsAssigned = !!lead.customerSuccessAssigned;
       if (!hasCsActivity && !isCsAssigned) return false;
 
-      if (selectedCsRep !== 'all') {
-        const matchesAssigned = lead.customerSuccessAssigned?.toLowerCase() === selectedCsRep.toLowerCase();
-        const matchesAuthor = lead.lastCsAuthor?.toLowerCase() === selectedCsRep.toLowerCase();
+      if (appliedFilters.selectedCsRep !== 'all') {
+        const matchesAssigned = lead.customerSuccessAssigned?.toLowerCase() === appliedFilters.selectedCsRep.toLowerCase();
+        const matchesAuthor = lead.lastCsAuthor?.toLowerCase() === appliedFilters.selectedCsRep.toLowerCase();
         if (!matchesAssigned && !matchesAuthor) return false;
       }
       return true;
     });
-  }, [rawLeads, selectedCampaign, selectedCsRep]);
+  }, [rawLeads, appliedFilters]);
 
   // Key KPI Metrics
   const totalAttempts = filteredCalls.length;
@@ -453,14 +477,15 @@ export default function CustomerSuccessReportingClient() {
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder="Search lead, company, outcome or rep..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                value={draftFilters.searchQuery}
+                onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                 className="pl-9 text-xs"
               />
             </div>
 
             {/* Quick Date Range */}
-            <Select value={quickDateRange} onValueChange={handleQuickDateChange}>
+            <Select value={draftFilters.quickDateRange} onValueChange={handleQuickDateChange}>
               <SelectTrigger className="w-[140px] text-xs">
                 <SelectValue placeholder="Date Range" />
               </SelectTrigger>
@@ -474,7 +499,7 @@ export default function CustomerSuccessReportingClient() {
             </Select>
 
             {/* CS Rep Filter */}
-            <Select value={selectedCsRep} onValueChange={setSelectedCsRep}>
+            <Select value={draftFilters.selectedCsRep} onValueChange={(v) => updateDraftFilter('selectedCsRep', v)}>
               <SelectTrigger className="w-[180px] text-xs">
                 <SelectValue placeholder="Filter by CS Rep" />
               </SelectTrigger>
@@ -487,7 +512,7 @@ export default function CustomerSuccessReportingClient() {
             </Select>
 
             {/* Campaign Filter */}
-            <Select value={selectedCampaign} onValueChange={setSelectedCampaign}>
+            <Select value={draftFilters.selectedCampaign} onValueChange={(v) => updateDraftFilter('selectedCampaign', v)}>
               <SelectTrigger className="w-[180px] text-xs">
                 <SelectValue placeholder="Filter by Campaign" />
               </SelectTrigger>
@@ -498,13 +523,20 @@ export default function CustomerSuccessReportingClient() {
                 ))}
               </SelectContent>
             </Select>
+
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              onReset={() => resetFilters()}
+            />
           </div>
 
           {/* Active Range Summary */}
           <div className="text-xs text-muted-foreground flex items-center gap-1.5 font-medium">
             <CalendarIcon className="h-3.5 w-3.5" />
             <span>
-              {dateRange?.from ? format(dateRange.from, 'MMM d, yyyy') : 'Beginning'} - {dateRange?.to ? format(dateRange.to, 'MMM d, yyyy') : 'Present'}
+              {appliedFilters.dateRange?.from ? format(appliedFilters.dateRange.from, 'MMM d, yyyy') : 'Beginning'} - {appliedFilters.dateRange?.to ? format(appliedFilters.dateRange.to, 'MMM d, yyyy') : 'Present'}
             </span>
           </div>
         </CardContent>

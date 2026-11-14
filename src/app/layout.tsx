@@ -36,11 +36,6 @@ export const metadata: Metadata = {
   metadataBase: new URL('https://prospectplus.com.au'),
   title: 'ProspectPlus | MailPlus CRM',
   description: 'AI-powered CRM for leads management by MailPlus Australia.',
-  icons: {
-    icon: '/icon.jpg',
-    shortcut: '/icon.jpg',
-    apple: '/icon.jpg',
-  },
   openGraph: {
     title: 'ProspectPlus | MailPlus Leads CRM',
     description: 'AI-powered CRM for leads management by MailPlus Australia.',
@@ -63,7 +58,6 @@ export const metadata: Metadata = {
     description: 'AI-powered CRM for leads management by MailPlus Australia.',
     images: ['/og-image.jpg'],
   },
-  manifest: '/manifest.json',
 }
 
 export default function RootLayout({

@@ -7,6 +7,8 @@ import { useToast } from '@/hooks/use-toast';
 import { Badge } from '../ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -161,14 +163,33 @@ export function UserManagementTable({
 
   // Search, Tab and Sort State
   const [activeTab, setActiveTab] = useState<'active' | 'disabled' | 'all'>('active');
-  const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    selectedRoles: string[];
+    nameFilter: string;
+    emailFilter: string;
+    emailVerifiedFilter: 'all' | 'verified' | 'unverified';
+    twoFactorFilter: 'all' | 'enabled' | 'disabled' | 'totp' | 'sms';
+    franchisee2FAFilter: 'all' | 'confirmed' | 'unconfirmed' | 'pending' | 'missing';
+    searchTerm: string;
+  }>({
+    selectedRoles: [],
+    nameFilter: '',
+    emailFilter: '',
+    emailVerifiedFilter: 'all',
+    twoFactorFilter: 'all',
+    franchisee2FAFilter: 'all',
+    searchTerm: '',
+  });
   const [roleSearchTerm, setRoleSearchTerm] = useState('');
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
-  const [nameFilter, setNameFilter] = useState('');
-  const [emailFilter, setEmailFilter] = useState('');
-  const [emailVerifiedFilter, setEmailVerifiedFilter] = useState<'all' | 'verified' | 'unverified'>('all');
-  const [twoFactorFilter, setTwoFactorFilter] = useState<'all' | 'enabled' | 'disabled' | 'totp' | 'sms'>('all');
-  const [franchisee2FAFilter, setFranchisee2FAFilter] = useState<'all' | 'confirmed' | 'unconfirmed' | 'pending' | 'missing'>('all');
   const [isGenerating2FALink, setIsGenerating2FALink] = useState<string | null>(null);
   const [isSending2FALink, setIsSending2FALink] = useState<string | null>(null);
   const [isBulkSending2FALinks, setIsBulkSending2FALinks] = useState(false);
@@ -176,7 +197,6 @@ export function UserManagementTable({
   const [newCustomerInvoicingAccess, setNewCustomerInvoicingAccess] = useState(false);
   const [togglingInvoicingUid, setTogglingInvoicingUid] = useState<string | null>(null);
   const [impersonatingUid, setImpersonatingUid] = useState<string | null>(null);
-  const [searchTerm, setSearchTerm] = useState('');
   const [sortConfig, setSortConfig] = useState<{ key: keyof UserProfile; direction: 'ascending' | 'descending' } | null>({ key: 'displayName', direction: 'ascending' });
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(25);
@@ -299,13 +319,15 @@ export function UserManagementTable({
   useEffect(() => {
     if (quickFilter) {
       setActiveTab('active');
-      setSelectedRoles(quickFilter.roles || []);
-      setFranchisee2FAFilter(quickFilter.franchisee2FAFilter || 'all');
-      setTwoFactorFilter(quickFilter.twoFactorFilter || 'all');
-      setEmailVerifiedFilter(quickFilter.emailVerifiedFilter || 'all');
-      setNameFilter('');
-      setEmailFilter('');
-      setSearchTerm('');
+      applyFilters({
+        selectedRoles: quickFilter.roles || [],
+        franchisee2FAFilter: quickFilter.franchisee2FAFilter || 'all',
+        twoFactorFilter: quickFilter.twoFactorFilter || 'all',
+        emailVerifiedFilter: quickFilter.emailVerifiedFilter || 'all',
+        nameFilter: '',
+        emailFilter: '',
+        searchTerm: '',
+      });
       setSelectedUserIds([]);
       setCurrentPage(1);
       setShowFiltersPanel(true);
@@ -1136,7 +1158,7 @@ export function UserManagementTable({
       'super user',
     ];
 
-    const roles = Array.from(roleMap.keys()).filter(r => (roleMap.get(r) || 0) > 0 || selectedRoles.includes(r));
+    const roles = Array.from(roleMap.keys()).filter(r => (roleMap.get(r) || 0) > 0 || appliedFilters.selectedRoles.includes(r));
 
     return roles.sort((a, b) => {
       const idxA = standardRoleOrder.indexOf(a);
@@ -1146,7 +1168,7 @@ export function UserManagementTable({
       if (idxB !== -1) return 1;
       return a.localeCompare(b);
     });
-  }, [statusFilteredUsers, selectedRoles]);
+  }, [statusFilteredUsers, appliedFilters.selectedRoles]);
 
   // Filtered available roles based on inside-popover search
   const filteredAvailableRoles = useMemo(() => {
@@ -1172,17 +1194,17 @@ export function UserManagementTable({
     let result = [...statusFilteredUsers];
 
     // Multi-Select Role Filter
-    if (selectedRoles.length > 0) {
+    if (appliedFilters.selectedRoles.length > 0) {
       result = result.filter(u => {
         const primaryRole = u.defaultRole || u.role || 'user';
-        const hasPrimary = selectedRoles.includes(primaryRole);
-        const hasAssigned = Array.isArray(u.assignedRoles) && u.assignedRoles.some(r => selectedRoles.includes(r));
+        const hasPrimary = appliedFilters.selectedRoles.includes(primaryRole);
+        const hasAssigned = Array.isArray(u.assignedRoles) && u.assignedRoles.some(r => appliedFilters.selectedRoles.includes(r));
         return hasPrimary || hasAssigned;
       });
     }
 
-    if (nameFilter.trim()) {
-      const lowerName = nameFilter.trim().toLowerCase();
+    if (appliedFilters.nameFilter.trim()) {
+      const lowerName = appliedFilters.nameFilter.trim().toLowerCase();
       result = result.filter(u => {
         const fullName = `${u.firstName || ''} ${u.lastName || ''}`.toLowerCase();
         const dispName = (u.displayName || u.name || '').toLowerCase();
@@ -1190,33 +1212,33 @@ export function UserManagementTable({
       });
     }
 
-    if (emailFilter.trim()) {
-      const lowerEmail = emailFilter.trim().toLowerCase();
+    if (appliedFilters.emailFilter.trim()) {
+      const lowerEmail = appliedFilters.emailFilter.trim().toLowerCase();
       result = result.filter(u => 
         (u.email || '').toLowerCase().includes(lowerEmail) ||
         (u.personalEmail || '').toLowerCase().includes(lowerEmail)
       );
     }
 
-    if (emailVerifiedFilter !== 'all') {
+    if (appliedFilters.emailVerifiedFilter !== 'all') {
       result = result.filter(u => {
         const isVerified = Boolean(verificationMap[u.uid]?.emailVerified || u.emailVerified);
-        return emailVerifiedFilter === 'verified' ? isVerified : !isVerified;
+        return appliedFilters.emailVerifiedFilter === 'verified' ? isVerified : !isVerified;
       });
     }
 
-    if (twoFactorFilter !== 'all') {
+    if (appliedFilters.twoFactorFilter !== 'all') {
       result = result.filter(u => {
         const has2FA = isUser2FAActive(u);
-        if (twoFactorFilter === 'enabled') return has2FA;
-        if (twoFactorFilter === 'disabled') return !has2FA;
-        if (twoFactorFilter === 'totp') return has2FA && u.twoFactorMethod === 'totp';
-        if (twoFactorFilter === 'sms') return has2FA && u.twoFactorMethod !== 'totp';
+        if (appliedFilters.twoFactorFilter === 'enabled') return has2FA;
+        if (appliedFilters.twoFactorFilter === 'disabled') return !has2FA;
+        if (appliedFilters.twoFactorFilter === 'totp') return has2FA && u.twoFactorMethod === 'totp';
+        if (appliedFilters.twoFactorFilter === 'sms') return has2FA && u.twoFactorMethod !== 'totp';
         return true;
       });
     }
 
-    if (franchisee2FAFilter !== 'all') {
+    if (appliedFilters.franchisee2FAFilter !== 'all') {
       result = result.filter(u => {
         const isFran = isFranchiseeUser(u);
         if (!isFran) return false;
@@ -1224,16 +1246,16 @@ export function UserManagementTable({
         const hasPersonalEmail = Boolean((u.personalEmail || '').toString().trim());
         const isConfirmed = Boolean(u.contactDetailsConfirmed || u.mobileVerified);
 
-        if (franchisee2FAFilter === 'confirmed') return isConfirmed;
-        if (franchisee2FAFilter === 'unconfirmed') return !isConfirmed;
-        if (franchisee2FAFilter === 'pending') return !isConfirmed && hasMobile && hasPersonalEmail;
-        if (franchisee2FAFilter === 'missing') return !isConfirmed && (!hasMobile || !hasPersonalEmail);
+        if (appliedFilters.franchisee2FAFilter === 'confirmed') return isConfirmed;
+        if (appliedFilters.franchisee2FAFilter === 'unconfirmed') return !isConfirmed;
+        if (appliedFilters.franchisee2FAFilter === 'pending') return !isConfirmed && hasMobile && hasPersonalEmail;
+        if (appliedFilters.franchisee2FAFilter === 'missing') return !isConfirmed && (!hasMobile || !hasPersonalEmail);
         return true;
       });
     }
 
-    if (searchTerm) {
-      const lowerSearch = searchTerm.toLowerCase();
+    if (appliedFilters.searchTerm) {
+      const lowerSearch = appliedFilters.searchTerm.toLowerCase();
       result = result.filter(u => 
         (u.displayName || '').toLowerCase().includes(lowerSearch) || 
         (u.email || '').toLowerCase().includes(lowerSearch) ||
@@ -1259,11 +1281,11 @@ export function UserManagementTable({
     }
 
     return result;
-  }, [statusFilteredUsers, selectedRoles, nameFilter, emailFilter, emailVerifiedFilter, twoFactorFilter, franchisee2FAFilter, searchTerm, sortConfig, verificationMap, isFranchiseeUser, isUser2FAActive]);
+  }, [statusFilteredUsers, appliedFilters, sortConfig, verificationMap, isFranchiseeUser, isUser2FAActive]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, selectedRoles, nameFilter, emailFilter, emailVerifiedFilter, twoFactorFilter, franchisee2FAFilter, searchTerm, pageSize]);
+  }, [activeTab, appliedFilters, pageSize]);
 
   const totalPages = useMemo(() => {
     if (pageSize <= 0) return 1;
@@ -1278,43 +1300,49 @@ export function UserManagementTable({
 
   const isAnyFilterActive = useMemo(() => {
     return (
-      Boolean(nameFilter.trim()) ||
-      Boolean(emailFilter.trim()) ||
-      selectedRoles.length > 0 ||
-      emailVerifiedFilter !== 'all' ||
-      twoFactorFilter !== 'all' ||
-      franchisee2FAFilter !== 'all' ||
-      Boolean(searchTerm.trim())
+      Boolean(appliedFilters.nameFilter.trim()) ||
+      Boolean(appliedFilters.emailFilter.trim()) ||
+      appliedFilters.selectedRoles.length > 0 ||
+      appliedFilters.emailVerifiedFilter !== 'all' ||
+      appliedFilters.twoFactorFilter !== 'all' ||
+      appliedFilters.franchisee2FAFilter !== 'all' ||
+      Boolean(appliedFilters.searchTerm.trim())
     );
-  }, [nameFilter, emailFilter, selectedRoles, emailVerifiedFilter, twoFactorFilter, franchisee2FAFilter, searchTerm]);
+  }, [appliedFilters]);
 
   const activeFilterCount = useMemo(() => {
     let count = 0;
-    if (nameFilter.trim()) count++;
-    if (emailFilter.trim()) count++;
-    if (selectedRoles.length > 0) count++;
-    if (emailVerifiedFilter !== 'all') count++;
-    if (twoFactorFilter !== 'all') count++;
-    if (franchisee2FAFilter !== 'all') count++;
-    if (searchTerm.trim()) count++;
+    if (appliedFilters.nameFilter.trim()) count++;
+    if (appliedFilters.emailFilter.trim()) count++;
+    if (appliedFilters.selectedRoles.length > 0) count++;
+    if (appliedFilters.emailVerifiedFilter !== 'all') count++;
+    if (appliedFilters.twoFactorFilter !== 'all') count++;
+    if (appliedFilters.franchisee2FAFilter !== 'all') count++;
+    if (appliedFilters.searchTerm.trim()) count++;
     return count;
-  }, [nameFilter, emailFilter, selectedRoles, emailVerifiedFilter, twoFactorFilter, franchisee2FAFilter, searchTerm]);
+  }, [appliedFilters]);
 
   const handleToggleRole = (role: string) => {
-    setSelectedRoles(prev => 
-      prev.includes(role) ? prev.filter(r => r !== role) : [...prev, role]
-    );
+    applyFilters((prev) => ({
+      ...prev,
+      selectedRoles: prev.selectedRoles.includes(role)
+        ? prev.selectedRoles.filter(r => r !== role)
+        : [...prev.selectedRoles, role],
+    }));
     setSelectedUserIds([]);
   };
 
+  const handleToggleDraftRole = (role: string) => {
+    updateDraftFilter(
+      'selectedRoles',
+      draftFilters.selectedRoles.includes(role)
+        ? draftFilters.selectedRoles.filter(r => r !== role)
+        : [...draftFilters.selectedRoles, role]
+    );
+  };
+
   const handleResetFilters = () => {
-    setNameFilter('');
-    setEmailFilter('');
-    setSelectedRoles([]);
-    setEmailVerifiedFilter('all');
-    setTwoFactorFilter('all');
-    setFranchisee2FAFilter('all');
-    setSearchTerm('');
+    resetFilters();
     setSelectedUserIds([]);
     setCurrentPage(1);
   };
@@ -1452,13 +1480,14 @@ export function UserManagementTable({
               <Input
                 placeholder="Quick search name, email, role, or franchise..."
                 className="pl-9 pr-8 h-9 text-xs sm:text-sm bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 rounded-xl shadow-2xs"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                value={draftFilters.searchTerm}
+                onChange={(e) => updateDraftFilter('searchTerm', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setSelectedUserIds([]); })}
               />
-              {searchTerm && (
+              {draftFilters.searchTerm && (
                 <button
                   type="button"
-                  onClick={() => setSearchTerm('')}
+                  onClick={() => updateDraftFilter('searchTerm', '')}
                   className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
                   aria-label="Clear search"
                 >
@@ -1644,19 +1673,14 @@ export function UserManagementTable({
                 <Input
                   placeholder="Filter by name..."
                   className="pl-8 pr-7 h-9 text-xs sm:text-sm bg-white dark:bg-slate-950"
-                  value={nameFilter}
-                  onChange={(e) => {
-                    setNameFilter(e.target.value);
-                    setSelectedUserIds([]);
-                  }}
+                  value={draftFilters.nameFilter}
+                  onChange={(e) => updateDraftFilter('nameFilter', e.target.value)}
+                  onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setSelectedUserIds([]); })}
                 />
-                {nameFilter && (
+                {draftFilters.nameFilter && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setNameFilter('');
-                      setSelectedUserIds([]);
-                    }}
+                    onClick={() => updateDraftFilter('nameFilter', '')}
                     className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
                     title="Clear name filter"
                   >
@@ -1674,19 +1698,14 @@ export function UserManagementTable({
                 <Input
                   placeholder="Filter by email..."
                   className="pl-8 pr-7 h-9 text-xs sm:text-sm bg-white dark:bg-slate-950"
-                  value={emailFilter}
-                  onChange={(e) => {
-                    setEmailFilter(e.target.value);
-                    setSelectedUserIds([]);
-                  }}
+                  value={draftFilters.emailFilter}
+                  onChange={(e) => updateDraftFilter('emailFilter', e.target.value)}
+                  onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setSelectedUserIds([]); })}
                 />
-                {emailFilter && (
+                {draftFilters.emailFilter && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setEmailFilter('');
-                      setSelectedUserIds([]);
-                    }}
+                    onClick={() => updateDraftFilter('emailFilter', '')}
                     className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
                     title="Clear email filter"
                   >
@@ -1700,13 +1719,13 @@ export function UserManagementTable({
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <Label className="text-xs text-muted-foreground font-medium">Roles</Label>
-                {selectedRoles.length > 0 && (
+                {draftFilters.selectedRoles.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => { setSelectedRoles([]); setSelectedUserIds([]); }}
+                    onClick={() => updateDraftFilter('selectedRoles', [])}
                     className="text-[10px] text-muted-foreground hover:text-foreground hover:underline"
                   >
-                    Clear ({selectedRoles.length})
+                    Clear ({draftFilters.selectedRoles.length})
                   </button>
                 )}
               </div>
@@ -1719,11 +1738,11 @@ export function UserManagementTable({
                     className="w-full justify-between h-9 px-2.5 text-xs sm:text-sm font-normal bg-white dark:bg-slate-950 hover:bg-muted/40 border-input"
                   >
                     <span className="truncate text-left flex-1">
-                      {selectedRoles.length === 0
+                      {draftFilters.selectedRoles.length === 0
                         ? `All Roles (${statusFilteredUsers.length})`
-                        : selectedRoles.length === 1
-                        ? selectedRoles[0]
-                        : `${selectedRoles.length} roles selected`}
+                        : draftFilters.selectedRoles.length === 1
+                        ? draftFilters.selectedRoles[0]
+                        : `${draftFilters.selectedRoles.length} roles selected`}
                     </span>
                     <ChevronsUpDown className="ml-1.5 h-3.5 w-3.5 shrink-0 opacity-50" aria-hidden="true" />
                   </Button>
@@ -1742,20 +1761,14 @@ export function UserManagementTable({
                     <div className="flex items-center justify-between text-[11px] px-1 text-muted-foreground border-b border-border/40 pb-1.5">
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedRoles(availableRoles);
-                          setSelectedUserIds([]);
-                        }}
+                        onClick={() => updateDraftFilter('selectedRoles', availableRoles)}
                         className="text-[#095c7b] dark:text-[#38bdf8] hover:underline font-medium"
                       >
                         Select All ({availableRoles.length})
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelectedRoles([]);
-                          setSelectedUserIds([]);
-                        }}
+                        onClick={() => updateDraftFilter('selectedRoles', [])}
                         className="hover:underline hover:text-foreground"
                       >
                         Clear
@@ -1764,18 +1777,18 @@ export function UserManagementTable({
                     <div className="max-h-56 overflow-y-auto space-y-0.5 pt-0.5">
                       {filteredAvailableRoles.length > 0 ? (
                         filteredAvailableRoles.map((role) => {
-                          const isChecked = selectedRoles.includes(role);
+                          const isChecked = draftFilters.selectedRoles.includes(role);
                           const count = roleCounts[role] || 0;
                           return (
                             <div
                               key={role}
-                              onClick={() => handleToggleRole(role)}
+                              onClick={() => handleToggleDraftRole(role)}
                               className="flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-muted/80 cursor-pointer text-xs transition-colors select-none"
                             >
                               <div className="flex items-center gap-2 min-w-0 flex-1">
                                 <Checkbox
                                   checked={isChecked}
-                                  onCheckedChange={() => handleToggleRole(role)}
+                                  onCheckedChange={() => handleToggleDraftRole(role)}
                                   className="h-3.5 w-3.5 pointer-events-none"
                                 />
                                 <span className={cn("truncate", isChecked && "font-medium text-foreground")}>
@@ -1803,11 +1816,8 @@ export function UserManagementTable({
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground font-medium">Email Verified</Label>
               <Select
-                value={emailVerifiedFilter}
-                onValueChange={(val: 'all' | 'verified' | 'unverified') => {
-                  setEmailVerifiedFilter(val);
-                  setSelectedUserIds([]);
-                }}
+                value={draftFilters.emailVerifiedFilter}
+                onValueChange={(val: 'all' | 'verified' | 'unverified') => updateDraftFilter('emailVerifiedFilter', val)}
               >
                 <SelectTrigger className="h-9 text-xs sm:text-sm bg-white dark:bg-slate-950">
                   <SelectValue placeholder="All Statuses" />
@@ -1834,11 +1844,8 @@ export function UserManagementTable({
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground font-medium">2FA Status</Label>
               <Select
-                value={twoFactorFilter}
-                onValueChange={(val: 'all' | 'enabled' | 'disabled' | 'totp' | 'sms') => {
-                  setTwoFactorFilter(val);
-                  setSelectedUserIds([]);
-                }}
+                value={draftFilters.twoFactorFilter}
+                onValueChange={(val: 'all' | 'enabled' | 'disabled' | 'totp' | 'sms') => updateDraftFilter('twoFactorFilter', val)}
               >
                 <SelectTrigger className="h-9 text-xs sm:text-sm bg-white dark:bg-slate-950">
                   <SelectValue placeholder="All 2FA" />
@@ -1877,11 +1884,8 @@ export function UserManagementTable({
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground font-medium">Franchisee 2FA Status</Label>
               <Select
-                value={franchisee2FAFilter}
-                onValueChange={(val: 'all' | 'confirmed' | 'unconfirmed' | 'pending' | 'missing') => {
-                  setFranchisee2FAFilter(val);
-                  setSelectedUserIds([]);
-                }}
+                value={draftFilters.franchisee2FAFilter}
+                onValueChange={(val: 'all' | 'confirmed' | 'unconfirmed' | 'pending' | 'missing') => updateDraftFilter('franchisee2FAFilter', val)}
               >
                 <SelectTrigger className="h-9 text-xs sm:text-sm bg-white dark:bg-slate-950">
                   <SelectValue placeholder="All Franchisees" />
@@ -1917,27 +1921,40 @@ export function UserManagementTable({
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <ApplyFiltersButton
+              onApply={() => {
+                applyFilters();
+                setSelectedUserIds([]);
+              }}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              onReset={handleResetFilters}
+              resetLabel="Reset Filters"
+            />
+          </div>
+
           {/* Active Filter Chips */}
           {isAnyFilterActive && (
             <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-800">
               <span className="text-[11px] font-medium text-muted-foreground mr-1">Active filters:</span>
-              {nameFilter && (
+              {appliedFilters.nameFilter && (
                 <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
-                  Name: <span className="font-semibold text-foreground">{nameFilter}</span>
-                  <button type="button" onClick={() => { setNameFilter(''); setSelectedUserIds([]); }} className="hover:text-destructive">
+                  Name: <span className="font-semibold text-foreground">{appliedFilters.nameFilter}</span>
+                  <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, nameFilter: '' })); setSelectedUserIds([]); }} className="hover:text-destructive">
                     <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </Badge>
               )}
-              {emailFilter && (
+              {appliedFilters.emailFilter && (
                 <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
-                  Email: <span className="font-semibold text-foreground">{emailFilter}</span>
-                  <button type="button" onClick={() => { setEmailFilter(''); setSelectedUserIds([]); }} className="hover:text-destructive">
+                  Email: <span className="font-semibold text-foreground">{appliedFilters.emailFilter}</span>
+                  <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, emailFilter: '' })); setSelectedUserIds([]); }} className="hover:text-destructive">
                     <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </Badge>
               )}
-              {selectedRoles.map((role) => (
+              {appliedFilters.selectedRoles.map((role) => (
                 <Badge key={role} variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
                   Role: <span className="font-semibold text-foreground">{role}</span>
                   <button type="button" onClick={() => handleToggleRole(role)} className="hover:text-destructive">
@@ -1945,38 +1962,38 @@ export function UserManagementTable({
                   </button>
                 </Badge>
               ))}
-              {emailVerifiedFilter !== 'all' && (
+              {appliedFilters.emailVerifiedFilter !== 'all' && (
                 <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
-                  Email: <span className="font-semibold text-foreground">{emailVerifiedFilter === 'verified' ? 'Verified' : 'Unverified'}</span>
-                  <button type="button" onClick={() => { setEmailVerifiedFilter('all'); setSelectedUserIds([]); }} className="hover:text-destructive">
+                  Email: <span className="font-semibold text-foreground">{appliedFilters.emailVerifiedFilter === 'verified' ? 'Verified' : 'Unverified'}</span>
+                  <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, emailVerifiedFilter: 'all' })); setSelectedUserIds([]); }} className="hover:text-destructive">
                     <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </Badge>
               )}
-              {twoFactorFilter !== 'all' && (
+              {appliedFilters.twoFactorFilter !== 'all' && (
                 <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
                   2FA: <span className="font-semibold text-foreground">
-                    {twoFactorFilter === 'enabled' ? 'Enabled' : twoFactorFilter === 'totp' ? 'Google Auth' : twoFactorFilter === 'sms' ? 'SMS' : 'Disabled'}
+                    {appliedFilters.twoFactorFilter === 'enabled' ? 'Enabled' : appliedFilters.twoFactorFilter === 'totp' ? 'Google Auth' : appliedFilters.twoFactorFilter === 'sms' ? 'SMS' : 'Disabled'}
                   </span>
-                  <button type="button" onClick={() => { setTwoFactorFilter('all'); setSelectedUserIds([]); }} className="hover:text-destructive">
+                  <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, twoFactorFilter: 'all' })); setSelectedUserIds([]); }} className="hover:text-destructive">
                     <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </Badge>
               )}
-              {franchisee2FAFilter !== 'all' && (
+              {appliedFilters.franchisee2FAFilter !== 'all' && (
                 <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
                   Franchisee 2FA: <span className="font-semibold text-foreground">
-                    {franchisee2FAFilter === 'confirmed' ? 'Confirmed' : franchisee2FAFilter === 'unconfirmed' ? 'Unconfirmed' : franchisee2FAFilter === 'pending' ? 'Pending' : 'Missing Info'}
+                    {appliedFilters.franchisee2FAFilter === 'confirmed' ? 'Confirmed' : appliedFilters.franchisee2FAFilter === 'unconfirmed' ? 'Unconfirmed' : appliedFilters.franchisee2FAFilter === 'pending' ? 'Pending' : 'Missing Info'}
                   </span>
-                  <button type="button" onClick={() => { setFranchisee2FAFilter('all'); setSelectedUserIds([]); }} className="hover:text-destructive">
+                  <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, franchisee2FAFilter: 'all' })); setSelectedUserIds([]); }} className="hover:text-destructive">
                     <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </Badge>
               )}
-              {searchTerm && (
+              {appliedFilters.searchTerm && (
                 <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
-                  Search: <span className="font-semibold text-foreground">{searchTerm}</span>
-                  <button type="button" onClick={() => { setSearchTerm(''); setSelectedUserIds([]); }} className="hover:text-destructive">
+                  Search: <span className="font-semibold text-foreground">{appliedFilters.searchTerm}</span>
+                  <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, searchTerm: '' })); setSelectedUserIds([]); }} className="hover:text-destructive">
                     <X className="h-3 w-3" aria-hidden="true" />
                   </button>
                 </Badge>
@@ -1999,12 +2016,12 @@ export function UserManagementTable({
             <button
               type="button"
               onClick={() => {
-                setSelectedRoles([]);
+                applyFilters((prev) => ({ ...prev, selectedRoles: [] }));
                 setSelectedUserIds([]);
               }}
               className={cn(
                 "inline-flex items-center gap-1.5 text-xs py-1.5 px-2.5 rounded-lg font-medium transition-all select-none cursor-pointer",
-                selectedRoles.length === 0
+                appliedFilters.selectedRoles.length === 0
                   ? "bg-white dark:bg-slate-950 text-[#095c7b] dark:text-[#38bdf8] shadow-2xs font-bold border border-slate-200/80 dark:border-slate-700"
                   : "text-muted-foreground hover:text-foreground hover:bg-white/60 dark:hover:bg-slate-800/60"
               )}
@@ -2016,7 +2033,7 @@ export function UserManagementTable({
             </button>
             {availableRoles.map((role) => {
               const count = roleCounts[role] || 0;
-              const isSelected = selectedRoles.includes(role);
+              const isSelected = appliedFilters.selectedRoles.includes(role);
               return (
                 <button
                   key={role}

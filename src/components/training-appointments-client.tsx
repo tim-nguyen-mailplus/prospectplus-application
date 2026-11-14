@@ -13,6 +13,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { toast } from 'sonner';
 import { formatInTimezone } from '@/lib/utils';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import {
   Dialog,
   DialogContent,
@@ -64,9 +66,19 @@ export function TrainingAppointmentsClient() {
 
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
-  const [dateFilter, setDateFilter] = useState<'ALL' | 'THIS_MONTH' | 'NEXT_MONTH' | 'PAST'>('ALL');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    searchTerm: '',
+    selectedStatus: 'ALL',
+    dateFilter: 'ALL' as 'ALL' | 'THIS_MONTH' | 'NEXT_MONTH' | 'PAST',
+  });
 
   // Action Modals State
   const [selectedAppt, setSelectedAppt] = useState<Appointment | null>(null);
@@ -154,8 +166,9 @@ export function TrainingAppointmentsClient() {
     }
   }, [authLoading, hasAccess]);
 
-  // Derived KPI & Filtered Appointments
+  // Derived KPI & Filtered Appointments (reads appliedFilters)
   const filteredAppointments = useMemo(() => {
+    const { selectedStatus, dateFilter, searchTerm } = appliedFilters;
     const nowStr = formatInTimezone(new Date(), 'Australia/Sydney', 'yyyy-MM-dd');
     const currentMonthStr = formatInTimezone(new Date(), 'Australia/Sydney', 'yyyy-MM');
 
@@ -193,7 +206,7 @@ export function TrainingAppointmentsClient() {
 
       return true;
     });
-  }, [appointments, selectedStatus, dateFilter, searchTerm]);
+  }, [appointments, appliedFilters]);
 
   // Analytics Metrics
   const metrics = useMemo(() => {
@@ -536,16 +549,17 @@ export function TrainingAppointmentsClient() {
                 <Input
                   type="text"
                   placeholder="Search franchisee, name, email..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  value={draftFilters.searchTerm}
+                  onChange={(e) => updateDraftFilter('searchTerm', e.target.value)}
+                  onKeyDown={(e) => onFilterKeyDown(e, applyFilters)}
                   className="pl-9 h-9 text-xs bg-white border-slate-200 rounded-lg"
                 />
               </div>
 
               {/* Status Filter */}
               <select
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value)}
+                value={draftFilters.selectedStatus}
+                onChange={(e) => updateDraftFilter('selectedStatus', e.target.value)}
                 className="h-9 px-3 text-xs bg-white border border-slate-200 rounded-lg font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#095c7b]"
               >
                 <option value="ALL">All Statuses</option>
@@ -558,14 +572,22 @@ export function TrainingAppointmentsClient() {
 
               {/* Date Filter */}
               <select
-                value={dateFilter}
-                onChange={(e: any) => setDateFilter(e.target.value)}
+                value={draftFilters.dateFilter}
+                onChange={(e: any) => updateDraftFilter('dateFilter', e.target.value)}
                 className="h-9 px-3 text-xs bg-white border border-slate-200 rounded-lg font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#095c7b]"
               >
                 <option value="ALL">All Dates</option>
                 <option value="THIS_MONTH">This Month</option>
                 <option value="PAST">Past Dates</option>
               </select>
+
+              <ApplyFiltersButton
+                onApply={() => applyFilters()}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasActiveFilters}
+                onReset={() => resetFilters()}
+                showPendingHint
+              />
             </div>
           </div>
         </CardHeader>

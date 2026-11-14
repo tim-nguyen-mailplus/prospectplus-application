@@ -1,11 +1,5 @@
-import MultiSitesDashboard from '@/components/account-manager/multisites-dashboard';
-import { Metadata } from 'next';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = {
-  title: 'MultiSites Pipeline | ProspectPlus',
-  description: 'MultiSite lead management and parent-child account hierarchy dashboard for Account Managers',
-};
-
-export default function AccountManagerMultiSitesPage() {
-  return <MultiSitesDashboard />;
+export default function AccountManagerMultiSitesRedirectPage() {
+  redirect('/multisites');
 }

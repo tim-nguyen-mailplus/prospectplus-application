@@ -39,6 +39,8 @@ import { Badge } from '@/components/ui/badge'
 import { ScoreIndicator } from '@/components/score-indicator'
 import { useToast } from '@/hooks/use-toast'
 import { MultiSelectCombobox, type Option } from './ui/multi-select-combobox'
+import { useStagedFilters } from '@/hooks/use-staged-filters'
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -172,7 +174,15 @@ export default function ArchivedLeadsClientPage() {
   const [selectedLeads, setSelectedLeads] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState<'positive' | 'lost' | 'all'>('positive');
 
-  const [filters, setFilters] = useState(() => getDefaultFilters(userProfile?.activeRole));
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters(getDefaultFilters(userProfile?.activeRole));
 
   useEffect(() => {
     getAllFranchisees().then(setFranchisees).catch(console.error);
@@ -180,9 +190,9 @@ export default function ArchivedLeadsClientPage() {
 
   useEffect(() => {
     if (userProfile?.activeRole) {
-      setFilters(getDefaultFilters(userProfile.activeRole));
+      resetFilters(getDefaultFilters(userProfile.activeRole));
     }
-  }, [userProfile?.activeRole]);
+  }, [userProfile?.activeRole, resetFilters]);
 
   const franchiseeLookup = useMemo(() => buildFranchiseeLookup(franchisees, allLeads), [franchisees, allLeads]);
 
@@ -301,13 +311,17 @@ export default function ArchivedLeadsClientPage() {
   };
 
 
-  const handleFilterChange = (filterName: keyof typeof filters, value: string | string[] | DateRange | undefined) => {
-    setFilters(prev => ({ ...prev, [filterName]: value }));
-    setCurrentPage(1); 
+  const handleFilterChange = (filterName: keyof typeof draftFilters, value: string | string[] | DateRange | undefined) => {
+    updateDraftFilter(filterName, value as never);
+  };
+
+  const handleApplyFilters = () => {
+    applyFilters();
+    setCurrentPage(1);
   };
 
   const clearFilters = () => {
-    setFilters(getDefaultFilters(userProfile?.activeRole));
+    resetFilters(getDefaultFilters(userProfile?.activeRole));
     setCurrentPage(1);
   };
 
@@ -343,38 +357,38 @@ export default function ArchivedLeadsClientPage() {
      }
      
       return leads.filter(lead => {
-        const companyNameMatch = filters.companyName ? lead.companyName.toLowerCase().includes(filters.companyName.toLowerCase()) : true;
-        const statusMatch = filters.status.length > 0 ? filters.status.includes(lead.status) : true;
-        const franchiseeMatch = filters.franchisee.length > 0 ? franchiseeLookup.matchesFilter(lead, filters.franchisee) : true;
-        const statusReasonMatch = filters.statusReason.length > 0 ? (lead.statusReason && filters.statusReason.includes(lead.statusReason)) : true;
+        const companyNameMatch = appliedFilters.companyName ? lead.companyName.toLowerCase().includes(appliedFilters.companyName.toLowerCase()) : true;
+        const statusMatch = appliedFilters.status.length > 0 ? appliedFilters.status.includes(lead.status) : true;
+        const franchiseeMatch = appliedFilters.franchisee.length > 0 ? franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee) : true;
+        const statusReasonMatch = appliedFilters.statusReason.length > 0 ? (lead.statusReason && appliedFilters.statusReason.includes(lead.statusReason)) : true;
         
         let dialerMatch = true;
-        if (filters.dialerAssigned.length > 0) {
-            if (filters.dialerAssigned.includes('unassigned')) {
-                dialerMatch = !lead.dialerAssigned || filters.dialerAssigned.includes(lead.dialerAssigned as string);
+        if (appliedFilters.dialerAssigned.length > 0) {
+            if (appliedFilters.dialerAssigned.includes('unassigned')) {
+                dialerMatch = !lead.dialerAssigned || appliedFilters.dialerAssigned.includes(lead.dialerAssigned as string);
             } else {
-                dialerMatch = !!(lead.dialerAssigned && filters.dialerAssigned.includes(lead.dialerAssigned));
+                dialerMatch = !!(lead.dialerAssigned && appliedFilters.dialerAssigned.includes(lead.dialerAssigned));
             }
         }
 
         let amMatch = true;
-        if (filters.appointmentAssignedTo.length > 0) {
+        if (appliedFilters.appointmentAssignedTo.length > 0) {
             const amVal = lead.accountManagerAssigned || lead.salesRepAssigned;
-            const apptAmMatch = lead.appointments?.some(a => a.assignedTo && filters.appointmentAssignedTo.includes(a.assignedTo));
-            amMatch = !!(amVal && filters.appointmentAssignedTo.includes(amVal)) || !!apptAmMatch;
+            const apptAmMatch = lead.appointments?.some(a => a.assignedTo && appliedFilters.appointmentAssignedTo.includes(a.assignedTo));
+            amMatch = !!(amVal && appliedFilters.appointmentAssignedTo.includes(amVal)) || !!apptAmMatch;
         }
 
         let fieldSourcedMatch = true;
-        if (filters.isFieldSourced !== 'all') {
+        if (appliedFilters.isFieldSourced !== 'all') {
             const isField = !!lead.visitNoteID || lead.fieldSales === true;
-            if (filters.isFieldSourced === 'yes') {
+            if (appliedFilters.isFieldSourced === 'yes') {
                 fieldSourcedMatch = isField;
-            } else if (filters.isFieldSourced === 'no') {
+            } else if (appliedFilters.isFieldSourced === 'no') {
                 fieldSourcedMatch = !isField;
             }
         }
         
-        const targetActivityDateFilter = filters.activityDate || filters.date;
+        const targetActivityDateFilter = appliedFilters.activityDate || appliedFilters.date;
         let dateMatch = true;
         if (targetActivityDateFilter?.from) {
             const dateStr = lead.activity?.[0]?.date || lead.lastProspected;
@@ -389,12 +403,12 @@ export default function ArchivedLeadsClientPage() {
         }
 
         let appointmentDateMatch = true;
-        if (filters.appointmentDate?.from) {
+        if (appliedFilters.appointmentDate?.from) {
             if (!lead.appointments || lead.appointments.length === 0) {
                 appointmentDateMatch = false;
             } else {
-                const fromDate = startOfDay(filters.appointmentDate.from);
-                const toDate = filters.appointmentDate.to ? endOfDay(filters.appointmentDate.to) : endOfDay(filters.appointmentDate.from);
+                const fromDate = startOfDay(appliedFilters.appointmentDate.from);
+                const toDate = appliedFilters.appointmentDate.to ? endOfDay(appliedFilters.appointmentDate.to) : endOfDay(appliedFilters.appointmentDate.from);
                 appointmentDateMatch = lead.appointments.some(a => {
                     const d = parseDateString(a.date || (a as any).scheduledDate || (a as any).starttime || (a as any).duedate);
                     return d && d >= fromDate && d <= toDate;
@@ -403,34 +417,34 @@ export default function ArchivedLeadsClientPage() {
         }
 
         let assignmentDateMatch = true;
-        if (filters.dialerAssignmentDate?.from) {
+        if (appliedFilters.dialerAssignmentDate?.from) {
             const dateStr = lead.assignedToDialerAt || lead.cancellationdate || lead.dateLeadEntered || (lead as any).createdAt || (lead as any).dateCreated || lead.lastProspected || lead.activity?.[0]?.date;
             const assignDate = parseDateString(dateStr);
             if (!assignDate) {
                 assignmentDateMatch = true;
             } else {
-                const fromDate = startOfDay(filters.dialerAssignmentDate.from);
-                const toDate = filters.dialerAssignmentDate.to ? endOfDay(filters.dialerAssignmentDate.to) : endOfDay(filters.dialerAssignmentDate.from);
+                const fromDate = startOfDay(appliedFilters.dialerAssignmentDate.from);
+                const toDate = appliedFilters.dialerAssignmentDate.to ? endOfDay(appliedFilters.dialerAssignmentDate.to) : endOfDay(appliedFilters.dialerAssignmentDate.from);
                 assignmentDateMatch = assignDate >= fromDate && assignDate <= toDate;
             }
         }
 
         let leadCreatedDateMatch = true;
-        if (filters.leadCreatedDate?.from) {
+        if (appliedFilters.leadCreatedDate?.from) {
             const createdDate = parseDateString((lead as any).dateCreated || lead.dateLeadEntered || (lead as any).createdAt);
             if (!createdDate) {
                 leadCreatedDateMatch = false;
             } else {
-                const fromDate = startOfDay(filters.leadCreatedDate.from);
-                const toDate = filters.leadCreatedDate.to ? endOfDay(filters.leadCreatedDate.to) : endOfDay(filters.leadCreatedDate.from);
+                const fromDate = startOfDay(appliedFilters.leadCreatedDate.from);
+                const toDate = appliedFilters.leadCreatedDate.to ? endOfDay(appliedFilters.leadCreatedDate.to) : endOfDay(appliedFilters.leadCreatedDate.from);
                 leadCreatedDateMatch = createdDate >= fromDate && createdDate <= toDate;
             }
         }
 
         let checkInDateMatch = true;
-        if (filters.checkInDate?.from) {
-            const fromDate = startOfDay(filters.checkInDate.from);
-            const toDate = filters.checkInDate.to ? endOfDay(filters.checkInDate.to) : endOfDay(filters.checkInDate.from);
+        if (appliedFilters.checkInDate?.from) {
+            const fromDate = startOfDay(appliedFilters.checkInDate.from);
+            const toDate = appliedFilters.checkInDate.to ? endOfDay(appliedFilters.checkInDate.to) : endOfDay(appliedFilters.checkInDate.from);
             const checkInActivity = lead.activity?.find(a => a.notes === 'Checked in at location via map.');
             if (checkInActivity) {
                 const checkInDate = parseDateString(checkInActivity.date);
@@ -441,9 +455,9 @@ export default function ArchivedLeadsClientPage() {
         }
 
         let campaignMatch = true;
-        if (filters.campaign && filters.campaign !== 'all') {
+        if (appliedFilters.campaign && appliedFilters.campaign !== 'all') {
             const leadCampaign = (lead as Lead).campaign;
-            const filterCampaign = filters.campaign;
+            const filterCampaign = appliedFilters.campaign;
             if (filterCampaign === 'D2D') {
               campaignMatch = leadCampaign === 'Door-to-Door Field Sales' || leadCampaign === 'Door-to-door Field Sales';
             } else {
@@ -453,7 +467,7 @@ export default function ArchivedLeadsClientPage() {
 
         return companyNameMatch && statusMatch && franchiseeMatch && dialerMatch && amMatch && fieldSourcedMatch && dateMatch && appointmentDateMatch && assignmentDateMatch && leadCreatedDateMatch && campaignMatch && checkInDateMatch && statusReasonMatch;
     });
-  }, [allLeads, filters, userProfile, activeUserRoleUserNames, user, franchiseeLookup]);
+  }, [allLeads, appliedFilters, userProfile, activeUserRoleUserNames, user, franchiseeLookup]);
 
   const [selectedBucket, setSelectedBucket] = useState<string>('all');
 
@@ -757,31 +771,6 @@ export default function ArchivedLeadsClientPage() {
     
     const isAllOnPageSelected = paginatedLeads.length > 0 && paginatedLeads.every(l => selectedLeads.includes(l.id));
 
-  const defaultAssignmentFrom = new Date(2026, 7, 1).getTime();
-  const hasActiveFilters = useMemo(() => {
-    const isOutboundOrUser = userProfile?.activeRole === 'user' || userProfile?.activeRole?.toLowerCase() === 'user' || userProfile?.activeRole === 'Outbound Admin';
-    const isCustomAssignmentDate = isOutboundOrUser
-      ? (filters.dialerAssignmentDate?.from ? filters.dialerAssignmentDate.from.getTime() !== defaultAssignmentFrom : true)
-      : !!filters.dialerAssignmentDate;
-
-    return (
-      filters.companyName !== '' ||
-      filters.status.length > 0 ||
-      filters.franchisee.length > 0 ||
-      filters.dialerAssigned.length > 0 ||
-      filters.appointmentAssignedTo.length > 0 ||
-      filters.isFieldSourced !== 'all' ||
-      filters.campaign !== 'all' ||
-      filters.statusReason.length > 0 ||
-      !!filters.activityDate ||
-      !!filters.appointmentDate ||
-      !!filters.leadCreatedDate ||
-      !!filters.date ||
-      !!filters.checkInDate ||
-      isCustomAssignmentDate
-    );
-  }, [filters, userProfile?.activeRole, defaultAssignmentFrom]);
-
   if (loading || authLoading) {
     return <FullScreenLoader />;
   }
@@ -880,7 +869,7 @@ export default function ArchivedLeadsClientPage() {
                             <Label>Assigned To (Dialer)</Label>
                             <MultiSelectCombobox
                                 options={dialerOptions}
-                                selected={filters.dialerAssigned}
+                                selected={draftFilters.dialerAssigned}
                                 onSelectedChange={(selected) => handleFilterChange('dialerAssigned', selected)}
                                 placeholder="Select dialers..."
                             />
@@ -889,7 +878,7 @@ export default function ArchivedLeadsClientPage() {
                             <Label>Account Manager</Label>
                             <MultiSelectCombobox
                                 options={amOptions}
-                                selected={filters.appointmentAssignedTo}
+                                selected={draftFilters.appointmentAssignedTo}
                                 onSelectedChange={(selected) => handleFilterChange('appointmentAssignedTo', selected)}
                                 placeholder="Select AMs..."
                             />
@@ -899,7 +888,7 @@ export default function ArchivedLeadsClientPage() {
                                 <Label>Franchisee</Label>
                                 <MultiSelectCombobox
                                     options={uniqueFranchisees}
-                                    selected={filters.franchisee}
+                                    selected={draftFilters.franchisee}
                                     onSelectedChange={(selected) => handleFilterChange('franchisee', selected)}
                                     placeholder="Select franchisees..."
                                 />
@@ -907,7 +896,7 @@ export default function ArchivedLeadsClientPage() {
                         )}
                         <div className="space-y-2">
                             <Label>Sourced from Field?</Label>
-                            <Select value={filters.isFieldSourced} onValueChange={(val) => handleFilterChange('isFieldSourced', val as any)}>
+                            <Select value={draftFilters.isFieldSourced} onValueChange={(val) => handleFilterChange('isFieldSourced', val as any)}>
                                 <SelectTrigger>
                                     <SelectValue />
                                 </SelectTrigger>
@@ -922,7 +911,7 @@ export default function ArchivedLeadsClientPage() {
                             <Label>Status</Label>
                              <MultiSelectCombobox
                                 options={statusOptions}
-                                selected={filters.status}
+                                selected={draftFilters.status}
                                 onSelectedChange={(selected) => handleFilterChange('status', selected)}
                                 placeholder="Select statuses..."
                             />
@@ -953,8 +942,8 @@ export default function ArchivedLeadsClientPage() {
                                         <Button variant="outline" className="w-full h-10 pl-3 pr-8 py-2 justify-start text-left font-normal text-xs md:text-sm overflow-hidden whitespace-nowrap text-ellipsis">
                                             <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
                                             <span className="truncate">
-                                                {filters.activityDate?.from ? (
-                                                    filters.activityDate.to ? <>{format(filters.activityDate.from, "LLL dd, y")} - {format(filters.activityDate.to, "LLL dd, y")}</> : format(filters.activityDate.from, "LLL dd, y")
+                                                {draftFilters.activityDate?.from ? (
+                                                    draftFilters.activityDate.to ? <>{format(draftFilters.activityDate.from, "LLL dd, y")} - {format(draftFilters.activityDate.to, "LLL dd, y")}</> : format(draftFilters.activityDate.from, "LLL dd, y")
                                                 ) : (
                                                     "Pick a date range"
                                                 )}
@@ -962,10 +951,10 @@ export default function ArchivedLeadsClientPage() {
                                         </Button>
                                     </PopoverTrigger>
                                     <PopoverContent className="w-auto p-0 flex" align="start">
-                                        <Calendar mode="range" selected={filters.activityDate} onSelect={(date) => handleFilterChange('activityDate', date)} initialFocus />
+                                        <Calendar mode="range" selected={draftFilters.activityDate} onSelect={(date) => handleFilterChange('activityDate', date)} initialFocus />
                                     </PopoverContent>
                                 </Popover>
-                                {filters.activityDate && (
+                                {draftFilters.activityDate && (
                                     <button 
                                         onClick={(e) => {
                                             e.stopPropagation();
@@ -987,8 +976,8 @@ export default function ArchivedLeadsClientPage() {
                                         <Button variant="outline" className="w-full h-10 pl-3 pr-8 py-2 justify-start text-left font-normal text-xs md:text-sm overflow-hidden whitespace-nowrap text-ellipsis">
                                             <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
                                             <span className="truncate">
-                                                {filters.appointmentDate?.from ? (
-                                                    filters.appointmentDate.to ? <>{format(filters.appointmentDate.from, "LLL dd, y")} - {format(filters.appointmentDate.to, "LLL dd, y")}</> : format(filters.appointmentDate.from, "LLL dd, y")
+                                                {draftFilters.appointmentDate?.from ? (
+                                                    draftFilters.appointmentDate.to ? <>{format(draftFilters.appointmentDate.from, "LLL dd, y")} - {format(draftFilters.appointmentDate.to, "LLL dd, y")}</> : format(draftFilters.appointmentDate.from, "LLL dd, y")
                                                 ) : (
                                                     "Pick a date range"
                                                 )}
@@ -996,10 +985,10 @@ export default function ArchivedLeadsClientPage() {
                                         </Button>
                                     </PopoverTrigger>
                                     <PopoverContent className="w-auto p-0 flex" align="start">
-                                        <Calendar mode="range" selected={filters.appointmentDate} onSelect={(date) => handleFilterChange('appointmentDate', date)} initialFocus />
+                                        <Calendar mode="range" selected={draftFilters.appointmentDate} onSelect={(date) => handleFilterChange('appointmentDate', date)} initialFocus />
                                     </PopoverContent>
                                 </Popover>
-                                {filters.appointmentDate && (
+                                {draftFilters.appointmentDate && (
                                     <button 
                                         onClick={(e) => {
                                             e.stopPropagation();
@@ -1021,8 +1010,8 @@ export default function ArchivedLeadsClientPage() {
                                         <Button variant="outline" className="w-full h-10 pl-3 pr-8 py-2 justify-start text-left font-normal text-xs md:text-sm overflow-hidden whitespace-nowrap text-ellipsis">
                                             <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
                                             <span className="truncate">
-                                                {filters.dialerAssignmentDate?.from ? (
-                                                    filters.dialerAssignmentDate.to ? <>{format(filters.dialerAssignmentDate.from, "LLL dd, y")} - {format(filters.dialerAssignmentDate.to, "LLL dd, y")}</> : format(filters.dialerAssignmentDate.from, "LLL dd, y")
+                                                {draftFilters.dialerAssignmentDate?.from ? (
+                                                    draftFilters.dialerAssignmentDate.to ? <>{format(draftFilters.dialerAssignmentDate.from, "LLL dd, y")} - {format(draftFilters.dialerAssignmentDate.to, "LLL dd, y")}</> : format(draftFilters.dialerAssignmentDate.from, "LLL dd, y")
                                                 ) : (
                                                     "Pick a date range"
                                                 )}
@@ -1030,10 +1019,10 @@ export default function ArchivedLeadsClientPage() {
                                         </Button>
                                     </PopoverTrigger>
                                     <PopoverContent className="w-auto p-0 flex" align="start">
-                                        <Calendar mode="range" selected={filters.dialerAssignmentDate} onSelect={(date) => handleFilterChange('dialerAssignmentDate', date)} initialFocus />
+                                        <Calendar mode="range" selected={draftFilters.dialerAssignmentDate} onSelect={(date) => handleFilterChange('dialerAssignmentDate', date)} initialFocus />
                                     </PopoverContent>
                                 </Popover>
-                                {filters.dialerAssignmentDate && (
+                                {draftFilters.dialerAssignmentDate && (
                                     <button 
                                         onClick={(e) => {
                                             e.stopPropagation();
@@ -1055,8 +1044,8 @@ export default function ArchivedLeadsClientPage() {
                                         <Button variant="outline" className="w-full h-10 pl-3 pr-8 py-2 justify-start text-left font-normal text-xs md:text-sm overflow-hidden whitespace-nowrap text-ellipsis">
                                             <CalendarIcon className="mr-2 h-4 w-4 shrink-0" />
                                             <span className="truncate">
-                                                {filters.leadCreatedDate?.from ? (
-                                                    filters.leadCreatedDate.to ? <>{format(filters.leadCreatedDate.from, "LLL dd, y")} - {format(filters.leadCreatedDate.to, "LLL dd, y")}</> : format(filters.leadCreatedDate.from, "LLL dd, y")
+                                                {draftFilters.leadCreatedDate?.from ? (
+                                                    draftFilters.leadCreatedDate.to ? <>{format(draftFilters.leadCreatedDate.from, "LLL dd, y")} - {format(draftFilters.leadCreatedDate.to, "LLL dd, y")}</> : format(draftFilters.leadCreatedDate.from, "LLL dd, y")
                                                 ) : (
                                                     "Pick a date range"
                                                 )}
@@ -1064,10 +1053,10 @@ export default function ArchivedLeadsClientPage() {
                                         </Button>
                                     </PopoverTrigger>
                                     <PopoverContent className="w-auto p-0 flex" align="start">
-                                        <Calendar mode="range" selected={filters.leadCreatedDate} onSelect={(date) => handleFilterChange('leadCreatedDate', date)} initialFocus />
+                                        <Calendar mode="range" selected={draftFilters.leadCreatedDate} onSelect={(date) => handleFilterChange('leadCreatedDate', date)} initialFocus />
                                     </PopoverContent>
                                 </Popover>
-                                {filters.leadCreatedDate && (
+                                {draftFilters.leadCreatedDate && (
                                     <button 
                                         onClick={(e) => {
                                             e.stopPropagation();
@@ -1083,11 +1072,11 @@ export default function ArchivedLeadsClientPage() {
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="companyName">Company Name</Label>
-                            <Input id="companyName" value={filters.companyName} onChange={(e) => handleFilterChange('companyName', e.target.value)} placeholder="Search company..." />
+                            <Input id="companyName" value={draftFilters.companyName} onChange={(e) => handleFilterChange('companyName', e.target.value)} onKeyDown={(e) => onFilterKeyDown(e, handleApplyFilters)} placeholder="Search company..." />
                         </div>
                         <div className="space-y-2">
                              <Label htmlFor="campaign">Campaign</Label>
-                              <Select value={filters.campaign} onValueChange={(value) => handleFilterChange('campaign', value)}>
+                              <Select value={draftFilters.campaign} onValueChange={(value) => handleFilterChange('campaign', value)}>
                                  <SelectTrigger id="campaign-select">
                                      <SelectValue placeholder="Select a campaign" />
                                  </SelectTrigger>
@@ -1101,19 +1090,22 @@ export default function ArchivedLeadsClientPage() {
                              <Label htmlFor="statusReason">Lost Reason</Label>
                               <MultiSelectCombobox
                                  options={statusReasonOptions}
-                                 selected={filters.statusReason}
+                                 selected={draftFilters.statusReason}
                                  onSelectedChange={(selected) => handleFilterChange('statusReason', selected)}
                                  placeholder="Select lost reasons..."
                              />
                          </div>    
                     </CardContent>
-                    {hasActiveFilters && (
-                        <CardContent className="pt-0">
-                            <Button variant="ghost" size="sm" onClick={clearFilters} className="h-9 text-xs">
-                                <X className="mr-2 h-4 w-4" /> Clear Filters
-                            </Button>
-                        </CardContent>
-                    )}
+                    <CardContent className="pt-0 flex items-center justify-end">
+                        <ApplyFiltersButton
+                            onApply={handleApplyFilters}
+                            hasUnappliedFilters={hasUnappliedFilters}
+                            hasActiveFilters={hasActiveFilters}
+                            onReset={clearFilters}
+                            resetLabel="Clear Filters"
+                            showPendingHint
+                        />
+                    </CardContent>
                 </CollapsibleContent>
             </Card>
         </Collapsible>

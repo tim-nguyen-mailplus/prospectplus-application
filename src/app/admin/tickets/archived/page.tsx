@@ -10,6 +10,8 @@ import { firestore as db } from "@/lib/firebase";
 import { getAllUsers } from "@/services/firebase";
 import Link from "next/link";
 import { Search, RefreshCw, Download } from "lucide-react";
+import { ApplyFiltersButton, onFilterKeyDown } from "@/components/ui/apply-filters-button";
+import { useStagedFilters } from "@/hooks/use-staged-filters";
 
 export default function ArchivedTicketsListPage() {
   const { userProfile, loading } = useAuth();
@@ -23,11 +25,27 @@ export default function ArchivedTicketsListPage() {
 
   // Filters and views states
   const [activeOutcomeTab, setActiveOutcomeTab] = useState<string>("all"); // "all", "resolved", "lost", "damaged"
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [selectedDateRange, setSelectedDateRange] = useState<string>("all"); // "all", "today", "yesterday", "7days", "30days"
-  const [selectedEnquiryType, setSelectedEnquiryType] = useState<string>("all");
-  const [selectedAssignee, setSelectedAssignee] = useState<string>("all");
-  const [selectedDepot, setSelectedDepot] = useState<string>("all");
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    searchQuery: string;
+    selectedDateRange: string;
+    selectedEnquiryType: string;
+    selectedAssignee: string;
+    selectedDepot: string;
+  }>({
+    searchQuery: "",
+    selectedDateRange: "all",
+    selectedEnquiryType: "all",
+    selectedAssignee: "all",
+    selectedDepot: "all",
+  });
 
   // Fetch tickets and users
   useEffect(() => {
@@ -188,8 +206,8 @@ export default function ArchivedTicketsListPage() {
       if (activeOutcomeTab === "freightsafe" && t.freightSafeEligible !== true) return false;
 
       // 2. Search query matching barcode, ticket #, customer
-      if (searchQuery.trim() !== "") {
-        const queryLower = searchQuery.toLowerCase();
+      if (appliedFilters.searchQuery.trim() !== "") {
+        const queryLower = appliedFilters.searchQuery.toLowerCase();
         const cleanQuery = queryLower.startsWith("#") ? queryLower.slice(1) : queryLower;
         const ticketId = (t.id || "").toLowerCase();
         const ticketNum = (t.ticketNumber || "").toLowerCase();
@@ -211,45 +229,45 @@ export default function ArchivedTicketsListPage() {
       }
 
       // 3. Date Range
-      if (selectedDateRange !== "all") {
+      if (appliedFilters.selectedDateRange !== "all") {
         const updatedTime = t.updatedAt?.toDate ? t.updatedAt.toDate().getTime() : t.updatedAt ? new Date(t.updatedAt).getTime() : 0;
         const now = Date.now();
         const oneDayMs = 24 * 60 * 60 * 1000;
 
-        if (selectedDateRange === "today") {
+        if (appliedFilters.selectedDateRange === "today") {
           const startOfToday = new Date();
           startOfToday.setHours(0, 0, 0, 0);
           if (updatedTime < startOfToday.getTime()) return false;
-        } else if (selectedDateRange === "yesterday") {
+        } else if (appliedFilters.selectedDateRange === "yesterday") {
           const startOfToday = new Date();
           startOfToday.setHours(0, 0, 0, 0);
           const startOfYesterday = new Date(startOfToday.getTime() - oneDayMs);
           if (updatedTime < startOfYesterday.getTime() || updatedTime >= startOfToday.getTime()) return false;
-        } else if (selectedDateRange === "7days") {
+        } else if (appliedFilters.selectedDateRange === "7days") {
           if (now - updatedTime > 7 * oneDayMs) return false;
-        } else if (selectedDateRange === "30days") {
+        } else if (appliedFilters.selectedDateRange === "30days") {
           if (now - updatedTime > 30 * oneDayMs) return false;
         }
       }
 
       // 4. Enquiry Type Dropdown
-      if (selectedEnquiryType !== "all") {
+      if (appliedFilters.selectedEnquiryType !== "all") {
         if (Array.isArray(t.enquiryType)) {
-          if (!t.enquiryType.includes(selectedEnquiryType)) return false;
-        } else if (t.enquiryType !== selectedEnquiryType) {
+          if (!t.enquiryType.includes(appliedFilters.selectedEnquiryType)) return false;
+        } else if (t.enquiryType !== appliedFilters.selectedEnquiryType) {
           return false;
         }
       }
 
       // 5. Assignee Dropdown
-      if (selectedAssignee !== "all" && t.assignedUser !== selectedAssignee) {
+      if (appliedFilters.selectedAssignee !== "all" && t.assignedUser !== appliedFilters.selectedAssignee) {
         return false;
       }
 
       // 6. Depot Dropdown
-      if (selectedDepot !== "all") {
+      if (appliedFilters.selectedDepot !== "all") {
         const depotVal = t.currentDepot || t.franchisee || t.depot;
-        if (depotVal !== selectedDepot) return false;
+        if (depotVal !== appliedFilters.selectedDepot) return false;
       }
 
       return true;
@@ -261,11 +279,7 @@ export default function ArchivedTicketsListPage() {
   }, [
     tickets,
     activeOutcomeTab,
-    searchQuery,
-    selectedDateRange,
-    selectedEnquiryType,
-    selectedAssignee,
-    selectedDepot,
+    appliedFilters,
   ]);
 
   // CSV Export handler
@@ -360,8 +374,9 @@ export default function ArchivedTicketsListPage() {
         <div className="relative flex-1">
           <Search className="absolute left-3.5 top-3.5 h-3.5 w-3.5 text-[#5E706A]" />
           <input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            value={draftFilters.searchQuery}
+            onChange={(e) => updateDraftFilter("searchQuery", e.target.value)}
+            onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
             className="w-full pl-10 pr-4 py-2.5 text-xs bg-white border border-[#D7E2D5] rounded-xl focus:outline-none focus:ring-1 focus:ring-[#0E3D3B] text-[#0E3D3B] placeholder-[#93A49B] shadow-sm"
             placeholder="Search barcode, ticket #, customer..."
           />
@@ -371,8 +386,8 @@ export default function ArchivedTicketsListPage() {
         <div className="flex flex-wrap gap-2 items-center">
           {/* Date range dropdown */}
           <select
-            value={selectedDateRange}
-            onChange={(e) => setSelectedDateRange(e.target.value)}
+            value={draftFilters.selectedDateRange}
+            onChange={(e) => updateDraftFilter("selectedDateRange", e.target.value)}
             className="bg-white border border-[#D7E2D5] rounded-xl px-3 py-2.5 text-xs font-semibold focus:outline-none text-[#5E706A] shadow-sm cursor-pointer"
           >
             <option value="all">Date range: All time</option>
@@ -384,8 +399,8 @@ export default function ArchivedTicketsListPage() {
 
           {/* Enquiry type dropdown */}
           <select
-            value={selectedEnquiryType}
-            onChange={(e) => setSelectedEnquiryType(e.target.value)}
+            value={draftFilters.selectedEnquiryType}
+            onChange={(e) => updateDraftFilter("selectedEnquiryType", e.target.value)}
             className="bg-white border border-[#D7E2D5] rounded-xl px-3 py-2.5 text-xs font-semibold focus:outline-none text-[#5E706A] shadow-sm cursor-pointer"
           >
             <option value="all">Enquiry type: All</option>
@@ -398,8 +413,8 @@ export default function ArchivedTicketsListPage() {
 
           {/* Assignee dropdown */}
           <select
-            value={selectedAssignee}
-            onChange={(e) => setSelectedAssignee(e.target.value)}
+            value={draftFilters.selectedAssignee}
+            onChange={(e) => updateDraftFilter("selectedAssignee", e.target.value)}
             className="bg-white border border-[#D7E2D5] rounded-xl px-3 py-2.5 text-xs font-semibold focus:outline-none text-[#5E706A] shadow-sm cursor-pointer"
           >
             <option value="all">Assignee: All</option>
@@ -412,8 +427,8 @@ export default function ArchivedTicketsListPage() {
 
           {/* Depot dropdown */}
           <select
-            value={selectedDepot}
-            onChange={(e) => setSelectedDepot(e.target.value)}
+            value={draftFilters.selectedDepot}
+            onChange={(e) => updateDraftFilter("selectedDepot", e.target.value)}
             className="bg-white border border-[#D7E2D5] rounded-xl px-3 py-2.5 text-xs font-semibold focus:outline-none text-[#5E706A] shadow-sm cursor-pointer"
           >
             <option value="all">Depot: All</option>
@@ -424,6 +439,14 @@ export default function ArchivedTicketsListPage() {
             ))}
           </select>
 
+          <ApplyFiltersButton
+            onApply={() => applyFilters()}
+            hasUnappliedFilters={hasUnappliedFilters}
+            hasActiveFilters={hasActiveFilters}
+            onReset={() => resetFilters()}
+            resetLabel="Reset Filters"
+          />
+
           {/* Export CSV Button */}
           <button
             onClick={handleExportCSV}
@@ -431,26 +454,6 @@ export default function ArchivedTicketsListPage() {
           >
             <Download className="h-3.5 w-3.5" /> Export CSV
           </button>
-
-          {/* Reset Filters button */}
-          {(searchQuery ||
-            selectedDateRange !== "all" ||
-            selectedEnquiryType !== "all" ||
-            selectedAssignee !== "all" ||
-            selectedDepot !== "all") && (
-            <button
-              onClick={() => {
-                setSearchQuery("");
-                setSelectedDateRange("all");
-                setSelectedEnquiryType("all");
-                setSelectedAssignee("all");
-                setSelectedDepot("all");
-              }}
-              className="inline-flex items-center gap-1 text-xs font-bold text-[#1A5A55] hover:text-[#0E3D3B] ml-2"
-            >
-              <RefreshCw className="h-3 w-3" /> Reset Filters
-            </button>
-          )}
         </div>
       </div>
 

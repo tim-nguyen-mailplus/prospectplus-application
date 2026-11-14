@@ -18,6 +18,8 @@ import { Lead } from '@/lib/types';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { useToast } from '@/hooks/use-toast';
 import { ShareOpportunityDialog } from '@/components/share-opportunity-dialog';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 
 function isLeadLinkedToLpo(op: any): boolean {
   if (op.isLpoLinked !== undefined) return Boolean(op.isLpoLinked);
@@ -42,7 +44,17 @@ export default function LpoOpportunitiesPage() {
 
   const [opportunities, setOpportunities] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    searchQuery: '',
+  });
   const [activeTab, setActiveTab] = useState<'linked' | 'unlinked'>('linked');
 
   // Share Modal & Copy Link state
@@ -53,7 +65,7 @@ export default function LpoOpportunitiesPage() {
   const handleCopyLink = (leadId: string) => {
     const token = encryptLeadId(leadId);
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    const publicUrl = `${origin}/lpo-opportunity/${encodeURIComponent(token)}`;
+    const publicUrl = `${origin}/lpo-opportunities/${encodeURIComponent(token)}`;
 
     navigator.clipboard.writeText(publicUrl);
     setCopiedId(leadId);
@@ -189,7 +201,7 @@ export default function LpoOpportunitiesPage() {
   const unlinkedOpps = opportunities.filter(op => !isLeadLinkedToLpo(op));
 
   const filterByQuery = (list: Lead[]) => {
-    const q = searchQuery.toLowerCase().trim();
+    const q = appliedFilters.searchQuery.toLowerCase().trim();
     if (!q) return list;
     return list.filter((op) => {
       const l = op as any;
@@ -225,8 +237,8 @@ export default function LpoOpportunitiesPage() {
         <div className="p-12 text-center text-slate-500 space-y-2">
           <p className="text-base font-semibold text-slate-700">No opportunities found</p>
           <p className="text-sm text-slate-500">
-            {searchQuery
-              ? `No ${isLinkedTab ? 'linked' : 'unlinked'} opportunities match your search query "${searchQuery}".`
+            {appliedFilters.searchQuery
+              ? `No ${isLinkedTab ? 'linked' : 'unlinked'} opportunities match your search query "${appliedFilters.searchQuery}".`
               : `There are currently no leads in the LPO.Plus bucket that are ${isLinkedTab ? 'linked to an LPO' : 'unlinked'}.`}
           </p>
         </div>
@@ -348,7 +360,7 @@ export default function LpoOpportunitiesPage() {
                     <Mail className="h-4 w-4" />
                   </Button>
 
-                  <Link href={`/lpo-opportunity/${encodeURIComponent(encryptLeadId(op.id))}`} target="_blank">
+                  <Link href={`/lpo-opportunities/${encodeURIComponent(encryptLeadId(op.id))}`} target="_blank">
                     <Button
                       size="icon"
                       variant="outline"
@@ -410,16 +422,24 @@ export default function LpoOpportunitiesPage() {
       </div>
 
       {/* Search Input */}
-      <div className="flex items-center gap-2 max-w-md">
-        <div className="relative flex-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 max-w-md min-w-[240px]">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <Input
             placeholder="Search opportunities by name, status, rep, location..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            value={draftFilters.searchQuery}
+            onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+            onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
             className="pl-9 bg-white border-slate-200"
           />
         </div>
+        <ApplyFiltersButton
+          onApply={() => applyFilters()}
+          hasUnappliedFilters={hasUnappliedFilters}
+          hasActiveFilters={hasActiveFilters}
+          onReset={() => resetFilters()}
+          showPendingHint
+        />
       </div>
 
       {/* 2 Tabs for Linked vs Not Linked */}

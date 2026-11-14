@@ -44,6 +44,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { ApplyFiltersButton, onFilterKeyDown } from "@/components/ui/apply-filters-button";
+import { useStagedFilters } from "@/hooks/use-staged-filters";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
@@ -96,10 +98,24 @@ export default function BarcodeTicketExtractPage() {
   const [hasExtracted, setHasExtracted] = useState(false);
   const [tickets, setTickets] = useState<ExtractedTicket[]>([]);
 
-  // Results Management States
-  const [resultSearchQuery, setResultSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [priorityFilter, setPriorityFilter] = useState("all");
+  // Results Management States (staged)
+  const {
+    draftFilters: draftResultFilters,
+    appliedFilters: appliedResultFilters,
+    updateDraftFilter: updateDraftResultFilter,
+    applyFilters: applyResultFilters,
+    resetFilters: resetResultFilters,
+    hasUnappliedFilters: hasUnappliedResultFilters,
+    hasActiveFilters: hasActiveResultFilters,
+  } = useStagedFilters<{
+    resultSearchQuery: string;
+    statusFilter: string;
+    priorityFilter: string;
+  }>({
+    resultSearchQuery: "",
+    statusFilter: "all",
+    priorityFilter: "all",
+  });
   const [selectedTicketIds, setSelectedTicketIds] = useState<Set<string>>(new Set());
   const [sortField, setSortField] = useState<SortField>("date");
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
@@ -271,9 +287,7 @@ export default function BarcodeTicketExtractPage() {
     setBarcodesInput("");
     setActiveTicketPreset(null);
     setActiveScanPreset(null);
-    setResultSearchQuery("");
-    setStatusFilter("all");
-    setPriorityFilter("all");
+    resetResultFilters();
     setSelectedTicketIds(new Set());
     toast.info("All query filters reset");
   };
@@ -434,8 +448,8 @@ export default function BarcodeTicketExtractPage() {
     let result = [...tickets];
 
     // 1. Text Search Filter
-    if (resultSearchQuery.trim()) {
-      const q = resultSearchQuery.toLowerCase();
+    if (appliedResultFilters.resultSearchQuery.trim()) {
+      const q = appliedResultFilters.resultSearchQuery.toLowerCase();
       result = result.filter((t) => {
         const barcodeMatch = t.trackingIdentifier.toLowerCase().includes(q);
         const connoteMatch = (t.connoteNumber || "").toLowerCase().includes(q);
@@ -457,20 +471,20 @@ export default function BarcodeTicketExtractPage() {
     }
 
     // 2. Status Filter
-    if (statusFilter !== "all") {
+    if (appliedResultFilters.statusFilter !== "all") {
       result = result.filter((t) => {
         const s = t.status.toLowerCase();
-        if (statusFilter === "open") return s === "open";
-        if (statusFilter === "investigating") return s === "investigating" || s === "in progress";
-        if (statusFilter === "resolved") return s === "closed" || s === "resolved";
-        if (statusFilter === "lost") return s === "lost in transit" || s === "damaged";
+        if (appliedResultFilters.statusFilter === "open") return s === "open";
+        if (appliedResultFilters.statusFilter === "investigating") return s === "investigating" || s === "in progress";
+        if (appliedResultFilters.statusFilter === "resolved") return s === "closed" || s === "resolved";
+        if (appliedResultFilters.statusFilter === "lost") return s === "lost in transit" || s === "damaged";
         return true;
       });
     }
 
     // 3. Priority Filter
-    if (priorityFilter !== "all") {
-      result = result.filter((t) => t.priority.toLowerCase() === priorityFilter.toLowerCase());
+    if (appliedResultFilters.priorityFilter !== "all") {
+      result = result.filter((t) => t.priority.toLowerCase() === appliedResultFilters.priorityFilter.toLowerCase());
     }
 
     // 4. Sorting
@@ -497,7 +511,7 @@ export default function BarcodeTicketExtractPage() {
     });
 
     return result;
-  }, [tickets, resultSearchQuery, statusFilter, priorityFilter, sortField, sortOrder]);
+  }, [tickets, appliedResultFilters, sortField, sortOrder]);
 
   // Paginated Slices
   const totalPages = Math.ceil(processedTickets.length / pageSize) || 1;
@@ -1242,11 +1256,8 @@ export default function BarcodeTicketExtractPage() {
 
               {/* Status Filter */}
               <select
-                value={statusFilter}
-                onChange={(e) => {
-                  setStatusFilter(e.target.value);
-                  setCurrentPage(1);
-                }}
+                value={draftResultFilters.statusFilter}
+                onChange={(e) => updateDraftResultFilter("statusFilter", e.target.value)}
                 className="text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-slate-700 focus:border-[#095c7b] focus:outline-none"
               >
                 <option value="all">All Statuses</option>
@@ -1258,11 +1269,8 @@ export default function BarcodeTicketExtractPage() {
 
               {/* Priority Filter */}
               <select
-                value={priorityFilter}
-                onChange={(e) => {
-                  setPriorityFilter(e.target.value);
-                  setCurrentPage(1);
-                }}
+                value={draftResultFilters.priorityFilter}
+                onChange={(e) => updateDraftResultFilter("priorityFilter", e.target.value)}
                 className="text-xs bg-white border border-slate-200 rounded-lg px-2.5 py-1 text-slate-700 focus:border-[#095c7b] focus:outline-none"
               >
                 <option value="all">All Priorities</option>
@@ -1327,27 +1335,38 @@ export default function BarcodeTicketExtractPage() {
             </div>
 
             {/* Quick Keyword Search & Page Size */}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <div className="w-full sm:w-64 relative">
                 <Input
                   placeholder="Filter results (barcode, ticket, note...)"
-                  value={resultSearchQuery}
-                  onChange={(e) => {
-                    setResultSearchQuery(e.target.value);
-                    setCurrentPage(1);
-                  }}
+                  value={draftResultFilters.resultSearchQuery}
+                  onChange={(e) => updateDraftResultFilter("resultSearchQuery", e.target.value)}
+                  onKeyDown={(e) => onFilterKeyDown(e, () => { applyResultFilters(); setCurrentPage(1); })}
                   className="text-xs bg-white border-slate-200 rounded-xl h-8 pl-8 pr-8 focus:border-[#095c7b]"
                 />
                 <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2.5" />
-                {resultSearchQuery && (
+                {draftResultFilters.resultSearchQuery && (
                   <button
-                    onClick={() => setResultSearchQuery("")}
+                    onClick={() => updateDraftResultFilter("resultSearchQuery", "")}
                     className="text-slate-400 hover:text-slate-600 absolute right-2.5 top-2 text-xs"
                   >
                     ✕
                   </button>
                 )}
               </div>
+
+              <ApplyFiltersButton
+                onApply={() => {
+                  applyResultFilters();
+                  setCurrentPage(1);
+                }}
+                hasUnappliedFilters={hasUnappliedResultFilters}
+                hasActiveFilters={hasActiveResultFilters}
+                onReset={() => {
+                  resetResultFilters();
+                  setCurrentPage(1);
+                }}
+              />
 
               <select
                 value={pageSize}

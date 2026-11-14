@@ -58,6 +58,8 @@ import {
 import { format, parseISO } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
 import { parseDateString } from '@/lib/utils';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 
 type LifecycleType = 'localmile' | 'shipmate' | 'quotes';
 type SortField = 'companyName' | 'status' | 'franchisee' | 'assignee' | 'dateLeadEntered';
@@ -137,7 +139,6 @@ export default function LifecycleDashboard() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
   const [expandedLeads, setExpandedLeads] = useState<Record<string, boolean>>({});
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
 
@@ -148,13 +149,24 @@ export default function LifecycleDashboard() {
   const franchiseeLookup = useMemo(() => buildFranchiseeLookup(franchisees, leads), [franchisees, leads]);
   const franchiseeFilterOptions = useMemo(() => buildFranchiseeFilterOptions(franchisees, leads), [franchisees, leads]);
   
-  // Filters
-  const [selectedStatus, setSelectedStatus] = useState<string>('all');
-  const [selectedFranchisee, setSelectedFranchisee] = useState<string>('all');
-  const [selectedRep, setSelectedRep] = useState<string>('all');
-  const [dateEnteredFrom, setDateEnteredFrom] = useState<string>('');
-  const [dateEnteredTo, setDateEnteredTo] = useState<string>('');
-  const [selectedActivityType, setSelectedActivityType] = useState<string>('all');
+  // Filters (Staged draft vs applied)
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    searchQuery: '',
+    selectedStatus: 'all',
+    selectedFranchisee: 'all',
+    selectedRep: 'all',
+    dateEnteredFrom: '',
+    dateEnteredTo: '',
+    selectedActivityType: 'all',
+  });
   const [isFetchingActivities, setIsFetchingActivities] = useState<boolean>(false);
 
   // Sorting
@@ -307,13 +319,23 @@ export default function LifecycleDashboard() {
   }, [leads, leadHistory]);
 
   useEffect(() => {
-    if (selectedActivityType !== 'all' && leads.length > 0) {
+    if (appliedFilters.selectedActivityType !== 'all' && leads.length > 0) {
       ensureActivitiesLoaded();
     }
-  }, [selectedActivityType, leads, ensureActivitiesLoaded]);
+  }, [appliedFilters.selectedActivityType, leads, ensureActivitiesLoaded]);
 
-  // Filter criteria depending on selected lifecycle tab
+  // Filter criteria depending on selected lifecycle tab (reads appliedFilters)
   const filteredLifecycleLeads = useMemo(() => {
+    const {
+      selectedStatus,
+      selectedFranchisee,
+      selectedRep,
+      dateEnteredFrom,
+      dateEnteredTo,
+      selectedActivityType,
+      searchQuery,
+    } = appliedFilters;
+
     return leads.filter(lead => {
       const status = (lead.customerStatus || lead.status || '').toLowerCase();
       
@@ -386,7 +408,7 @@ export default function LifecycleDashboard() {
 
       return true;
     });
-  }, [leads, lifecycle, selectedStatus, selectedFranchisee, franchiseeLookup, franchisees, selectedRep, searchQuery, dateEnteredFrom, dateEnteredTo, selectedActivityType, leadHistory]);
+  }, [leads, lifecycle, appliedFilters, franchiseeLookup, franchisees, leadHistory]);
 
   // Handle Sort toggling
   const handleSort = (field: SortField) => {
@@ -701,127 +723,127 @@ export default function LifecycleDashboard() {
 
       {/* Filters Row */}
       <Card className="border-[#095c7b]/10 bg-white/95 shadow-sm">
-        <CardContent className="p-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8 gap-4 items-end">
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-slate-600 flex items-center gap-1">
-              <Search className="h-3 w-3" /> Search Leads
-            </label>
-            <Input 
-              placeholder="Search company, status, franchisee..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="bg-slate-50 border-[#095c7b]/20 focus:border-[#095c7b]"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-slate-600 flex items-center gap-1">
-              <Filter className="h-3 w-3" /> Status
-            </label>
-            <Select value={selectedStatus} onValueChange={setSelectedStatus}>
-              <SelectTrigger className="bg-slate-50 border-[#095c7b]/20">
-                <SelectValue placeholder="All Statuses" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Statuses</SelectItem>
-                {uniqueStatuses.map(s => (
-                  <SelectItem key={s} value={s}>{s}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          
-          {!isFranchisee && (
+        <CardContent className="p-4 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-4 items-end">
             <div className="space-y-2">
-              <label className="text-xs font-semibold text-slate-600">Franchisee</label>
-              <SearchableSelect 
-                value={selectedFranchisee} 
-                onValueChange={setSelectedFranchisee}
-                placeholder="All Franchisees"
-                searchPlaceholder="Search franchisee..."
-                sortAlphabetically={true}
-                triggerClassName="bg-slate-50 border-[#095c7b]/20"
-              >
-                <SearchableSelectItem value="all">All Franchisees</SearchableSelectItem>
-                {franchiseeFilterOptions.map(f => (
-                  <SearchableSelectItem key={f.value} value={f.value}>{f.label}</SearchableSelectItem>
-                ))}
-              </SearchableSelect>
+              <label className="text-xs font-semibold text-slate-600 flex items-center gap-1">
+                <Search className="h-3 w-3" /> Search Leads
+              </label>
+              <Input 
+                placeholder="Search company, status, franchisee..."
+                value={draftFilters.searchQuery}
+                onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, applyFilters)}
+                className="bg-slate-50 border-[#095c7b]/20 focus:border-[#095c7b]"
+              />
             </div>
-          )}
 
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-slate-600">Assigned Representative</label>
-            <Select value={selectedRep} onValueChange={setSelectedRep}>
-              <SelectTrigger className="bg-slate-50 border-[#095c7b]/20">
-                <SelectValue placeholder="All Representatives" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Representatives</SelectItem>
-                {uniqueReps.map(r => (
-                  <SelectItem key={r} value={r}>{r}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-slate-600 flex items-center gap-1">
+                <Filter className="h-3 w-3" /> Status
+              </label>
+              <Select value={draftFilters.selectedStatus} onValueChange={(v) => updateDraftFilter('selectedStatus', v)}>
+                <SelectTrigger className="bg-slate-50 border-[#095c7b]/20">
+                  <SelectValue placeholder="All Statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Statuses</SelectItem>
+                  {uniqueStatuses.map(s => (
+                    <SelectItem key={s} value={s}>{s}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            
+            {!isFranchisee && (
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-slate-600">Franchisee</label>
+                <SearchableSelect 
+                  value={draftFilters.selectedFranchisee} 
+                  onValueChange={(v) => updateDraftFilter('selectedFranchisee', v)}
+                  placeholder="All Franchisees"
+                  searchPlaceholder="Search franchisee..."
+                  sortAlphabetically={true}
+                  triggerClassName="bg-slate-50 border-[#095c7b]/20"
+                >
+                  <SearchableSelectItem value="all">All Franchisees</SearchableSelectItem>
+                  {franchiseeFilterOptions.map(f => (
+                    <SearchableSelectItem key={f.value} value={f.value}>{f.label}</SearchableSelectItem>
+                  ))}
+                </SearchableSelect>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-slate-600">Assigned Representative</label>
+              <Select value={draftFilters.selectedRep} onValueChange={(v) => updateDraftFilter('selectedRep', v)}>
+                <SelectTrigger className="bg-slate-50 border-[#095c7b]/20">
+                  <SelectValue placeholder="All Representatives" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Representatives</SelectItem>
+                  {uniqueReps.map(r => (
+                    <SelectItem key={r} value={r}>{r}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-slate-600">Lead Entered From</label>
+              <Input 
+                type="date"
+                value={draftFilters.dateEnteredFrom}
+                onChange={(e) => updateDraftFilter('dateEnteredFrom', e.target.value)}
+                className="bg-slate-50 border-[#095c7b]/20 focus:border-[#095c7b]"
+              />
+            </div>
+            
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-slate-600">Lead Entered To</label>
+              <Input 
+                type="date"
+                value={draftFilters.dateEnteredTo}
+                onChange={(e) => updateDraftFilter('dateEnteredTo', e.target.value)}
+                className="bg-slate-50 border-[#095c7b]/20 focus:border-[#095c7b]"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
+                Lead Activity {isFetchingActivities && <Loader className="h-3 w-3 animate-spin text-[#095c7b]" />}
+              </label>
+              <Select value={draftFilters.selectedActivityType} onValueChange={(v) => updateDraftFilter('selectedActivityType', v)}>
+                <SelectTrigger className="bg-slate-50 border-[#095c7b]/20">
+                  <SelectValue placeholder="All Activities" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Activities</SelectItem>
+                  <SelectItem value="has_activity">Has Any Activity</SelectItem>
+                  <SelectItem value="no_activity">No Activity</SelectItem>
+                  <SelectItem value="Call">Calls Only</SelectItem>
+                  <SelectItem value="Email">Emails Only</SelectItem>
+                  <SelectItem value="Meeting">Meetings Only</SelectItem>
+                  <SelectItem value="Update">Updates Only</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </div>
 
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-slate-600">Lead Entered From</label>
-            <Input 
-              type="date"
-              value={dateEnteredFrom}
-              onChange={(e) => setDateEnteredFrom(e.target.value)}
-              className="bg-slate-50 border-[#095c7b]/20 focus:border-[#095c7b]"
+          <div className="flex items-center justify-end pt-2 border-t border-slate-100">
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              isLoading={isFetchingActivities}
+              onReset={() => {
+                resetFilters();
+                setSortField(null);
+                setSortOrder('asc');
+              }}
+              showPendingHint
             />
           </div>
-          
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-slate-600">Lead Entered To</label>
-            <Input 
-              type="date"
-              value={dateEnteredTo}
-              onChange={(e) => setDateEnteredTo(e.target.value)}
-              className="bg-slate-50 border-[#095c7b]/20 focus:border-[#095c7b]"
-            />
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
-              Lead Activity {isFetchingActivities && <Loader className="h-3 w-3 animate-spin text-[#095c7b]" />}
-            </label>
-            <Select value={selectedActivityType} onValueChange={setSelectedActivityType}>
-              <SelectTrigger className="bg-slate-50 border-[#095c7b]/20">
-                <SelectValue placeholder="All Activities" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Activities</SelectItem>
-                <SelectItem value="has_activity">Has Any Activity</SelectItem>
-                <SelectItem value="no_activity">No Activity</SelectItem>
-                <SelectItem value="Call">Calls Only</SelectItem>
-                <SelectItem value="Email">Emails Only</SelectItem>
-                <SelectItem value="Meeting">Meetings Only</SelectItem>
-                <SelectItem value="Update">Updates Only</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <Button 
-            variant="ghost" 
-            onClick={() => { 
-              setSelectedStatus('all');
-              setSelectedFranchisee('all'); 
-              setSelectedRep('all'); 
-              setSearchQuery(''); 
-              setDateEnteredFrom('');
-              setDateEnteredTo('');
-              setSelectedActivityType('all');
-              setSortField(null);
-              setSortOrder('asc');
-            }}
-            className="text-xs text-[#095c7b] hover:bg-[#095c7b]/10"
-          >
-            <X className="h-4 w-4 mr-1" /> Clear Filters
-          </Button>
         </CardContent>
       </Card>
 

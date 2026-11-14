@@ -42,6 +42,52 @@ interface ResponseCacheEntry {
 const responseCache = new Map<string, ResponseCacheEntry>();
 const RESPONSE_CACHE_DURATION_MS = 5 * 60 * 1000; // 5 minutes in memory
 
+const SCANS_SUMMARY_FRESH_TTL_MS = 30 * 60 * 1000; // 30 minutes fresh
+const SCANS_SUMMARY_STALE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours stale-while-revalidate
+const inFlightSummaryRefresh = new Map<string, Promise<void>>();
+
+interface PackagesCache {
+  items: PackageRecord[];
+  minDateIso: string;
+  timestamp: number;
+}
+
+let packagesCache: PackagesCache | null = null;
+let inFlightPackagesPromise: Promise<PackageRecord[]> | null = null;
+const PACKAGES_CACHE_DURATION_MS = 5 * 60 * 1000; // 5 minutes in memory
+
+function projectPackageRecord(raw: any): PackageRecord {
+  const scans: ScanRecord[] = Array.isArray(raw.scans)
+    ? raw.scans.map((s: any) => ({
+        id: s.id,
+        scan_type: s.scan_type,
+        courier: s.courier,
+        updated_at: s.updated_at,
+        customer_ns_id: s.customer_ns_id,
+        delivery_speed: s.delivery_speed,
+        product_type: s.product_type,
+        depot_id: s.depot_id,
+      }))
+    : [];
+  return {
+    code: raw.code,
+    order_number: raw.order_number,
+    sync_date: raw.sync_date,
+    scans,
+    real_time_status: raw.real_time_status
+      ? {
+          status: raw.real_time_status.status,
+          last_location: raw.real_time_status.last_location,
+          estimated_delivery_date: raw.real_time_status.estimated_delivery_date,
+          updated_at: raw.real_time_status.updated_at,
+        }
+      : undefined,
+    latest_scan_at: raw.latest_scan_at,
+    franchisee_name: raw.franchisee_name,
+    customer_name: raw.customer_name,
+  };
+}
+
 
 interface ScanRecord {
   id: number;
@@ -281,6 +327,7 @@ export async function GET(request: Request) {
     const customStartDate = searchParams.get('customStartDate') || '';
     const customEndDate = searchParams.get('customEndDate') || '';
     const refreshParam = searchParams.get('refresh') === 'true';
+    const isBgRefresh = searchParams.get('bg') === '1';
 
     // Multi-select lists (comma-separated strings)
     const selectedSpeed = searchParams.get('selectedSpeed') ? searchParams.get('selectedSpeed')!.split(',').filter(Boolean) : [];
@@ -300,7 +347,8 @@ export async function GET(request: Request) {
     const db = getFirestore(adminApp);
 
     let userProfile: UserProfile | null = null;
-    if (uidParam) {
+    const hasExplicitFranchiseeParams = isFranchiseeParam && Boolean(franchiseeParam) && Boolean(franchiseeIdParam);
+    if (uidParam && !hasExplicitFranchiseeParams) {
       try {
         const userSnap = await db.collection('users').doc(uidParam).get();
         if (userSnap.exists) {
@@ -362,8 +410,8 @@ export async function GET(request: Request) {
       ['this_month', 'last_month', 'this_week', 'last_7', 'last_30', 'all'].includes(filterDateRange)
     );
 
-    // Fast persistent cache check from Firestore for preset ranges (<80ms response)
-    if (isDefaultPreset && !refreshParam) {
+    // Fast persistent cache check from Firestore for preset ranges (<80ms response) with Stale-While-Revalidate
+    if (isDefaultPreset && !refreshParam && !isBgRefresh) {
       try {
         const cachedDoc = await db.collection('reports')
           .doc('scans_summary')
@@ -382,9 +430,26 @@ export async function GET(request: Request) {
             cachedData.payload?.metrics?.customerRetentionByPeriod
           ) {
             const ageMs = nowTime - new Date(cachedData.cachedAt).getTime();
-            // Cache valid for 30 minutes
-            if (ageMs < 30 * 60 * 1000) {
+            if (ageMs < SCANS_SUMMARY_FRESH_TTL_MS) {
               responseCache.set(cacheKey, { data: cachedData.payload, timestamp: nowTime });
+              return NextResponse.json(cachedData.payload);
+            }
+            if (ageMs < SCANS_SUMMARY_STALE_TTL_MS) {
+              responseCache.set(cacheKey, { data: cachedData.payload, timestamp: nowTime });
+              if (!inFlightSummaryRefresh.has(filterDateRange)) {
+                const bgUrl = new URL(request.url);
+                bgUrl.searchParams.set('bg', '1');
+                bgUrl.searchParams.set('refresh', 'true');
+                const refreshPromise = GET(new Request(bgUrl.toString()))
+                  .then(() => undefined)
+                  .catch((err) => {
+                    console.warn('Background scans_summary SWR refresh failed:', err);
+                  })
+                  .finally(() => {
+                    inFlightSummaryRefresh.delete(filterDateRange);
+                  });
+                inFlightSummaryRefresh.set(filterDateRange, refreshPromise);
+              }
               return NextResponse.json(cachedData.payload);
             }
           }
@@ -547,13 +612,25 @@ export async function GET(request: Request) {
       return companyLookupMap.get(key) || null;
     };
 
-    // Stream packages directly from Firestore without buffering all docs in RAM
+    // Load packages using shared 5-minute in-memory projected cache (with single-flight deduplication)
     const requiredLimitIso = queryDateLimit.toISOString();
     const packageSelectFields = ['code', 'order_number', 'sync_date', 'scans', 'real_time_status', 'latest_scan_at', 'customer_name', 'franchisee_name'] as const;
 
-    let packageDocsIterable: AsyncIterable<any> | Iterable<any>;
+    if (refreshParam && !isBgRefresh) {
+      packagesCache = null;
+    }
 
-    if (effectiveIsFranchisee) {
+    const isPackagesCacheWarm =
+      !refreshParam &&
+      packagesCache !== null &&
+      (nowTime - packagesCache.timestamp < PACKAGES_CACHE_DURATION_MS) &&
+      packagesCache.minDateIso <= requiredLimitIso;
+
+    let packagesList: PackageRecord[];
+
+    if (isPackagesCacheWarm && packagesCache) {
+      packagesList = packagesCache.items;
+    } else if (effectiveIsFranchisee) {
       const normalizedTargetFranName = (targetFranName || '').trim();
       const franchiseeCustomerNames = new Set<string>();
       companyByNameMap.forEach((comp) => {
@@ -562,7 +639,7 @@ export async function GET(request: Request) {
         }
       });
 
-      const pkgDocMap = new Map<string, any>();
+      const pkgDocMap = new Map<string, PackageRecord>();
       const pkgPromises: Promise<any>[] = [];
 
       if (normalizedTargetFranName) {
@@ -575,7 +652,7 @@ export async function GET(request: Request) {
               snap.docs.forEach(doc => {
                 const d = doc.data();
                 if (!d.latest_scan_at || d.latest_scan_at >= requiredLimitIso) {
-                  pkgDocMap.set(doc.id, doc);
+                  pkgDocMap.set(doc.id, projectPackageRecord(d));
                 }
               });
             })
@@ -595,7 +672,7 @@ export async function GET(request: Request) {
             .get()
             .then(snap => {
               snap.docs.forEach(doc => {
-                pkgDocMap.set(doc.id, doc);
+                pkgDocMap.set(doc.id, projectPackageRecord(doc.data()));
               });
             })
             .catch(() => {})
@@ -603,16 +680,36 @@ export async function GET(request: Request) {
       }
 
       await Promise.all(pkgPromises);
-      packageDocsIterable = pkgDocMap.values();
+      packagesList = Array.from(pkgDocMap.values());
     } else {
-      const query = db.collection('packages')
-        .where('latest_scan_at', '>=', requiredLimitIso)
-        .select(...packageSelectFields);
-      packageDocsIterable = query.stream();
+      if (!refreshParam && inFlightPackagesPromise) {
+        packagesList = await inFlightPackagesPromise;
+      } else {
+        const loadPromise = (async () => {
+          const items: PackageRecord[] = [];
+          const query = db.collection('packages')
+            .where('latest_scan_at', '>=', requiredLimitIso)
+            .select(...packageSelectFields);
+          for await (const doc of query.stream()) {
+            items.push(projectPackageRecord((doc as any).data()));
+          }
+          packagesCache = {
+            items,
+            minDateIso: requiredLimitIso,
+            timestamp: Date.now(),
+          };
+          return items;
+        })().finally(() => {
+          if (inFlightPackagesPromise === loadPromise) {
+            inFlightPackagesPromise = null;
+          }
+        });
+        inFlightPackagesPromise = loadPromise;
+        packagesList = await loadPromise;
+      }
     }
 
-    for await (const doc of packageDocsIterable) {
-      const pkg = (doc as any).data() as PackageRecord;
+    for (const pkg of packagesList) {
 
       let customerNsId = null;
       if (pkg.scans && pkg.scans.length > 0) {
@@ -1017,7 +1114,13 @@ export async function GET(request: Request) {
         const compInfo = (cu.companyId ? companyLookupMap.get(cu.companyId) : null) || companyByNameMap.get(cu.name.toLowerCase().trim());
         let isKnownExisting = false;
 
-        if (compInfo) {
+        // Fast in-memory check against full 14-month chartCustomerUsage first (0ms, 0 Firestore reads)
+        const historyFirstScan = chartCustomerUsage[cu.name]?.firstScanDate;
+        if (historyFirstScan && historyFirstScan < currentStart) {
+          isKnownExisting = true;
+        }
+
+        if (!isKnownExisting && compInfo) {
           const dateVal = compInfo.dateEntered || compInfo.createdAt;
           if (dateVal) {
             const dObj = parseDateString(dateVal);
@@ -1450,11 +1553,11 @@ export async function GET(request: Request) {
     }
     responseCache.set(cacheKey, { data: responseData, timestamp: Date.now() });
 
-    // Persist default preset to Firestore for multi-instance instant loading
+    // Persist default preset to Firestore in the background (non-blocking) for multi-instance instant loading
     if (isDefaultPreset) {
       try {
         const cleanPayload = JSON.parse(JSON.stringify(responseData));
-        await db.collection('reports')
+        void db.collection('reports')
           .doc('scans_summary')
           .collection('ranges')
           .doc(filterDateRange)
@@ -1462,9 +1565,12 @@ export async function GET(request: Request) {
             cachedAt: new Date().toISOString(),
             filterDateRange,
             payload: cleanPayload
+          })
+          .catch((cacheErr) => {
+            console.error('Failed to write Firestore scans_summary cache:', cacheErr);
           });
       } catch (cacheErr) {
-        console.error('Failed to write Firestore scans_summary cache:', cacheErr);
+        console.error('Failed to serialize Firestore scans_summary cache:', cacheErr);
       }
     }
 

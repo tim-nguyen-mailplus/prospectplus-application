@@ -32,6 +32,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Calendar } from '@/components/ui/calendar'
 import type { DateRange } from 'react-day-picker'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { useStagedFilters } from '@/hooks/use-staged-filters'
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button'
 
 function deg2rad(deg: number) {
   return deg * (Math.PI / 180);
@@ -62,9 +64,17 @@ export default function DoorToDoorDashboard() {
   const [isLocating, setIsLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
 
-  // Proximity Filters State
+  // Proximity Filters State (Staged draft vs applied)
   const [showProximityFilters, setShowProximityFilters] = useState(false);
-  const [proximityFilters, setProximityFilters] = useState({
+  const {
+    draftFilters: draftProximityFilters,
+    appliedFilters: appliedProximityFilters,
+    updateDraftFilter: updateDraftProximityFilter,
+    applyFilters: applyProximityFilters,
+    resetFilters: resetProximityFilters,
+    hasUnappliedFilters: hasUnappliedProximityFilters,
+    hasActiveFilters: hasActiveProximityFilters,
+  } = useStagedFilters({
     name: '',
     dateRange: undefined as DateRange | undefined,
     rep: [] as string[],
@@ -194,19 +204,19 @@ export default function DoorToDoorDashboard() {
         note !== null && note.distance <= 1.0 // Within 1km
       );
 
-    // Apply Filters
-    if (proximityFilters.name) {
-        filtered = filtered.filter(n => n.companyName?.toLowerCase().includes(proximityFilters.name.toLowerCase()));
+    // Apply Filters (reads appliedProximityFilters)
+    if (appliedProximityFilters.name) {
+        filtered = filtered.filter(n => n.companyName?.toLowerCase().includes(appliedProximityFilters.name.toLowerCase()));
     }
-    if (proximityFilters.rep.length > 0) {
-        filtered = filtered.filter(n => proximityFilters.rep.includes(n.capturedBy));
+    if (appliedProximityFilters.rep.length > 0) {
+        filtered = filtered.filter(n => appliedProximityFilters.rep.includes(n.capturedBy));
     }
-    if (proximityFilters.outcome.length > 0) {
-        filtered = filtered.filter(n => n.outcome?.type && proximityFilters.outcome.includes(n.outcome.type));
+    if (appliedProximityFilters.outcome.length > 0) {
+        filtered = filtered.filter(n => n.outcome?.type && appliedProximityFilters.outcome.includes(n.outcome.type));
     }
-    if (proximityFilters.dateRange?.from) {
-        const from = startOfDay(proximityFilters.dateRange.from);
-        const to = proximityFilters.dateRange.to ? endOfDay(proximityFilters.dateRange.to) : endOfDay(from);
+    if (appliedProximityFilters.dateRange?.from) {
+        const from = startOfDay(appliedProximityFilters.dateRange.from);
+        const to = appliedProximityFilters.dateRange.to ? endOfDay(appliedProximityFilters.dateRange.to) : endOfDay(from);
         filtered = filtered.filter(n => {
             const d = new Date(n.createdAt);
             return d >= from && d <= to;
@@ -214,7 +224,7 @@ export default function DoorToDoorDashboard() {
     }
 
     return filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [myLocation, allVisitNotes, proximityFilters]);
+  }, [myLocation, allVisitNotes, appliedProximityFilters]);
 
   const repOptions: Option[] = useMemo(() => {
       const reps = new Set(allVisitNotes.map(n => n.capturedBy));
@@ -344,63 +354,67 @@ export default function DoorToDoorDashboard() {
             )}
 
             {showProximityFilters && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-4 border rounded-lg bg-muted/20 animate-in fade-in slide-in-from-top-2">
-                    <div className="space-y-2">
-                        <Label>Name</Label>
-                        <Input 
-                            placeholder="Filter by business..." 
-                            value={proximityFilters.name} 
-                            onChange={(e) => setProximityFilters(prev => ({ ...prev, name: e.target.value }))} 
+                <div className="space-y-4 p-4 border rounded-lg bg-muted/20 animate-in fade-in slide-in-from-top-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        <div className="space-y-2">
+                            <Label>Name</Label>
+                            <Input 
+                                placeholder="Filter by business..." 
+                                value={draftProximityFilters.name} 
+                                onChange={(e) => updateDraftProximityFilter('name', e.target.value)}
+                                onKeyDown={(e) => onFilterKeyDown(e, applyProximityFilters)}
+                            />
+                        </div>
+                        <div className="space-y-2">
+                            <Label>Field Rep</Label>
+                            <MultiSelectCombobox 
+                                options={repOptions} 
+                                selected={draftProximityFilters.rep} 
+                                onSelectedChange={(val) => updateDraftProximityFilter('rep', val)} 
+                                placeholder="Select reps..."
+                            />
+                        </div>
+                        <div className="space-y-2">
+                            <Label>Outcome</Label>
+                            <MultiSelectCombobox 
+                                options={outcomeOptions} 
+                                selected={draftProximityFilters.outcome} 
+                                onSelectedChange={(val) => updateDraftProximityFilter('outcome', val)} 
+                                placeholder="Select outcomes..."
+                            />
+                        </div>
+                        <div className="space-y-2">
+                            <Label>Date Range</Label>
+                            <Popover>
+                                <PopoverTrigger asChild>
+                                    <Button variant="outline" className="w-full justify-start text-left font-normal">
+                                        <CalendarIcon className="mr-2 h-4 w-4" />
+                                        {draftProximityFilters.dateRange?.from ? (
+                                            draftProximityFilters.dateRange.to ? 
+                                            <>{format(draftProximityFilters.dateRange.from, "PP")} - {format(draftProximityFilters.dateRange.to, "PP")}</> : 
+                                            format(draftProximityFilters.dateRange.from, "PP")
+                                        ) : <span>Select dates...</span>}
+                                    </Button>
+                                </PopoverTrigger>
+                                <PopoverContent className="w-auto p-0" align="start">
+                                    <Calendar 
+                                        mode="range" 
+                                        selected={draftProximityFilters.dateRange} 
+                                        onSelect={(range) => updateDraftProximityFilter('dateRange', range)} 
+                                    />
+                                </PopoverContent>
+                            </Popover>
+                        </div>
+                    </div>
+                    <div className="flex items-center justify-end pt-2 border-t border-slate-200/70">
+                        <ApplyFiltersButton
+                            onApply={() => applyProximityFilters()}
+                            hasUnappliedFilters={hasUnappliedProximityFilters}
+                            hasActiveFilters={hasActiveProximityFilters}
+                            onReset={() => resetProximityFilters()}
+                            showPendingHint
                         />
                     </div>
-                    <div className="space-y-2">
-                        <Label>Field Rep</Label>
-                        <MultiSelectCombobox 
-                            options={repOptions} 
-                            selected={proximityFilters.rep} 
-                            onSelectedChange={(val) => setProximityFilters(prev => ({ ...prev, rep: val }))} 
-                            placeholder="Select reps..."
-                        />
-                    </div>
-                    <div className="space-y-2">
-                        <Label>Outcome</Label>
-                        <MultiSelectCombobox 
-                            options={outcomeOptions} 
-                            selected={proximityFilters.outcome} 
-                            onSelectedChange={(val) => setProximityFilters(prev => ({ ...prev, outcome: val }))} 
-                            placeholder="Select outcomes..."
-                        />
-                    </div>
-                    <div className="space-y-2">
-                        <Label>Date Range</Label>
-                        <Popover>
-                            <PopoverTrigger asChild>
-                                <Button variant="outline" className="w-full justify-start text-left font-normal">
-                                    <CalendarIcon className="mr-2 h-4 w-4" />
-                                    {proximityFilters.dateRange?.from ? (
-                                        proximityFilters.dateRange.to ? 
-                                        <>{format(proximityFilters.dateRange.from, "PP")} - {format(proximityFilters.dateRange.to, "PP")}</> : 
-                                        format(proximityFilters.dateRange.from, "PP")
-                                    ) : <span>Select dates...</span>}
-                                </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0" align="start">
-                                <Calendar 
-                                    mode="range" 
-                                    selected={proximityFilters.dateRange} 
-                                    onSelect={(range) => setProximityFilters(prev => ({ ...prev, dateRange: range }))} 
-                                />
-                            </PopoverContent>
-                        </Popover>
-                    </div>
-                    <Button 
-                        variant="ghost" 
-                        size="sm" 
-                        className="sm:col-start-1" 
-                        onClick={() => setProximityFilters({ name: '', dateRange: undefined, rep: [], outcome: [] })}
-                    >
-                        <X className="h-4 w-4 mr-2" /> Reset Filters
-                    </Button>
                 </div>
             )}
 

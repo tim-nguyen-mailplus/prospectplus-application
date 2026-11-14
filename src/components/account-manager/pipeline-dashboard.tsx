@@ -31,6 +31,8 @@ import { getLeadInitialBucket, formatBucketLabel, isLeadTransferred } from '@/li
 import { isSignedCustomer, isLostCustomerOrLead } from '@/lib/lead-permissions';
 import { AmQueueView } from './am-queue-view';
 import { StatusOutcomeGuideButton } from '@/components/status-outcome-guide';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 
 
 // Dialogs
@@ -150,12 +152,22 @@ export default function PipelineDashboard() {
     const [leads, setLeads] = useState<Lead[]>([]);
     const [isLoadingData, setIsLoadingData] = useState(true);
     const [accountManagers, setAccountManagers] = useState<UserProfile[]>([]);
-    const [selectedAm, setSelectedAm] = useState<string>('all');
 
     const [viewMode, setViewMode] = useState<'table' | 'accordion' | 'grid' | 'queue'>('table');
     const [sortBy, setSortBy] = useState<'franchisee' | 'companyName' | 'dateLeadEntered' | 'weeklyParcels'>('dateLeadEntered');
 
-    const [filters, setFilters] = useState({
+    const {
+        draftFilters,
+        appliedFilters,
+        setDraftFilters,
+        updateDraftFilter,
+        applyFilters,
+        resetFilters: clearAllFilters,
+        hasUnappliedFilters,
+        hasActiveFilters,
+    } = useStagedFilters({
+        selectedAm: 'all',
+        searchQuery: '',
         status: 'all',
         campaign: 'all',
         appointmentStatus: 'all',
@@ -170,10 +182,8 @@ export default function PipelineDashboard() {
         weeklyParcels: '',
         selectedServiceOption: 'all',
         originBucket: 'all',
-        onlyBucketShifted: false
+        onlyBucketShifted: false,
     });
-
-    const [searchQuery, setSearchQuery] = useState('');
 
     // Dialog state
     const [emailDialogOpen, setEmailDialogOpen] = useState(false);
@@ -243,7 +253,7 @@ export default function PipelineDashboard() {
                     // Client-side filtering in case query doesn't match perfectly
                     const filteredLeads = rawLeads.filter(l =>
                         isAm ? l.accountManagerAssigned === loggedInAmName :
-                            (selectedAm !== 'all' ? l.accountManagerAssigned === selectedAm : true)
+                            (appliedFilters.selectedAm !== 'all' ? l.accountManagerAssigned === appliedFilters.selectedAm : true)
                     );
 
                     // Fetch matching company documents to exclude signed customers
@@ -372,7 +382,7 @@ export default function PipelineDashboard() {
         }
 
         fetchPipeline();
-    }, [loading, isAm, isAdmin, loggedInAmName, selectedAm]);
+    }, [loading, isAm, isAdmin, loggedInAmName, appliedFilters.selectedAm]);
 
     const uniqueCampaigns = useMemo(() => {
         const campaigns = new Set<string>();
@@ -415,45 +425,45 @@ export default function PipelineDashboard() {
             if (currentStatus === 'Lost' || currentStatus === 'LPO Opportunity') return false;
 
             // Only show leads assigned to existing users with "Account Managers" role
-            if (isAdmin && selectedAm === 'all') {
+            if (isAdmin && appliedFilters.selectedAm === 'all') {
                 if (!lead.accountManagerAssigned || !amNames.has(lead.accountManagerAssigned)) {
                     return false;
                 }
             }
 
-            if (selectedAm !== 'all' && lead.accountManagerAssigned !== selectedAm) {
+            if (appliedFilters.selectedAm !== 'all' && lead.accountManagerAssigned !== appliedFilters.selectedAm) {
                 return false;
             }
 
             return true;
         });
-    }, [leads, accountManagers, isAdmin, selectedAm]);
+    }, [leads, accountManagers, isAdmin, appliedFilters.selectedAm]);
 
     // Apply Advanced Filters and Search
     const filteredLeads = useMemo(() => {
         return baseAmPipelineLeads.filter(lead => {
-            if (searchQuery && !lead.companyName?.toLowerCase().includes(searchQuery.toLowerCase()) && !(lead.prospectPlusId && lead.prospectPlusId.toLowerCase().includes(searchQuery.toLowerCase()))) return false;
-            if (filters.status !== 'all' && (lead.customerStatus || lead.status) !== filters.status) return false;
-            if (filters.campaign !== 'all' && lead.campaign !== filters.campaign) return false;
-            if (filters.appointmentStatus !== 'all') {
+            if (appliedFilters.searchQuery && !lead.companyName?.toLowerCase().includes(appliedFilters.searchQuery.toLowerCase()) && !(lead.prospectPlusId && lead.prospectPlusId.toLowerCase().includes(appliedFilters.searchQuery.toLowerCase()))) return false;
+            if (appliedFilters.status !== 'all' && (lead.customerStatus || lead.status) !== appliedFilters.status) return false;
+            if (appliedFilters.campaign !== 'all' && lead.campaign !== appliedFilters.campaign) return false;
+            if (appliedFilters.appointmentStatus !== 'all') {
                 const hasMatchingAppt = lead.appointments?.some(a => {
                     const status = a.appointmentStatus || 'Pending';
-                    return status === filters.appointmentStatus;
+                    return status === appliedFilters.appointmentStatus;
                 });
                 if (!hasMatchingAppt) return false;
             }
-            if (filters.appointmentDateFrom || filters.appointmentDateTo) {
+            if (appliedFilters.appointmentDateFrom || appliedFilters.appointmentDateTo) {
                 const hasMatchingApptDate = lead.appointments?.some(a => {
                     const d = a.date || a.appointmentDate;
                     if (!d) return false;
                     try {
                         const apptDate = startOfDay(new Date(d)).getTime();
-                        if (filters.appointmentDateFrom) {
-                            const fromDate = startOfDay(new Date(filters.appointmentDateFrom)).getTime();
+                        if (appliedFilters.appointmentDateFrom) {
+                            const fromDate = startOfDay(new Date(appliedFilters.appointmentDateFrom)).getTime();
                             if (apptDate < fromDate) return false;
                         }
-                        if (filters.appointmentDateTo) {
-                            const toDate = startOfDay(new Date(filters.appointmentDateTo)).getTime();
+                        if (appliedFilters.appointmentDateTo) {
+                            const toDate = startOfDay(new Date(appliedFilters.appointmentDateTo)).getTime();
                             if (apptDate > toDate) return false;
                         }
                         return true;
@@ -464,19 +474,19 @@ export default function PipelineDashboard() {
                 if (!hasMatchingApptDate) return false;
             }
 
-            if (filters.dateEnteredFrom || filters.dateEnteredTo) {
+            if (appliedFilters.dateEnteredFrom || appliedFilters.dateEnteredTo) {
                 if (!lead.dateLeadEntered) return false;
                 const parsedDate = parseDateString(lead.dateLeadEntered);
                 if (!parsedDate) return false;
 
                 try {
                     const enteredDate = startOfDay(parsedDate).getTime();
-                    if (filters.dateEnteredFrom) {
-                        const fromDate = startOfDay(new Date(filters.dateEnteredFrom)).getTime();
+                    if (appliedFilters.dateEnteredFrom) {
+                        const fromDate = startOfDay(new Date(appliedFilters.dateEnteredFrom)).getTime();
                         if (enteredDate < fromDate) return false;
                     }
-                    if (filters.dateEnteredTo) {
-                        const toDate = startOfDay(new Date(filters.dateEnteredTo)).getTime();
+                    if (appliedFilters.dateEnteredTo) {
+                        const toDate = startOfDay(new Date(appliedFilters.dateEnteredTo)).getTime();
                         if (enteredDate > toDate) return false;
                     }
                 } catch (e) {
@@ -484,50 +494,50 @@ export default function PipelineDashboard() {
                 }
             }
 
-            if (filters.franchisee && !lead.franchisee?.toLowerCase().includes(filters.franchisee.toLowerCase())) return false;
-            if (filters.state && !lead.address?.state?.toLowerCase().includes(filters.state.toLowerCase())) return false;
-            if (filters.suburb && !lead.address?.city?.toLowerCase().includes(filters.suburb.toLowerCase())) return false;
-            if (filters.postcode && !lead.address?.zip?.toLowerCase().includes(filters.postcode.toLowerCase())) return false;
+            if (appliedFilters.franchisee && !lead.franchisee?.toLowerCase().includes(appliedFilters.franchisee.toLowerCase())) return false;
+            if (appliedFilters.state && !lead.address?.state?.toLowerCase().includes(appliedFilters.state.toLowerCase())) return false;
+            if (appliedFilters.suburb && !lead.address?.city?.toLowerCase().includes(appliedFilters.suburb.toLowerCase())) return false;
+            if (appliedFilters.postcode && !lead.address?.zip?.toLowerCase().includes(appliedFilters.postcode.toLowerCase())) return false;
 
-            if (filters.weeklyParcels) {
+            if (appliedFilters.weeklyParcels) {
                 const leadVal = lead.weeklyParcels || lead.discoveryData?.weeklyParcels;
                 if (!leadVal) return false;
 
-                const filterNum = parseInt(filters.weeklyParcels, 10);
+                const filterNum = parseInt(appliedFilters.weeklyParcels, 10);
                 if (!isNaN(filterNum)) {
                     const leadNum = parseInt(leadVal.replace(/[^0-9]/g, ''), 10);
                     if (isNaN(leadNum) || leadNum < filterNum) {
-                        if (!leadVal.toLowerCase().includes(filters.weeklyParcels.toLowerCase())) {
+                        if (!leadVal.toLowerCase().includes(appliedFilters.weeklyParcels.toLowerCase())) {
                             return false;
                         }
                     }
                 } else {
-                    if (!leadVal.toLowerCase().includes(filters.weeklyParcels.toLowerCase())) {
+                    if (!leadVal.toLowerCase().includes(appliedFilters.weeklyParcels.toLowerCase())) {
                         return false;
                     }
                 }
             }
 
-            if (filters.selectedServiceOption && filters.selectedServiceOption !== 'all') {
-                if (filters.selectedServiceOption === 'none') {
+            if (appliedFilters.selectedServiceOption && appliedFilters.selectedServiceOption !== 'all') {
+                if (appliedFilters.selectedServiceOption === 'none') {
                     if (lead.selectedServiceOption) return false;
-                } else if (lead.selectedServiceOption !== filters.selectedServiceOption) {
+                } else if (lead.selectedServiceOption !== appliedFilters.selectedServiceOption) {
                     return false;
                 }
             }
 
-            if (filters.originBucket && filters.originBucket !== 'all') {
+            if (appliedFilters.originBucket && appliedFilters.originBucket !== 'all') {
                 const initialOrigin = getLeadInitialBucket(lead);
-                if (initialOrigin !== filters.originBucket) return false;
+                if (initialOrigin !== appliedFilters.originBucket) return false;
             }
 
-            if (filters.onlyBucketShifted) {
+            if (appliedFilters.onlyBucketShifted) {
                 if (!isLeadTransferred(lead)) return false;
             }
 
             return true;
         });
-    }, [baseAmPipelineLeads, filters, searchQuery]);
+    }, [baseAmPipelineLeads, appliedFilters]);
 
     const [showAmOriginBreakdown, setShowAmOriginBreakdown] = useState(false);
 
@@ -790,79 +800,58 @@ export default function PipelineDashboard() {
         return leads.flatMap(l => l.appointments || []);
     }, [leads]);
 
-    const clearAllFilters = () => {
-        setFilters({
-            status: 'all',
-            campaign: 'all',
-            appointmentStatus: 'all',
-            franchisee: '',
-            state: '',
-            suburb: '',
-            postcode: '',
-            appointmentDateFrom: '',
-            appointmentDateTo: '',
-            dateEnteredFrom: '',
-            dateEnteredTo: '',
-            weeklyParcels: '',
-            selectedServiceOption: 'all',
-            originBucket: 'all',
-            onlyBucketShifted: false
-        });
-        setSearchQuery('');
-    };
-
     const activeFilterChips = useMemo(() => {
         const chips: { key: string; label: string; onRemove: () => void }[] = [];
-        if (searchQuery.trim()) {
-            chips.push({ key: 'search', label: `Search: "${searchQuery.trim()}"`, onRemove: () => setSearchQuery('') });
+        if (appliedFilters.searchQuery.trim()) {
+            chips.push({ key: 'search', label: `Search: "${appliedFilters.searchQuery.trim()}"`, onRemove: () => applyFilters(p => ({ ...p, searchQuery: '' })) });
         }
-        if (filters.onlyBucketShifted) {
-            chips.push({ key: 'onlyBucketShifted', label: 'Transferred Only', onRemove: () => setFilters(p => ({ ...p, onlyBucketShifted: false })) });
+        if (appliedFilters.onlyBucketShifted) {
+            chips.push({ key: 'onlyBucketShifted', label: 'Transferred Only', onRemove: () => applyFilters(p => ({ ...p, onlyBucketShifted: false })) });
         }
-        if (filters.originBucket !== 'all') {
-            chips.push({ key: 'originBucket', label: `Origin: ${filters.originBucket}`, onRemove: () => setFilters(p => ({ ...p, originBucket: 'all' })) });
+        if (appliedFilters.originBucket !== 'all') {
+            chips.push({ key: 'originBucket', label: `Origin: ${appliedFilters.originBucket}`, onRemove: () => applyFilters(p => ({ ...p, originBucket: 'all' })) });
         }
-        if (filters.status !== 'all') {
-            chips.push({ key: 'status', label: `Status: ${filters.status}`, onRemove: () => setFilters(p => ({ ...p, status: 'all' })) });
+        if (appliedFilters.status !== 'all') {
+            chips.push({ key: 'status', label: `Status: ${appliedFilters.status}`, onRemove: () => applyFilters(p => ({ ...p, status: 'all' })) });
         }
-        if (filters.campaign !== 'all') {
-            chips.push({ key: 'campaign', label: `Campaign: ${filters.campaign}`, onRemove: () => setFilters(p => ({ ...p, campaign: 'all' })) });
+        if (appliedFilters.campaign !== 'all') {
+            chips.push({ key: 'campaign', label: `Campaign: ${appliedFilters.campaign}`, onRemove: () => applyFilters(p => ({ ...p, campaign: 'all' })) });
         }
-        if (filters.appointmentStatus !== 'all') {
-            chips.push({ key: 'appointmentStatus', label: `Appt: ${filters.appointmentStatus}`, onRemove: () => setFilters(p => ({ ...p, appointmentStatus: 'all' })) });
+        if (appliedFilters.appointmentStatus !== 'all') {
+            chips.push({ key: 'appointmentStatus', label: `Appt: ${appliedFilters.appointmentStatus}`, onRemove: () => applyFilters(p => ({ ...p, appointmentStatus: 'all' })) });
         }
-        if (filters.appointmentDateFrom) {
-            chips.push({ key: 'appointmentDateFrom', label: `Appt From: ${filters.appointmentDateFrom}`, onRemove: () => setFilters(p => ({ ...p, appointmentDateFrom: '' })) });
+        if (appliedFilters.appointmentDateFrom) {
+            chips.push({ key: 'appointmentDateFrom', label: `Appt From: ${appliedFilters.appointmentDateFrom}`, onRemove: () => applyFilters(p => ({ ...p, appointmentDateFrom: '' })) });
         }
-        if (filters.appointmentDateTo) {
-            chips.push({ key: 'appointmentDateTo', label: `Appt To: ${filters.appointmentDateTo}`, onRemove: () => setFilters(p => ({ ...p, appointmentDateTo: '' })) });
+        if (appliedFilters.appointmentDateTo) {
+            chips.push({ key: 'appointmentDateTo', label: `Appt To: ${appliedFilters.appointmentDateTo}`, onRemove: () => applyFilters(p => ({ ...p, appointmentDateTo: '' })) });
         }
-        if (filters.dateEnteredFrom) {
-            chips.push({ key: 'dateEnteredFrom', label: `Entered From: ${filters.dateEnteredFrom}`, onRemove: () => setFilters(p => ({ ...p, dateEnteredFrom: '' })) });
+        if (appliedFilters.dateEnteredFrom) {
+            chips.push({ key: 'dateEnteredFrom', label: `Entered From: ${appliedFilters.dateEnteredFrom}`, onRemove: () => applyFilters(p => ({ ...p, dateEnteredFrom: '' })) });
         }
-        if (filters.dateEnteredTo) {
-            chips.push({ key: 'dateEnteredTo', label: `Entered To: ${filters.dateEnteredTo}`, onRemove: () => setFilters(p => ({ ...p, dateEnteredTo: '' })) });
+        if (appliedFilters.dateEnteredTo) {
+            chips.push({ key: 'dateEnteredTo', label: `Entered To: ${appliedFilters.dateEnteredTo}`, onRemove: () => applyFilters(p => ({ ...p, dateEnteredTo: '' })) });
         }
-        if (filters.franchisee) {
-            chips.push({ key: 'franchisee', label: `Franchisee: ${filters.franchisee}`, onRemove: () => setFilters(p => ({ ...p, franchisee: '' })) });
+        if (appliedFilters.franchisee) {
+            chips.push({ key: 'franchisee', label: `Franchisee: ${appliedFilters.franchisee}`, onRemove: () => applyFilters(p => ({ ...p, franchisee: '' })) });
         }
-        if (filters.state) {
-            chips.push({ key: 'state', label: `State: ${filters.state}`, onRemove: () => setFilters(p => ({ ...p, state: '' })) });
+        if (appliedFilters.state) {
+            chips.push({ key: 'state', label: `State: ${appliedFilters.state}`, onRemove: () => applyFilters(p => ({ ...p, state: '' })) });
         }
-        if (filters.suburb) {
-            chips.push({ key: 'suburb', label: `Suburb: ${filters.suburb}`, onRemove: () => setFilters(p => ({ ...p, suburb: '' })) });
+        if (appliedFilters.suburb) {
+            chips.push({ key: 'suburb', label: `Suburb: ${appliedFilters.suburb}`, onRemove: () => applyFilters(p => ({ ...p, suburb: '' })) });
         }
-        if (filters.postcode) {
-            chips.push({ key: 'postcode', label: `Postcode: ${filters.postcode}`, onRemove: () => setFilters(p => ({ ...p, postcode: '' })) });
+        if (appliedFilters.postcode) {
+            chips.push({ key: 'postcode', label: `Postcode: ${appliedFilters.postcode}`, onRemove: () => applyFilters(p => ({ ...p, postcode: '' })) });
         }
-        if (filters.weeklyParcels) {
-            chips.push({ key: 'weeklyParcels', label: `Parcels: ${filters.weeklyParcels}+/wk`, onRemove: () => setFilters(p => ({ ...p, weeklyParcels: '' })) });
+        if (appliedFilters.weeklyParcels) {
+            chips.push({ key: 'weeklyParcels', label: `Parcels: ${appliedFilters.weeklyParcels}+/wk`, onRemove: () => applyFilters(p => ({ ...p, weeklyParcels: '' })) });
         }
-        if (filters.selectedServiceOption !== 'all') {
-            chips.push({ key: 'selectedServiceOption', label: `Service: ${filters.selectedServiceOption}`, onRemove: () => setFilters(p => ({ ...p, selectedServiceOption: 'all' })) });
+        if (appliedFilters.selectedServiceOption !== 'all') {
+            chips.push({ key: 'selectedServiceOption', label: `Service: ${appliedFilters.selectedServiceOption}`, onRemove: () => applyFilters(p => ({ ...p, selectedServiceOption: 'all' })) });
         }
         return chips;
-    }, [filters, searchQuery]);
+    }, [appliedFilters, applyFilters]);
 
     const handleCall = async (leadId: string, phone: string) => {
         initiateOutboundCall(phone, userProfile);
@@ -924,8 +913,8 @@ export default function PipelineDashboard() {
                         <div className="flex items-center gap-2">
                             <span className="text-[#095c7b] font-semibold text-xs hidden md:inline">AM:</span>
                             <SearchableSelect
-                                value={selectedAm}
-                                onValueChange={setSelectedAm}
+                                value={draftFilters.selectedAm}
+                                onValueChange={(v) => updateDraftFilter('selectedAm', v)}
                                 placeholder="All Account Managers"
                                 searchPlaceholder="Search AM..."
                                 triggerClassName="h-8 w-[190px] text-xs bg-white border-[#095c7b]/20"
@@ -955,20 +944,20 @@ export default function PipelineDashboard() {
                     <div className="flex flex-wrap items-center gap-1.5">
                         <Button
                             type="button"
-                            variant={filters.onlyBucketShifted ? 'secondary' : 'outline'}
+                            variant={appliedFilters.onlyBucketShifted ? 'secondary' : 'outline'}
                             size="sm"
-                            className={filters.onlyBucketShifted ? 'h-7 px-2.5 bg-amber-400 text-slate-950 font-bold text-[11px] shadow-xs gap-1' : 'h-7 px-2.5 bg-white/10 text-amber-300 border-amber-300/40 hover:bg-white/20 text-[11px] font-semibold gap-1'}
-                            onClick={() => setFilters(prev => ({ ...prev, onlyBucketShifted: !prev.onlyBucketShifted }))}
+                            className={appliedFilters.onlyBucketShifted ? 'h-7 px-2.5 bg-amber-400 text-slate-950 font-bold text-[11px] shadow-xs gap-1' : 'h-7 px-2.5 bg-white/10 text-amber-300 border-amber-300/40 hover:bg-white/20 text-[11px] font-semibold gap-1'}
+                            onClick={() => applyFilters(prev => ({ ...prev, onlyBucketShifted: !prev.onlyBucketShifted }))}
                         >
                             <Zap className="h-3 w-3 shrink-0" aria-hidden="true" />
                             <span>Transferred Only ({totalTransferredCount})</span>
                         </Button>
                         <Button
                             type="button"
-                            variant={filters.originBucket === 'all' && !filters.onlyBucketShifted ? 'secondary' : 'outline'}
+                            variant={appliedFilters.originBucket === 'all' && !appliedFilters.onlyBucketShifted ? 'secondary' : 'outline'}
                             size="sm"
-                            className={filters.originBucket === 'all' && !filters.onlyBucketShifted ? 'h-7 px-2.5 bg-white text-[#095c7b] font-bold text-[11px]' : 'h-7 px-2.5 bg-white/10 text-white border-white/20 hover:bg-white/20 text-[11px]'}
-                            onClick={() => setFilters(prev => ({ ...prev, originBucket: 'all', onlyBucketShifted: false }))}
+                            className={appliedFilters.originBucket === 'all' && !appliedFilters.onlyBucketShifted ? 'h-7 px-2.5 bg-white text-[#095c7b] font-bold text-[11px]' : 'h-7 px-2.5 bg-white/10 text-white border-white/20 hover:bg-white/20 text-[11px]'}
+                            onClick={() => applyFilters(prev => ({ ...prev, originBucket: 'all', onlyBucketShifted: false }))}
                         >
                             All ({totalTransferredCount})
                         </Button>
@@ -976,10 +965,10 @@ export default function PipelineDashboard() {
                             <Button
                                 key={origin}
                                 type="button"
-                                variant={filters.originBucket === origin ? 'secondary' : 'outline'}
+                                variant={appliedFilters.originBucket === origin ? 'secondary' : 'outline'}
                                 size="sm"
-                                className={filters.originBucket === origin ? 'h-7 px-2.5 bg-sky-400 text-slate-950 font-bold text-[11px]' : 'h-7 px-2.5 bg-white/10 text-white border-white/20 hover:bg-white/20 text-[11px]'}
-                                onClick={() => setFilters(prev => ({ ...prev, originBucket: filters.originBucket === origin ? 'all' : origin, onlyBucketShifted: false }))}
+                                className={appliedFilters.originBucket === origin ? 'h-7 px-2.5 bg-sky-400 text-slate-950 font-bold text-[11px]' : 'h-7 px-2.5 bg-white/10 text-white border-white/20 hover:bg-white/20 text-[11px]'}
+                                onClick={() => applyFilters(prev => ({ ...prev, originBucket: prev.originBucket === origin ? 'all' : origin, onlyBucketShifted: false }))}
                             >
                                 {origin}: <span className="ml-1 font-extrabold">{count}</span>
                             </Button>
@@ -1128,8 +1117,9 @@ export default function PipelineDashboard() {
                                         type="search"
                                         placeholder="Search company or ID..."
                                         className="h-8 w-full bg-white pl-8 text-xs border-[#095c7b]/20"
-                                        value={searchQuery}
-                                        onChange={(e) => setSearchQuery(e.target.value)}
+                                        value={draftFilters.searchQuery}
+                                        onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                                        onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                                     />
                                 </div>
 
@@ -1167,18 +1157,14 @@ export default function PipelineDashboard() {
                                     </Button>
                                 </CollapsibleTrigger>
 
-                                {activeFilterChips.length > 0 && (
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={clearAllFilters}
-                                        className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 font-semibold px-2"
-                                    >
-                                        <X className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-                                        Clear
-                                    </Button>
-                                )}
+                                <ApplyFiltersButton
+                                    onApply={() => applyFilters()}
+                                    hasUnappliedFilters={hasUnappliedFilters}
+                                    hasActiveFilters={hasActiveFilters}
+                                    isLoading={isLoadingData}
+                                    onReset={() => clearAllFilters()}
+                                    resetLabel="Clear"
+                                />
                             </div>
                         </div>
 
@@ -1212,8 +1198,8 @@ export default function PipelineDashboard() {
                                 <Label htmlFor="originBucketFilter" className="text-xs font-semibold text-[#095c7b]">Initial Origin</Label>
                                 <SearchableSelect
                                     id="originBucketFilter"
-                                    value={filters.originBucket}
-                                    onValueChange={(val) => setFilters({ ...filters, originBucket: val })}
+                                    value={draftFilters.originBucket}
+                                    onValueChange={(val) => updateDraftFilter('originBucket', val)}
                                     placeholder="All Origins"
                                     searchPlaceholder="Search origin..."
                                     triggerClassName="bg-white h-9 text-xs"
@@ -1231,8 +1217,8 @@ export default function PipelineDashboard() {
                                 <Label htmlFor="status" className="text-xs font-semibold text-[#095c7b]">Lead Status</Label>
                                 <SearchableSelect
                                     id="status"
-                                    value={filters.status}
-                                    onValueChange={(val) => setFilters({ ...filters, status: val })}
+                                    value={draftFilters.status}
+                                    onValueChange={(val) => updateDraftFilter('status', val)}
                                     placeholder="All Statuses"
                                     searchPlaceholder="Search status..."
                                     triggerClassName="bg-white h-9 text-xs"
@@ -1253,8 +1239,8 @@ export default function PipelineDashboard() {
                                     <Label htmlFor="campaign" className="text-xs font-semibold text-[#095c7b]">Campaign</Label>
                                     <SearchableSelect
                                         id="campaign"
-                                        value={filters.campaign}
-                                        onValueChange={(val) => setFilters({ ...filters, campaign: val })}
+                                        value={draftFilters.campaign}
+                                        onValueChange={(val) => updateDraftFilter('campaign', val)}
                                         placeholder="All Campaigns"
                                         searchPlaceholder="Search campaign..."
                                         triggerClassName="bg-white h-9 text-xs"
@@ -1268,8 +1254,8 @@ export default function PipelineDashboard() {
                                 <Label htmlFor="appointmentStatus" className="text-xs font-semibold text-[#095c7b]">Appointment Status</Label>
                                 <SearchableSelect
                                     id="appointmentStatus"
-                                    value={filters.appointmentStatus}
-                                    onValueChange={(val) => setFilters({ ...filters, appointmentStatus: val })}
+                                    value={draftFilters.appointmentStatus}
+                                    onValueChange={(val) => updateDraftFilter('appointmentStatus', val)}
                                     placeholder="All Appointments"
                                     searchPlaceholder="Search status..."
                                     sortAlphabetically={false}
@@ -1288,8 +1274,8 @@ export default function PipelineDashboard() {
                                     <Label htmlFor="franchisee" className="text-xs font-semibold text-[#095c7b]">Franchisee</Label>
                                     <SearchableSelect
                                         id="franchisee"
-                                        value={filters.franchisee || 'all'}
-                                        onValueChange={(val) => setFilters({ ...filters, franchisee: val === 'all' ? '' : val })}
+                                        value={draftFilters.franchisee || 'all'}
+                                        onValueChange={(val) => updateDraftFilter('franchisee', val === 'all' ? '' : val)}
                                         placeholder="All Franchisees"
                                         searchPlaceholder="Search franchisee..."
                                         sortAlphabetically={true}
@@ -1304,11 +1290,11 @@ export default function PipelineDashboard() {
                                 <Label className="text-xs font-semibold text-[#095c7b]">Appointment Date Range</Label>
                                 <DateRangePicker
                                     value={{
-                                        from: filters.appointmentDateFrom ? new Date(filters.appointmentDateFrom) : undefined,
-                                        to: filters.appointmentDateTo ? new Date(filters.appointmentDateTo) : undefined,
+                                        from: draftFilters.appointmentDateFrom ? new Date(draftFilters.appointmentDateFrom) : undefined,
+                                        to: draftFilters.appointmentDateTo ? new Date(draftFilters.appointmentDateTo) : undefined,
                                     }}
                                     onChange={(range) => {
-                                        setFilters(prev => ({
+                                        setDraftFilters(prev => ({
                                             ...prev,
                                             appointmentDateFrom: range?.from ? format(range.from, 'yyyy-MM-dd') : '',
                                             appointmentDateTo: range?.to ? format(range.to, 'yyyy-MM-dd') : '',
@@ -1321,11 +1307,11 @@ export default function PipelineDashboard() {
                                 <Label className="text-xs font-semibold text-[#095c7b]">Date Entered Range</Label>
                                 <DateRangePicker
                                     value={{
-                                        from: filters.dateEnteredFrom ? new Date(filters.dateEnteredFrom) : undefined,
-                                        to: filters.dateEnteredTo ? new Date(filters.dateEnteredTo) : undefined,
+                                        from: draftFilters.dateEnteredFrom ? new Date(draftFilters.dateEnteredFrom) : undefined,
+                                        to: draftFilters.dateEnteredTo ? new Date(draftFilters.dateEnteredTo) : undefined,
                                     }}
                                     onChange={(range) => {
-                                        setFilters(prev => ({
+                                        setDraftFilters(prev => ({
                                             ...prev,
                                             dateEnteredFrom: range?.from ? format(range.from, 'yyyy-MM-dd') : '',
                                             dateEnteredTo: range?.to ? format(range.to, 'yyyy-MM-dd') : '',
@@ -1338,8 +1324,8 @@ export default function PipelineDashboard() {
                                 <Label htmlFor="serviceOptionFilter" className="text-xs font-semibold text-[#095c7b]">Service Option</Label>
                                 <SearchableSelect
                                     id="serviceOptionFilter"
-                                    value={filters.selectedServiceOption}
-                                    onValueChange={(val) => setFilters({ ...filters, selectedServiceOption: val })}
+                                    value={draftFilters.selectedServiceOption}
+                                    onValueChange={(val) => updateDraftFilter('selectedServiceOption', val)}
                                     placeholder="All Options"
                                     searchPlaceholder="Search option..."
                                     triggerClassName="bg-white h-9 text-xs"
@@ -1353,19 +1339,19 @@ export default function PipelineDashboard() {
                             </div>
                             <div className="space-y-1.5">
                                 <Label htmlFor="weeklyParcelsFilter" className="text-xs font-semibold text-[#095c7b]">Weekly Parcels</Label>
-                                <Input id="weeklyParcelsFilter" placeholder="e.g. 50" className="bg-white h-9 text-xs" value={filters.weeklyParcels} onChange={(e) => setFilters({ ...filters, weeklyParcels: e.target.value })} />
+                                <Input id="weeklyParcelsFilter" placeholder="e.g. 50" className="bg-white h-9 text-xs" value={draftFilters.weeklyParcels} onChange={(e) => updateDraftFilter('weeklyParcels', e.target.value)} onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())} />
                             </div>
                             <div className="space-y-1.5">
                                 <Label htmlFor="state" className="text-xs font-semibold text-[#095c7b]">State</Label>
-                                <Input id="state" placeholder="State" className="bg-white h-9 text-xs" value={filters.state} onChange={(e) => setFilters({ ...filters, state: e.target.value })} />
+                                <Input id="state" placeholder="State" className="bg-white h-9 text-xs" value={draftFilters.state} onChange={(e) => updateDraftFilter('state', e.target.value)} onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())} />
                             </div>
                             <div className="space-y-1.5">
                                 <Label htmlFor="suburb" className="text-xs font-semibold text-[#095c7b]">Suburb</Label>
-                                <Input id="suburb" placeholder="Suburb" className="bg-white h-9 text-xs" value={filters.suburb} onChange={(e) => setFilters({ ...filters, suburb: e.target.value })} />
+                                <Input id="suburb" placeholder="Suburb" className="bg-white h-9 text-xs" value={draftFilters.suburb} onChange={(e) => updateDraftFilter('suburb', e.target.value)} onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())} />
                             </div>
                             <div className="space-y-1.5">
                                 <Label htmlFor="postcode" className="text-xs font-semibold text-[#095c7b]">Postcode</Label>
-                                <Input id="postcode" placeholder="Postcode" className="bg-white h-9 text-xs" value={filters.postcode} onChange={(e) => setFilters({ ...filters, postcode: e.target.value })} />
+                                <Input id="postcode" placeholder="Postcode" className="bg-white h-9 text-xs" value={draftFilters.postcode} onChange={(e) => updateDraftFilter('postcode', e.target.value)} onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())} />
                             </div>
                         </CardContent>
                     </CollapsibleContent>

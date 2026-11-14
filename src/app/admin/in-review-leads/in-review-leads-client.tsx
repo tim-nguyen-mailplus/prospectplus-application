@@ -30,6 +30,8 @@ import { useAuth } from '@/hooks/use-auth'
 import { useToast } from '@/hooks/use-toast'
 import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { CustomBulkSelectControl } from '@/components/ui/custom-bulk-select-control'
+import { useStagedFilters } from '@/hooks/use-staged-filters'
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button'
 import { 
   Search, 
   Filter, 
@@ -146,7 +148,15 @@ export function InReviewLeadsClient() {
   const [selectedLeads, setSelectedLeads] = useState<string[]>([])
 
   // Filters state - identical to Outbound Leads page filters
-  const [filters, setFilters] = useState({
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
     prospectPlusId: '',
     entityId: '',
     companyName: '',
@@ -234,93 +244,88 @@ export function InReviewLeadsClient() {
     return Array.from(set).map(cs => ({ value: cs, label: cs })).sort((a, b) => a.label.localeCompare(b.label))
   }, [leads])
 
-  const handleFilterChange = (filterName: keyof typeof filters, value: any) => {
-    setFilters(prev => ({ ...prev, [filterName]: value }))
+  const handleFilterChange = (filterName: keyof typeof draftFilters, value: any) => {
+    updateDraftFilter(filterName, value)
+  }
+
+  const handleApplyFilters = () => {
+    applyFilters()
+    setCurrentPage(1)
   }
 
   const handleClearFilters = () => {
-    setFilters({
-      prospectPlusId: '',
-      entityId: '',
-      companyName: '',
-      suburb: '',
-      status: [],
-      franchisee: [],
-      campaign: 'all',
-      source: [],
-      dateLeadEntered: undefined,
-      customerStatus: [],
-    })
+    resetFilters()
+    setCurrentPage(1)
   }
 
   // Filter application matching Outbound Leads
   const filteredLeads = useMemo(() => {
     return leads.filter(lead => {
       // 1. Prospect+ ID
-      if (filters.prospectPlusId.trim()) {
-        const q = filters.prospectPlusId.toLowerCase().trim()
+      if (appliedFilters.prospectPlusId.trim()) {
+        const q = appliedFilters.prospectPlusId.toLowerCase().trim()
         const matchId = (lead.prospectPlusId || lead.id || '').toLowerCase().includes(q)
         if (!matchId) return false
       }
 
       // 2. Customer ID / Entity ID
-      if (filters.entityId.trim()) {
-        const q = filters.entityId.toLowerCase().trim()
+      if (appliedFilters.entityId.trim()) {
+        const q = appliedFilters.entityId.toLowerCase().trim()
         const matchEntity = (lead.entityId || '').toLowerCase().includes(q)
         if (!matchEntity) return false
       }
 
       // 3. Company Name
-      if (filters.companyName.trim()) {
-        const q = filters.companyName.toLowerCase().trim()
+      if (appliedFilters.companyName.trim()) {
+        const q = appliedFilters.companyName.toLowerCase().trim()
         const matchCompany = (lead.companyName || '').toLowerCase().includes(q)
         if (!matchCompany) return false
       }
 
       // 4. Suburb
-      if (filters.suburb.trim()) {
-        const q = filters.suburb.toLowerCase().trim()
+      if (appliedFilters.suburb.trim()) {
+        const q = appliedFilters.suburb.toLowerCase().trim()
         const leadSuburb = lead.address?.city || (lead as any).city || (lead as any).suburb || ''
         if (!leadSuburb.toLowerCase().includes(q)) return false
       }
 
       // 5. Lead Status (MultiSelect)
-      if (filters.status.length > 0) {
-        if (!filters.status.includes(lead.status || '')) return false
+      if (appliedFilters.status.length > 0) {
+        if (!appliedFilters.status.includes(lead.status || '')) return false
       }
 
       // 6. Franchisee (MultiSelect)
-      if (filters.franchisee.length > 0) {
-        if (!franchiseeLookup.matchesFilter(lead, filters.franchisee)) return false
+      if (appliedFilters.franchisee.length > 0) {
+        if (!franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee)) return false
       }
 
       // 7. Campaign
-      if (filters.campaign !== 'all') {
-        if (lead.campaign !== filters.campaign) return false
+      if (appliedFilters.campaign !== 'all') {
+        if (lead.campaign !== appliedFilters.campaign) return false
       }
 
       // 8. Source / Customer Source (MultiSelect)
-      if (filters.source.length > 0) {
-        if (!filters.source.includes(lead.customerSource || '')) return false
+      if (appliedFilters.source.length > 0) {
+        if (!appliedFilters.source.includes(lead.customerSource || '')) return false
       }
 
       // 9. Customer Status (MultiSelect)
-      if (filters.customerStatus.length > 0) {
-        if (!filters.customerStatus.includes(lead.customerStatus || '')) return false
+      if (appliedFilters.customerStatus.length > 0) {
+        if (!appliedFilters.customerStatus.includes(lead.customerStatus || '')) return false
       }
 
       // 10. Date Lead Entered Range
-      if (filters.dateLeadEntered?.from) {
+      if (appliedFilters.dateLeadEntered?.from) {
         const leadEnteredStr = lead.dateLeadEntered || lead.assignedToDialerAt || (lead as any).createdAt
         const leadDate = parseAnyDate(leadEnteredStr)
         if (!leadDate) return false
 
-        const fromDate = new Date(filters.dateLeadEntered.from)
+        const fromDate = new Date(appliedFilters.dateLeadEntered.from)
         fromDate.setHours(0, 0, 0, 0)
         if (leadDate < fromDate) return false
 
-        if (filters.dateLeadEntered.to) {
-          const toDate = new Date(filters.dateLeadEntered.to)
+        if (appliedFilters.dateLeadEntered.to) {
+          const toDate = new Date(appliedFilters.dateLeadEntered.to)
           toDate.setHours(23, 59, 59, 999)
           if (leadDate > toDate) return false
         }
@@ -328,12 +333,12 @@ export function InReviewLeadsClient() {
 
       return true
     })
-  }, [leads, filters])
+  }, [leads, appliedFilters, franchiseeLookup])
 
   // Reset pagination on filter change
   useEffect(() => {
     setCurrentPage(1)
-  }, [filters])
+  }, [appliedFilters])
 
   // Paginated View
   const totalPages = Math.ceil(filteredLeads.length / pageSize) || 1
@@ -458,21 +463,6 @@ export function InReviewLeadsClient() {
     }
   }
 
-  const hasActiveFilters = useMemo(() => {
-    return !!(
-      filters.prospectPlusId ||
-      filters.entityId ||
-      filters.companyName ||
-      filters.suburb ||
-      filters.status.length > 0 ||
-      filters.franchisee.length > 0 ||
-      filters.campaign !== 'all' ||
-      filters.source.length > 0 ||
-      filters.dateLeadEntered ||
-      filters.customerStatus.length > 0
-    )
-  }, [filters])
-
   if (authLoading || (loading && isAllowed)) {
     return <FullScreenLoader />;
   }
@@ -538,17 +528,19 @@ export function InReviewLeadsClient() {
               <Filter className="w-5 h-5 text-primary" />
               In Review Lead Filters
             </CardTitle>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button onClick={() => fetchData(true)} variant="outline" size="sm" disabled={isRefreshing}>
                 <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
                 {isRefreshing ? 'Refreshing...' : 'Refresh Data'}
               </Button>
-              {hasActiveFilters && (
-                <Button variant="ghost" size="sm" onClick={handleClearFilters} className="h-8 gap-1">
-                  <X className="w-3.5 h-3.5" />
-                  Clear Filters
-                </Button>
-              )}
+              <ApplyFiltersButton
+                onApply={handleApplyFilters}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasActiveFilters}
+                onReset={handleClearFilters}
+                resetLabel="Clear Filters"
+                showPendingHint
+              />
             </div>
           </div>
         </CardHeader>
@@ -558,8 +550,9 @@ export function InReviewLeadsClient() {
               <Label htmlFor="prospectPlusId">Prospect+ ID</Label>
               <Input
                 id="prospectPlusId"
-                value={filters.prospectPlusId}
+                value={draftFilters.prospectPlusId}
                 onChange={(e) => handleFilterChange('prospectPlusId', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, handleApplyFilters)}
                 placeholder="Filter Prospect+ ID..."
               />
             </div>
@@ -567,8 +560,9 @@ export function InReviewLeadsClient() {
               <Label htmlFor="entityId">Customer ID</Label>
               <Input
                 id="entityId"
-                value={filters.entityId}
+                value={draftFilters.entityId}
                 onChange={(e) => handleFilterChange('entityId', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, handleApplyFilters)}
                 placeholder="Filter Customer ID..."
               />
             </div>
@@ -576,8 +570,9 @@ export function InReviewLeadsClient() {
               <Label htmlFor="companyName">Company Name</Label>
               <Input
                 id="companyName"
-                value={filters.companyName}
+                value={draftFilters.companyName}
                 onChange={(e) => handleFilterChange('companyName', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, handleApplyFilters)}
                 placeholder="Filter Company Name..."
               />
             </div>
@@ -585,8 +580,9 @@ export function InReviewLeadsClient() {
               <Label htmlFor="suburb">Suburb</Label>
               <Input
                 id="suburb"
-                value={filters.suburb}
+                value={draftFilters.suburb}
                 onChange={(e) => handleFilterChange('suburb', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, handleApplyFilters)}
                 placeholder="Filter Suburb..."
               />
             </div>
@@ -595,7 +591,7 @@ export function InReviewLeadsClient() {
               <Label htmlFor="status">Lead Status</Label>
               <MultiSelectCombobox
                 options={leadStatusOptions}
-                selected={filters.status}
+                selected={draftFilters.status}
                 onSelectedChange={(selected) => handleFilterChange('status', selected)}
                 placeholder="Select lead statuses..."
               />
@@ -607,7 +603,7 @@ export function InReviewLeadsClient() {
                   <Label htmlFor="franchisee">Franchisee</Label>
                   <MultiSelectCombobox
                     options={uniqueFranchisees}
-                    selected={filters.franchisee}
+                    selected={draftFilters.franchisee}
                     onSelectedChange={(selected) => handleFilterChange('franchisee', selected)}
                     placeholder="Select franchisees..."
                   />
@@ -617,7 +613,7 @@ export function InReviewLeadsClient() {
                   <Label htmlFor="campaign">Campaign</Label>
                   <SearchableSelect
                     id="campaign"
-                    value={filters.campaign}
+                    value={draftFilters.campaign}
                     onValueChange={(val) => handleFilterChange('campaign', val)}
                     placeholder="Select campaign"
                     searchPlaceholder="Search campaigns..."
@@ -633,7 +629,7 @@ export function InReviewLeadsClient() {
                   <Label htmlFor="source">Source</Label>
                   <MultiSelectCombobox
                     options={uniqueSources}
-                    selected={filters.source}
+                    selected={draftFilters.source}
                     onSelectedChange={(selected) => handleFilterChange('source', selected)}
                     placeholder="Select customer sources..."
                   />
@@ -645,7 +641,7 @@ export function InReviewLeadsClient() {
               <Label htmlFor="dateLeadEntered">Date Lead Entered</Label>
               <DateRangePicker
                 id="dateLeadEntered"
-                value={filters.dateLeadEntered}
+                value={draftFilters.dateLeadEntered}
                 onChange={(range) => handleFilterChange('dateLeadEntered', range)}
                 placeholder="Pick a date window"
               />
@@ -655,7 +651,7 @@ export function InReviewLeadsClient() {
               <Label htmlFor="customerStatus">NetSuite / Customer Status</Label>
               <MultiSelectCombobox
                 options={uniqueCustomerStatuses}
-                selected={filters.customerStatus}
+                selected={draftFilters.customerStatus}
                 onSelectedChange={(selected) => handleFilterChange('customerStatus', selected)}
                 placeholder="Select NetSuite statuses..."
               />

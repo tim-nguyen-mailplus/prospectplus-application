@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import {
   CalendarOff,
   CalendarRange,
@@ -129,11 +131,27 @@ export default function FranchiseeLeaveCoverageClient() {
 
   // View & Filter States
   const [viewMode, setViewMode] = useState<ViewMode>('table');
-  const [triageFilter, setTriageFilter] = useState<TriageFilter>('ALL');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [stateFilter, setStateFilter] = useState<string>('ALL');
-  const [cycleFilter, setCycleFilter] = useState<string>('ACTIVE');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    triageFilter: TriageFilter;
+    searchQuery: string;
+    stateFilter: string;
+    cycleFilter: string;
+    statusFilter: string;
+  }>({
+    triageFilter: 'ALL',
+    searchQuery: '',
+    stateFilter: 'ALL',
+    cycleFilter: 'ACTIVE',
+    statusFilter: 'ALL',
+  });
 
   // Timeline Navigation States
   const [timelineStartOffsetDays, setTimelineStartOffsetDays] = useState<number>(0);
@@ -332,8 +350,8 @@ export default function FranchiseeLeaveCoverageClient() {
       }
 
       // 1. Search Query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (appliedFilters.searchQuery.trim()) {
+        const q = appliedFilters.searchQuery.toLowerCase().trim();
         const matchesName = (entry.franchiseeName || '').toLowerCase().includes(q);
         const matchesDriver = (entry.submittedByName || '').toLowerCase().includes(q);
         const matchesNotes = (entry.noCoveragePlan || entry.handoverNotes || '').toLowerCase().includes(q);
@@ -349,18 +367,18 @@ export default function FranchiseeLeaveCoverageClient() {
       }
 
       // 2. State Filter
-      if (stateFilter !== 'ALL') {
+      if (appliedFilters.stateFilter !== 'ALL') {
         const entryState = getTerritoryState(entry.franchiseeName, entry.franchiseeState);
-        if (entryState !== stateFilter) return false;
+        if (entryState !== appliedFilters.stateFilter) return false;
       }
 
       // 3. Status Filter
-      if (statusFilter !== 'ALL' && entry.status !== statusFilter) {
+      if (appliedFilters.statusFilter !== 'ALL' && entry.status !== appliedFilters.statusFilter) {
         return false;
       }
 
       // 4. Cycle Filter
-      if (cycleFilter === 'ACTIVE' && activeCycle) {
+      if (appliedFilters.cycleFilter === 'ACTIVE' && activeCycle) {
         // Overlaps with active cycle
         const entryStart = entry.startDate;
         const entryEnd = entry.endDate;
@@ -379,19 +397,19 @@ export default function FranchiseeLeaveCoverageClient() {
       );
       const isUncovered = entryOps.length === 0 || entryOps.some((o) => !o.hasReliefDriver);
 
-      if (triageFilter === 'GAPS') {
+      if (appliedFilters.triageFilter === 'GAPS') {
         if (!isUncovered || entry.status === 'Cancelled') return false;
-      } else if (triageFilter === 'COVERED') {
+      } else if (appliedFilters.triageFilter === 'COVERED') {
         if (isUncovered || entry.status === 'Cancelled') return false;
-      } else if (triageFilter === 'NOT_INFORMED') {
+      } else if (appliedFilters.triageFilter === 'NOT_INFORMED') {
         if (entry.customersInformed || entry.status === 'Cancelled') return false;
-      } else if (triageFilter === 'WORKING_NORMAL') {
+      } else if (appliedFilters.triageFilter === 'WORKING_NORMAL') {
         return false;
       }
 
       return true;
     });
-  }, [entries, searchQuery, stateFilter, statusFilter, cycleFilter, triageFilter, activeCycle, getTerritoryState]);
+  }, [entries, appliedFilters, activeCycle, getTerritoryState]);
 
   // Filtered No-Leave Records
   const filteredNoLeave = useMemo(() => {
@@ -401,20 +419,20 @@ export default function FranchiseeLeaveCoverageClient() {
         return false;
       }
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (appliedFilters.searchQuery.trim()) {
+        const q = appliedFilters.searchQuery.toLowerCase().trim();
         const matchesName = (rec.franchiseeName || '').toLowerCase().includes(q);
         const matchesBy = (rec.confirmedByName || '').toLowerCase().includes(q);
         const matchesNotes = (rec.notes || '').toLowerCase().includes(q);
         if (!matchesName && !matchesBy && !matchesNotes) return false;
       }
-      if (stateFilter !== 'ALL') {
+      if (appliedFilters.stateFilter !== 'ALL') {
         const recState = getTerritoryState(rec.franchiseeName);
-        if (recState !== stateFilter) return false;
+        if (recState !== appliedFilters.stateFilter) return false;
       }
       return true;
     });
-  }, [noLeaveRecords, searchQuery, stateFilter, getTerritoryState]);
+  }, [noLeaveRecords, appliedFilters.searchQuery, appliedFilters.stateFilter, getTerritoryState]);
 
   // Executive Telemetry Metrics
   const telemetry = useMemo(() => {
@@ -746,7 +764,7 @@ export default function FranchiseeLeaveCoverageClient() {
     }>();
 
     // 1. Populate leave entries if NOT filtering strictly for Working Normal
-    if (triageFilter !== 'WORKING_NORMAL') {
+    if (appliedFilters.triageFilter !== 'WORKING_NORMAL') {
       filteredEntries.forEach((entry) => {
         const id = entry.franchiseeId || entry.franchiseeName;
         if (!map.has(id)) {
@@ -762,7 +780,7 @@ export default function FranchiseeLeaveCoverageClient() {
     }
 
     // 2. Populate Working Normal records if filter is 'ALL' or 'WORKING_NORMAL'
-    if (triageFilter === 'ALL' || triageFilter === 'WORKING_NORMAL') {
+    if (appliedFilters.triageFilter === 'ALL' || appliedFilters.triageFilter === 'WORKING_NORMAL') {
       filteredNoLeave.forEach((rec) => {
         const id = rec.franchiseeId || rec.franchiseeName;
         if (!map.has(id)) {
@@ -783,7 +801,7 @@ export default function FranchiseeLeaveCoverageClient() {
       if (a.state !== b.state) return a.state.localeCompare(b.state);
       return a.franchiseeName.localeCompare(b.franchiseeName);
     });
-  }, [filteredEntries, filteredNoLeave, triageFilter, getTerritoryState]);
+  }, [filteredEntries, filteredNoLeave, appliedFilters.triageFilter, getTerritoryState]);
 
   // Loading screen
   if (authLoading || loading) {
@@ -939,10 +957,10 @@ export default function FranchiseeLeaveCoverageClient() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           {/* Card 1: Network Health */}
           <Card
-            onClick={() => setTriageFilter('ALL')}
+            onClick={() => applyFilters((prev) => ({ ...prev, triageFilter: 'ALL' }))}
             className={cn(
               'bg-white border-slate-200/90 shadow-xs cursor-pointer transition-all hover:border-[#095c7b]/50 hover:shadow-sm',
-              triageFilter === 'ALL' && 'ring-2 ring-[#095c7b]'
+              appliedFilters.triageFilter === 'ALL' && 'ring-2 ring-[#095c7b]'
             )}
           >
             <CardContent className="p-4 space-y-2">
@@ -977,12 +995,11 @@ export default function FranchiseeLeaveCoverageClient() {
           {/* Card 2: Active on Leave */}
           <Card
             onClick={() => {
-              setTriageFilter('ALL');
-              setStatusFilter('Active');
+              applyFilters((prev) => ({ ...prev, triageFilter: 'ALL', statusFilter: 'Active' }));
             }}
             className={cn(
               'bg-white border-slate-200/90 shadow-xs cursor-pointer transition-all hover:border-sky-400 hover:shadow-sm',
-              statusFilter === 'Active' && 'ring-2 ring-sky-500'
+              appliedFilters.statusFilter === 'Active' && 'ring-2 ring-sky-500'
             )}
           >
             <CardContent className="p-4 space-y-2">
@@ -1014,10 +1031,10 @@ export default function FranchiseeLeaveCoverageClient() {
 
           {/* Card 3: 🚨 Critical Gaps (No Relief) */}
           <Card
-            onClick={() => setTriageFilter(triageFilter === 'GAPS' ? 'ALL' : 'GAPS')}
+            onClick={() => applyFilters((prev) => ({ ...prev, triageFilter: prev.triageFilter === 'GAPS' ? 'ALL' : 'GAPS' }))}
             className={cn(
               'bg-white border-slate-200/90 shadow-xs cursor-pointer transition-all hover:border-rose-400 hover:shadow-sm',
-              triageFilter === 'GAPS' && 'ring-2 ring-rose-500 bg-rose-50/20'
+              appliedFilters.triageFilter === 'GAPS' && 'ring-2 ring-rose-500 bg-rose-50/20'
             )}
           >
             <CardContent className="p-4 space-y-2">
@@ -1055,10 +1072,10 @@ export default function FranchiseeLeaveCoverageClient() {
 
           {/* Card 4: Customer Notices Pending */}
           <Card
-            onClick={() => setTriageFilter(triageFilter === 'NOT_INFORMED' ? 'ALL' : 'NOT_INFORMED')}
+            onClick={() => applyFilters((prev) => ({ ...prev, triageFilter: prev.triageFilter === 'NOT_INFORMED' ? 'ALL' : 'NOT_INFORMED' }))}
             className={cn(
               'bg-white border-slate-200/90 shadow-xs cursor-pointer transition-all hover:border-amber-400 hover:shadow-sm',
-              triageFilter === 'NOT_INFORMED' && 'ring-2 ring-amber-500 bg-amber-50/20'
+              appliedFilters.triageFilter === 'NOT_INFORMED' && 'ring-2 ring-amber-500 bg-amber-50/20'
             )}
           >
             <CardContent className="p-4 space-y-2">
@@ -1117,14 +1134,14 @@ export default function FranchiseeLeaveCoverageClient() {
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  setCycleFilter(cycleFilter === 'ACTIVE' ? 'ALL' : 'ACTIVE');
+                  applyFilters((prev) => ({ ...prev, cycleFilter: prev.cycleFilter === 'ACTIVE' ? 'ALL' : 'ACTIVE' }));
                 }}
                 className={cn(
                   'h-8 text-xs font-semibold bg-white border-slate-300 text-slate-700 hover:text-[#095c7b] cursor-pointer',
-                  cycleFilter === 'ACTIVE' && 'border-[#095c7b] text-[#095c7b] bg-sky-50/50'
+                  appliedFilters.cycleFilter === 'ACTIVE' && 'border-[#095c7b] text-[#095c7b] bg-sky-50/50'
                 )}
               >
-                {cycleFilter === 'ACTIVE' ? 'Showing Cycle Window Only' : 'Filter by This Cycle'}
+                {appliedFilters.cycleFilter === 'ACTIVE' ? 'Showing Cycle Window Only' : 'Filter by This Cycle'}
               </Button>
             </div>
           </div>
@@ -1142,8 +1159,8 @@ export default function FranchiseeLeaveCoverageClient() {
 
             {/* Smart Triage Tabs */}
             <Tabs
-              value={triageFilter}
-              onValueChange={(val: any) => setTriageFilter(val)}
+              value={draftFilters.triageFilter}
+              onValueChange={(val: any) => updateDraftFilter('triageFilter', val)}
               className="w-auto"
             >
               <TabsList className="bg-slate-100 p-1 h-8">
@@ -1192,16 +1209,17 @@ export default function FranchiseeLeaveCoverageClient() {
                 type="text"
                 placeholder={isFranchiseeRole ? "Search operator, relief driver, notes..." : "Search territory, relief driver, notes..."}
                 aria-label="Search coverage register"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                value={draftFilters.searchQuery}
+                onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                 className="pl-8 h-9 text-xs bg-white"
               />
             </div>
 
             {/* State Filter */}
             <SearchableSelect
-              value={stateFilter}
-              onValueChange={setStateFilter}
+              value={draftFilters.stateFilter}
+              onValueChange={(v) => updateDraftFilter('stateFilter', v)}
               placeholder="All States"
               searchPlaceholder="Search state..."
               sortAlphabetically={false}
@@ -1221,8 +1239,8 @@ export default function FranchiseeLeaveCoverageClient() {
 
             {/* Status Filter */}
             <SearchableSelect
-              value={statusFilter}
-              onValueChange={setStatusFilter}
+              value={draftFilters.statusFilter}
+              onValueChange={(v) => updateDraftFilter('statusFilter', v)}
               placeholder="All Statuses"
               searchPlaceholder="Search status..."
               sortAlphabetically={false}
@@ -1236,31 +1254,22 @@ export default function FranchiseeLeaveCoverageClient() {
               <SearchableSelectItem value="Cancelled">Cancelled</SearchableSelectItem>
             </SearchableSelect>
 
-            {/* Clear Filters */}
+            {/* Apply & Reset Filters */}
             <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setSearchQuery('');
-                  setStateFilter('ALL');
-                  setStatusFilter('ALL');
-                  setCycleFilter('ALL');
-                  setTriageFilter('ALL');
-                }}
-                className="h-9 text-xs font-semibold text-slate-600 hover:text-slate-900 border border-slate-200 bg-white gap-1.5 flex-1 cursor-pointer"
-              >
-                <FilterX className="h-3.5 w-3.5" />
-                Reset Filters
-              </Button>
+              <ApplyFiltersButton
+                onApply={() => applyFilters()}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasActiveFilters}
+                onReset={() => resetFilters()}
+                resetLabel="Reset Filters"
+              />
             </div>
           </div>
         </div>
 
         {/* MAIN VIEW CONTAINER: TABLE OR TIMELINE */}
         {viewMode === 'table' ? (
-          triageFilter === 'WORKING_NORMAL' ? (
+          appliedFilters.triageFilter === 'WORKING_NORMAL' ? (
             /* ======================== MODE A.2: WORKING AS NORMAL TABLE ======================== */
             <Card className="bg-white border-slate-200/90 shadow-sm overflow-hidden rounded-2xl">
               <CardHeader className="bg-slate-50/80 border-b border-slate-200/80 px-6 py-4 flex flex-row items-center justify-between">

@@ -568,6 +568,7 @@ export default function ReportsClientPage({
            JSON.stringify(filters.franchisee) !== JSON.stringify(appliedFilters.franchisee) ||
            JSON.stringify(filters.appointmentAssignedTo) !== JSON.stringify(appliedFilters.appointmentAssignedTo) ||
            filters.duration !== appliedFilters.duration ||
+           filters.campaign !== appliedFilters.campaign ||
            filters.isFieldSourced !== appliedFilters.isFieldSourced ||
            filters.activityDate?.from?.getTime() !== appliedFilters.activityDate?.from?.getTime() ||
            filters.activityDate?.to?.getTime() !== appliedFilters.activityDate?.to?.getTime() ||

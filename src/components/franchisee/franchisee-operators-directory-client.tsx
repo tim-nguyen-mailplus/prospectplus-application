@@ -4,6 +4,8 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { Operator, Franchisee } from '@/lib/types';
 import { auth } from '@/lib/firebase';
 import { FranchiseeSwitcher } from '@/components/franchisee-switcher';
@@ -130,8 +132,18 @@ export default function FranchiseeOperatorsDirectoryClient() {
   const [territoryInfo, setTerritoryInfo] = useState<{ id: string; name: string }>({ id: '', name: '' });
 
   // Filtering states
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    searchQuery: '',
+    statusFilter: 'ALL',
+  });
 
   // "Inactivate Operator" modal states
   const [selectedOperatorForInactivate, setSelectedOperatorForInactivate] = useState<Operator | null>(null);
@@ -240,7 +252,7 @@ export default function FranchiseeOperatorsDirectoryClient() {
 
   // Filtered operators
   const filteredOperators = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = appliedFilters.searchQuery.trim().toLowerCase();
     return operators.filter((op) => {
       // 1. Search filter
       if (q) {
@@ -259,16 +271,16 @@ export default function FranchiseeOperatorsDirectoryClient() {
       }
 
       // 2. Status filter
-      if (statusFilter !== 'ALL') {
+      if (appliedFilters.statusFilter !== 'ALL') {
         const opStatus = (op.operatorStatus || '').trim().toLowerCase();
-        if (opStatus !== statusFilter.toLowerCase()) {
+        if (opStatus !== appliedFilters.statusFilter.toLowerCase()) {
           return false;
         }
       }
 
       return true;
     });
-  }, [operators, searchQuery, statusFilter]);
+  }, [operators, appliedFilters]);
 
   // Metrics
   const stats = useMemo(() => {
@@ -615,20 +627,21 @@ export default function FranchiseeOperatorsDirectoryClient() {
       </div>
 
       {/* FILTER & SEARCH TOOLBAR */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+      <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 flex-wrap">
         {/* Search input */}
         <div className="relative flex-1 min-w-[260px]">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           <Input
             type="text"
             placeholder="Search by name, ID, phone, or email..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            value={draftFilters.searchQuery}
+            onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+            onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
             className="pl-9 h-10 bg-slate-50/50 border-slate-200 rounded-xl text-sm focus-visible:ring-[#095c7b]"
           />
-          {searchQuery && (
+          {draftFilters.searchQuery && (
             <button
-              onClick={() => setSearchQuery('')}
+              onClick={() => updateDraftFilter('searchQuery', '')}
               className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5"
             >
               <X className="h-4 w-4" />
@@ -648,14 +661,14 @@ export default function FranchiseeOperatorsDirectoryClient() {
             { value: 'On Leave', label: 'On Leave' },
             { value: 'Inactive', label: 'Inactive' },
           ].map((pill) => {
-            const isSelected = statusFilter === pill.value;
+            const isSelected = draftFilters.statusFilter === pill.value;
             return (
               <Button
                 key={pill.value}
                 type="button"
                 variant={isSelected ? 'default' : 'ghost'}
                 size="sm"
-                onClick={() => setStatusFilter(pill.value)}
+                onClick={() => updateDraftFilter('statusFilter', pill.value)}
                 className={cn(
                   'h-8 px-3 text-xs font-bold rounded-lg cursor-pointer transition-all',
                   isSelected
@@ -668,6 +681,13 @@ export default function FranchiseeOperatorsDirectoryClient() {
             );
           })}
         </div>
+
+        <ApplyFiltersButton
+          onApply={() => applyFilters()}
+          hasUnappliedFilters={hasUnappliedFilters}
+          hasActiveFilters={hasActiveFilters}
+          onReset={() => resetFilters()}
+        />
       </div>
 
       {/* OPERATORS TABLE CONTAINER */}
@@ -684,18 +704,15 @@ export default function FranchiseeOperatorsDirectoryClient() {
             </div>
             <h3 className="text-base font-bold text-slate-800">No operators found</h3>
             <p className="text-xs text-slate-500 max-w-md mx-auto">
-              {searchQuery || statusFilter !== 'ALL'
+              {appliedFilters.searchQuery || appliedFilters.statusFilter !== 'ALL'
                 ? 'No operators matched your filter criteria. Try clearing your search or status filter.'
                 : 'There are currently no operators registered under this franchisee territory. Click Add Operator to register your first team member.'}
             </p>
-            {(searchQuery || statusFilter !== 'ALL') && (
+            {(appliedFilters.searchQuery || appliedFilters.statusFilter !== 'ALL') && (
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  setSearchQuery('');
-                  setStatusFilter('ALL');
-                }}
+                onClick={() => resetFilters()}
                 className="mt-2 text-xs"
               >
                 Clear Filters

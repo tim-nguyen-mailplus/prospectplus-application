@@ -9,6 +9,8 @@ import { collection, query, orderBy, onSnapshot, addDoc, getDocs } from "firebas
 import { firestore as db } from "@/lib/firebase";
 import Link from "next/link";
 import { Search, RefreshCw, Plus, ChevronLeft } from "lucide-react";
+import { ApplyFiltersButton, onFilterKeyDown } from "@/components/ui/apply-filters-button";
+import { useStagedFilters } from "@/hooks/use-staged-filters";
 import { toast } from "sonner";
 
 export default function ITTicketsPage() {
@@ -20,11 +22,26 @@ export default function ITTicketsPage() {
   const [tickets, setTickets] = useState<any[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(true);
 
-  // Filter states
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all"); // "all", "Open", "Investigating", "Resolved"
-  const [typeFilter, setTypeFilter] = useState("all");
-  const [priorityFilter, setPriorityFilter] = useState("all");
+  // Filter states (staged)
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    searchQuery: string;
+    statusFilter: string;
+    typeFilter: string;
+    priorityFilter: string;
+  }>({
+    searchQuery: "",
+    statusFilter: "all",
+    typeFilter: "all",
+    priorityFilter: "all",
+  });
 
   // Create Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -101,21 +118,22 @@ export default function ITTicketsPage() {
 
   // Filtered tickets
   const filteredTickets = useMemo(() => {
+    const q = appliedFilters.searchQuery.toLowerCase();
     return tickets.filter(t => {
       const matchesSearch =
-        (t.ticketId || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (t.type || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (t.linkedTrackingTicket || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (t.description || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (t.priority || "").toLowerCase().includes(searchQuery.toLowerCase());
+        (t.ticketId || "").toLowerCase().includes(q) ||
+        (t.type || "").toLowerCase().includes(q) ||
+        (t.linkedTrackingTicket || "").toLowerCase().includes(q) ||
+        (t.description || "").toLowerCase().includes(q) ||
+        (t.priority || "").toLowerCase().includes(q);
 
-      const matchesStatus = statusFilter === "all" || t.status === statusFilter;
-      const matchesType = typeFilter === "all" || t.type === typeFilter;
-      const matchesPriority = priorityFilter === "all" || t.priority === priorityFilter;
+      const matchesStatus = appliedFilters.statusFilter === "all" || t.status === appliedFilters.statusFilter;
+      const matchesType = appliedFilters.typeFilter === "all" || t.type === appliedFilters.typeFilter;
+      const matchesPriority = appliedFilters.priorityFilter === "all" || t.priority === appliedFilters.priorityFilter;
 
       return matchesSearch && matchesStatus && matchesType && matchesPriority;
     });
-  }, [tickets, searchQuery, statusFilter, typeFilter, priorityFilter]);
+  }, [tickets, appliedFilters]);
 
   // Raise IT Ticket Handler
   const handleCreateTicket = async (e: React.FormEvent) => {
@@ -198,8 +216,9 @@ export default function ITTicketsPage() {
             <input
               type="text"
               placeholder="Search IT tickets..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              value={draftFilters.searchQuery}
+              onChange={(e) => updateDraftFilter("searchQuery", e.target.value)}
+              onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
               className="pl-10 pr-4 py-2 w-full rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#095c7b] bg-white text-slate-800 text-sm placeholder-slate-400"
             />
           </div>
@@ -208,8 +227,8 @@ export default function ITTicketsPage() {
           <div className="flex items-center gap-2 w-full md:w-auto">
             <span className="text-xs font-semibold text-[#095c7b] uppercase tracking-wider whitespace-nowrap">Status:</span>
             <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              value={draftFilters.statusFilter}
+              onChange={(e) => updateDraftFilter("statusFilter", e.target.value)}
               className="p-2 text-xs rounded-lg border border-slate-200 bg-white text-[#095c7b] font-medium outline-none"
             >
               <option value="all">All Statuses</option>
@@ -223,8 +242,8 @@ export default function ITTicketsPage() {
           <div className="flex items-center gap-2 w-full md:w-auto">
             <span className="text-xs font-semibold text-[#095c7b] uppercase tracking-wider whitespace-nowrap">Type:</span>
             <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
+              value={draftFilters.typeFilter}
+              onChange={(e) => updateDraftFilter("typeFilter", e.target.value)}
               className="p-2 text-xs rounded-lg border border-slate-200 bg-white text-[#095c7b] font-medium outline-none"
             >
               <option value="all">All Types</option>
@@ -236,8 +255,8 @@ export default function ITTicketsPage() {
           <div className="flex items-center gap-2 w-full md:w-auto">
             <span className="text-xs font-semibold text-[#095c7b] uppercase tracking-wider whitespace-nowrap">Priority:</span>
             <select
-              value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
+              value={draftFilters.priorityFilter}
+              onChange={(e) => updateDraftFilter("priorityFilter", e.target.value)}
               className="p-2 text-xs rounded-lg border border-slate-200 bg-white text-[#095c7b] font-medium outline-none"
             >
               <option value="all">All Priorities</option>
@@ -246,6 +265,13 @@ export default function ITTicketsPage() {
               <option value="URGENT">URGENT</option>
             </select>
           </div>
+
+          <ApplyFiltersButton
+            onApply={() => applyFilters()}
+            hasUnappliedFilters={hasUnappliedFilters}
+            hasActiveFilters={hasActiveFilters}
+            onReset={() => resetFilters()}
+          />
         </div>
 
         {/* Tickets Table */}

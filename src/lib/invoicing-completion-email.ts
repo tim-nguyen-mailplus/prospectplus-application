@@ -61,7 +61,7 @@ export async function sendInvoicingCompletionEmail(data: InvoicingCompletionEmai
 
     const baseUrl = (rawBaseUrl || process.env.NEXT_PUBLIC_APP_URL || 'https://prospect.mailplus.com.au').replace(/\/$/, '');
     const customerInvoicingUrl = `${baseUrl}/admin/customer-invoicing?month=${encodeURIComponent(billingMonth)}`;
-    const csRequestsUrl = `${baseUrl}/customer-success/cs-requests`;
+    const csRequestsUrl = `${baseUrl}/customer-success/requests`;
 
     const subject =
       accountsAssistanceCustomers.length > 0

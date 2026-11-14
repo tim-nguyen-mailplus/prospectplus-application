@@ -370,6 +370,29 @@ const getPeriods = (filterDateRange: string, customStartDate: string, customEndD
   return { currentStart, currentEnd, prevStart, prevEnd };
 };
 
+const SCANS_REPORT_CACHE_PREFIX = 'prospectplus_scans_report_v1'
+
+function getScansReportCacheKey(
+  filters: {
+    filterBarcode: string
+    filterConnoteNumber: string
+    filterCustomer: string
+    filterUnlinked: boolean
+    filterDateRange: string
+    customStartDate: string
+    customEndDate: string
+    selectedSpeed: string[]
+    selectedScanType: string[]
+    selectedCourier: string[]
+    selectedFranchise: string[]
+  },
+  isFranchisee: boolean,
+  activeFranchiseeId?: string
+): string {
+  const scope = isFranchisee ? `fran:${activeFranchiseeId || 'default'}` : 'admin'
+  return `${SCANS_REPORT_CACHE_PREFIX}:${scope}:${JSON.stringify(filters)}`
+}
+
 export function ScansReportingClient({
   hideFilters = false,
   hideExtraCharts = false,
@@ -509,8 +532,57 @@ export function ScansReportingClient({
   }
 
   useEffect(() => {
+    const controller = new AbortController()
+    const cacheKey = getScansReportCacheKey(appliedFilters, isFranchisee, activeFranchisee.id)
+    let hasHydratedFromCache = false
+
+    const applyFilterOptions = (incomingOptions?: {
+      uniqueScanTypes?: {label: string, value: string}[];
+      uniqueCouriers?: {label: string, value: string}[];
+      uniqueSpeeds?: {label: string, value: string}[];
+      uniqueFranchisees?: {label: string, value: string}[];
+    }) => {
+      if (!incomingOptions) return
+      setFilterOptions(prev => {
+        const merge = (existing: {label: string, value: string}[], incoming?: {label: string, value: string}[]) => {
+          const map = new Map<string, string>();
+          existing.forEach(o => map.set(o.value, o.label));
+          incoming?.forEach(o => map.set(o.value, o.label));
+          return Array.from(map.entries())
+            .map(([value, label]) => ({ label, value }))
+            .sort((a, b) => a.label.localeCompare(b.label));
+        };
+        return {
+          uniqueScanTypes: merge(prev.uniqueScanTypes, incomingOptions.uniqueScanTypes),
+          uniqueCouriers: merge(prev.uniqueCouriers, incomingOptions.uniqueCouriers),
+          uniqueSpeeds: merge(prev.uniqueSpeeds, incomingOptions.uniqueSpeeds),
+          uniqueFranchisees: merge(prev.uniqueFranchisees, incomingOptions.uniqueFranchisees),
+        };
+      });
+    }
+
+    if (!isRefreshing && typeof window !== 'undefined') {
+      try {
+        const cachedRaw = sessionStorage.getItem(cacheKey)
+        if (cachedRaw) {
+          const cachedData = JSON.parse(cachedRaw)
+          if (cachedData?.metrics) {
+            setReportData(cachedData)
+            applyFilterOptions(cachedData.filtersOptions)
+            setLoading(false)
+            setFetchError(null)
+            hasHydratedFromCache = true
+          }
+        }
+      } catch {
+        // Ignore sessionStorage parse/read errors
+      }
+    }
+
     async function fetchData() {
-      setLoading(true)
+      if (!hasHydratedFromCache && !isRefreshing) {
+        setLoading(true)
+      }
       setFetchError(null)
       try {
         const params = new URLSearchParams()
@@ -534,42 +606,43 @@ export function ScansReportingClient({
         }
         if (isRefreshing) params.set('refresh', 'true')
 
-        const res = await fetch(`/api/scans/report?${params.toString()}`)
+        const res = await fetch(`/api/scans/report?${params.toString()}`, {
+          signal: controller.signal,
+        })
         if (!res.ok) {
           const errData = await res.json().catch(() => null)
           throw new Error(errData?.error || `Server responded with status ${res.status}`)
         }
         const data = await res.json()
-        setReportData(data)
+        if (controller.signal.aborted) return
 
-        if (data.filtersOptions) {
-          setFilterOptions(prev => {
-            const merge = (existing: {label: string, value: string}[], incoming?: {label: string, value: string}[]) => {
-              const map = new Map<string, string>();
-              existing.forEach(o => map.set(o.value, o.label));
-              incoming?.forEach(o => map.set(o.value, o.label));
-              return Array.from(map.entries())
-                .map(([value, label]) => ({ label, value }))
-                .sort((a, b) => a.label.localeCompare(b.label));
-            };
-            return {
-              uniqueScanTypes: merge(prev.uniqueScanTypes, data.filtersOptions.uniqueScanTypes),
-              uniqueCouriers: merge(prev.uniqueCouriers, data.filtersOptions.uniqueCouriers),
-              uniqueSpeeds: merge(prev.uniqueSpeeds, data.filtersOptions.uniqueSpeeds),
-              uniqueFranchisees: merge(prev.uniqueFranchisees, data.filtersOptions.uniqueFranchisees),
-            };
-          });
+        setReportData(data)
+        applyFilterOptions(data.filtersOptions)
+
+        if (typeof window !== 'undefined') {
+          try {
+            sessionStorage.setItem(cacheKey, JSON.stringify(data))
+          } catch {
+            // Ignore sessionStorage quota errors
+          }
         }
       } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return
+        if (controller.signal.aborted) return
         console.error("Error fetching report data:", error)
-        setFetchError(error instanceof Error ? error.message : 'Failed to fetch scans report data')
+        if (!hasHydratedFromCache) {
+          setFetchError(error instanceof Error ? error.message : 'Failed to fetch scans report data')
+        }
       } finally {
-        setLoading(false)
-        setIsRefreshing(false)
+        if (!controller.signal.aborted) {
+          setLoading(false)
+          setIsRefreshing(false)
+        }
       }
     }
 
     fetchData()
+    return () => controller.abort()
   }, [appliedFilters, isRefreshing, isFranchisee, userProfile?.uid, activeFranchisee.name, activeFranchisee.id])
 
   const metrics = reportData?.metrics
@@ -677,7 +750,7 @@ export function ScansReportingClient({
                   Report Filters &amp; Search Controls
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500 mt-0.5">
-                  Configure your desired filters below and click <strong className="font-semibold text-[#095c7b]">Apply Filter</strong> to update the report.
+                  Configure your desired filters below and click <strong className="font-semibold text-[#095c7b]">Apply Filters</strong> to update the report.
                 </CardDescription>
               </div>
               <div className="flex items-center gap-2.5 self-end sm:self-auto shrink-0">
@@ -699,7 +772,7 @@ export function ScansReportingClient({
                   className="h-9 text-xs bg-[#095c7b] hover:bg-[#074760] text-white font-semibold flex items-center gap-1.5 px-4 shadow-sm"
                 >
                   <Filter className="h-3.5 w-3.5" />
-                  Apply Filter
+                  Apply Filters
                 </Button>
               </div>
             </div>

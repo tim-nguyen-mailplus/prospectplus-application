@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useState, useMemo } from 'react';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { 
   BarChart2, 
   TrendingUp, 
@@ -182,10 +184,21 @@ export default function FranchiseeInvoicingClient() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [scfs, setScfs] = useState<ScfRecord[]>([]);
 
-  // Filter state
-  const [timeframe, setTimeframe] = useState<'3m' | '6m' | '12m' | 'ytd' | 'all'>('6m');
-  const [selectedFranchisee, setSelectedFranchisee] = useState<string>('ALL');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  // Staged filter state
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    timeframe: '6m' as '3m' | '6m' | '12m' | 'ytd' | 'all',
+    selectedFranchisee: 'ALL',
+    searchQuery: '',
+  });
+  const { timeframe, selectedFranchisee, searchQuery } = appliedFilters;
   const [activeTab, setActiveTab] = useState<'overview' | 'trends' | 'dynamics' | 'invoices'>('overview');
 
   // Selected Invoice Dialog
@@ -783,14 +796,14 @@ export default function FranchiseeInvoicingClient() {
       </div>
 
       {/* Filter Controls Bar */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-        <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+      <div className="flex flex-col lg:flex-row items-stretch lg:items-end justify-between gap-4 bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+        <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
           {/* Franchisee Select */}
           <div className="w-full sm:w-64">
             <label className="text-xs font-semibold text-slate-500 mb-1 block">Filter Franchisee</label>
             <SearchableSelect 
-              value={selectedFranchisee} 
-              onValueChange={setSelectedFranchisee}
+              value={draftFilters.selectedFranchisee} 
+              onValueChange={(val) => updateDraftFilter('selectedFranchisee', val)}
               placeholder="All Franchisees"
               searchPlaceholder="Search franchisee..."
               sortAlphabetically={true}
@@ -806,7 +819,7 @@ export default function FranchiseeInvoicingClient() {
           {/* Timeframe Select */}
           <div className="w-full sm:w-44">
             <label className="text-xs font-semibold text-slate-500 mb-1 block">Time Range</label>
-            <Select value={timeframe} onValueChange={(val: any) => setTimeframe(val)}>
+            <Select value={draftFilters.timeframe} onValueChange={(val: any) => updateDraftFilter('timeframe', val)}>
               <SelectTrigger className="bg-white">
                 <SelectValue placeholder="Select Range" />
               </SelectTrigger>
@@ -821,18 +834,30 @@ export default function FranchiseeInvoicingClient() {
           </div>
         </div>
 
-        {/* Search Bar */}
-        <div className="w-full sm:w-72">
-          <label className="text-xs font-semibold text-slate-500 mb-1 block">Search</label>
-          <div className="relative">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <Input
-              placeholder="Search franchisee or customer..."
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="pl-9 bg-white"
-            />
+        {/* Search Bar + Apply Filters */}
+        <div className="flex flex-wrap items-end gap-3 w-full lg:w-auto">
+          <div className="w-full sm:w-72">
+            <label className="text-xs font-semibold text-slate-500 mb-1 block">Search</label>
+            <div className="relative">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <Input
+                placeholder="Search franchisee or customer..."
+                value={draftFilters.searchQuery}
+                onChange={e => updateDraftFilter('searchQuery', e.target.value)}
+                onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
+                className="pl-9 bg-white"
+              />
+            </div>
           </div>
+
+          <ApplyFiltersButton
+            onApply={() => applyFilters()}
+            onReset={() => resetFilters()}
+            hasUnappliedFilters={hasUnappliedFilters}
+            hasActiveFilters={hasActiveFilters}
+            isLoading={loading}
+            showPendingHint
+          />
         </div>
       </div>
 

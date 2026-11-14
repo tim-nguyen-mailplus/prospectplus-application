@@ -8,6 +8,8 @@ import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
 import { AccessDenied } from '@/components/access-denied';
 import type { Lead, VisitNote, Appointment, UserProfile, DiscoveryData, Upsell, Activity, LeadStatus } from '@/lib/types';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton } from '@/components/ui/apply-filters-button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, PieChart, Pie, Cell, LabelList } from 'recharts';
@@ -139,7 +141,15 @@ export default function FieldActivityReportPage() {
   const { toast } = useToast();
   const router = useRouter();
 
-  const [filters, setFilters] = useState({
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
     date: undefined as DateRange | undefined,
     user: [] as string[],
     outcome: [] as string[],
@@ -190,12 +200,12 @@ export default function FieldActivityReportPage() {
     }
   }, [userProfile, hasAccess, fetchData]);
 
-  const handleFilterChange = (filterName: keyof typeof filters, value: any) => {
-    setFilters(prev => ({ ...prev, [filterName]: value }));
+  const handleFilterChange = (filterName: keyof typeof draftFilters, value: any) => {
+    updateDraftFilter(filterName, value);
   };
 
   const clearFilters = () => {
-    setFilters({ date: undefined, user: [], outcome: [], franchisee: [], dashbackOnly: false });
+    resetFilters();
   };
   
   const leadsMap = useMemo(() => new Map(allLeads.map(l => [l.id, l])), [allLeads]);
@@ -223,40 +233,40 @@ export default function FieldActivityReportPage() {
 
   const filteredVisitNotes = useMemo(() => {
     return visibleVisitNotes.filter(note => {
-      const capturedByUserMatch = filters.user.length === 0 || filters.user.includes(note.capturedBy);
-      const outcomeMatch = filters.outcome.length === 0 || (note.outcome?.type && filters.outcome.includes(note.outcome.type));
+      const capturedByUserMatch = appliedFilters.user.length === 0 || appliedFilters.user.includes(note.capturedBy);
+      const outcomeMatch = appliedFilters.outcome.length === 0 || (note.outcome?.type && appliedFilters.outcome.includes(note.outcome.type));
       
       const lead = note.leadId ? leadsMap.get(note.leadId) : null;
-      const franchiseeMatch = !lead ? (filters.franchisee.length === 0) : franchiseeLookup.matchesFilter(lead, filters.franchisee);
+      const franchiseeMatch = !lead ? (appliedFilters.franchisee.length === 0) : franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee);
 
       let dateMatch = true;
-      if (filters.date?.from) {
+      if (appliedFilters.date?.from) {
         const noteDate = parseISO(note.createdAt);
-        const fromDate = startOfDay(filters.date.from);
-        const toDate = filters.date.to ? endOfDay(filters.date.to) : endOfDay(filters.date.from);
+        const fromDate = startOfDay(appliedFilters.date.from);
+        const toDate = appliedFilters.date.to ? endOfDay(appliedFilters.date.to) : endOfDay(appliedFilters.date.from);
         dateMatch = noteDate >= fromDate && noteDate <= toDate;
       }
       
       const isDashback = !!note.discoveryData?.lostPropertyProcess;
-      const dashbackMatch = !filters.dashbackOnly || isDashback;
+      const dashbackMatch = !appliedFilters.dashbackOnly || isDashback;
       
       return capturedByUserMatch && outcomeMatch && franchiseeMatch && dateMatch && dashbackMatch;
     });
-  }, [visibleVisitNotes, filters, leadsMap]);
+  }, [visibleVisitNotes, appliedFilters, leadsMap, franchiseeLookup]);
 
   const filteredUpsells = useMemo(() => {
       return allUpsells.filter(upsell => {
-          const userMatch = filters.user.length === 0 || filters.user.includes(upsell.repName);
+          const userMatch = appliedFilters.user.length === 0 || appliedFilters.user.includes(upsell.repName);
           let dateMatch = true;
-          if (filters.date?.from) {
+          if (appliedFilters.date?.from) {
               const upsellDate = parseISO(upsell.date);
-              const fromDate = startOfDay(filters.date.from);
-              const toDate = filters.date.to ? endOfDay(filters.date.to) : endOfDay(filters.date.from);
+              const fromDate = startOfDay(appliedFilters.date.from);
+              const toDate = appliedFilters.date.to ? endOfDay(appliedFilters.date.to) : endOfDay(appliedFilters.date.from);
               dateMatch = upsellDate >= fromDate && upsellDate <= toDate;
           }
           return userMatch && dateMatch;
       });
-  }, [allUpsells, filters]);
+  }, [allUpsells, appliedFilters]);
 
   const stats = useMemo(() => {
     const totalVisitsCount = filteredVisitNotes.length;
@@ -600,8 +610,6 @@ export default function FieldActivityReportPage() {
   if (loading || isRefreshing || authLoading) return <FullScreenLoader />;
   if (!hasAccess) return <AccessDenied />;
 
-  const hasActiveFilters = Object.values(filters).some(val => (Array.isArray(val) ? val.length > 0 : !!val));
-
   const filteredSourcedAppts = stats.sourcedAppts.filter(appt => 
     selectedOutcomeFilter === 'all' || (appt.appointmentStatus || 'Pending') === selectedOutcomeFilter
   );
@@ -627,43 +635,53 @@ export default function FieldActivityReportPage() {
             </div>
           </CardHeader>
           <CollapsibleContent>
-            <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
-              {userProfile?.activeRole !== 'Field Sales' && !isFranchisee && (
-                <div className="space-y-2">
-                    <Label>Captured By</Label>
-                    <MultiSelectCombobox options={userOptions} selected={filters.user} onSelectedChange={(val) => handleFilterChange('user', val)} placeholder="Select users..."/>
-                </div>
-              )}
-              {!isFranchisee && (
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+                {userProfile?.activeRole !== 'Field Sales' && !isFranchisee && (
                   <div className="space-y-2">
-                      <Label>Franchisee</Label>
-                      <MultiSelectCombobox options={franchiseeOptions} selected={filters.franchisee} onSelectedChange={(val) => handleFilterChange('franchisee', val)} placeholder="Select franchisees..."/>
+                      <Label>Captured By</Label>
+                      <MultiSelectCombobox options={userOptions} selected={draftFilters.user} onSelectedChange={(val) => handleFilterChange('user', val)} placeholder="Select users..."/>
                   </div>
-              )}
-              <div className="space-y-2">
-                <Label>Outcome</Label>
-                <MultiSelectCombobox options={outcomeOptions} selected={filters.outcome} onSelectedChange={(val) => handleFilterChange('outcome', val)} placeholder="Select outcomes..."/>
+                )}
+                {!isFranchisee && (
+                    <div className="space-y-2">
+                        <Label>Franchisee</Label>
+                        <MultiSelectCombobox options={franchiseeOptions} selected={draftFilters.franchisee} onSelectedChange={(val) => handleFilterChange('franchisee', val)} placeholder="Select franchisees..."/>
+                    </div>
+                )}
+                <div className="space-y-2">
+                  <Label>Outcome</Label>
+                  <MultiSelectCombobox options={outcomeOptions} selected={draftFilters.outcome} onSelectedChange={(val) => handleFilterChange('outcome', val)} placeholder="Select outcomes..."/>
+                </div>
+                <div className="space-y-2">
+                  <Label>Date Range</Label>
+                  <DateRangePicker
+                    id="date"
+                    value={draftFilters.date}
+                    onChange={(range) => handleFilterChange('date', range)}
+                    placeholder="Pick a date range"
+                  />
+                </div>
+                <div className="flex items-center space-x-2 pb-2">
+                  <Checkbox 
+                    id="dashbackOnly" 
+                    checked={draftFilters.dashbackOnly} 
+                    onCheckedChange={(checked) => handleFilterChange('dashbackOnly', !!checked)} 
+                  />
+                  <Label htmlFor="dashbackOnly" className="text-sm font-medium leading-none">
+                    Dashback Visit Notes Only
+                  </Label>
+                </div>
               </div>
-              <div className="space-y-2">
-                <Label>Date Range</Label>
-                <DateRangePicker
-                  id="date"
-                  value={filters.date}
-                  onChange={(range) => handleFilterChange('date', range)}
-                  placeholder="Pick a date range"
+              <div className="flex items-center justify-end pt-2 border-t border-slate-100">
+                <ApplyFiltersButton
+                  onApply={() => applyFilters()}
+                  hasUnappliedFilters={hasUnappliedFilters}
+                  hasActiveFilters={hasActiveFilters}
+                  onReset={clearFilters}
+                  showPendingHint
                 />
               </div>
-              <div className="flex items-center space-x-2 pb-2">
-                <Checkbox 
-                  id="dashbackOnly" 
-                  checked={filters.dashbackOnly} 
-                  onCheckedChange={(checked) => handleFilterChange('dashbackOnly', !!checked)} 
-                />
-                <Label htmlFor="dashbackOnly" className="text-sm font-medium leading-none">
-                  Dashback Visit Notes Only
-                </Label>
-              </div>
-              {hasActiveFilters && <Button variant="ghost" onClick={clearFilters} className="col-start-1"><X className="mr-2 h-4 w-4" /> Clear Filters</Button>}
             </CardContent>
           </CollapsibleContent>
         </Card>

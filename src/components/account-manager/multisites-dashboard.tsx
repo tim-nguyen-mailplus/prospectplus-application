@@ -29,6 +29,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { MULTISITE_ACCOUNT_MANAGER_UID } from '@/lib/constants';
 import Link from 'next/link';
 import { useToast } from '@/hooks/use-toast';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { DiscoverMultiSitesDialog } from '@/components/discover-multisites-dialog';
 import { LeadEmailDialog } from './lead-email-dialog';
 import { LeadNotesDialog } from './lead-notes-dialog';
@@ -82,18 +84,35 @@ export function MultiSitesDashboard() {
     const [franchiseesList, setFranchiseesList] = useState<string[]>([]);
     const [isLoadingData, setIsLoadingData] = useState(true);
     const [accountManagers, setAccountManagers] = useState<UserProfile[]>([]);
-    const [selectedAm, setSelectedAm] = useState<string>(MULTISITE_ACCOUNT_MANAGER_UID);
     const [targetAmDisplayName, setTargetAmDisplayName] = useState<string>('');
 
     // Tab view starts with Appointments as 1st tab
     const [viewTab, setViewTab] = useState<string>('appointments');
-    const [searchQuery, setSearchQuery] = useState('');
-    
+
     // Filters
-    const [statusFilter, setStatusFilter] = useState<string>('all');
-    const [stateFilter, setStateFilter] = useState<string>('all');
-    const [franchiseeFilter, setFranchiseeFilter] = useState<string>('all');
-    const [typeFilter, setTypeFilter] = useState<'all' | 'parent' | 'child'>('all');
+    const {
+        draftFilters,
+        appliedFilters,
+        updateDraftFilter,
+        applyFilters,
+        resetFilters,
+        hasUnappliedFilters,
+        hasActiveFilters,
+    } = useStagedFilters<{
+        selectedAm: string;
+        searchQuery: string;
+        statusFilter: string;
+        stateFilter: string;
+        franchiseeFilter: string;
+        typeFilter: 'all' | 'parent' | 'child';
+    }>({
+        selectedAm: MULTISITE_ACCOUNT_MANAGER_UID,
+        searchQuery: '',
+        statusFilter: 'all',
+        stateFilter: 'all',
+        franchiseeFilter: 'all',
+        typeFilter: 'all',
+    });
 
     // Dialog state
     const [emailDialogOpen, setEmailDialogOpen] = useState(false);
@@ -323,12 +342,18 @@ export function MultiSitesDashboard() {
     // Default AM selection based on role
     useEffect(() => {
         if (loading || !userProfile) return;
-        if (canSeeAll) {
-            setSelectedAm('all');
-        } else {
-            setSelectedAm(userProfile.uid || userProfile.displayName || MULTISITE_ACCOUNT_MANAGER_UID);
-        }
-    }, [userProfile, loading, isSuperAdmin, canSeeAll]);
+        const defaultAm = canSeeAll
+            ? 'all'
+            : (userProfile.uid || userProfile.displayName || MULTISITE_ACCOUNT_MANAGER_UID);
+        resetFilters({
+            selectedAm: defaultAm,
+            searchQuery: '',
+            statusFilter: 'all',
+            stateFilter: 'all',
+            franchiseeFilter: 'all',
+            typeFilter: 'all',
+        });
+    }, [userProfile, loading, isSuperAdmin, canSeeAll, resetFilters]);
 
     // Fetch Account Managers list and resolve target AM display name
     useEffect(() => {
@@ -494,6 +519,7 @@ export function MultiSitesDashboard() {
 
     // Filtered Leads
     const filteredLeads = useMemo(() => {
+        const { selectedAm, typeFilter, statusFilter, franchiseeFilter, stateFilter, searchQuery } = appliedFilters;
         let targetAmLeadIds: Set<string> | null = null;
         let targetParentIds: Set<string> | null = null;
 
@@ -593,7 +619,7 @@ export function MultiSitesDashboard() {
 
             return true;
         });
-    }, [leads, selectedAm, typeFilter, statusFilter, franchiseeFilter, stateFilter, searchQuery, targetAmDisplayName]);
+    }, [leads, appliedFilters, accountManagers, targetAmDisplayName, userProfile?.uid, userProfile?.displayName]);
 
     // Pipeline Leads ONLY (excludes Signed Customers and Won accounts for stage tabs & queue)
     const pipelineLeads = useMemo(() => {
@@ -888,7 +914,7 @@ export function MultiSitesDashboard() {
                     const parentId = parent?.id || children[0]?.parentLeadId || 'unknown';
                     const isOpen = openParents[parentId] !== undefined
                         ? openParents[parentId]
-                        : Boolean(searchQuery.trim() && children.length > 0);
+                        : Boolean(appliedFilters.searchQuery.trim() && children.length > 0);
 
                     return (
                         <Card key={parentId} className="border border-slate-200 shadow-sm bg-white overflow-hidden">
@@ -1484,15 +1510,17 @@ export function MultiSitesDashboard() {
             {/* Comprehensive Filters Bar */}
             <Card className="shadow-sm border border-slate-200">
                 <CardContent className="p-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3 items-center">
+                    <div className="flex flex-wrap items-center gap-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3 items-center flex-1 min-w-[280px]">
                         
                         {/* Search Input */}
                         <div className="relative md:col-span-2">
                             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                             <Input
                                 placeholder="Search Company, Address, AM, Suburb..."
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
+                                value={draftFilters.searchQuery}
+                                onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                                onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                                 className="pl-9 bg-white text-sm"
                             />
                         </div>
@@ -1500,8 +1528,8 @@ export function MultiSitesDashboard() {
                         {/* Account Manager Filter */}
                         <div>
                             <SearchableSelect
-                                value={selectedAm}
-                                onValueChange={setSelectedAm}
+                                value={draftFilters.selectedAm}
+                                onValueChange={(v) => updateDraftFilter('selectedAm', v)}
                                 disabled={!canSeeAll}
                                 placeholder={canSeeAll ? "All Account Managers" : (userProfile?.displayName || "My Assigned Leads")}
                                 searchPlaceholder="Search account managers..."
@@ -1523,8 +1551,8 @@ export function MultiSitesDashboard() {
                         {!isFranchisee && (
                             <div>
                                 <SearchableSelect
-                                    value={franchiseeFilter}
-                                    onValueChange={setFranchiseeFilter}
+                                    value={draftFilters.franchiseeFilter}
+                                    onValueChange={(v) => updateDraftFilter('franchiseeFilter', v)}
                                     placeholder="All Franchisees"
                                     searchPlaceholder="Search franchisees..."
                                     sortAlphabetically={true}
@@ -1540,8 +1568,8 @@ export function MultiSitesDashboard() {
                         {/* State Filter */}
                         <div>
                             <SearchableSelect
-                                value={stateFilter}
-                                onValueChange={setStateFilter}
+                                value={draftFilters.stateFilter}
+                                onValueChange={(v) => updateDraftFilter('stateFilter', v)}
                                 placeholder="All States"
                                 searchPlaceholder="Search states..."
                                 options={[
@@ -1555,8 +1583,8 @@ export function MultiSitesDashboard() {
                         {/* Comprehensive Pipeline Status Filter */}
                         <div>
                             <SearchableSelect
-                                value={statusFilter}
-                                onValueChange={setStatusFilter}
+                                value={draftFilters.statusFilter}
+                                onValueChange={(v) => updateDraftFilter('statusFilter', v)}
                                 placeholder="All Pipeline Statuses"
                                 searchPlaceholder="Search statuses..."
                                 options={[
@@ -1572,6 +1600,14 @@ export function MultiSitesDashboard() {
                                 triggerClassName="bg-white text-xs md:text-sm"
                             />
                         </div>
+                        </div>
+                        <ApplyFiltersButton
+                            onApply={() => applyFilters()}
+                            hasUnappliedFilters={hasUnappliedFilters}
+                            hasActiveFilters={hasActiveFilters}
+                            isLoading={isLoadingData}
+                            onReset={() => resetFilters()}
+                        />
                     </div>
                 </CardContent>
             </Card>

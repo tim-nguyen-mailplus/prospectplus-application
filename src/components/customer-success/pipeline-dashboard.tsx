@@ -27,6 +27,8 @@ import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from '@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { parseDateString, safeFormatDate } from '@/lib/utils';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 
 
 // Dialogs
@@ -243,22 +245,29 @@ export default function CustomerSuccessDashboard() {
     const [leads, setLeads] = useState<Lead[]>([]);
     const [isLoadingData, setIsLoadingData] = useState(true);
     const [accountManagers, setAccountManagers] = useState<UserProfile[]>([]);
-    const [selectedCs, setSelectedCs] = useState<string>('all');
-    
+
     const [viewMode, setViewMode] = useState<'board' | 'accordion' | 'grid' | 'table'>('table');
     const [sortBy, setSortBy] = useState<'franchisee' | 'companyName' | 'dateLeadEntered' | 'dateCsEntered'>('franchisee');
-    
-    const [filters, setFilters] = useState({
+
+    const {
+        draftFilters,
+        appliedFilters,
+        updateDraftFilter,
+        applyFilters,
+        resetFilters,
+        hasUnappliedFilters,
+        hasActiveFilters,
+    } = useStagedFilters({
+        selectedCs: 'all',
+        searchQuery: '',
         status: 'all',
         campaign: 'all',
         origin: 'all',
         franchisee: '',
         state: '',
         suburb: '',
-        postcode: ''
+        postcode: '',
     });
-    
-    const [searchQuery, setSearchQuery] = useState('');
 
     // Dialog state
     const [emailDialogOpen, setEmailDialogOpen] = useState(false);
@@ -577,8 +586,8 @@ export default function CustomerSuccessDashboard() {
                     // Fetch all leads in the customer_success bucket so CS users can see unassigned leads too
                     q = query(leadsRef, where('bucket', '==', 'customer_success'));
                 } else if (isAdmin) {
-                    if (selectedCs !== 'all' && selectedCs !== 'unassigned') {
-                        q = query(leadsRef, where('customerSuccessAssigned', '==', selectedCs));
+                    if (appliedFilters.selectedCs !== 'all' && appliedFilters.selectedCs !== 'unassigned') {
+                        q = query(leadsRef, where('customerSuccessAssigned', '==', appliedFilters.selectedCs));
                     } else {
                         // For 'all' or 'unassigned', fetch leads in the customer_success bucket
                         q = query(leadsRef, where('bucket', '==', 'customer_success'));
@@ -595,7 +604,7 @@ export default function CustomerSuccessDashboard() {
                     // Client-side filtering in case query doesn't match perfectly
                     const filteredLeads = fetchedLeads.filter(l => 
                         isCs ? (l.customerSuccessAssigned === loggedInCsName || !l.customerSuccessAssigned) : 
-                        (selectedCs !== 'all' && selectedCs !== 'unassigned' ? l.customerSuccessAssigned === selectedCs : true)
+                        (appliedFilters.selectedCs !== 'all' && appliedFilters.selectedCs !== 'unassigned' ? l.customerSuccessAssigned === appliedFilters.selectedCs : true)
                     );
                     
                     // Fetch contacts subcollection and bucket_history subcollection for leads
@@ -645,7 +654,7 @@ export default function CustomerSuccessDashboard() {
         }
         
         fetchPipeline();
-    }, [loading, isCs, isAdmin, loggedInCsName, selectedCs]);
+    }, [loading, isCs, isAdmin, loggedInCsName, appliedFilters.selectedCs]);
     
     // Apply Advanced Filters and Search
     const filteredLeads = useMemo(() => {
@@ -675,10 +684,10 @@ export default function CustomerSuccessDashboard() {
 
             // Filter by Customer Success assignment if admin
             if (isAdmin) {
-                if (selectedCs === 'unassigned') {
+                if (appliedFilters.selectedCs === 'unassigned') {
                     if (lead.customerSuccessAssigned) return false;
-                } else if (selectedCs !== 'all') {
-                    if (lead.customerSuccessAssigned !== selectedCs) return false;
+                } else if (appliedFilters.selectedCs !== 'all') {
+                    if (lead.customerSuccessAssigned !== appliedFilters.selectedCs) return false;
                 }
             } else if (isCs) {
                 // CS users only see their own assigned leads + unassigned leads
@@ -687,8 +696,8 @@ export default function CustomerSuccessDashboard() {
                 }
             }
 
-            if (searchQuery) {
-                const qLower = searchQuery.toLowerCase();
+            if (appliedFilters.searchQuery) {
+                const qLower = appliedFilters.searchQuery.toLowerCase();
                 const companyMatch = lead.companyName?.toLowerCase().includes(qLower);
                 const idMatch = lead.prospectPlusId?.toLowerCase().includes(qLower);
                 const contactMatch = getLeadContactName(lead).toLowerCase().includes(qLower);
@@ -696,19 +705,19 @@ export default function CustomerSuccessDashboard() {
                 const emailMatch = (lead.customerServiceEmail || lead.contacts?.[0]?.email || '').toLowerCase().includes(qLower);
                 if (!companyMatch && !idMatch && !contactMatch && !phoneMatch && !emailMatch) return false;
             }
-            if (filters.status !== 'all' && currentStatus !== filters.status) return false;
-            if (filters.campaign !== 'all' && lead.campaign !== filters.campaign) return false;
-            if (filters.origin !== 'all') {
+            if (appliedFilters.status !== 'all' && currentStatus !== appliedFilters.status) return false;
+            if (appliedFilters.campaign !== 'all' && lead.campaign !== appliedFilters.campaign) return false;
+            if (appliedFilters.origin !== 'all') {
                 const origin = getLeadOrigin(lead);
-                if (origin.type !== filters.origin) return false;
+                if (origin.type !== appliedFilters.origin) return false;
             }
-            if (filters.franchisee && !lead.franchisee?.toLowerCase().includes(filters.franchisee.toLowerCase())) return false;
-            if (filters.state && !lead.address?.state?.toLowerCase().includes(filters.state.toLowerCase())) return false;
-            if (filters.suburb && !lead.address?.city?.toLowerCase().includes(filters.suburb.toLowerCase())) return false;
-            if (filters.postcode && !lead.address?.zip?.toLowerCase().includes(filters.postcode.toLowerCase())) return false;
+            if (appliedFilters.franchisee && !lead.franchisee?.toLowerCase().includes(appliedFilters.franchisee.toLowerCase())) return false;
+            if (appliedFilters.state && !lead.address?.state?.toLowerCase().includes(appliedFilters.state.toLowerCase())) return false;
+            if (appliedFilters.suburb && !lead.address?.city?.toLowerCase().includes(appliedFilters.suburb.toLowerCase())) return false;
+            if (appliedFilters.postcode && !lead.address?.zip?.toLowerCase().includes(appliedFilters.postcode.toLowerCase())) return false;
             return true;
         });
-    }, [leads, filters, searchQuery, accountManagers, isAdmin, selectedCs]);
+    }, [leads, appliedFilters, accountManagers, isAdmin, isCs, loggedInCsName]);
 
     // Segmentation Logic
     const priorityLeads = useMemo(() => {
@@ -812,8 +821,8 @@ export default function CustomerSuccessDashboard() {
                             <span className="text-[#095c7b] font-medium text-sm hidden md:inline">View Pipeline For:</span>
                             <div className="w-[220px]">
                                 <SearchableSelect
-                                    value={selectedCs}
-                                    onValueChange={setSelectedCs}
+                                    value={draftFilters.selectedCs}
+                                    onValueChange={(val) => updateDraftFilter('selectedCs', val)}
                                     placeholder="All Customer Success"
                                     searchPlaceholder="Search CS rep..."
                                     options={[
@@ -836,8 +845,9 @@ export default function CustomerSuccessDashboard() {
                             type="search"
                             placeholder="Search company..."
                             className="w-full bg-white pl-8 border-[#095c7b]/20"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
+                            value={draftFilters.searchQuery}
+                            onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                            onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                         />
                     </div>
 
@@ -857,8 +867,8 @@ export default function CustomerSuccessDashboard() {
                                     <Label htmlFor="status">Lead Status</Label>
                                     <SearchableSelect
                                         id="status"
-                                        value={filters.status}
-                                        onValueChange={(val) => setFilters({...filters, status: val})}
+                                        value={draftFilters.status}
+                                        onValueChange={(val) => updateDraftFilter('status', val)}
                                         placeholder="All Statuses"
                                         searchPlaceholder="Search statuses..."
                                         options={[
@@ -879,8 +889,8 @@ export default function CustomerSuccessDashboard() {
                                             <Label htmlFor="origin">Original Bucket / Source</Label>
                                             <SearchableSelect
                                                 id="origin"
-                                                value={filters.origin}
-                                                onValueChange={(val) => setFilters({...filters, origin: val})}
+                                                value={draftFilters.origin}
+                                                onValueChange={(val) => updateDraftFilter('origin', val)}
                                                 placeholder="All Sources"
                                                 searchPlaceholder="Search sources..."
                                                 options={[
@@ -898,37 +908,45 @@ export default function CustomerSuccessDashboard() {
                                         </div>
                                         <div className="grid gap-2">
                                             <Label htmlFor="campaign">Campaign</Label>
-                                            <Input id="campaign" placeholder="e.g. MultiSite" value={filters.campaign === 'all' ? '' : filters.campaign} onChange={(e) => setFilters({...filters, campaign: e.target.value || 'all'})} />
+                                            <Input id="campaign" placeholder="e.g. MultiSite" value={draftFilters.campaign === 'all' ? '' : draftFilters.campaign} onChange={(e) => updateDraftFilter('campaign', e.target.value || 'all')} onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())} />
                                         </div>
                                         <div className="grid gap-2">
                                             <Label htmlFor="franchisee">Franchisee</Label>
-                                            <Input id="franchisee" placeholder="Filter by Franchisee" value={filters.franchisee} onChange={(e) => setFilters({...filters, franchisee: e.target.value})} />
+                                            <Input id="franchisee" placeholder="Filter by Franchisee" value={draftFilters.franchisee} onChange={(e) => updateDraftFilter('franchisee', e.target.value)} onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())} />
                                         </div>
                                     </>
                                 )}
                                 <div className="grid grid-cols-2 gap-2">
                                     <div className="grid gap-2">
                                         <Label htmlFor="state">State</Label>
-                                        <Input id="state" placeholder="State" value={filters.state} onChange={(e) => setFilters({...filters, state: e.target.value})} />
+                                        <Input id="state" placeholder="State" value={draftFilters.state} onChange={(e) => updateDraftFilter('state', e.target.value)} onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())} />
                                     </div>
                                     <div className="grid gap-2">
                                         <Label htmlFor="suburb">Suburb</Label>
-                                        <Input id="suburb" placeholder="Suburb" value={filters.suburb} onChange={(e) => setFilters({...filters, suburb: e.target.value})} />
+                                        <Input id="suburb" placeholder="Suburb" value={draftFilters.suburb} onChange={(e) => updateDraftFilter('suburb', e.target.value)} onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())} />
                                     </div>
                                 </div>
                                 <div className="grid gap-2">
                                     <Label htmlFor="postcode">Postcode</Label>
-                                    <Input id="postcode" placeholder="Postcode" value={filters.postcode} onChange={(e) => setFilters({...filters, postcode: e.target.value})} />
+                                    <Input id="postcode" placeholder="Postcode" value={draftFilters.postcode} onChange={(e) => updateDraftFilter('postcode', e.target.value)} onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())} />
                                 </div>
-                                <Button 
-                                    variant="outline" 
-                                    onClick={() => setFilters({ status: 'all', campaign: 'all', origin: 'all', franchisee: '', state: '', suburb: '', postcode: '' })}
-                                >
-                                    Clear Filters
-                                </Button>
+                                <ApplyFiltersButton
+                                    onApply={() => applyFilters()}
+                                    hasUnappliedFilters={hasUnappliedFilters}
+                                    hasActiveFilters={hasActiveFilters}
+                                    onReset={() => resetFilters()}
+                                />
                             </div>
                         </PopoverContent>
                     </Popover>
+
+                    <ApplyFiltersButton
+                        onApply={() => applyFilters()}
+                        hasUnappliedFilters={hasUnappliedFilters}
+                        hasActiveFilters={hasActiveFilters}
+                        isLoading={isLoadingData}
+                        onReset={() => resetFilters()}
+                    />
                 </div>
             </div>
             
@@ -938,8 +956,9 @@ export default function CustomerSuccessDashboard() {
                     type="search"
                     placeholder="Search company..."
                     className="w-full bg-white pl-8 border-[#095c7b]/20"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    value={draftFilters.searchQuery}
+                    onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                    onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                 />
             </div>
             

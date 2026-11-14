@@ -25,6 +25,8 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -114,11 +116,27 @@ export default function ChartOfAccountsClient() {
   // Active view: 'coa' (Chart of Accounts & Trial Balance) or 'gl' (General Ledger Journal Entries)
   const [activeTab, setActiveTab] = useState<'coa' | 'gl'>('coa');
 
-  // Filters
-  const [selectedMonth, setSelectedMonth] = useState<string>('all');
-  const [selectedClassification, setSelectedClassification] = useState<string>('all');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedGlAccountFilter, setSelectedGlAccountFilter] = useState<string>('all');
+  // Staged Filters
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters: hasStagedActiveFilters,
+  } = useStagedFilters({
+    selectedMonth: 'all',
+    selectedClassification: 'all',
+    searchQuery: '',
+    selectedGlAccountFilter: 'all',
+  });
+  const {
+    selectedMonth,
+    selectedClassification,
+    searchQuery,
+    selectedGlAccountFilter,
+  } = appliedFilters;
 
   // Data state
   const [availableMonths, setAvailableMonths] = useState<string[]>([]);
@@ -485,21 +503,14 @@ export default function ChartOfAccountsClient() {
     }
   };
 
-  const hasActiveFilters =
-    searchQuery.trim() !== '' ||
-    selectedMonth !== 'all' ||
-    selectedClassification !== 'all' ||
-    selectedGlAccountFilter !== 'all';
+  const hasActiveFilters = hasStagedActiveFilters;
 
   const handleResetFilters = () => {
-    setSearchQuery('');
-    setSelectedMonth('all');
-    setSelectedClassification('all');
-    setSelectedGlAccountFilter('all');
+    resetFilters();
   };
 
   const handleDrilldownAccount = (code: string) => {
-    setSelectedGlAccountFilter(code);
+    applyFilters((prev) => ({ ...prev, selectedGlAccountFilter: code }));
     setActiveTab('gl');
     if (journalEntries.length === 0) {
       loadAccountingData(true, true);
@@ -853,20 +864,21 @@ export default function ChartOfAccountsClient() {
         </div>
 
         {/* Filter Controls Bar */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-center">
           <div className="relative">
             <Search className="h-4 w-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
             <Input
               placeholder="Search Account #, Name, Memo, Reference..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              value={draftFilters.searchQuery}
+              onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+              onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
               className="pl-9 h-9 text-xs bg-slate-50/60 border-slate-200 focus:bg-white"
             />
           </div>
 
           <SearchableSelect
-            value={selectedMonth}
-            onValueChange={setSelectedMonth}
+            value={draftFilters.selectedMonth}
+            onValueChange={(val) => updateDraftFilter('selectedMonth', val)}
             placeholder="All Billing Months"
             searchPlaceholder="Search billing month..."
             triggerClassName="h-9 text-xs bg-slate-50/60 border-slate-200"
@@ -880,8 +892,8 @@ export default function ChartOfAccountsClient() {
           </SearchableSelect>
 
           <SearchableSelect
-            value={selectedClassification}
-            onValueChange={setSelectedClassification}
+            value={draftFilters.selectedClassification}
+            onValueChange={(val) => updateDraftFilter('selectedClassification', val)}
             placeholder="All Account Types"
             searchPlaceholder="Search classification..."
             triggerClassName="h-9 text-xs bg-slate-50/60 border-slate-200"
@@ -893,6 +905,17 @@ export default function ChartOfAccountsClient() {
             <SearchableSelectItem value="Expense">Expenses (5000s)</SearchableSelectItem>
             <SearchableSelectItem value="Equity">Equity (3000s)</SearchableSelectItem>
           </SearchableSelect>
+
+          <div className="flex justify-end">
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              onReset={handleResetFilters}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              isLoading={loading || isRefreshing}
+              showPendingHint
+            />
+          </div>
         </div>
       </div>
 
@@ -1083,7 +1106,7 @@ export default function ChartOfAccountsClient() {
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setSelectedGlAccountFilter('all')}
+                  onClick={() => applyFilters((prev) => ({ ...prev, selectedGlAccountFilter: 'all' }))}
                   className="text-xs h-8 bg-white border-slate-200 hover:bg-slate-50"
                 >
                   <X className="h-3.5 w-3.5 mr-1 text-slate-500" />
@@ -1177,7 +1200,7 @@ export default function ChartOfAccountsClient() {
                               <td className="py-2 px-4 font-mono font-bold text-[#095c7b]">
                                 <button
                                   type="button"
-                                  onClick={() => setSelectedGlAccountFilter(line.accountCode)}
+                                  onClick={() => applyFilters((prev) => ({ ...prev, selectedGlAccountFilter: line.accountCode }))}
                                   className="hover:underline cursor-pointer"
                                   title="Filter by this account"
                                 >

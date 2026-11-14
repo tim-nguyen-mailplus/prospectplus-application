@@ -12468,7 +12468,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             variant="outline"
                             size="sm"
                             className="h-8 text-xs font-semibold bg-white border-rose-200 text-slate-800 hover:bg-rose-100/50 shadow-2xs"
-                            onClick={() => window.open('/customer-success/cs-requests', '_blank')}
+                            onClick={() => window.open('/customer-success/requests', '_blank')}
                           >
                             <ExternalLink className="w-3.5 h-3.5 mr-1.5 text-[#095c7b]" />
                             Open in CS Requests

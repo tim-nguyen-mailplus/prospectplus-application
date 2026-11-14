@@ -27,6 +27,14 @@ export function PerformanceProvider({ children }: { children: React.ReactNode })
     setIsCustom(false);
   }, [pathname]);
 
+  // Log custom-measured page load times to the browser console for dev investigation
+  useEffect(() => {
+    if (isCustom && loadTime !== null) {
+      const seconds = (loadTime / 1000).toFixed(2);
+      console.log(`[Performance] ${pageName || pathname} - Load Time: ${loadTime}ms (${seconds}s)`);
+    }
+  }, [isCustom, loadTime, pageName, pathname]);
+
   return (
     <PerformanceContext.Provider value={{ loadTime, setLoadTime, pageName, setPageName, isCustom, setIsCustom }}>
       {children}

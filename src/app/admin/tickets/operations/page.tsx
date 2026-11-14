@@ -10,6 +10,8 @@ import { firestore as db } from "@/lib/firebase";
 import { getAllUsers } from "@/services/firebase";
 import Link from "next/link";
 import { Search, RefreshCw, Plus, ChevronLeft, ArrowUpDown } from "lucide-react";
+import { ApplyFiltersButton, onFilterKeyDown } from "@/components/ui/apply-filters-button";
+import { useStagedFilters } from "@/hooks/use-staged-filters";
 import { toast } from "sonner";
 
 export default function OperationsTicketsPage() {
@@ -22,12 +24,28 @@ export default function OperationsTicketsPage() {
   const [csUsers, setCsUsers] = useState<any[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(true);
 
-  // Filter states
-  const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all"); // "all", "Open", "Investigating", "Closed"
-  const [typeFilter, setTypeFilter] = useState("all");
-  const [depotFilter, setDepotFilter] = useState("all");
-  const [assigneeFilter, setAssigneeFilter] = useState("all");
+  // Filter states (staged)
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    searchQuery: string;
+    statusFilter: string;
+    typeFilter: string;
+    depotFilter: string;
+    assigneeFilter: string;
+  }>({
+    searchQuery: "",
+    statusFilter: "all",
+    typeFilter: "all",
+    depotFilter: "all",
+    assigneeFilter: "all",
+  });
 
   // Create Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -135,22 +153,23 @@ export default function OperationsTicketsPage() {
 
   // Filtered tickets
   const filteredTickets = useMemo(() => {
+    const q = appliedFilters.searchQuery.toLowerCase();
     return tickets.filter(t => {
       const matchesSearch =
-        (t.ticketId || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (t.type || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (t.linkedTrackingTicket || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (t.depot || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (t.assignee || "").toLowerCase().includes(searchQuery.toLowerCase());
+        (t.ticketId || "").toLowerCase().includes(q) ||
+        (t.type || "").toLowerCase().includes(q) ||
+        (t.linkedTrackingTicket || "").toLowerCase().includes(q) ||
+        (t.depot || "").toLowerCase().includes(q) ||
+        (t.assignee || "").toLowerCase().includes(q);
 
-      const matchesStatus = statusFilter === "all" || t.status === statusFilter;
-      const matchesType = typeFilter === "all" || t.type === typeFilter;
-      const matchesDepot = depotFilter === "all" || t.depot === depotFilter;
-      const matchesAssignee = assigneeFilter === "all" || t.assignee === assigneeFilter;
+      const matchesStatus = appliedFilters.statusFilter === "all" || t.status === appliedFilters.statusFilter;
+      const matchesType = appliedFilters.typeFilter === "all" || t.type === appliedFilters.typeFilter;
+      const matchesDepot = appliedFilters.depotFilter === "all" || t.depot === appliedFilters.depotFilter;
+      const matchesAssignee = appliedFilters.assigneeFilter === "all" || t.assignee === appliedFilters.assigneeFilter;
 
       return matchesSearch && matchesStatus && matchesType && matchesDepot && matchesAssignee;
     });
-  }, [tickets, searchQuery, statusFilter, typeFilter, depotFilter, assigneeFilter]);
+  }, [tickets, appliedFilters]);
 
   // Raise Ticket Handler
   const handleCreateTicket = async (e: React.FormEvent) => {
@@ -238,8 +257,9 @@ export default function OperationsTicketsPage() {
             <input
               type="text"
               placeholder="Search ops tickets..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              value={draftFilters.searchQuery}
+              onChange={(e) => updateDraftFilter("searchQuery", e.target.value)}
+              onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
               className="pl-10 pr-4 py-2 w-full rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#095c7b] bg-white text-slate-800 text-sm placeholder-slate-400"
             />
           </div>
@@ -248,8 +268,8 @@ export default function OperationsTicketsPage() {
           <div className="flex items-center gap-2 w-full md:w-auto">
             <span className="text-xs font-semibold text-[#095c7b] uppercase tracking-wider whitespace-nowrap">Status:</span>
             <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              value={draftFilters.statusFilter}
+              onChange={(e) => updateDraftFilter("statusFilter", e.target.value)}
               className="p-2 text-xs rounded-lg border border-slate-200 bg-white text-[#095c7b] font-medium outline-none"
             >
               <option value="all">All Statuses</option>
@@ -263,8 +283,8 @@ export default function OperationsTicketsPage() {
           <div className="flex items-center gap-2 w-full md:w-auto">
             <span className="text-xs font-semibold text-[#095c7b] uppercase tracking-wider whitespace-nowrap">Type:</span>
             <select
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
+              value={draftFilters.typeFilter}
+              onChange={(e) => updateDraftFilter("typeFilter", e.target.value)}
               className="p-2 text-xs rounded-lg border border-slate-200 bg-white text-[#095c7b] font-medium outline-none"
             >
               <option value="all">All Types</option>
@@ -276,8 +296,8 @@ export default function OperationsTicketsPage() {
           <div className="flex items-center gap-2 w-full md:w-auto">
             <span className="text-xs font-semibold text-[#095c7b] uppercase tracking-wider whitespace-nowrap">Depot:</span>
             <select
-              value={depotFilter}
-              onChange={(e) => setDepotFilter(e.target.value)}
+              value={draftFilters.depotFilter}
+              onChange={(e) => updateDraftFilter("depotFilter", e.target.value)}
               className="p-2 text-xs rounded-lg border border-slate-200 bg-white text-[#095c7b] font-medium outline-none"
             >
               <option value="all">All Depots</option>
@@ -289,14 +309,21 @@ export default function OperationsTicketsPage() {
           <div className="flex items-center gap-2 w-full md:w-auto">
             <span className="text-xs font-semibold text-[#095c7b] uppercase tracking-wider whitespace-nowrap">Assignee:</span>
             <select
-              value={assigneeFilter}
-              onChange={(e) => setAssigneeFilter(e.target.value)}
+              value={draftFilters.assigneeFilter}
+              onChange={(e) => updateDraftFilter("assigneeFilter", e.target.value)}
               className="p-2 text-xs rounded-lg border border-slate-200 bg-white text-[#095c7b] font-medium outline-none"
             >
               <option value="all">All Assignees</option>
               {csUsers.map(u => <option key={u.uid} value={u.displayName || u.email}>{u.displayName || u.email}</option>)}
             </select>
           </div>
+
+          <ApplyFiltersButton
+            onApply={() => applyFilters()}
+            hasUnappliedFilters={hasUnappliedFilters}
+            hasActiveFilters={hasActiveFilters}
+            onReset={() => resetFilters()}
+          />
         </div>
 
         {/* Tickets Table */}

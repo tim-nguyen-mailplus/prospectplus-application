@@ -1,3 +1,5 @@
-import MyInboundCallsPage from '../my-inbound-calls/page';
+import { redirect } from 'next/navigation';
 
-export default MyInboundCallsPage;
+export default function MyCallsRedirectPage() {
+  redirect('/my-inbound-calls');
+}

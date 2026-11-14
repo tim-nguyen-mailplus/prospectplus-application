@@ -126,7 +126,7 @@ export function ShareOpportunityDialog({
   const publicToken = encryptLeadId(lead.id);
   const getPublicUrl = () => {
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    return `${origin}/lpo-opportunity/${encodeURIComponent(publicToken)}`;
+    return `${origin}/lpo-opportunities/${encodeURIComponent(publicToken)}`;
   };
 
   const handleCopyLink = () => {

@@ -31,6 +31,8 @@ import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales
 import { ServiceSelectionDialog } from '@/components/service-selection-dialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { uploadAndAcceptManualScfAction } from '@/app/scf/[scfId]/actions';
 import { 
   ListTodo, 
@@ -188,10 +190,20 @@ export default function CSRequestsDashboard() {
 
   // Filtering
   const [activeTab, setActiveTab] = useState<'all' | 'change_of_service' | 'cancellation'>('all');
-  const [statusFilter, setStatusFilter] = useState<string>('Pending');
-  const [typeFilter, setTypeFilter] = useState<string>('all');
-  const [commissionOnly, setCommissionOnly] = useState<boolean>(false);
-  const [searchQuery, setSearchQuery] = useState('');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters: hasStagedActiveFilters,
+  } = useStagedFilters({
+    statusFilter: 'Pending',
+    typeFilter: 'all',
+    commissionOnly: false,
+    searchQuery: '',
+  });
 
   // Selected Request & Processing Modal
   const [selectedRequest, setSelectedRequest] = useState<CSRequest | null>(null);
@@ -650,29 +662,29 @@ export default function CSRequestsDashboard() {
       if (activeTab === 'cancellation' && req.requestType !== 'cancellation') return false;
 
       // 2. Status filter
-      if (statusFilter !== 'all') {
-        if (statusFilter === 'Pending' && req.status !== 'Pending') return false;
-        if (statusFilter === 'Completed' && req.status !== 'Completed' && req.status !== 'Service Change Processed' && req.status !== 'Saved') return false;
-        if (statusFilter === 'Service Change Processed' && req.status !== 'Completed' && req.status !== 'Service Change Processed') return false;
-        if (statusFilter === 'Saved' && req.status !== 'Saved') return false;
-        if (statusFilter === 'Cancelled' && req.status !== 'Cancelled') return false;
+      if (appliedFilters.statusFilter !== 'all') {
+        if (appliedFilters.statusFilter === 'Pending' && req.status !== 'Pending') return false;
+        if (appliedFilters.statusFilter === 'Completed' && req.status !== 'Completed' && req.status !== 'Service Change Processed' && req.status !== 'Saved') return false;
+        if (appliedFilters.statusFilter === 'Service Change Processed' && req.status !== 'Completed' && req.status !== 'Service Change Processed') return false;
+        if (appliedFilters.statusFilter === 'Saved' && req.status !== 'Saved') return false;
+        if (appliedFilters.statusFilter === 'Cancelled' && req.status !== 'Cancelled') return false;
       }
 
       // 3. Cancellation / Classification Type filter
-      if (typeFilter !== 'all') {
+      if (appliedFilters.typeFilter !== 'all') {
         const effectiveType = req.cancellationType || 'Customer';
-        if (effectiveType !== typeFilter) return false;
+        if (effectiveType !== appliedFilters.typeFilter) return false;
       }
 
       // 4. Commission Tracked filter
-      if (commissionOnly) {
+      if (appliedFilters.commissionOnly) {
         const hasComm = Boolean(req.processCommission || req.isEligibleForCommission || req.isReductionTurnedCancellation);
         if (!hasComm) return false;
       }
 
       // 5. Search query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (appliedFilters.searchQuery.trim()) {
+        const q = appliedFilters.searchQuery.toLowerCase();
         const comp = (req.companyName || '').toLowerCase();
         const ns = (req.netsuiteId || '').toLowerCase();
         const ppId = String(req.prospectPlusId || req.leadId || '').toLowerCase();
@@ -684,22 +696,15 @@ export default function CSRequestsDashboard() {
 
       return true;
     });
-  }, [requests, activeTab, statusFilter, typeFilter, commissionOnly, searchQuery]);
+  }, [requests, activeTab, appliedFilters]);
 
   const hasActiveFilters = Boolean(
-    activeTab !== 'all' ||
-    statusFilter !== 'Pending' ||
-    typeFilter !== 'all' ||
-    commissionOnly ||
-    searchQuery.trim()
+    activeTab !== 'all' || hasStagedActiveFilters
   );
 
   const handleResetFilters = () => {
     setActiveTab('all');
-    setStatusFilter('Pending');
-    setTypeFilter('all');
-    setCommissionOnly(false);
-    setSearchQuery('');
+    resetFilters();
   };
 
   const handleExportCSV = async () => {
@@ -1950,10 +1955,10 @@ export default function CSRequestsDashboard() {
           <Card
             onClick={() => {
               setActiveTab('all');
-              setStatusFilter('all');
+              applyFilters((prev) => ({ ...prev, statusFilter: 'all' }));
             }}
             className={`cursor-pointer transition-all duration-200 border-l-4 border-l-slate-700 hover:shadow-md ${
-              activeTab === 'all' && statusFilter === 'all'
+              activeTab === 'all' && appliedFilters.statusFilter === 'all'
                 ? 'bg-white ring-2 ring-[#095c7b] border-slate-300 shadow-sm'
                 : 'bg-white/95 border-slate-200/90 shadow-2xs'
             }`}
@@ -1981,10 +1986,13 @@ export default function CSRequestsDashboard() {
           {/* Card 2: Pending Action */}
           <Card
             onClick={() => {
-              setStatusFilter(statusFilter === 'Pending' ? 'all' : 'Pending');
+              applyFilters((prev) => ({
+                ...prev,
+                statusFilter: prev.statusFilter === 'Pending' ? 'all' : 'Pending',
+              }));
             }}
             className={`cursor-pointer transition-all duration-200 border-l-4 border-l-amber-500 hover:shadow-md ${
-              statusFilter === 'Pending'
+              appliedFilters.statusFilter === 'Pending'
                 ? 'bg-amber-50/40 ring-2 ring-amber-500 border-amber-300 shadow-sm'
                 : 'bg-white/95 border-slate-200/90 shadow-2xs'
             }`}
@@ -2074,10 +2082,13 @@ export default function CSRequestsDashboard() {
           {/* Card 5: Resolution & Saves */}
           <Card
             onClick={() => {
-              setStatusFilter(statusFilter === 'Completed' ? 'Pending' : 'Completed');
+              applyFilters((prev) => ({
+                ...prev,
+                statusFilter: prev.statusFilter === 'Completed' ? 'Pending' : 'Completed',
+              }));
             }}
             className={`cursor-pointer transition-all duration-200 border-l-4 border-l-emerald-600 hover:shadow-md ${
-              statusFilter === 'Completed' || statusFilter === 'Saved'
+              appliedFilters.statusFilter === 'Completed' || appliedFilters.statusFilter === 'Saved'
                 ? 'bg-emerald-50/50 ring-2 ring-emerald-600 border-emerald-300 shadow-sm'
                 : 'bg-white/95 border-slate-200/90 shadow-2xs'
             }`}
@@ -2103,56 +2114,45 @@ export default function CSRequestsDashboard() {
           </Card>
         </div>
 
-        {/* Filter Toolbar & Requests Table Card */}
-        <Card className="border-slate-200/90 bg-white/95 backdrop-blur-sm shadow-sm rounded-2xl overflow-hidden">
-          <CardHeader className="p-4 sm:p-5 bg-slate-50/70 border-b border-slate-100 space-y-3.5">
-            <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3.5">
-              
-              {/* Navigation Sub-Tabs */}
-              <Tabs 
-                value={activeTab} 
-                onValueChange={(val) => setActiveTab(val as any)}
-                className="w-full lg:w-auto"
-              >
-                <TabsList className="bg-slate-200/75 p-1 rounded-xl h-auto flex flex-wrap gap-1">
-                  <TabsTrigger
-                    value="all"
-                    className="text-xs font-bold px-3.5 py-1.5 rounded-lg data-[state=active]:bg-[#095c7b] data-[state=active]:text-white cursor-pointer"
-                  >
-                    All Requests ({stats.total})
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="change_of_service"
-                    className="text-xs font-bold px-3.5 py-1.5 rounded-lg data-[state=active]:bg-[#095c7b] data-[state=active]:text-white cursor-pointer flex items-center gap-1.5"
-                  >
-                    <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
-                    Service Changes ({stats.serviceChanges})
-                  </TabsTrigger>
-                  <TabsTrigger
-                    value="cancellation"
-                    className="text-xs font-bold px-3.5 py-1.5 rounded-lg data-[state=active]:bg-[#095c7b] data-[state=active]:text-white cursor-pointer flex items-center gap-1.5"
-                  >
-                    <UserMinus className="w-3.5 h-3.5" aria-hidden="true" />
-                    Cancellations ({stats.cancellations})
-                  </TabsTrigger>
-                </TabsList>
-              </Tabs>
+        {/* Dedicated Filter Region Card */}
+        <Card className="border-slate-200/90 bg-white/95 backdrop-blur-sm shadow-sm rounded-2xl">
+          <CardContent className="p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <Filter className="w-3.5 h-3.5 text-[#095c7b]" aria-hidden="true" />
+                Request Filters &amp; Scope
+              </div>
+              <ApplyFiltersButton
+                onApply={() => applyFilters()}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasActiveFilters}
+                onReset={handleResetFilters}
+                isLoading={loading}
+                showPendingHint
+              />
+            </div>
 
-              {/* Search, Type, Commission & Status Filters */}
-              <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
-                <div className="relative flex-1 sm:w-64 min-w-[200px]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
+              {/* Search */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                  <Search className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                  Search Requests
+                </label>
+                <div className="relative">
                   <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
                   <Input
-                    placeholder="Search company, ID, contact, reason..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-8 pr-7 text-xs h-9 bg-white border-slate-300"
+                    placeholder="Company, ID, contact, reason..."
+                    value={draftFilters.searchQuery}
+                    onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                    onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
+                    className="pl-8 pr-7 text-xs h-9 bg-white border-slate-200"
                     aria-label="Search CS requests"
                   />
-                  {searchQuery && (
+                  {draftFilters.searchQuery && (
                     <button
                       type="button"
-                      onClick={() => setSearchQuery('')}
+                      onClick={() => updateDraftFilter('searchQuery', '')}
                       aria-label="Clear search query"
                       className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
@@ -2160,99 +2160,138 @@ export default function CSRequestsDashboard() {
                     </button>
                   )}
                 </div>
+              </div>
 
-                {/* Status Filter */}
+              {/* Status Filter */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                  Request Status
+                </label>
                 <SearchableSelect
-                  value={statusFilter}
-                  onValueChange={setStatusFilter}
-                  placeholder="Status: All"
+                  value={draftFilters.statusFilter}
+                  onValueChange={(val) => updateDraftFilter('statusFilter', val)}
+                  placeholder="All Statuses"
                   searchPlaceholder="Search statuses..."
                   options={[
-                    { value: "all", label: "Status: All" },
-                    { value: "Pending", label: `Status: Pending (${stats.pending})` },
-                    { value: "Completed", label: `Status: All Resolved (${stats.resolved})` },
+                    { value: "all", label: "All Statuses" },
+                    { value: "Pending", label: `Pending Action (${stats.pending})` },
+                    { value: "Completed", label: `All Resolved (${stats.resolved})` },
                     { value: "Service Change Processed", label: "Service Change Processed" },
                     { value: "Saved", label: "Saved (Retained)" },
                     { value: "Cancelled", label: "Cancelled / Lost" },
                   ]}
-                  triggerClassName="w-[165px] text-xs h-9 bg-white border-slate-300 font-semibold"
+                  triggerClassName="w-full text-xs h-9 bg-white border-slate-200 font-medium"
                 />
+              </div>
 
-                {/* Classification Type Filter */}
+              {/* Classification Type Filter */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                  Classification Type
+                </label>
                 <SearchableSelect
-                  value={typeFilter}
-                  onValueChange={setTypeFilter}
-                  placeholder="Type: All"
+                  value={draftFilters.typeFilter}
+                  onValueChange={(val) => updateDraftFilter('typeFilter', val)}
+                  placeholder="All Classifications"
                   searchPlaceholder="Search types..."
                   options={[
-                    { value: "all", label: "Type: All Classifications" },
+                    { value: "all", label: "All Classifications" },
                     { value: "Customer", label: "Customer" },
                     { value: "Franchisee", label: "Franchisee" },
                     { value: "Change of Entity", label: "Change of Entity" },
                     { value: "Relocation", label: "Relocation" },
                     { value: "Data Wash", label: "Data Wash" },
                   ]}
-                  triggerClassName="w-[155px] text-xs h-9 bg-white border-slate-300 font-medium"
+                  triggerClassName="w-full text-xs h-9 bg-white border-slate-200 font-medium"
                 />
+              </div>
 
-                {/* Commission Toggle */}
+              {/* Commission Impact Toggle */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                  <Award className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
+                  Commission Impact
+                </label>
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
-                  onClick={() => setCommissionOnly(!commissionOnly)}
-                  className={`h-9 text-xs font-semibold gap-1.5 cursor-pointer ${
-                    commissionOnly
-                      ? 'bg-amber-100 text-amber-900 border-amber-300 hover:bg-amber-200'
-                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  onClick={() => updateDraftFilter('commissionOnly', !draftFilters.commissionOnly)}
+                  className={`w-full h-9 text-xs font-medium justify-start gap-2 cursor-pointer ${
+                    draftFilters.commissionOnly
+                      ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                   }`}
                 >
-                  <Award className="w-3.5 h-3.5 text-amber-600" aria-hidden="true" />
-                  Comm.
+                  <Award className={`w-3.5 h-3.5 ${draftFilters.commissionOnly ? 'text-amber-600' : 'text-slate-400'}`} aria-hidden="true" />
+                  <span>{draftFilters.commissionOnly ? 'Commission Tracked Only' : 'All Commission Modes'}</span>
                 </Button>
-
-                {hasActiveFilters && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleResetFilters}
-                    className="h-9 px-2.5 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 font-semibold gap-1 cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-                    Reset
-                  </Button>
-                )}
               </div>
-
             </div>
+          </CardContent>
+        </Card>
 
-            {/* Active Filter Summary Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/60 text-xs text-slate-500">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span>
-                  Showing <strong className="text-slate-900 tabular-nums">{sortedRequests.length}</strong> of{' '}
-                  <strong className="text-slate-900 tabular-nums">{stats.total}</strong> requests
-                </span>
-                {statusFilter !== 'all' && (
-                  <Badge variant="outline" className="bg-white text-slate-700 border-slate-300 text-[11px] font-semibold">
-                    Status: {statusFilter}
-                  </Badge>
-                )}
-                {typeFilter !== 'all' && (
-                  <Badge variant="outline" className="bg-white text-slate-700 border-slate-300 text-[11px] font-semibold">
-                    Type: {typeFilter}
-                  </Badge>
-                )}
-                {commissionOnly && (
-                  <Badge variant="outline" className="bg-amber-50 text-amber-900 border-amber-300 text-[11px] font-semibold">
-                    Commission Tracked Only
-                  </Badge>
-                )}
-              </div>
+        {/* Requests Table Card */}
+        <Card className="border-slate-200/90 bg-white/95 backdrop-blur-sm shadow-sm rounded-2xl overflow-hidden">
+          <CardHeader className="p-4 sm:p-5 bg-slate-50/70 border-b border-slate-100 space-y-3">
+            <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
+              {/* Navigation Sub-Tabs */}
+              <Tabs 
+                value={activeTab} 
+                onValueChange={(val) => setActiveTab(val as any)}
+                className="w-full lg:w-auto"
+              >
+                <TabsList className="bg-slate-200/75 p-1 rounded-xl h-auto inline-flex flex-wrap sm:flex-nowrap gap-1">
+                  <TabsTrigger
+                    value="all"
+                    className="text-xs font-semibold px-3.5 py-1.5 rounded-lg whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white cursor-pointer"
+                  >
+                    All Requests ({stats.total})
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="change_of_service"
+                    className="text-xs font-semibold px-3.5 py-1.5 rounded-lg whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white cursor-pointer flex items-center gap-1.5"
+                  >
+                    <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+                    Service Changes ({stats.serviceChanges})
+                  </TabsTrigger>
+                  <TabsTrigger
+                    value="cancellation"
+                    className="text-xs font-semibold px-3.5 py-1.5 rounded-lg whitespace-nowrap data-[state=active]:bg-[#095c7b] data-[state=active]:text-white cursor-pointer flex items-center gap-1.5"
+                  >
+                    <UserMinus className="w-3.5 h-3.5" aria-hidden="true" />
+                    Cancellations ({stats.cancellations})
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
+
               <span className="text-[11px] text-slate-400">
                 Click any column header to sort • Click &quot;Process&quot; to action a request
               </span>
+            </div>
+
+            {/* Active Filter Summary Bar */}
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/60 text-xs text-slate-500">
+              <span>
+                Showing <strong className="text-slate-900 tabular-nums">{sortedRequests.length}</strong> of{' '}
+                <strong className="text-slate-900 tabular-nums">{stats.total}</strong> requests
+              </span>
+              {appliedFilters.statusFilter !== 'all' && (
+                <Badge variant="outline" className="bg-white text-slate-700 border-slate-300 text-[11px] font-semibold">
+                  Status: {appliedFilters.statusFilter}
+                </Badge>
+              )}
+              {appliedFilters.typeFilter !== 'all' && (
+                <Badge variant="outline" className="bg-white text-slate-700 border-slate-300 text-[11px] font-semibold">
+                  Type: {appliedFilters.typeFilter}
+                </Badge>
+              )}
+              {appliedFilters.commissionOnly && (
+                <Badge variant="outline" className="bg-amber-50 text-amber-900 border-amber-300 text-[11px] font-semibold">
+                  Commission Tracked Only
+                </Badge>
+              )}
             </div>
           </CardHeader>
 
@@ -2271,15 +2310,15 @@ export default function CSRequestsDashboard() {
                 <div>
                   <h3 className="font-bold text-slate-800 text-base">No Matching CS Requests</h3>
                   <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                    No requests match the current filter combination ({statusFilter !== 'all' ? `Status: ${statusFilter}` : 'All Statuses'}).
+                    No requests match the current filter combination ({appliedFilters.statusFilter !== 'all' ? `Status: ${appliedFilters.statusFilter}` : 'All Statuses'}).
                   </p>
                 </div>
                 <div className="flex items-center justify-center gap-2 pt-1">
-                  {statusFilter === 'Pending' && stats.total > 0 && (
+                  {appliedFilters.statusFilter === 'Pending' && stats.total > 0 && (
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setStatusFilter('all')}
+                      onClick={() => applyFilters((prev) => ({ ...prev, statusFilter: 'all' }))}
                       className="text-xs font-semibold border-slate-300 cursor-pointer"
                     >
                       View All {stats.total} Requests

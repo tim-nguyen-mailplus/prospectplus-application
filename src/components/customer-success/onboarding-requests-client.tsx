@@ -24,6 +24,8 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import {
   CalendarCheck,
   Calendar,
@@ -89,11 +91,21 @@ export function OnboardingRequestsClient() {
   const [refreshing, setRefreshing] = useState(false);
 
   // Filters state
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [priorityFilter, setPriorityFilter] = useState<string>('all');
-  const [dateRangeFilter, setDateRangeFilter] = useState<string>('all');
-  const [assigneeFilter, setAssigneeFilter] = useState<string>('all');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    searchQuery: '',
+    statusFilter: 'all',
+    priorityFilter: 'all',
+    dateRangeFilter: 'all',
+    assigneeFilter: 'all',
+  });
 
   // Dialogs state
   const [selectedRequestForBooking, setSelectedRequestForBooking] = useState<OnboardingRequest | null>(null);
@@ -122,19 +134,19 @@ export function OnboardingRequestsClient() {
 
   // Date filtered requests for top metrics reporting
   const dateFilteredRequestsForMetrics = useMemo(() => {
-    if (dateRangeFilter === 'all') return requests;
+    if (appliedFilters.dateRangeFilter === 'all') return requests;
     const now = new Date();
     return requests.filter(req => {
       if (!req.requestedAt) return false;
       const reqDate = parseISO(req.requestedAt);
-      if (dateRangeFilter === '30days') {
+      if (appliedFilters.dateRangeFilter === '30days') {
         return reqDate >= subDays(now, 30);
-      } else if (dateRangeFilter === 'thisMonth') {
+      } else if (appliedFilters.dateRangeFilter === 'thisMonth') {
         return reqDate >= startOfMonth(now);
       }
       return true;
     });
-  }, [requests, dateRangeFilter]);
+  }, [requests, appliedFilters.dateRangeFilter]);
 
   // Metrics calculation for top reporting section
   const metrics = useMemo(() => {
@@ -145,8 +157,8 @@ export function OnboardingRequestsClient() {
   const filteredRequests = useMemo(() => {
     return requests.filter(req => {
       // Search filter
-      if (searchQuery.trim()) {
-        const queryLower = searchQuery.toLowerCase();
+      if (appliedFilters.searchQuery.trim()) {
+        const queryLower = appliedFilters.searchQuery.toLowerCase();
         const matchName = req.companyName?.toLowerCase().includes(queryLower);
         const matchContact = req.contactName?.toLowerCase().includes(queryLower);
         const matchLeadId = req.leadId?.toLowerCase().includes(queryLower);
@@ -154,33 +166,33 @@ export function OnboardingRequestsClient() {
       }
 
       // Status filter
-      if (statusFilter !== 'all' && req.status !== statusFilter) {
+      if (appliedFilters.statusFilter !== 'all' && req.status !== appliedFilters.statusFilter) {
         return false;
       }
 
       // Priority filter
-      if (priorityFilter !== 'all' && req.priority !== priorityFilter) {
+      if (appliedFilters.priorityFilter !== 'all' && req.priority !== appliedFilters.priorityFilter) {
         return false;
       }
 
       // Assignee filter
-      if (assigneeFilter === 'liam' && req.assignedToUid !== DEFAULT_LIAM_UID) {
+      if (appliedFilters.assigneeFilter === 'liam' && req.assignedToUid !== DEFAULT_LIAM_UID) {
         return false;
-      } else if (assigneeFilter === 'me' && req.assignedToUid !== user?.uid) {
+      } else if (appliedFilters.assigneeFilter === 'me' && req.assignedToUid !== user?.uid) {
         return false;
       }
 
       // Date range filter
-      if (dateRangeFilter !== 'all' && req.requestedAt) {
+      if (appliedFilters.dateRangeFilter !== 'all' && req.requestedAt) {
         const now = new Date();
         const reqDate = parseISO(req.requestedAt);
-        if (dateRangeFilter === '30days' && reqDate < subDays(now, 30)) return false;
-        if (dateRangeFilter === 'thisMonth' && reqDate < startOfMonth(now)) return false;
+        if (appliedFilters.dateRangeFilter === '30days' && reqDate < subDays(now, 30)) return false;
+        if (appliedFilters.dateRangeFilter === 'thisMonth' && reqDate < startOfMonth(now)) return false;
       }
 
       return true;
     });
-  }, [requests, searchQuery, statusFilter, priorityFilter, assigneeFilter, dateRangeFilter, user?.uid]);
+  }, [requests, appliedFilters, user?.uid]);
 
   const handleOpenBooking = (req: OnboardingRequest) => {
     setSelectedRequestForBooking(req);
@@ -304,7 +316,7 @@ export function OnboardingRequestsClient() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Select value={dateRangeFilter} onValueChange={setDateRangeFilter}>
+            <Select value={draftFilters.dateRangeFilter} onValueChange={(v) => updateDraftFilter('dateRangeFilter', v)}>
               <SelectTrigger className="h-8 text-xs w-[140px]">
                 <SelectValue placeholder="Date Range" />
               </SelectTrigger>
@@ -399,14 +411,15 @@ export function OnboardingRequestsClient() {
               <Input
                 placeholder="Search by company name, contact, or lead ID..."
                 className="pl-9 text-sm"
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                value={draftFilters.searchQuery}
+                onChange={e => updateDraftFilter('searchQuery', e.target.value)}
+                onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
               />
             </div>
 
             {/* Status Filter */}
             <div className="w-full md:w-[180px]">
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <Select value={draftFilters.statusFilter} onValueChange={(v) => updateDraftFilter('statusFilter', v)}>
                 <SelectTrigger className="text-xs h-9">
                   <SelectValue placeholder="All Statuses" />
                 </SelectTrigger>
@@ -422,7 +435,7 @@ export function OnboardingRequestsClient() {
 
             {/* Priority Filter */}
             <div className="w-full md:w-[150px]">
-              <Select value={priorityFilter} onValueChange={setPriorityFilter}>
+              <Select value={draftFilters.priorityFilter} onValueChange={(v) => updateDraftFilter('priorityFilter', v)}>
                 <SelectTrigger className="text-xs h-9">
                   <SelectValue placeholder="All Priorities" />
                 </SelectTrigger>
@@ -436,7 +449,7 @@ export function OnboardingRequestsClient() {
 
             {/* Assignee Filter */}
             <div className="w-full md:w-[160px]">
-              <Select value={assigneeFilter} onValueChange={setAssigneeFilter}>
+              <Select value={draftFilters.assigneeFilter} onValueChange={(v) => updateDraftFilter('assigneeFilter', v)}>
                 <SelectTrigger className="text-xs h-9">
                   <SelectValue placeholder="All Reps" />
                 </SelectTrigger>
@@ -447,6 +460,13 @@ export function OnboardingRequestsClient() {
                 </SelectContent>
               </Select>
             </div>
+
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              onReset={() => resetFilters()}
+            />
           </div>
         </CardContent>
       </Card>

@@ -27,6 +27,8 @@ import { useToast } from '@/hooks/use-toast'
 import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { CustomBulkSelectControl } from '@/components/ui/custom-bulk-select-control'
 import { Search, Filter, Shuffle } from 'lucide-react'
+import { useStagedFilters } from '@/hooks/use-staged-filters'
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button'
 
 export function UnassignedLeadsClient() {
   const { userProfile, isSuperAdmin, loading: authLoading } = useAuth()
@@ -41,9 +43,19 @@ export function UnassignedLeadsClient() {
   const [franchisees, setFranchisees] = useState<Franchisee[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedLeads, setSelectedLeads] = useState<string[]>([])
-  const [searchCompanyName, setSearchCompanyName] = useState('')
-  const [filterFranchisee, setFilterFranchisee] = useState('')
-  const [filterSource, setFilterSource] = useState('')
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    searchCompanyName: '',
+    filterFranchisee: '',
+    filterSource: '',
+  })
   const [selectedBucket, setSelectedBucket] = useState<string>('')
   const [selectedUsers, setSelectedUsers] = useState<string[]>([])
   const [isAssigning, setIsAssigning] = useState(false)
@@ -90,13 +102,14 @@ export function UnassignedLeadsClient() {
   }
 
   const filteredLeads = useMemo(() => {
+    const { searchCompanyName, filterFranchisee, filterSource } = appliedFilters
     return leads.filter(lead => {
       const matchCompany = searchCompanyName ? lead.companyName?.toLowerCase().includes(searchCompanyName.toLowerCase()) : true
       const matchFranchisee = !filterFranchisee || filterFranchisee === 'all' ? true : franchiseeLookup.matchesFilter(lead, [filterFranchisee])
       const matchSource = filterSource ? lead.customerSource?.toLowerCase().includes(filterSource.toLowerCase()) : true
       return matchCompany && matchFranchisee && matchSource
     })
-  }, [leads, searchCompanyName, filterFranchisee, filterSource, franchiseeLookup])
+  }, [leads, appliedFilters, franchiseeLookup])
 
   const eligibleUsers = useMemo(() => {
     if (!selectedBucket) return []
@@ -210,16 +223,17 @@ export function UnassignedLeadsClient() {
               <Search className="w-4 h-4 text-muted-foreground" />
               <Input 
                 placeholder="Search by Company Name..." 
-                value={searchCompanyName} 
-                onChange={e => setSearchCompanyName(e.target.value)} 
+                value={draftFilters.searchCompanyName} 
+                onChange={e => updateDraftFilter('searchCompanyName', e.target.value)} 
+                onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
               />
             </div>
             {!isFranchisee && (
               <>
                 <div className="flex items-center gap-2 max-w-sm flex-1">
                   <SearchableSelect 
-                    value={filterFranchisee || 'all'} 
-                    onValueChange={val => setFilterFranchisee(val === 'all' ? '' : val)}
+                    value={draftFilters.filterFranchisee || 'all'} 
+                    onValueChange={val => updateDraftFilter('filterFranchisee', val === 'all' ? '' : val)}
                     placeholder="All Franchisees"
                     searchPlaceholder="Search franchisee..."
                     sortAlphabetically={true}
@@ -235,12 +249,20 @@ export function UnassignedLeadsClient() {
                   <Filter className="w-4 h-4 text-muted-foreground" />
                   <Input 
                     placeholder="Filter by Lead Source..." 
-                    value={filterSource} 
-                    onChange={e => setFilterSource(e.target.value)} 
+                    value={draftFilters.filterSource} 
+                    onChange={e => updateDraftFilter('filterSource', e.target.value)} 
+                    onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
                   />
                 </div>
               </>
             )}
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              onReset={() => resetFilters()}
+              showPendingHint
+            />
           </div>
           
           <div className="bg-muted/50 p-4 rounded-md border flex flex-wrap gap-4 items-end justify-between">

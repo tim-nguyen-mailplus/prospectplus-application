@@ -30,6 +30,8 @@ import {
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ApplyFiltersButton, onFilterKeyDown } from "@/components/ui/apply-filters-button";
+import { useStagedFilters } from "@/hooks/use-staged-filters";
 import Link from "next/link";
 import { collection, onSnapshot, query } from "firebase/firestore";
 import { firestore as db } from "@/lib/firebase";
@@ -39,9 +41,23 @@ export default function TicketReportingPage() {
   const { canView } = usePermissions();
   const [tickets, setTickets] = useState<any[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [selectedSource, setSelectedSource] = useState<string>("all");
-  const [selectedSlaFilter, setSelectedSlaFilter] = useState<string>("all");
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    searchQuery: string;
+    selectedSource: string;
+    selectedSlaFilter: string;
+  }>({
+    searchQuery: "",
+    selectedSource: "all",
+    selectedSlaFilter: "all",
+  });
 
   // Load all tickets in real-time
   useEffect(() => {
@@ -101,17 +117,17 @@ export default function TicketReportingPage() {
 
   const filteredTickets = useMemo(() => {
     return tickets.filter((t) => {
-      if (selectedSource !== "all") {
+      if (appliedFilters.selectedSource !== "all") {
         const src = t.source || "CRM";
-        if (selectedSource === "Website" && src !== "Website" && src !== "Portal (StarTrack)") return false;
-        if (selectedSource !== "Website" && src !== selectedSource) return false;
+        if (appliedFilters.selectedSource === "Website" && src !== "Website" && src !== "Portal (StarTrack)") return false;
+        if (appliedFilters.selectedSource !== "Website" && src !== appliedFilters.selectedSource) return false;
       }
-      if (selectedSlaFilter !== "all") {
+      if (appliedFilters.selectedSlaFilter !== "all") {
         const sla = getSlaState(t);
-        if (sla !== selectedSlaFilter) return false;
+        if (sla !== appliedFilters.selectedSlaFilter) return false;
       }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (appliedFilters.searchQuery.trim()) {
+        const q = appliedFilters.searchQuery.toLowerCase();
         const matchesTicketNo = String(t.ticketNumber || "").toLowerCase().includes(q);
         const matchesBarcode = String(t.trackingIdentifier || "").toLowerCase().includes(q);
         const matchesReceiver = String(t.receiverName || "").toLowerCase().includes(q) || String(t.newReceiverName || "").toLowerCase().includes(q);
@@ -120,7 +136,7 @@ export default function TicketReportingPage() {
       }
       return true;
     });
-  }, [tickets, selectedSource, selectedSlaFilter, searchQuery]);
+  }, [tickets, appliedFilters]);
 
   // Compute stats
   const stats = useMemo(() => {
@@ -256,7 +272,7 @@ export default function TicketReportingPage() {
     }
   };
 
-  const hasActiveFilters = searchQuery.trim() !== "" || selectedSource !== "all" || selectedSlaFilter !== "all";
+  // removed manual hasActiveFilters — provided by useStagedFilters
 
   return (
     <div className="flex-1 bg-[#d0dfcd] min-h-screen p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1700px] mx-auto">
@@ -318,20 +334,13 @@ export default function TicketReportingPage() {
               </Badge>
             )}
           </div>
-          {hasActiveFilters && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setSearchQuery("");
-                setSelectedSource("all");
-                setSelectedSlaFilter("all");
-              }}
-              className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2.5 self-end sm:self-auto"
-            >
-              <X className="h-3.5 w-3.5 mr-1" /> Reset Filters
-            </Button>
-          )}
+          <ApplyFiltersButton
+            onApply={() => applyFilters()}
+            hasUnappliedFilters={hasUnappliedFilters}
+            hasActiveFilters={hasActiveFilters}
+            onReset={() => resetFilters()}
+            resetLabel="Reset Filters"
+          />
         </CardHeader>
         <CardContent className="p-4 sm:p-5">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -341,14 +350,15 @@ export default function TicketReportingPage() {
                 <Search className="h-3.5 w-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <Input
                   placeholder="Search ticket #, barcode, or recipient..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  value={draftFilters.searchQuery}
+                  onChange={(e) => updateDraftFilter("searchQuery", e.target.value)}
+                  onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                   className="h-9 pl-8 pr-8 text-xs bg-white"
                 />
-                {searchQuery && (
+                {draftFilters.searchQuery && (
                   <button
                     type="button"
-                    onClick={() => setSearchQuery("")}
+                    onClick={() => updateDraftFilter("searchQuery", "")}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -358,7 +368,7 @@ export default function TicketReportingPage() {
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-600">Origin Channel</label>
-              <Select value={selectedSource} onValueChange={setSelectedSource}>
+              <Select value={draftFilters.selectedSource} onValueChange={(val) => updateDraftFilter("selectedSource", val)}>
                 <SelectTrigger className="h-9 text-xs bg-white">
                   <SelectValue placeholder="All Channels" />
                 </SelectTrigger>
@@ -373,7 +383,7 @@ export default function TicketReportingPage() {
             </div>
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-600">SLA Benchmark State</label>
-              <Select value={selectedSlaFilter} onValueChange={setSelectedSlaFilter}>
+              <Select value={draftFilters.selectedSlaFilter} onValueChange={(val) => updateDraftFilter("selectedSlaFilter", val)}>
                 <SelectTrigger className="h-9 text-xs bg-white">
                   <SelectValue placeholder="All SLA States" />
                 </SelectTrigger>
@@ -393,7 +403,7 @@ export default function TicketReportingPage() {
       {/* OVERVIEW STATS ROW */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         <Card
-          onClick={() => setSelectedSlaFilter("all")}
+          onClick={() => applyFilters((prev) => ({ ...prev, selectedSlaFilter: "all" }))}
           className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 cursor-pointer"
         >
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] via-sky-500 to-[#103d39]" />
@@ -412,7 +422,7 @@ export default function TicketReportingPage() {
         </Card>
 
         <Card
-          onClick={() => setSelectedSlaFilter("Resolved / Paused")}
+          onClick={() => applyFilters((prev) => ({ ...prev, selectedSlaFilter: "Resolved / Paused" }))}
           className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 cursor-pointer"
         >
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 via-teal-400 to-green-600" />
@@ -433,7 +443,7 @@ export default function TicketReportingPage() {
         </Card>
 
         <Card
-          onClick={() => setSelectedSlaFilter("Within SLA")}
+          onClick={() => applyFilters((prev) => ({ ...prev, selectedSlaFilter: "Within SLA" }))}
           className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 cursor-pointer"
         >
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 via-sky-400 to-cyan-600" />
@@ -452,7 +462,7 @@ export default function TicketReportingPage() {
         </Card>
 
         <Card
-          onClick={() => setSelectedSlaFilter("Breached")}
+          onClick={() => applyFilters((prev) => ({ ...prev, selectedSlaFilter: "Breached" }))}
           className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200 cursor-pointer"
         >
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-rose-500 via-red-400 to-pink-600" />

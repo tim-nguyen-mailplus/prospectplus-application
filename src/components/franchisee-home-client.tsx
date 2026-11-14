@@ -33,6 +33,8 @@ import { Calendar as CalendarWidget } from '@/components/ui/calendar';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -229,8 +231,18 @@ export default function FranchiseeHomeClient() {
   const [groupedInvoices, setGroupedInvoices] = useState<Record<string, Invoice[]>>({});
   const [loadingInvoices, setLoadingInvoices] = useState<boolean>(true);
   const [resolvedFranchiseeName, setResolvedFranchiseeName] = useState<string>('');
-  const [selectedInvoiceTypeFilter, setSelectedInvoiceTypeFilter] = useState<string>('all');
-  const [invoiceSearchQuery, setInvoiceSearchQuery] = useState<string>('');
+  const {
+    draftFilters: invoiceDraftFilters,
+    appliedFilters: invoiceAppliedFilters,
+    updateDraftFilter: updateInvoiceDraftFilter,
+    applyFilters: applyInvoiceFilters,
+    resetFilters: resetInvoiceFilters,
+    hasUnappliedFilters: hasUnappliedInvoiceFilters,
+    hasActiveFilters: hasActiveInvoiceFilters,
+  } = useStagedFilters({
+    selectedInvoiceTypeFilter: 'all',
+    invoiceSearchQuery: '',
+  });
   const [selectedInvoiceDetail, setSelectedInvoiceDetail] = useState<Invoice | null>(null);
   const [selectedInvoiceCompany, setSelectedInvoiceCompany] = useState<Lead | null>(null);
   const [isInvoiceDialogOpen, setIsInvoiceDialogOpen] = useState<boolean>(false);
@@ -814,23 +826,23 @@ export default function FranchiseeHomeClient() {
   // Reset selectedInvoiceTypeFilter if the newly chosen month has $0 for that type
   useEffect(() => {
     if (
-      selectedInvoiceTypeFilter !== 'all' &&
+      invoiceAppliedFilters.selectedInvoiceTypeFilter !== 'all' &&
       !monthlyInvoiceAnalytics.breakdownItems.some(
-        (item) => item.type.toLowerCase() === selectedInvoiceTypeFilter.toLowerCase()
+        (item) => item.type.toLowerCase() === invoiceAppliedFilters.selectedInvoiceTypeFilter.toLowerCase()
       )
     ) {
-      setSelectedInvoiceTypeFilter('all');
+      applyInvoiceFilters((prev) => ({ ...prev, selectedInvoiceTypeFilter: 'all' }));
     }
-  }, [monthlyInvoiceAnalytics.breakdownItems, selectedInvoiceTypeFilter]);
+  }, [monthlyInvoiceAnalytics.breakdownItems, invoiceAppliedFilters.selectedInvoiceTypeFilter, applyInvoiceFilters]);
 
   // Filtered invoices for the interactive Invoice Type & Search Explorer
   const filteredMonthInvoices = useMemo(() => {
     let list = monthlyInvoiceAnalytics.monthInvoicesList;
-    if (selectedInvoiceTypeFilter !== 'all') {
-      list = list.filter((item) => item.normalizedType === selectedInvoiceTypeFilter);
+    if (invoiceAppliedFilters.selectedInvoiceTypeFilter !== 'all') {
+      list = list.filter((item) => item.normalizedType === invoiceAppliedFilters.selectedInvoiceTypeFilter);
     }
-    if (invoiceSearchQuery.trim()) {
-      const q = invoiceSearchQuery.trim().toLowerCase();
+    if (invoiceAppliedFilters.invoiceSearchQuery.trim()) {
+      const q = invoiceAppliedFilters.invoiceSearchQuery.trim().toLowerCase();
       list = list.filter((item) => {
         const compName = (item.company.companyName || '').toLowerCase();
         const docId = String(
@@ -841,7 +853,7 @@ export default function FranchiseeHomeClient() {
       });
     }
     return list;
-  }, [monthlyInvoiceAnalytics.monthInvoicesList, selectedInvoiceTypeFilter, invoiceSearchQuery]);
+  }, [monthlyInvoiceAnalytics.monthInvoicesList, invoiceAppliedFilters.selectedInvoiceTypeFilter, invoiceAppliedFilters.invoiceSearchQuery]);
 
   // Fetch real Teams calendar availability for Aleyna when bookingDate changes
   useEffect(() => {
@@ -2235,31 +2247,31 @@ export default function FranchiseeHomeClient() {
                       {/* ALL TYPES CARD */}
                       <button
                         type="button"
-                        onClick={() => setSelectedInvoiceTypeFilter('all')}
+                        onClick={() => applyInvoiceFilters((prev) => ({ ...prev, selectedInvoiceTypeFilter: 'all' }))}
                         className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-                          selectedInvoiceTypeFilter === 'all'
+                          invoiceDraftFilters.selectedInvoiceTypeFilter === 'all'
                             ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-sm ring-2 ring-[#095c7b]/30'
                             : 'bg-slate-50/80 hover:bg-white text-slate-800 border-slate-200/90 hover:border-[#095c7b]/40'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1.5">
-                          <span className={`text-xs font-extrabold truncate ${selectedInvoiceTypeFilter === 'all' ? 'text-white' : 'text-slate-800'}`}>
+                          <span className={`text-xs font-extrabold truncate ${invoiceDraftFilters.selectedInvoiceTypeFilter === 'all' ? 'text-white' : 'text-slate-800'}`}>
                             All Types
                           </span>
                           <Badge
                             variant="secondary"
                             className={`text-[10px] font-bold px-1.5 py-0 tabular-nums ${
-                              selectedInvoiceTypeFilter === 'all' ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-700'
+                              invoiceDraftFilters.selectedInvoiceTypeFilter === 'all' ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-700'
                             }`}
                           >
                             {monthlyInvoiceAnalytics.totalInvoicesCount}
                           </Badge>
                         </div>
                         <div>
-                          <div className={`text-lg font-extrabold tabular-nums tracking-tight ${selectedInvoiceTypeFilter === 'all' ? 'text-[#eaf143]' : 'text-[#095c7b]'}`}>
+                          <div className={`text-lg font-extrabold tabular-nums tracking-tight ${invoiceDraftFilters.selectedInvoiceTypeFilter === 'all' ? 'text-[#eaf143]' : 'text-[#095c7b]'}`}>
                             ${monthlyInvoiceAnalytics.totalInvoicedAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </div>
-                          <div className={`text-[10px] font-semibold mt-0.5 ${selectedInvoiceTypeFilter === 'all' ? 'text-slate-200' : 'text-slate-500'}`}>
+                          <div className={`text-[10px] font-semibold mt-0.5 ${invoiceDraftFilters.selectedInvoiceTypeFilter === 'all' ? 'text-slate-200' : 'text-slate-500'}`}>
                             {monthlyInvoiceAnalytics.invoicedCustomersCount} {monthlyInvoiceAnalytics.invoicedCustomersCount === 1 ? 'Customer' : 'Customers'} • 100%
                           </div>
                         </div>
@@ -2267,7 +2279,7 @@ export default function FranchiseeHomeClient() {
 
                       {/* INDIVIDUAL TYPE CARDS (ONLY TYPES WITH REVENUE > $0) */}
                       {monthlyInvoiceAnalytics.breakdownItems.map((item) => {
-                        const isSelected = selectedInvoiceTypeFilter.toLowerCase() === item.type.toLowerCase();
+                        const isSelected = invoiceDraftFilters.selectedInvoiceTypeFilter.toLowerCase() === item.type.toLowerCase();
                         const sharePercent =
                           monthlyInvoiceAnalytics.totalInvoicedAmount > 0
                             ? Math.round((item.totalAmount / monthlyInvoiceAnalytics.totalInvoicedAmount) * 100)
@@ -2309,7 +2321,10 @@ export default function FranchiseeHomeClient() {
                             key={item.type}
                             type="button"
                             onClick={() =>
-                              setSelectedInvoiceTypeFilter(isSelected ? 'all' : item.type)
+                              applyInvoiceFilters((prev) => ({
+                                ...prev,
+                                selectedInvoiceTypeFilter: isSelected ? 'all' : item.type,
+                              }))
                             }
                             className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-2 ${accentClasses}`}
                           >
@@ -2373,27 +2388,37 @@ export default function FranchiseeHomeClient() {
                       <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200 text-[11px] font-bold tabular-nums">
                         Showing {filteredMonthInvoices.length} of {monthlyInvoiceAnalytics.monthInvoicesList.length}
                       </Badge>
-                      {selectedInvoiceTypeFilter !== 'all' && (
+                      {invoiceAppliedFilters.selectedInvoiceTypeFilter !== 'all' && (
                         <Button
                           variant="ghost"
                           size="sm"
-                          onClick={() => setSelectedInvoiceTypeFilter('all')}
+                          onClick={() => applyInvoiceFilters((prev) => ({ ...prev, selectedInvoiceTypeFilter: 'all' }))}
                           className="h-6 px-2 text-[11px] font-bold text-[#095c7b] hover:bg-[#095c7b]/10"
                         >
-                          Clear Filter ({selectedInvoiceTypeFilter}) ×
+                          Clear Filter ({invoiceAppliedFilters.selectedInvoiceTypeFilter}) ×
                         </Button>
                       )}
                     </div>
 
-                    <div className="relative w-full sm:w-72">
-                      <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
-                      <Input
-                        type="text"
-                        aria-label={`Search ${activeMonthName} invoices`}
-                        placeholder="Search customer, invoice # or type..."
-                        value={invoiceSearchQuery}
-                        onChange={(e) => setInvoiceSearchQuery(e.target.value)}
-                        className="pl-8 h-8 text-xs bg-slate-50 border-slate-200"
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                      <div className="relative w-full sm:w-64">
+                        <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                        <Input
+                          type="text"
+                          aria-label={`Search ${activeMonthName} invoices`}
+                          placeholder="Search customer, invoice # or type..."
+                          value={invoiceDraftFilters.invoiceSearchQuery}
+                          onChange={(e) => updateInvoiceDraftFilter('invoiceSearchQuery', e.target.value)}
+                          onKeyDown={(e) => onFilterKeyDown(e, () => applyInvoiceFilters())}
+                          className="pl-8 h-8 text-xs bg-slate-50 border-slate-200"
+                        />
+                      </div>
+                      <ApplyFiltersButton
+                        onApply={() => applyInvoiceFilters()}
+                        hasUnappliedFilters={hasUnappliedInvoiceFilters}
+                        hasActiveFilters={hasActiveInvoiceFilters}
+                        onReset={() => resetInvoiceFilters()}
+                        size="sm"
                       />
                     </div>
                   </div>
@@ -2403,7 +2428,7 @@ export default function FranchiseeHomeClient() {
                       <Receipt className="h-7 w-7 text-slate-400 mx-auto" aria-hidden="true" />
                       <div className="text-xs font-bold text-slate-700">
                         No invoices recorded for {activeMonthName}
-                        {selectedInvoiceTypeFilter !== 'all' ? ` under "${selectedInvoiceTypeFilter}"` : ''}
+                        {invoiceAppliedFilters.selectedInvoiceTypeFilter !== 'all' ? ` under "${invoiceAppliedFilters.selectedInvoiceTypeFilter}"` : ''}
                       </div>
                       <p className="text-[11px] text-slate-500 max-w-md mx-auto">
                         Use the month selector at the top of the page to inspect another billing period or open the Customer Invoicing Hub.

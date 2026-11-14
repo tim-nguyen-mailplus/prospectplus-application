@@ -15,6 +15,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { format, parseISO, isValid } from 'date-fns';
 import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-combobox';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import {
@@ -32,8 +34,21 @@ export default function DeploymentHistoryPage() {
   const [logs, setLogs] = useState<DailyDeployment[]>([]);
   const [schedules, setSchedules] = useState<FieldSalesSchedule[]>([]);
   const [loading, setLoading] = useState(true);
-  const [nameFilter, setNameFilter] = useState('');
-  const [userFilter, setUserFilter] = useState<string[]>([]);
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    nameFilter: string;
+    userFilter: string[];
+  }>({
+    nameFilter: '',
+    userFilter: [],
+  });
   
   const [logToDelete, setLogToDelete] = useState<DailyDeployment | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -72,11 +87,11 @@ export default function DeploymentHistoryPage() {
 
   const filteredLogs = useMemo(() => {
     return logs.filter(log => {
-      const nameMatch = nameFilter ? log.area.toLowerCase().includes(nameFilter.toLowerCase()) : true;
-      const userMatch = userFilter.length === 0 || userFilter.includes(log.userName);
+      const nameMatch = appliedFilters.nameFilter ? log.area.toLowerCase().includes(appliedFilters.nameFilter.toLowerCase()) : true;
+      const userMatch = appliedFilters.userFilter.length === 0 || appliedFilters.userFilter.includes(log.userName);
       return nameMatch && userMatch;
     });
-  }, [logs, nameFilter, userFilter]);
+  }, [logs, appliedFilters]);
 
   const getComplianceStatus = (log: DailyDeployment) => {
     const schedule = schedules.find(s => s.userId === log.userId);
@@ -125,11 +140,17 @@ export default function DeploymentHistoryPage() {
 
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2">
                 <Filter className="h-5 w-5" />
                 Filters
             </CardTitle>
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              onReset={() => resetFilters()}
+            />
           </div>
         </CardHeader>
         <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -137,8 +158,8 @@ export default function DeploymentHistoryPage() {
                 <Label>Representative</Label>
                 <MultiSelectCombobox 
                     options={userOptions}
-                    selected={userFilter}
-                    onSelectedChange={setUserFilter}
+                    selected={draftFilters.userFilter}
+                    onSelectedChange={(val) => updateDraftFilter('userFilter', val)}
                     placeholder="Filter by user..."
                 />
             </div>
@@ -146,8 +167,9 @@ export default function DeploymentHistoryPage() {
                 <Label>Area Search</Label>
                 <Input 
                     placeholder="Search by area name..." 
-                    value={nameFilter}
-                    onChange={(e) => setNameFilter(e.target.value)}
+                    value={draftFilters.nameFilter}
+                    onChange={(e) => updateDraftFilter('nameFilter', e.target.value)}
+                    onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                 />
             </div>
         </CardContent>

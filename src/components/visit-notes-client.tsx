@@ -32,6 +32,8 @@ import { Checkbox } from './ui/checkbox';
 import { Moon } from 'lucide-react';
 import { Check, AlertCircle, Mail as MailIcon } from 'lucide-react';
 import { DashbackEmailDialog } from './dashback-email-dialog';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 
 type SortableKeys = 'capturedBy' | 'createdAt' | 'companyName' | 'address' | 'outcome' | 'status';
 
@@ -55,7 +57,15 @@ export default function VisitNotesClient() {
   const { userProfile } = useAuth();
   const { toast } = useToast();
 
-  const [filters, setFilters] = useState({
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
     capturedBy: [] as string[],
     date: undefined as DateRange | undefined,
     outcome: [] as string[],
@@ -221,20 +231,12 @@ export default function VisitNotesClient() {
     }
   };
   
-  const handleFilterChange = (filterName: keyof typeof filters, value: any) => {
-    setFilters(prev => ({ ...prev, [filterName]: value }));
+  const handleFilterChange = (filterName: keyof typeof draftFilters, value: any) => {
+    updateDraftFilter(filterName, value);
   };
 
   const clearFilters = () => {
-    setFilters({
-      capturedBy: [],
-      date: undefined,
-      outcome: [],
-      status: [],
-      companyName: '',
-      fieldSales: 'all',
-      dashbackOnly: false,
-    });
+    resetFilters();
   };
 
   const requestSort = (key: SortableKeys) => {
@@ -266,39 +268,39 @@ export default function VisitNotesClient() {
   
   const filteredNotes = useMemo(() => {
     let result = visibleNotes.filter(note => {
-      const companyNameMatch = filters.companyName
-        ? note.companyName?.toLowerCase().includes(filters.companyName.toLowerCase())
+      const companyNameMatch = appliedFilters.companyName
+        ? note.companyName?.toLowerCase().includes(appliedFilters.companyName.toLowerCase())
         : true;
       
-      const capturedByMatch = filters.capturedBy.length === 0
+      const capturedByMatch = appliedFilters.capturedBy.length === 0
         ? true
-        : filters.capturedBy.includes(note.capturedBy);
+        : appliedFilters.capturedBy.includes(note.capturedBy);
         
-      const outcomeMatch = filters.outcome.length === 0
+      const outcomeMatch = appliedFilters.outcome.length === 0
         ? true
-        : note.outcome?.type && filters.outcome.includes(note.outcome.type);
+        : note.outcome?.type && appliedFilters.outcome.includes(note.outcome.type);
 
-      const statusMatch = filters.status.length === 0
+      const statusMatch = appliedFilters.status.length === 0
         ? true
-        : filters.status.includes(note.status);
+        : appliedFilters.status.includes(note.status);
 
       let dateMatch = true;
-      if (filters.date?.from) {
+      if (appliedFilters.date?.from) {
         const noteDate = new Date(note.createdAt);
-        const fromDate = startOfDay(filters.date.from);
-        const toDate = filters.date.to ? endOfDay(filters.date.to) : endOfDay(filters.date.from);
+        const fromDate = startOfDay(appliedFilters.date.from);
+        const toDate = appliedFilters.date.to ? endOfDay(appliedFilters.date.to) : endOfDay(appliedFilters.date.from);
         dateMatch = noteDate >= fromDate && noteDate <= toDate;
       }
 
       let fieldSalesMatch = true;
-      if (filters.fieldSales !== 'all') {
+      if (appliedFilters.fieldSales !== 'all') {
         const linkedRecord = note.leadId ? recordsMap.get(note.leadId) : null;
         const isFieldSales = linkedRecord?.fieldSales === true;
-        fieldSalesMatch = filters.fieldSales === 'yes' ? isFieldSales : !isFieldSales;
+        fieldSalesMatch = appliedFilters.fieldSales === 'yes' ? isFieldSales : !isFieldSales;
       }
 
       const isDashback = !!note.discoveryData?.lostPropertyProcess;
-      const dashbackMatch = !filters.dashbackOnly || isDashback;
+      const dashbackMatch = !appliedFilters.dashbackOnly || isDashback;
 
       return companyNameMatch && capturedByMatch && outcomeMatch && statusMatch && dateMatch && fieldSalesMatch && dashbackMatch;
     });
@@ -337,7 +339,7 @@ export default function VisitNotesClient() {
     }
 
     return result;
-  }, [visibleNotes, filters, sortConfig]);
+  }, [visibleNotes, appliedFilters, sortConfig, recordsMap]);
 
   const capturedByOptions: Option[] = useMemo(() => {
     const users = new Set(visibleNotes.map(n => n.capturedBy));
@@ -363,7 +365,6 @@ export default function VisitNotesClient() {
 
   const canProcess = userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Lead Gen' || userProfile?.activeRole === 'Lead Gen Admin' || userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole === 'Dashback';
   const isAdmin = userProfile?.activeRole === 'admin';
-  const hasActiveFilters = Object.values(filters).some(val => (Array.isArray(val) ? val.length > 0 : !!val));
 
   const escapeCsvCell = (cellData: any) => {
     if (cellData === null || cellData === undefined) {
@@ -448,63 +449,72 @@ export default function VisitNotesClient() {
               </div>
             </CardHeader>
             <CollapsibleContent>
-              <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-end">
-                <div className="space-y-2">
-                  <Label htmlFor="companyName">Company Name</Label>
-                  <Input id="companyName" value={filters.companyName} onChange={(e) => handleFilterChange('companyName', e.target.value)} />
+              <CardContent className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-end">
+                  <div className="space-y-2">
+                    <Label htmlFor="companyName">Company Name</Label>
+                    <Input
+                      id="companyName"
+                      value={draftFilters.companyName}
+                      onChange={(e) => handleFilterChange('companyName', e.target.value)}
+                      onKeyDown={(e) => onFilterKeyDown(e, applyFilters)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Captured By</Label>
+                    <MultiSelectCombobox options={capturedByOptions} selected={draftFilters.capturedBy} onSelectedChange={(selected) => handleFilterChange('capturedBy', selected)} placeholder="Select users..." />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Status</Label>
+                    <MultiSelectCombobox options={statusOptions} selected={draftFilters.status} onSelectedChange={(selected) => handleFilterChange('status', selected)} placeholder="Select statuses..." />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Outcome</Label>
+                    <MultiSelectCombobox options={outcomeOptions} selected={draftFilters.outcome} onSelectedChange={(selected) => handleFilterChange('outcome', selected)} placeholder="Select outcomes..." />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="date">Date Captured</Label>
+                    <Popover>
+                      <PopoverTrigger asChild><Button id="date" variant={"outline"} className="w-full justify-start text-left font-normal"><CalendarIcon className="mr-2 h-4 w-4" />{draftFilters.date?.from ? (draftFilters.date.to ? <>{format(draftFilters.date.from, "LLL dd, y")} - {format(draftFilters.date.to, "LLL dd, y")}</> : format(draftFilters.date.from, "LLL dd, y")) : (<span>Pick a date range</span>)}</Button></PopoverTrigger>
+                      <PopoverContent className="w-auto p-0 flex" align="start">
+                        <Calendar mode="range" selected={draftFilters.date} onSelect={(date) => handleFilterChange('date', date)} />
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Field Sales Bucket</Label>
+                    <SearchableSelect
+                      value={draftFilters.fieldSales}
+                      onValueChange={(v) => handleFilterChange('fieldSales', v)}
+                      placeholder="All Buckets"
+                      searchPlaceholder="Search buckets..."
+                      options={[
+                        { value: "all", label: "All Buckets" },
+                        { value: "yes", label: "Field Sales Only" },
+                        { value: "no", label: "Not Field Sales" },
+                      ]}
+                    />
+                  </div>
+                  <div className="flex items-center space-x-2 pb-2">
+                    <Checkbox 
+                      id="dashbackOnly" 
+                      checked={draftFilters.dashbackOnly} 
+                      onCheckedChange={(checked) => handleFilterChange('dashbackOnly', !!checked)} 
+                    />
+                    <Label htmlFor="dashbackOnly" className="text-sm font-medium leading-none">
+                      Dashback Visit Notes Only
+                    </Label>
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  <Label>Captured By</Label>
-                  <MultiSelectCombobox options={capturedByOptions} selected={filters.capturedBy} onSelectedChange={(selected) => handleFilterChange('capturedBy', selected)} placeholder="Select users..." />
-                </div>
-                <div className="space-y-2">
-                  <Label>Status</Label>
-                  <MultiSelectCombobox options={statusOptions} selected={filters.status} onSelectedChange={(selected) => handleFilterChange('status', selected)} placeholder="Select statuses..." />
-                </div>
-                <div className="space-y-2">
-                  <Label>Outcome</Label>
-                  <MultiSelectCombobox options={outcomeOptions} selected={filters.outcome} onSelectedChange={(selected) => handleFilterChange('outcome', selected)} placeholder="Select outcomes..." />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="date">Date Captured</Label>
-                  <Popover>
-                    <PopoverTrigger asChild><Button id="date" variant={"outline"} className="w-full justify-start text-left font-normal"><CalendarIcon className="mr-2 h-4 w-4" />{filters.date?.from ? (filters.date.to ? <>{format(filters.date.from, "LLL dd, y")} - {format(filters.date.to, "LLL dd, y")}</> : format(filters.date.from, "LLL dd, y")) : (<span>Pick a date range</span>)}</Button></PopoverTrigger>
-                    <PopoverContent className="w-auto p-0 flex" align="start">
-                      <Calendar mode="range" selected={filters.date} onSelect={(date) => handleFilterChange('date', date)} />
-                    </PopoverContent>
-                  </Popover>
-                </div>
-                <div className="space-y-2">
-                  <Label>Field Sales Bucket</Label>
-                  <SearchableSelect
-                    value={filters.fieldSales}
-                    onValueChange={(v) => handleFilterChange('fieldSales', v)}
-                    placeholder="All Buckets"
-                    searchPlaceholder="Search buckets..."
-                    options={[
-                      { value: "all", label: "All Buckets" },
-                      { value: "yes", label: "Field Sales Only" },
-                      { value: "no", label: "Not Field Sales" },
-                    ]}
+                <div className="flex items-center justify-end pt-2 border-t border-slate-100">
+                  <ApplyFiltersButton
+                    onApply={() => applyFilters()}
+                    hasUnappliedFilters={hasUnappliedFilters}
+                    hasActiveFilters={hasActiveFilters}
+                    onReset={clearFilters}
+                    showPendingHint
                   />
                 </div>
-                <div className="flex items-center space-x-2 pb-2">
-                  <Checkbox 
-                    id="dashbackOnly" 
-                    checked={filters.dashbackOnly} 
-                    onCheckedChange={(checked) => handleFilterChange('dashbackOnly', !!checked)} 
-                  />
-                  <Label htmlFor="dashbackOnly" className="text-sm font-medium leading-none">
-                    Dashback Visit Notes Only
-                  </Label>
-                </div>
-                 {hasActiveFilters && (
-                    <div className="space-y-2 col-start-1">
-                        <Button variant="ghost" onClick={clearFilters}>
-                            <X className="mr-2 h-4 w-4" /> Clear Filters
-                        </Button>
-                    </div>
-                )}
               </CardContent>
             </CollapsibleContent>
           </Card>

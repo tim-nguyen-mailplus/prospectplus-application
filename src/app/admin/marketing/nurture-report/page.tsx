@@ -14,6 +14,8 @@ import { firestore } from '@/lib/firebase';
 import { doc, updateDoc, arrayRemove, collection, getDocs } from 'firebase/firestore';
 import { Input } from '@/components/ui/input';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 
 export default function NurtureReportPage() {
   const { user, userProfile, loading } = useAuth();
@@ -25,8 +27,18 @@ export default function NurtureReportPage() {
   const [selectedJourney, setSelectedJourney] = useState<any | null>(null);
   const [removingLeadId, setRemovingLeadId] = useState<string | null>(null);
   const [triggeringLeadId, setTriggeringLeadId] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCampaignId, setSelectedCampaignId] = useState('all');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    searchQuery: '',
+    selectedCampaignId: 'all',
+  });
   const [campaigns, setCampaigns] = useState<any[]>([]);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
@@ -152,11 +164,11 @@ export default function NurtureReportPage() {
 
   // Filter report data based on search query and campaign selection
   const filteredReportData = reportData.filter(journey => {
-    if (searchQuery.trim() && !journey.name?.toLowerCase().includes(searchQuery.toLowerCase())) {
+    if (appliedFilters.searchQuery.trim() && !journey.name?.toLowerCase().includes(appliedFilters.searchQuery.toLowerCase())) {
       return false;
     }
-    if (selectedCampaignId && selectedCampaignId !== 'all') {
-      const camp = campaigns.find(c => c.id === selectedCampaignId);
+    if (appliedFilters.selectedCampaignId && appliedFilters.selectedCampaignId !== 'all') {
+      const camp = campaigns.find(c => c.id === appliedFilters.selectedCampaignId);
       if (camp) {
         const isLinked = camp.nurtureJourneyIds?.includes(journey.id);
         if (!isLinked) return false;
@@ -457,33 +469,44 @@ export default function NurtureReportPage() {
                 <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
                 <Input 
                   placeholder="Search nurture journeys by name..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  value={draftFilters.searchQuery}
+                  onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                  onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                   className="w-full h-9 pl-9 pr-8 text-xs bg-slate-50/70 border-slate-200 focus:bg-white"
                 />
-                {searchQuery && (
+                {draftFilters.searchQuery && (
                   <button
                     type="button"
                     aria-label="Clear search query"
-                    onClick={() => setSearchQuery('')}
+                    onClick={() => updateDraftFilter('searchQuery', '')}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
                   </button>
                 )}
               </div>
-              <div className="w-full sm:w-64">
-                <Select value={selectedCampaignId} onValueChange={setSelectedCampaignId}>
-                  <SelectTrigger className="w-full h-9 text-xs bg-slate-50/70 border-slate-200 cursor-pointer">
-                    <SelectValue placeholder="Filter by Campaign..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all" className="text-xs">All Campaigns</SelectItem>
-                    {campaigns.map(c => (
-                      <SelectItem key={c.id} value={c.id} className="text-xs">{c.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-full sm:w-64">
+                  <Select value={draftFilters.selectedCampaignId} onValueChange={(v) => updateDraftFilter('selectedCampaignId', v)}>
+                    <SelectTrigger className="w-full h-9 text-xs bg-slate-50/70 border-slate-200 cursor-pointer">
+                      <SelectValue placeholder="Filter by Campaign..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all" className="text-xs">All Campaigns</SelectItem>
+                      {campaigns.map(c => (
+                        <SelectItem key={c.id} value={c.id} className="text-xs">{c.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <ApplyFiltersButton
+                  onApply={() => applyFilters()}
+                  hasUnappliedFilters={hasUnappliedFilters}
+                  hasActiveFilters={hasActiveFilters}
+                  onReset={() => resetFilters()}
+                  showReset
+                  size="sm"
+                />
               </div>
             </div>
 

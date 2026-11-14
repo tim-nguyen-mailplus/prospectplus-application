@@ -11,6 +11,8 @@ import { getAllUsers } from "@/services/firebase";
 import { BulkUploadDialog } from "./components/bulk-upload-dialog";
 import Link from "next/link";
 import { PlusCircle, FileSpreadsheet, Search, RefreshCw, Barcode } from "lucide-react";
+import { ApplyFiltersButton, onFilterKeyDown } from "@/components/ui/apply-filters-button";
+import { useStagedFilters } from "@/hooks/use-staged-filters";
 import { toast } from "sonner";
 
 export default function TicketsListPage() {
@@ -27,10 +29,25 @@ export default function TicketsListPage() {
   // Filters and views states
   const [activeStatusTab, setActiveStatusTab] = useState<string>("All active"); // "All active", "Open", "Investigating", "Awaiting Ops", "Awaiting Customer", "Archive"
   const [savedView, setSavedView] = useState<string>("None"); // "My open tickets", "Unassigned", "Breached SLA", "FreightSafe eligible", "None"
-  const [searchQuery, setSearchQuery] = useState<string>("");
-  const [selectedPriority, setSelectedPriority] = useState<string>("all");
-  const [selectedAssignee, setSelectedAssignee] = useState<string>("all");
-  const [selectedSource, setSelectedSource] = useState<string>("all");
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    searchQuery: string;
+    selectedPriority: string;
+    selectedAssignee: string;
+    selectedSource: string;
+  }>({
+    searchQuery: "",
+    selectedPriority: "all",
+    selectedAssignee: "all",
+    selectedSource: "all",
+  });
   const [showStatusFilterChip, setShowStatusFilterChip] = useState<boolean>(false); // For "Status: New + Investigating" chip in mockup
   const [packageConnotes, setPackageConnotes] = useState<Record<string, string>>({});
 
@@ -295,7 +312,7 @@ export default function TicketsListPage() {
   const filteredTickets = useMemo(() => {
     return tickets.filter((t) => {
       // 0. Hide child tickets from the dashboard list unless we are performing a text search
-      if (!searchQuery.trim() && t.parentTicketId) {
+      if (!appliedFilters.searchQuery.trim() && t.parentTicketId) {
         return false;
       }
 
@@ -348,8 +365,8 @@ export default function TicketsListPage() {
       }
 
       // 3. Search Barcode, ticket #, customer, reference, connote number
-      if (searchQuery.trim() !== "") {
-        const queryLower = searchQuery.toLowerCase();
+      if (appliedFilters.searchQuery.trim() !== "") {
+        const queryLower = appliedFilters.searchQuery.toLowerCase();
         const cleanQuery = queryLower.startsWith("#") ? queryLower.slice(1) : queryLower;
         const ticketId = (t.id || "").toLowerCase();
         const ticketNum = (t.ticketNumber || "").toLowerCase();
@@ -379,19 +396,19 @@ export default function TicketsListPage() {
       }
 
       // 5. Select dropdowns
-      if (selectedPriority !== "all" && (t.priority || "Standard") !== selectedPriority) {
+      if (appliedFilters.selectedPriority !== "all" && (t.priority || "Standard") !== appliedFilters.selectedPriority) {
         return false;
       }
-      if (selectedAssignee !== "all" && t.assignedUser !== selectedAssignee) {
+      if (appliedFilters.selectedAssignee !== "all" && t.assignedUser !== appliedFilters.selectedAssignee) {
         return false;
       }
-      if (selectedSource !== "all" && (t.source || "CRM") !== selectedSource) {
+      if (appliedFilters.selectedSource !== "all" && (t.source || "CRM") !== appliedFilters.selectedSource) {
         return false;
       }
 
       return true;
     });
-  }, [tickets, activeStatusTab, savedView, searchQuery, showStatusFilterChip, selectedPriority, selectedAssignee, selectedSource, userProfile]);
+  }, [tickets, activeStatusTab, savedView, appliedFilters, showStatusFilterChip, userProfile]);
 
   if (loading || loadingTickets) return <FullScreenLoader message="Loading CRM tickets..." />;
 
@@ -517,8 +534,9 @@ export default function TicketsListPage() {
         <div className="relative flex-1">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-[#5E706A]" />
           <input
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            value={draftFilters.searchQuery}
+            onChange={(e) => updateDraftFilter("searchQuery", e.target.value)}
+            onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
             className="w-full pl-9 pr-4 py-2 text-xs bg-white border border-[#D7E2D5] rounded-xl focus:outline-none focus:ring-1 focus:ring-[#0E3D3B] text-[#0E3D3B] placeholder-[#93A49B]"
             placeholder="Search barcode, connote #, ticket #, customer, reference…"
           />
@@ -539,8 +557,8 @@ export default function TicketsListPage() {
 
         {/* Priority Select */}
         <select
-          value={selectedPriority}
-          onChange={(e) => setSelectedPriority(e.target.value)}
+          value={draftFilters.selectedPriority}
+          onChange={(e) => updateDraftFilter("selectedPriority", e.target.value)}
           className="bg-white border border-[#D7E2D5] rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none text-[#5E706A]"
         >
           <option value="all">Priority: All</option>
@@ -551,8 +569,8 @@ export default function TicketsListPage() {
 
         {/* Assignee Select */}
         <select
-          value={selectedAssignee}
-          onChange={(e) => setSelectedAssignee(e.target.value)}
+          value={draftFilters.selectedAssignee}
+          onChange={(e) => updateDraftFilter("selectedAssignee", e.target.value)}
           className="bg-white border border-[#D7E2D5] rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none text-[#5E706A]"
         >
           <option value="all">Assignee: All</option>
@@ -565,8 +583,8 @@ export default function TicketsListPage() {
 
         {/* Source Select */}
         <select
-          value={selectedSource}
-          onChange={(e) => setSelectedSource(e.target.value)}
+          value={draftFilters.selectedSource}
+          onChange={(e) => updateDraftFilter("selectedSource", e.target.value)}
           className="bg-white border border-[#D7E2D5] rounded-xl px-3 py-2 text-xs font-semibold focus:outline-none text-[#5E706A]"
         >
           <option value="all">Source: All</option>
@@ -576,25 +594,16 @@ export default function TicketsListPage() {
           <option value="Phone">Phone</option>
         </select>
 
-        {/* Reset Filters button */}
-        {(searchQuery ||
-          selectedPriority !== "all" ||
-          selectedAssignee !== "all" ||
-          selectedSource !== "all" ||
-          !showStatusFilterChip) && (
-          <button
-            onClick={() => {
-              setSearchQuery("");
-              setSelectedPriority("all");
-              setSelectedAssignee("all");
-              setSelectedSource("all");
-              setShowStatusFilterChip(true);
-            }}
-            className="inline-flex items-center gap-1 text-xs font-bold text-[#1A5A55] hover:text-[#0E3D3B]"
-          >
-            <RefreshCw className="h-3 w-3" /> Reset Filters
-          </button>
-        )}
+        <ApplyFiltersButton
+          onApply={() => applyFilters()}
+          hasUnappliedFilters={hasUnappliedFilters}
+          hasActiveFilters={hasActiveFilters || !showStatusFilterChip}
+          onReset={() => {
+            resetFilters();
+            setShowStatusFilterChip(true);
+          }}
+          resetLabel="Reset Filters"
+        />
       </div>
 
       {/* TICKETS GRID TABLE */}

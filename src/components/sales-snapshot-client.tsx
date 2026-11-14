@@ -2138,7 +2138,7 @@ export default function SalesSnapshotClient() {
                   <div className="flex items-center justify-between sm:justify-end gap-3">
                     {hasUnappliedFilters && <span className="text-xs text-amber-600 font-medium">Pending changes...</span>}
                     <Button onClick={applyFilters} className={cn("bg-[#095c7b] hover:bg-[#095c7b]/90 text-white font-semibold text-xs w-full sm:w-auto", hasUnappliedFilters && "scale-105 shadow-md bg-amber-500 hover:bg-amber-600")}>
-                      Apply Filter Range
+                      Apply Filters
                     </Button>
                   </div>
                 </div>

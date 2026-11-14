@@ -12,6 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { useToast } from '@/hooks/use-toast';
 import { FullScreenLoader } from '@/components/ui/loader';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import {
   Building,
   Users,
@@ -114,12 +116,22 @@ export function LpoReportingClient() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Filter States
+  // Filter States (Staged draft vs applied)
   const [activeTab, setActiveTab] = useState<'lpo_view' | 'subcustomer_view'>('lpo_view');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [lpoStatusFilter, setLpoStatusFilter] = useState('all');
-  const [subcustStatusFilter, setSubcustStatusFilter] = useState('all');
-  const [billingFilter, setBillingFilter] = useState('all');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    searchTerm: '',
+    lpoStatusFilter: 'all',
+    subcustStatusFilter: 'all',
+    billingFilter: 'all',
+  });
   const [expandedLpoIds, setExpandedLpoIds] = useState<Record<string, boolean>>({});
 
   const fetchReportData = async (isManualRefresh = false) => {
@@ -170,9 +182,10 @@ export function LpoReportingClient() {
     }));
   };
 
-  // Filtered LPO Leads List
+  // Filtered LPO Leads List (reads appliedFilters)
   const filteredLpoLeads = useMemo(() => {
     if (!data?.lpoLeadsReport) return [];
+    const { searchTerm, lpoStatusFilter, subcustStatusFilter, billingFilter } = appliedFilters;
 
     return data.lpoLeadsReport.filter((item) => {
       // Search term filter
@@ -223,11 +236,12 @@ export function LpoReportingClient() {
 
       return true;
     });
-  }, [data, searchTerm, lpoStatusFilter, subcustStatusFilter, billingFilter]);
+  }, [data, appliedFilters]);
 
-  // Filtered Flat Subcustomers List
+  // Filtered Flat Subcustomers List (reads appliedFilters)
   const filteredSubcustomers = useMemo(() => {
     if (!data?.allSubcustomers) return [];
+    const { searchTerm, subcustStatusFilter, billingFilter } = appliedFilters;
 
     return data.allSubcustomers.filter((sub) => {
       // Search term filter
@@ -260,7 +274,7 @@ export function LpoReportingClient() {
 
       return true;
     });
-  }, [data, searchTerm, subcustStatusFilter, billingFilter]);
+  }, [data, appliedFilters]);
 
   // Export CSV Handler
   const handleExportCSV = () => {
@@ -350,13 +364,8 @@ export function LpoReportingClient() {
   };
 
   const handleClearFilters = () => {
-    setSearchTerm('');
-    setLpoStatusFilter('all');
-    setSubcustStatusFilter('all');
-    setBillingFilter('all');
+    resetFilters();
   };
-
-  const hasActiveFilters = Boolean(searchTerm || lpoStatusFilter !== 'all' || subcustStatusFilter !== 'all' || billingFilter !== 'all');
 
   if (loading) {
     return (
@@ -532,8 +541,9 @@ export function LpoReportingClient() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
               <Input
                 placeholder="Search LPO name, company, subcustomer name, ID or email..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                value={draftFilters.searchTerm}
+                onChange={(e) => updateDraftFilter('searchTerm', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, applyFilters)}
                 className="pl-9 bg-slate-50 border-slate-200 focus:bg-white transition-colors"
               />
             </div>
@@ -546,7 +556,7 @@ export function LpoReportingClient() {
               </div>
 
               {/* LPO Status Filter */}
-              <Select value={lpoStatusFilter} onValueChange={setLpoStatusFilter}>
+              <Select value={draftFilters.lpoStatusFilter} onValueChange={(v) => updateDraftFilter('lpoStatusFilter', v)}>
                 <SelectTrigger className="w-[170px] h-9 text-xs bg-slate-50 border-slate-200">
                   <SelectValue placeholder="LPO Status" />
                 </SelectTrigger>
@@ -559,7 +569,7 @@ export function LpoReportingClient() {
               </Select>
 
               {/* Subcustomer Status Filter */}
-              <Select value={subcustStatusFilter} onValueChange={setSubcustStatusFilter}>
+              <Select value={draftFilters.subcustStatusFilter} onValueChange={(v) => updateDraftFilter('subcustStatusFilter', v)}>
                 <SelectTrigger className="w-[180px] h-9 text-xs bg-slate-50 border-slate-200">
                   <SelectValue placeholder="Subcustomer Status" />
                 </SelectTrigger>
@@ -572,7 +582,7 @@ export function LpoReportingClient() {
               </Select>
 
               {/* Billing Filter */}
-              <Select value={billingFilter} onValueChange={setBillingFilter}>
+              <Select value={draftFilters.billingFilter} onValueChange={(v) => updateDraftFilter('billingFilter', v)}>
                 <SelectTrigger className="w-[160px] h-9 text-xs bg-slate-50 border-slate-200">
                   <SelectValue placeholder="Billing Model" />
                 </SelectTrigger>
@@ -583,11 +593,13 @@ export function LpoReportingClient() {
                 </SelectContent>
               </Select>
 
-              {hasActiveFilters && (
-                <Button variant="ghost" size="sm" onClick={handleClearFilters} className="text-xs text-slate-500 hover:text-slate-900 h-9">
-                  Clear Filters
-                </Button>
-              )}
+              <ApplyFiltersButton
+                onApply={() => applyFilters()}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasActiveFilters}
+                onReset={handleClearFilters}
+                showPendingHint
+              />
             </div>
           </div>
         </CardContent>

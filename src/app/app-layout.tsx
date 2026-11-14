@@ -42,7 +42,6 @@ import { useToast } from "@/hooks/use-toast"
 import { usePermissions } from "@/hooks/use-permissions"
 import { useSidebar } from "@/components/ui/sidebar"
 import { useEffect, useState, useRef } from "react"
-import PerformanceTimer from "@/components/performance-timer"
 import { AccessDenied } from "@/components/access-denied"
 import { Loader, FullScreenLoader } from "@/components/ui/loader"
 import { NotificationCenter } from "@/components/notification-center"
@@ -69,7 +68,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const { isMobile, state, toggleSidebar, setOpenMobile } = useSidebar()
   const { startTour } = useOnboarding()
   const { isSessionActive, elapsedTime, sessionLeadIds, leadsVisited, endSession } = useDialingSession()
-  const { loadTime, setLoadTime, pageName, setPageName, isCustom, setIsCustom } = usePerformance()
+  const { setLoadTime, pageName, setIsCustom } = usePerformance()
   const { toast } = useToast()
   const [isResettingPassword, setIsResettingPassword] = useState(false)
   const [isHeaderScrolled, setIsHeaderScrolled] = useState(false)
@@ -150,7 +149,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     const safetyTimeout = setTimeout(() => {
       if (!completed) {
         completed = true;
-        setLoadTime(Math.round(performance.now() - start));
+        const duration = Math.round(performance.now() - start);
+        setLoadTime(duration);
+        console.log(`[Performance Dynamic] ${pathname} - Load Time (60s timeout): ${duration}ms`);
       }
     }, 60000);
 
@@ -245,11 +246,11 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (path === '/admin/tickets/reporting') return 'analytics-reports';
       return 'service-desk';
     }
-    if (path.startsWith('/appointments') || path.startsWith('/calls') || path.startsWith('/unassigned_calls') || path.startsWith('/transcripts') || path.startsWith('/check-ins') || path.startsWith('/operations/training-appointments') || path.startsWith('/operations/run-schedules')) {
+    if (path.startsWith('/appointments') || path.startsWith('/calls') || path.startsWith('/unassigned-calls') || path.startsWith('/unassigned_calls') || path.startsWith('/transcripts') || path.startsWith('/check-ins') || path.startsWith('/operations/training-appointments') || path.startsWith('/operations/run-schedules')) {
       if (path === '/appointment-reporting' || path === '/appointments/reporting') return 'analytics-reports';
       return 'ops-history';
     }
-    if (path.startsWith('/sales-snapshot') || path.startsWith('/reports') || path.startsWith('/revenue-analysis') || path.startsWith('/appointment-reporting') || path.startsWith('/outbound-dialer-performance') || path.startsWith('/inbound-reporting') || path.startsWith('/multisite-reporting') || path.startsWith('/admin/lifecycle-dashboard') || path.startsWith('/admin/franchisee-invoicing') || path.startsWith('/account-manager/reports') || path.startsWith('/customer-success/reporting') || path.startsWith('/customer-success/cancellation-reporting') || path.startsWith('/field-activity-report') || path.startsWith('/admin/deployments')) {
+    if (path.startsWith('/sales-snapshot') || path.startsWith('/reports') || path.startsWith('/revenue-analysis') || path.startsWith('/appointment-reporting') || path.startsWith('/outbound-dialer-performance') || path.startsWith('/inbound-reporting') || path.startsWith('/posthog-analytics') || path.startsWith('/marketing-analytics') || path.startsWith('/multisite-reporting') || path.startsWith('/admin/lifecycle-dashboard') || path.startsWith('/admin/franchisee-invoicing') || path.startsWith('/account-manager/reports') || path.startsWith('/customer-success/reporting') || path.startsWith('/customer-success/cancellation-reporting') || path.startsWith('/field-activity-report') || path.startsWith('/admin/deployments')) {
       return 'analytics-reports';
     }
     if (path.startsWith('/franchisee/leave-register') || path.startsWith('/franchisee/leave-coverage')) {
@@ -550,8 +551,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     // Customer Success
     '/customer-success/onboarding': { label: 'Onboarding Requests', category: 'Customer Success', icon: CalendarCheck, href: '/customer-success/onboarding' },
     '/customer-success/pipeline': { label: 'CS Pipeline', category: 'Customer Success', icon: ListTodo, href: '/customer-success/pipeline' },
-    '/customer-success/cs-requests': { label: 'CS Requests', category: 'Customer Success', icon: ListTodo, href: '/customer-success/cs-requests' },
-    '/customer-success/cancellations': { label: 'CS Requests', category: 'Customer Success', icon: ListTodo, href: '/customer-success/cs-requests' },
+    '/customer-success/requests': { label: 'CS Requests', category: 'Customer Success', icon: ListTodo, href: '/customer-success/requests' },
+    '/customer-success/cs-requests': { label: 'CS Requests', category: 'Customer Success', icon: ListTodo, href: '/customer-success/requests' },
+    '/customer-success/cancellations': { label: 'CS Requests', category: 'Customer Success', icon: ListTodo, href: '/customer-success/requests' },
     '/customer-success/reporting': { label: 'CS Reporting', category: 'Customer Success', icon: BarChart3, href: '/customer-success/reporting' },
     '/customer-success/cancellation-reporting': { label: 'Cancellation Reporting', category: 'Customer Success', icon: TrendingDown, href: '/customer-success/cancellation-reporting' },
 
@@ -600,7 +602,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/operations/training-appointments': { label: 'Franchisee Training', category: 'Operations & History', icon: CalendarCheck, href: '/operations/training-appointments' },
     '/my-inbound-calls': { label: 'My Inbound Calls', category: 'Operations & History', icon: PhoneIncoming, href: '/my-inbound-calls' },
     '/calls': { label: 'All Calls', category: 'Operations & History', icon: Phone, href: '/calls' },
-    '/unassigned_calls': { label: 'Unassigned Calls', category: 'Operations & History', icon: HelpCircle, href: '/unassigned_calls' },
+    '/unassigned-calls': { label: 'Unassigned Calls', category: 'Operations & History', icon: HelpCircle, href: '/unassigned-calls' },
     '/transcripts': { label: 'All Transcripts', category: 'Operations & History', icon: FileText, href: '/transcripts' },
     '/check-ins': { label: 'Check-ins', category: 'Operations & History', icon: CheckSquare, href: '/check-ins' },
 
@@ -1260,7 +1262,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
         if (canViewCustomerSuccessOnboarding) items.push({ href: '/customer-success/onboarding', label: 'Onboarding Requests', icon: CalendarCheck });
         items.push({ href: '/customer-success/pipeline', label: 'CS Pipeline', icon: ListTodo });
-        items.push({ href: '/customer-success/cs-requests', label: 'CS Requests', icon: ListTodo });
+        items.push({ href: '/customer-success/requests', label: 'CS Requests', icon: ListTodo });
         items.push({ href: '/customer-success/reporting', label: 'CS Reporting', icon: BarChart3 });
         if (canViewCancellationReporting) items.push({ href: '/customer-success/cancellation-reporting', label: 'Cancellation Reporting', icon: TrendingDown });
         return items;
@@ -1343,7 +1345,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           if (canViewHistoryCallsTranscripts) {
             if (hasLinkedAircallNumber) items.push({ href: '/my-inbound-calls', label: 'My Inbound Calls', icon: PhoneIncoming });
             items.push({ href: '/calls', label: 'All Calls', icon: Phone });
-            items.push({ href: '/unassigned_calls', label: 'Unassigned Calls', icon: HelpCircle });
+            items.push({ href: '/unassigned-calls', label: 'Unassigned Calls', icon: HelpCircle });
             if (userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
               items.push({ href: '/transcripts', label: 'All Transcripts', icon: FileText });
             }
@@ -1365,7 +1367,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canViewAppointmentReporting) items.push({ href: '/appointment-reporting', label: 'Appointment Reporting', icon: CalendarCheck });
         if (canViewInboundReporting && !isFranchiseeRole) items.push({ href: '/inbound-reporting', label: 'Inbound Reporting', icon: Inbox });
         if (canViewMissedCallsReport) items.push({ href: '/reports/missed-calls', label: 'Missed Calls Report', icon: PhoneMissed });
-        if (canViewPostHogReporting && !isFranchiseeRole) items.push({ href: '/marketing-analytics', label: 'PostHog Analytics', icon: BarChart2 });
+        if (canViewPostHogReporting && !isFranchiseeRole) items.push({ href: '/posthog-analytics', label: 'PostHog Analytics', icon: BarChart2 });
         if (canViewMultiSiteReporting && !isFranchiseeRole) items.push({ href: '/multisite-reporting', label: 'MultiSite Reporting', icon: Network });
         if (isAdmin && !(userProfile?.activeRole === 'user' || userProfile?.activeRole === 'Outbound Admin')) {
           items.push({ href: '/admin/lifecycle-dashboard', label: 'Lifecycle Dashboard', icon: Activity });
@@ -1678,10 +1680,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       `}</style>
       <DailyAreaLogDialog isOpen={showAreaLog} onOpenChange={setShowAreaLog} />
       <Sidebar collapsible="icon" className="sidebar-nav-theme border-r border-white/10 shadow-xl">
-        <SidebarHeader className="flex flex-col gap-2 px-3 py-2.5 border-b border-white/10 bg-black/15 overflow-hidden">
-          <div className="flex items-center justify-between h-9">
+        <SidebarHeader className="flex flex-col gap-2.5 px-3 pt-3 pb-2.5 border-b border-white/[0.08] bg-black/[0.08] overflow-hidden">
+          <div className={cn("flex items-center h-8", state === "collapsed" && !isMobile ? "justify-center" : "justify-between")}>
             <Link href="/" className="flex items-center gap-2 min-w-0" onClick={() => setOpenMobile(false)}>
-              <div className="logo-text whitespace-nowrap">
+              <div className="logo-text !text-2xl leading-none whitespace-nowrap">
                 {state === "collapsed" && !isMobile ? (
                   <span>p<span className="logo-plus">+</span></span>
                 ) : (
@@ -1690,7 +1692,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               </div>
             </Link>
             {(state === "expanded" || isMobile) && (
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-0.5">
                 <Button
                   type="button"
                   variant="ghost"
@@ -1700,16 +1702,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   title={singleExpandMode ? "Auto-Close Other Groups (Accordion): ON — Click to allow multiple open groups" : "Auto-Close Other Groups (Accordion): OFF — Click to auto-close other groups"}
                   aria-label="Toggle Auto-Close Other Groups"
                   className={cn(
-                    "relative h-7 w-7 rounded-lg transition-all",
+                    "h-7 w-7 rounded-[6px] transition-colors",
                     singleExpandMode
-                      ? "bg-[#eaf143]/20 text-[#eaf143] ring-1 ring-[#eaf143]/40 hover:bg-[#eaf143]/30"
-                      : "text-white/55 hover:bg-white/10 hover:text-white"
+                      ? "bg-white/[0.12] text-white hover:bg-white/[0.18]"
+                      : "text-white/50 hover:bg-white/[0.08] hover:text-white"
                   )}
                 >
                   <ListTree className="h-3.5 w-3.5" />
-                  {singleExpandMode && (
-                    <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-[#eaf143]" aria-hidden="true" />
-                  )}
                 </Button>
                 <Button
                   type="button"
@@ -1718,7 +1717,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   onClick={toggleAllGroups}
                   title={areMostGroupsCollapsed ? "Expand All Menu Groups" : "Collapse All Menu Groups"}
                   aria-label={areMostGroupsCollapsed ? "Expand All Menu Groups" : "Collapse All Menu Groups"}
-                  className="h-7 w-7 rounded-lg text-white/60 hover:bg-white/10 hover:text-white transition-colors"
+                  className="h-7 w-7 rounded-[6px] text-white/50 hover:bg-white/[0.08] hover:text-white transition-colors"
                 >
                   {areMostGroupsCollapsed ? (
                     <ChevronsUpDown className="h-3.5 w-3.5" />
@@ -1730,7 +1729,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 rounded-lg text-white/80 hover:bg-white/10 hover:text-white ml-0.5"
+                    className="h-8 w-8 rounded-[6px] text-white/75 hover:bg-white/[0.1] hover:text-white ml-0.5"
                     onClick={() => setOpenMobile(false)}
                     title="Close Navigation"
                   >
@@ -1742,7 +1741,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
           {(state === "expanded" || isMobile) && (
             <div className="relative flex items-center">
-              <Search className="h-3.5 w-3.5 text-white/55 absolute left-2.5 pointer-events-none" aria-hidden="true" />
+              <Search className="h-3.5 w-3.5 text-white/65 absolute left-2.5 pointer-events-none" aria-hidden="true" />
               <input
                 ref={navFilterInputRef}
                 type="text"
@@ -1756,14 +1755,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 }}
                 placeholder="Filter menu..."
                 aria-label="Filter navigation menu"
-                className="w-full h-8 md:h-8 max-md:h-9 pl-8 pr-7 rounded-lg bg-white/10 hover:bg-white/15 focus:bg-white/15 border border-white/15 focus:border-[#eaf143]/60 text-xs max-md:text-sm text-white placeholder:text-white/50 focus:outline-none transition-all"
+                className="w-full h-8 max-md:h-9 pl-8 pr-7 rounded-[8px] bg-white/[0.08] hover:bg-white/[0.12] focus:bg-white/[0.14] border border-white/[0.12] focus:border-white/35 text-xs max-md:text-sm text-white placeholder:text-white/75 focus:outline-none transition-colors"
               />
               {navFilter && (
                 <button
                   type="button"
                   onClick={() => setNavFilter("")}
                   aria-label="Clear menu filter"
-                  className="absolute right-2 text-white/60 hover:text-white p-0.5 rounded"
+                  className="absolute right-2 text-white/65 hover:text-white p-0.5 rounded-[4px]"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -2459,8 +2458,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           </SidebarMenuButton>
                         </SidebarMenuItem>
                         <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/customer-success/cs-requests") || isActive("/customer-success/cancellations")} tooltip="CS Requests">
-                            <Link href="/customer-success/cs-requests">
+                          <SidebarMenuButton asChild isActive={isActive("/customer-success/requests") || isActive("/customer-success/cs-requests") || isActive("/customer-success/cancellations")} tooltip="CS Requests">
+                            <Link href="/customer-success/requests">
                               <ListTodo />
                               <span>CS Requests</span>
                             </Link>
@@ -2885,8 +2884,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                                   </SidebarMenuButton>
                                 </SidebarMenuItem>
                                 <SidebarMenuItem>
-                                  <SidebarMenuButton asChild isActive={isActive("/unassigned_calls")} tooltip="Unassigned Calls">
-                                    <Link href="/unassigned_calls">
+                                  <SidebarMenuButton asChild isActive={isActive("/unassigned-calls")} tooltip="Unassigned Calls">
+                                    <Link href="/unassigned-calls">
                                       <HelpCircle />
                                       <span>Unassigned Calls</span>
                                     </Link>
@@ -2991,8 +2990,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         )}
                         {canViewPostHogReporting && !isFranchiseeRole && (
                           <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/marketing-analytics")} tooltip="PostHog & Campaign Analytics">
-                              <Link href="/marketing-analytics">
+                            <SidebarMenuButton asChild isActive={isActive("/posthog-analytics") || isActive("/marketing-analytics")} tooltip="PostHog & Campaign Analytics">
+                              <Link href="/posthog-analytics">
                                 <BarChart2 />
                                 <span>PostHog Analytics</span>
                               </Link>
@@ -3495,9 +3494,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 lg:gap-2.5 shrink-0">
-            <div className="hidden lg:inline-flex">
-              <PerformanceTimer loadTime={loadTime} pageName={pageName || getPageNameFromPath(pathname)} />
-            </div>
             {userProfile?.linkedSalesRep && (
               <Button
                 variant="outline"

@@ -38,6 +38,8 @@ import { prospectWebsiteTool as aiProspectWebsiteTool } from '@/ai/flows/prospec
 import { cn } from '@/lib/utils';
 import { useGoogleMapsScript } from '@/hooks/use-google-maps';
 import { Textarea } from './ui/textarea';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { collection, doc, getDoc } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible';
@@ -182,7 +184,15 @@ export default function LeadsMapClient() {
     const geoSearchInputNodeRef = useRef<HTMLInputElement | null>(null);
 
     // Filter state
-    const [mapFilters, setMapFilters] = useState({
+    const {
+        draftFilters: mapFilters,
+        appliedFilters: appliedMapFilters,
+        updateDraftFilter,
+        applyFilters,
+        resetFilters,
+        hasUnappliedFilters,
+        hasActiveFilters: hasActiveMapFilters,
+    } = useStagedFilters({
         companyName: '',
         franchisee: [] as string[],
         status: [] as string[],
@@ -269,44 +279,35 @@ export default function LeadsMapClient() {
     }, [isLoaded, userProfile, fetchData]);
 
     const handleMapFilterChange = (filterName: keyof typeof mapFilters, value: any) => {
-        setMapFilters(prev => ({ ...prev, [filterName]: value }));
+        updateDraftFilter(filterName, value);
     };
 
     const clearMapFilters = () => {
-        setMapFilters({
-            companyName: '',
-            franchisee: [],
-            status: [],
-            leadType: 'all',
-            dialerAssigned: [],
-            state: [] as string[],
-            campaign: 'all',
-            hasVisitNote: 'all',
-        });
+        resetFilters();
     };
 
     const franchiseeLookup = useMemo(() => buildFranchiseeLookup(franchisees, allMapData as any), [franchisees, allMapData]);
 
     const filteredMapData = useMemo(() => {
         return allMapData.filter(item => {
-            const companyNameMatch = mapFilters.companyName ? item.companyName.toLowerCase().includes(mapFilters.companyName.toLowerCase()) : true;
-            const franchiseeMatch = mapFilters.franchisee.length === 0 || franchiseeLookup.matchesFilter(item as any, mapFilters.franchisee);
-            const statusMatch = mapFilters.status.length === 0 || mapFilters.status.includes(item.status);
+            const companyNameMatch = appliedMapFilters.companyName ? item.companyName.toLowerCase().includes(appliedMapFilters.companyName.toLowerCase()) : true;
+            const franchiseeMatch = appliedMapFilters.franchisee.length === 0 || franchiseeLookup.matchesFilter(item as any, appliedMapFilters.franchisee);
+            const statusMatch = appliedMapFilters.status.length === 0 || appliedMapFilters.status.includes(item.status);
             const isLost = item.status === 'Lost' || item.status === 'Lost Customer' || (item as any).customerStatus === 'Lost' || (item as any).customerStatus === 'Lost Customer';
-            const isCompanyMatch = mapFilters.leadType === 'all' ||
-                (mapFilters.leadType === 'customers' && item.isCompany && !isLost) ||
-                (mapFilters.leadType === 'lost_customers' && isLost) ||
-                (mapFilters.leadType === 'leads' && !item.isCompany && !isLost);
-            const dialerMatch = mapFilters.dialerAssigned.length === 0 || (item.dialerAssigned && mapFilters.dialerAssigned.includes(item.dialerAssigned));
-            const stateMatch = mapFilters.state.length === 0 || (item.address?.state && mapFilters.state.includes(item.address.state));
-            const campaignMatch = mapFilters.campaign === 'all' || (item as any).campaign === mapFilters.campaign;
-            const hasVisitNoteMatch = mapFilters.hasVisitNote === 'all' ||
-                (mapFilters.hasVisitNote === 'yes' && !!item.visitNoteID) ||
-                (mapFilters.hasVisitNote === 'no' && !item.visitNoteID);
+            const isCompanyMatch = appliedMapFilters.leadType === 'all' ||
+                (appliedMapFilters.leadType === 'customers' && item.isCompany && !isLost) ||
+                (appliedMapFilters.leadType === 'lost_customers' && isLost) ||
+                (appliedMapFilters.leadType === 'leads' && !item.isCompany && !isLost);
+            const dialerMatch = appliedMapFilters.dialerAssigned.length === 0 || (item.dialerAssigned && appliedMapFilters.dialerAssigned.includes(item.dialerAssigned));
+            const stateMatch = appliedMapFilters.state.length === 0 || (item.address?.state && appliedMapFilters.state.includes(item.address.state));
+            const campaignMatch = appliedMapFilters.campaign === 'all' || (item as any).campaign === appliedMapFilters.campaign;
+            const hasVisitNoteMatch = appliedMapFilters.hasVisitNote === 'all' ||
+                (appliedMapFilters.hasVisitNote === 'yes' && !!item.visitNoteID) ||
+                (appliedMapFilters.hasVisitNote === 'no' && !item.visitNoteID);
 
             return companyNameMatch && franchiseeMatch && statusMatch && isCompanyMatch && dialerMatch && stateMatch && campaignMatch && hasVisitNoteMatch;
         });
-    }, [allMapData, mapFilters, franchiseeLookup]);
+    }, [allMapData, appliedMapFilters, franchiseeLookup]);
 
     // Group markers by location
     const groupedMapData = useMemo(() => {
@@ -813,7 +814,6 @@ export default function LeadsMapClient() {
 
     const allStatuses: LeadStatus[] = [...new Set(allMapData.map(l => l.status))];
     const statusOptions: Option[] = allStatuses.map(s => ({ value: s, label: s })).sort((a, b) => a.label.localeCompare(b.label));
-    const hasActiveMapFilters = Object.values(mapFilters).some(v => (Array.isArray(v) && v.length > 0) || (typeof v === 'string' && v !== 'all' && v !== ''));
 
 
     if (loadingData) {
@@ -854,7 +854,7 @@ export default function LeadsMapClient() {
                                     </div>
                                     <div className="space-y-2">
                                         <Label>Company Name</Label>
-                                        <Input value={mapFilters.companyName} onChange={e => handleMapFilterChange('companyName', e.target.value)} />
+                                        <Input value={mapFilters.companyName} onChange={e => handleMapFilterChange('companyName', e.target.value)} onKeyDown={e => onFilterKeyDown(e, () => applyFilters())} />
                                     </div>
                                     {!isFranchisee && (
                                         <div className="space-y-2">
@@ -922,13 +922,16 @@ export default function LeadsMapClient() {
                                         </SearchableSelect>
                                     </div>
                                 </div>
-                                {hasActiveMapFilters && (
-                                    <div className="pt-4">
-                                        <Button variant="ghost" onClick={clearMapFilters}>
-                                            <X className="mr-2 h-4 w-4" /> Clear All Filters
-                                        </Button>
-                                    </div>
-                                )}
+                                <div className="pt-4 flex justify-end">
+                                    <ApplyFiltersButton
+                                        onApply={() => applyFilters()}
+                                        hasUnappliedFilters={hasUnappliedFilters}
+                                        hasActiveFilters={hasActiveMapFilters}
+                                        onReset={clearMapFilters}
+                                        resetLabel="Clear All Filters"
+                                        showPendingHint
+                                    />
+                                </div>
                             </CardContent>
                         </CollapsibleContent>
                     </Collapsible>

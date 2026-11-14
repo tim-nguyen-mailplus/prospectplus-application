@@ -11,6 +11,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { ApplyFiltersButton } from '@/components/ui/apply-filters-button';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { exportSuburbMappingsToCSV, CATEGORY_LABELS } from '@/lib/territory-export';
@@ -235,16 +237,29 @@ export default function TerritoryMapClient() {
   const [activeOverlay, setActiveOverlay] = useState<TerritoryOverlay | null>(null);
   const [hoveredOverlayId, setHoveredOverlayId] = useState<string | null>(null);
 
-  // Filters
-  const [selectedFranchiseeId, setSelectedFranchiseeId] = useState<string>('all');
-  const [selectedCategory, setSelectedCategory] = useState<string>('territoryJson');
+  // Filters (staged)
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    selectedFranchiseeId: string;
+    selectedCategory: string;
+  }>({
+    selectedFranchiseeId: 'all',
+    selectedCategory: 'territoryJson',
+  });
   const [franchiseeSearchOpen, setFranchiseeSearchOpen] = useState(false);
 
   const selectedFranchiseeLabel = useMemo(() => {
-    if (selectedFranchiseeId === 'all') return `All Franchisees (${franchisees.length})`;
-    const found = franchisees.find(f => f.internalId === selectedFranchiseeId);
+    if (draftFilters.selectedFranchiseeId === 'all') return `All Franchisees (${franchisees.length})`;
+    const found = franchisees.find(f => f.internalId === draftFilters.selectedFranchiseeId);
     return found ? (found.name || found.internalId) : 'Select Franchisee...';
-  }, [selectedFranchiseeId, franchisees]);
+  }, [draftFilters.selectedFranchiseeId, franchisees]);
 
   // Polygon boundary geometries cache
   const [boundariesMap, setBoundariesMap] = useState<Record<string, google.maps.LatLngLiteral[][]>>({});
@@ -296,7 +311,7 @@ export default function TerritoryMapClient() {
 
     for (const franchisee of franchisees) {
       for (const cat of categoriesToExtract) {
-        if (selectedCategory !== 'all' && selectedCategory !== cat.key) {
+        if (appliedFilters.selectedCategory !== 'all' && appliedFilters.selectedCategory !== cat.key) {
           continue;
         }
 
@@ -327,7 +342,7 @@ export default function TerritoryMapClient() {
     }
 
     setOverlays(newOverlays);
-  }, [isLoaded, loadingData, franchisees, selectedCategory]);
+  }, [isLoaded, loadingData, franchisees, appliedFilters.selectedCategory]);
 
   // Address details for currently selected place
   const selectedAddressInfo = useMemo(() => {
@@ -358,9 +373,9 @@ export default function TerritoryMapClient() {
     const matched = new Map<string, { franchisee: Franchisee; matchedSuburbs: string[] }>();
 
     franchisees.forEach(f => {
-      const categoriesToCheck: (keyof Franchisee)[] = selectedCategory === 'all'
+      const categoriesToCheck: (keyof Franchisee)[] = appliedFilters.selectedCategory === 'all'
         ? ['territoryJson', 'starTrackSuburbsJson', 'tgeSuburbsJSON', 'ironMountainSuburbsJson', 'ausPostSuburbsJson']
-        : [selectedCategory as keyof Franchisee];
+        : [appliedFilters.selectedCategory as keyof Franchisee];
 
       const matchingSuburbs: string[] = [];
 
@@ -385,12 +400,12 @@ export default function TerritoryMapClient() {
     });
 
     return Array.from(matched.values());
-  }, [selectedPlace, franchisees, selectedCategory]);
+  }, [selectedPlace, franchisees, appliedFilters.selectedCategory]);
 
   // Filtered overlays based on selected franchisee and place search
   const filteredOverlays = useMemo(() => {
     return overlays.filter(overlay => {
-      if (selectedFranchiseeId !== 'all' && overlay.franchisee.internalId !== selectedFranchiseeId) {
+      if (appliedFilters.selectedFranchiseeId !== 'all' && overlay.franchisee.internalId !== appliedFilters.selectedFranchiseeId) {
         return false;
       }
       
@@ -404,7 +419,7 @@ export default function TerritoryMapClient() {
       
       return true;
     });
-  }, [overlays, selectedFranchiseeId, selectedPlace]);
+  }, [overlays, appliedFilters.selectedFranchiseeId, selectedPlace]);
 
   // Prioritized Geocoding & GeoJSON boundary fetching for visible overlays
   useEffect(() => {
@@ -490,7 +505,7 @@ export default function TerritoryMapClient() {
   const focusOnFranchiseeSuburbs = useCallback((targetOverlays: TerritoryOverlay[]) => {
     if (!map) return;
 
-    if (selectedFranchiseeId === 'all') {
+    if (appliedFilters.selectedFranchiseeId === 'all') {
       map.setCenter(defaultCenter);
       map.setZoom(4);
       return;
@@ -537,13 +552,13 @@ export default function TerritoryMapClient() {
         google.maps.event.removeListener(listener);
       }, 1200);
     }
-  }, [map, selectedFranchiseeId, boundariesMap]);
+  }, [map, appliedFilters.selectedFranchiseeId, boundariesMap]);
 
   // Auto-focus whenever franchisee selection, category, or visible overlays change
   useEffect(() => {
-    if (!map || selectedFranchiseeId === 'all') return;
+    if (!map || appliedFilters.selectedFranchiseeId === 'all') return;
     focusOnFranchiseeSuburbs(filteredOverlays);
-  }, [map, selectedFranchiseeId, filteredOverlays, focusOnFranchiseeSuburbs]);
+  }, [map, appliedFilters.selectedFranchiseeId, filteredOverlays, focusOnFranchiseeSuburbs]);
 
   const onPlaceChanged = () => {
     if (placeAutocomplete) {
@@ -568,7 +583,7 @@ export default function TerritoryMapClient() {
 
   // Trigger CSV Download for franchisee suburb mappings
   const handleExportCSV = () => {
-    const { count, filename } = exportSuburbMappingsToCSV(franchisees, selectedCategory, selectedFranchiseeId);
+    const { count, filename } = exportSuburbMappingsToCSV(franchisees, appliedFilters.selectedCategory, appliedFilters.selectedFranchiseeId);
     toast({
       title: 'CSV Export Downloaded',
       description: `Exported ${count} suburb mapping records to ${filename}`,
@@ -595,7 +610,7 @@ export default function TerritoryMapClient() {
         {/* Suburb Mapping Category Filter */}
         <div>
           <label className="text-sm font-medium mb-1 block">Mapping Category</label>
-          <Select value={selectedCategory} onValueChange={setSelectedCategory}>
+          <Select value={draftFilters.selectedCategory} onValueChange={(val) => updateDraftFilter('selectedCategory', val)}>
             <SelectTrigger className="w-full bg-background border-input">
               <SelectValue placeholder="Mapping Category" />
             </SelectTrigger>
@@ -644,10 +659,10 @@ export default function TerritoryMapClient() {
         <div className="p-2.5 bg-muted/40 rounded-lg border border-border space-y-2">
           <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground">
             <span>Category Legend</span>
-            {selectedCategory !== 'all' && (
+            {appliedFilters.selectedCategory !== 'all' && (
               <button
                 type="button"
-                onClick={() => setSelectedCategory('all')}
+                onClick={() => applyFilters((prev) => ({ ...prev, selectedCategory: 'all' }))}
                 className="text-[11px] text-primary hover:underline font-normal"
               >
                 View All
@@ -656,12 +671,12 @@ export default function TerritoryMapClient() {
           </div>
           <div className="grid grid-cols-2 gap-1.5 text-xs">
             {Object.entries(CATEGORY_COLORS).map(([key, config]) => {
-              const isSelected = selectedCategory === 'all' || selectedCategory === key;
+              const isSelected = appliedFilters.selectedCategory === 'all' || appliedFilters.selectedCategory === key;
               return (
                 <button
                   type="button"
                   key={key}
-                  onClick={() => setSelectedCategory(key)}
+                  onClick={() => applyFilters((prev) => ({ ...prev, selectedCategory: key }))}
                   className={`flex items-center gap-1.5 p-1.5 rounded-md border text-left transition-all ${
                     isSelected 
                       ? 'bg-background border-border text-foreground font-medium shadow-2xs' 
@@ -704,17 +719,17 @@ export default function TerritoryMapClient() {
                     <CommandItem
                       value="all_franchisees_all"
                       onSelect={() => {
-                        setSelectedFranchiseeId('all');
+                        updateDraftFilter('selectedFranchiseeId', 'all');
                         setFranchiseeSearchOpen(false);
                       }}
                       className="cursor-pointer flex items-center justify-between py-2 px-3 hover:bg-accent"
                     >
                       <span className="font-semibold">All Franchisees ({franchisees.length})</span>
-                      {selectedFranchiseeId === 'all' && <Check className="h-4 w-4 text-primary" />}
+                      {draftFilters.selectedFranchiseeId === 'all' && <Check className="h-4 w-4 text-primary" />}
                     </CommandItem>
 
                     {franchisees.map((f) => {
-                      const isSelected = selectedFranchiseeId === f.internalId;
+                      const isSelected = draftFilters.selectedFranchiseeId === f.internalId;
                       const displayName = f.name || f.internalId;
                       const searchValue = `${displayName} ${f.internalId} ${f.mainContact || ''} ${f.email || ''}`;
 
@@ -723,7 +738,7 @@ export default function TerritoryMapClient() {
                           key={f.internalId}
                           value={searchValue}
                           onSelect={() => {
-                            setSelectedFranchiseeId(f.internalId);
+                            updateDraftFilter('selectedFranchiseeId', f.internalId);
                             setFranchiseeSearchOpen(false);
                           }}
                           className="cursor-pointer flex items-center justify-between py-2 px-3 hover:bg-accent"
@@ -744,6 +759,15 @@ export default function TerritoryMapClient() {
             </PopoverContent>
           </Popover>
         </div>
+
+        {/* Apply Filters Button */}
+        <ApplyFiltersButton
+          onApply={() => applyFilters()}
+          hasUnappliedFilters={hasUnappliedFilters}
+          hasActiveFilters={hasActiveFilters}
+          onReset={() => resetFilters()}
+          className="w-full"
+        />
 
         {/* CSV Export Button */}
         <div>
@@ -864,7 +888,7 @@ export default function TerritoryMapClient() {
                           variant="secondary"
                           size="sm"
                           className="h-7 text-xs w-full bg-primary/10 hover:bg-primary/20 text-primary border-0 font-medium"
-                          onClick={() => setSelectedFranchiseeId(franchisee.internalId)}
+                          onClick={() => applyFilters((prev) => ({ ...prev, selectedFranchiseeId: franchisee.internalId }))}
                         >
                           Show Franchisee Territory
                         </Button>
@@ -1037,7 +1061,7 @@ export default function TerritoryMapClient() {
                   size="sm"
                   variant="secondary"
                   className="w-full text-xs h-7 bg-primary/10 hover:bg-primary/20 text-primary border-0 font-medium"
-                  onClick={() => setSelectedFranchiseeId(activeOverlay.franchisee.internalId)}
+                  onClick={() => applyFilters((prev) => ({ ...prev, selectedFranchiseeId: activeOverlay.franchisee.internalId }))}
                 >
                   Filter Map to {activeOverlay.franchisee.name || activeOverlay.franchisee.internalId}
                 </Button>

@@ -7,6 +7,8 @@ import { AccessDenied } from '@/components/access-denied'
 import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button'
+import { useStagedFilters } from '@/hooks/use-staged-filters'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Badge } from '@/components/ui/badge'
@@ -74,12 +76,28 @@ export function MassLinkCustomersClient() {
   const [selectedParent, setSelectedParent] = useState<Lead | null>(null)
   const [showParentDropdown, setShowParentDropdown] = useState<boolean>(false)
 
-  // Candidate Filters State
-  const [candidateSearch, setCandidateSearch] = useState<string>('')
-  const [stateFilter, setStateFilter] = useState<string>('all')
-  const [bucketFilter, setBucketFilter] = useState<string>('all')
-  const [linkStatusFilter, setLinkStatusFilter] = useState<string>('unlinked') // 'all', 'unlinked', 'other_parent', 'this_parent'
-  const [matchDomainOnly, setMatchDomainOnly] = useState<boolean>(false)
+  // Candidate Filters State (staged)
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    candidateSearch: string
+    stateFilter: string
+    bucketFilter: string
+    linkStatusFilter: string
+    matchDomainOnly: boolean
+  }>({
+    candidateSearch: '',
+    stateFilter: 'all',
+    bucketFilter: 'all',
+    linkStatusFilter: 'unlinked',
+    matchDomainOnly: false,
+  })
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState<number>(1)
@@ -180,8 +198,8 @@ export function MassLinkCustomersClient() {
       if (selectedParent && l.id === selectedParent.id) return false
 
       // Search Filter
-      if (candidateSearch.trim()) {
-        const q = candidateSearch.toLowerCase().trim()
+      if (appliedFilters.candidateSearch.trim()) {
+        const q = appliedFilters.candidateSearch.toLowerCase().trim()
         const name = (l.companyName || (l as any).company_name || '').toLowerCase()
         const id = (l.id || '').toLowerCase()
         const pid = (l.prospectPlusId || '').toLowerCase()
@@ -192,37 +210,37 @@ export function MassLinkCustomersClient() {
       }
 
       // State Filter
-      if (stateFilter !== 'all') {
+      if (appliedFilters.stateFilter !== 'all') {
         const st = (l.address?.state || l.state || '').toUpperCase()
-        if (st !== stateFilter) return false
+        if (st !== appliedFilters.stateFilter) return false
       }
 
       // Bucket Filter
-      if (bucketFilter !== 'all') {
+      if (appliedFilters.bucketFilter !== 'all') {
         const status = (l.customerStatus || l.status || l.bucket || '').toLowerCase()
-        if (!status.includes(bucketFilter.toLowerCase())) return false
+        if (!status.includes(appliedFilters.bucketFilter.toLowerCase())) return false
       }
 
       // Link Status Filter
-      if (linkStatusFilter === 'unlinked') {
+      if (appliedFilters.linkStatusFilter === 'unlinked') {
         if (l.parentLeadId || (l as any).parentCompanyId) return false
-      } else if (linkStatusFilter === 'other_parent') {
+      } else if (appliedFilters.linkStatusFilter === 'other_parent') {
         if (!l.parentLeadId && !(l as any).parentCompanyId) return false
         if (selectedParent && (l.parentLeadId === selectedParent.id || (l as any).parentCompanyId === selectedParent.id)) return false
-      } else if (linkStatusFilter === 'this_parent') {
+      } else if (appliedFilters.linkStatusFilter === 'this_parent') {
         if (!selectedParent) return false
         if (l.parentLeadId !== selectedParent.id && (l as any).parentCompanyId !== selectedParent.id) return false
       }
 
       // Domain Match Filter
-      if (matchDomainOnly && parentDomain) {
+      if (appliedFilters.matchDomainOnly && parentDomain) {
         const childEmail = ((l as any).email || '').toLowerCase()
         if (!childEmail.endsWith(`@${parentDomain}`)) return false
       }
 
       return true
     })
-  }, [leads, selectedParent, candidateSearch, stateFilter, bucketFilter, linkStatusFilter, matchDomainOnly, parentDomain])
+  }, [leads, selectedParent, appliedFilters, parentDomain])
 
   // Paginated Candidates
   const totalPages = Math.ceil(filteredCandidates.length / pageSize) || 1
@@ -512,7 +530,7 @@ export function MassLinkCustomersClient() {
                     size="sm"
                     onClick={() => {
                       setSelectedParent(null)
-                      setLinkStatusFilter('unlinked')
+                      applyFilters((prev) => ({ ...prev, linkStatusFilter: 'unlinked' }))
                     }}
                     className="self-start sm:self-center gap-1.5"
                   >
@@ -552,18 +570,17 @@ export function MassLinkCustomersClient() {
             </CardHeader>
             <CardContent className="space-y-4">
               {/* Filter Controls Bar */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 p-3 rounded-lg border bg-muted/20">
+              <div className="space-y-3 p-3 rounded-lg border bg-muted/20">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <div>
                   <label className="text-xs font-medium text-muted-foreground mb-1 block">Search Candidate</label>
                   <div className="relative">
                     <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
                     <Input
                       placeholder="Name, email, city..."
-                      value={candidateSearch}
-                      onChange={(e) => {
-                        setCandidateSearch(e.target.value)
-                        setCurrentPage(1)
-                      }}
+                      value={draftFilters.candidateSearch}
+                      onChange={(e) => updateDraftFilter('candidateSearch', e.target.value)}
+                      onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setCurrentPage(1) })}
                       className="pl-8 text-xs h-9"
                     />
                   </div>
@@ -572,11 +589,8 @@ export function MassLinkCustomersClient() {
                 <div>
                   <label className="text-xs font-medium text-muted-foreground mb-1 block">State</label>
                   <Select
-                    value={stateFilter}
-                    onValueChange={(v) => {
-                      setStateFilter(v)
-                      setCurrentPage(1)
-                    }}
+                    value={draftFilters.stateFilter}
+                    onValueChange={(v) => updateDraftFilter('stateFilter', v)}
                   >
                     <SelectTrigger className="h-9 text-xs">
                       <SelectValue placeholder="All States" />
@@ -595,11 +609,8 @@ export function MassLinkCustomersClient() {
                 <div>
                   <label className="text-xs font-medium text-muted-foreground mb-1 block">Linking Status</label>
                   <Select
-                    value={linkStatusFilter}
-                    onValueChange={(v) => {
-                      setLinkStatusFilter(v)
-                      setCurrentPage(1)
-                    }}
+                    value={draftFilters.linkStatusFilter}
+                    onValueChange={(v) => updateDraftFilter('linkStatusFilter', v)}
                   >
                     <SelectTrigger className="h-9 text-xs">
                       <SelectValue placeholder="Filter Status" />
@@ -616,11 +627,8 @@ export function MassLinkCustomersClient() {
                 <div>
                   <label className="text-xs font-medium text-muted-foreground mb-1 block">Bucket / Stage</label>
                   <Select
-                    value={bucketFilter}
-                    onValueChange={(v) => {
-                      setBucketFilter(v)
-                      setCurrentPage(1)
-                    }}
+                    value={draftFilters.bucketFilter}
+                    onValueChange={(v) => updateDraftFilter('bucketFilter', v)}
                   >
                     <SelectTrigger className="h-9 text-xs">
                       <SelectValue placeholder="All Buckets" />
@@ -639,11 +647,8 @@ export function MassLinkCustomersClient() {
                   {selectedParent && parentDomain ? (
                     <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-foreground">
                       <Checkbox
-                        checked={matchDomainOnly}
-                        onCheckedChange={(c) => {
-                          setMatchDomainOnly(Boolean(c))
-                          setCurrentPage(1)
-                        }}
+                        checked={draftFilters.matchDomainOnly}
+                        onCheckedChange={(c) => updateDraftFilter('matchDomainOnly', Boolean(c))}
                       />
                       <span>Match Parent Domain (<code>@{parentDomain}</code>)</span>
                     </label>
@@ -651,6 +656,21 @@ export function MassLinkCustomersClient() {
                     <span className="text-xs text-muted-foreground italic">Select parent for domain matching</span>
                   )}
                 </div>
+              </div>
+              <div className="flex justify-end">
+                <ApplyFiltersButton
+                  onApply={() => {
+                    applyFilters()
+                    setCurrentPage(1)
+                  }}
+                  hasUnappliedFilters={hasUnappliedFilters}
+                  hasActiveFilters={hasActiveFilters}
+                  onReset={() => {
+                    resetFilters()
+                    setCurrentPage(1)
+                  }}
+                />
+              </div>
               </div>
 
               {/* Selection Summary Action Bar */}

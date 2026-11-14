@@ -11,6 +11,8 @@ import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
+import { useStagedFilters } from "@/hooks/use-staged-filters";
+import { ApplyFiltersButton } from "@/components/ui/apply-filters-button";
 import { 
   MessageSquare, 
   AlertCircle, 
@@ -126,9 +128,19 @@ export default function AdminAppTicketsPage() {
   const [userSearchQuery, setUserSearchQuery] = useState("");
 
   // Filters
-  const [typeFilter, setTypeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("open");
-  const [userFilter, setUserFilter] = useState<string>("all");
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    typeFilter: "all",
+    userFilter: "all",
+  });
 
   const [showReports, setShowReports] = useState(true);
   const [mounted, setMounted] = useState(false);
@@ -507,9 +519,9 @@ export default function AdminAppTicketsPage() {
   }, [tickets]);
 
   const filteredTickets = tickets.filter(ticket => {
-    const matchesType = typeFilter === "all" || ticket.type === typeFilter;
+    const matchesType = appliedFilters.typeFilter === "all" || ticket.type === appliedFilters.typeFilter;
     const matchesStatus = statusFilter === "all" || ticket.status === statusFilter;
-    const matchesUser = userFilter === "all" || ticket.createdBy === userFilter;
+    const matchesUser = appliedFilters.userFilter === "all" || ticket.createdBy === appliedFilters.userFilter;
     return matchesType && matchesStatus && matchesUser;
   });
 
@@ -635,7 +647,7 @@ export default function AdminAppTicketsPage() {
           {/* KPI Cards Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
             <Card 
-              onClick={() => { setStatusFilter("all"); setTypeFilter("all"); }}
+              onClick={() => { setStatusFilter("all"); applyFilters((prev) => ({ ...prev, typeFilter: "all" })); }}
               className="bg-gradient-to-br from-slate-50 to-slate-100 border-slate-200/80 shadow-sm hover:shadow-md transition-all cursor-pointer group"
             >
               <CardContent className="p-4 flex flex-col justify-between h-full">
@@ -731,8 +743,8 @@ export default function AdminAppTicketsPage() {
             </Card>
 
             <Card 
-              onClick={() => setTypeFilter("bug")}
-              className={`bg-gradient-to-br from-rose-50 to-rose-100 border-rose-200/80 shadow-sm hover:shadow-md transition-all cursor-pointer group ${typeFilter === 'bug' ? 'ring-2 ring-rose-500' : ''}`}
+              onClick={() => applyFilters((prev) => ({ ...prev, typeFilter: "bug" }))}
+              className={`bg-gradient-to-br from-rose-50 to-rose-100 border-rose-200/80 shadow-sm hover:shadow-md transition-all cursor-pointer group ${appliedFilters.typeFilter === 'bug' ? 'ring-2 ring-rose-500' : ''}`}
             >
               <CardContent className="p-4 flex flex-col justify-between h-full">
                 <div className="flex items-center justify-between">
@@ -1123,11 +1135,11 @@ export default function AdminAppTicketsPage() {
           <Filter className="h-4 w-4" /> Filters:
         </span>
         
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Type Filter */}
           <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
+            value={draftFilters.typeFilter}
+            onChange={(e) => updateDraftFilter("typeFilter", e.target.value)}
             className="text-sm rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#095c7b]"
           >
             <option value="all">All Categories</option>
@@ -1139,8 +1151,8 @@ export default function AdminAppTicketsPage() {
 
           {/* Submitter Filter */}
           <select
-            value={userFilter}
-            onChange={(e) => setUserFilter(e.target.value)}
+            value={draftFilters.userFilter}
+            onChange={(e) => updateDraftFilter("userFilter", e.target.value)}
             className="text-sm rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#095c7b] max-w-[240px] truncate"
           >
             <option value="all">All Submitters</option>
@@ -1150,6 +1162,15 @@ export default function AdminAppTicketsPage() {
               </option>
             ))}
           </select>
+
+          <ApplyFiltersButton
+            onApply={() => applyFilters()}
+            hasUnappliedFilters={hasUnappliedFilters}
+            hasActiveFilters={hasActiveFilters}
+            onReset={() => resetFilters()}
+            showReset
+            size="sm"
+          />
         </div>
 
         <div className="ml-auto text-xs text-muted-foreground font-medium">

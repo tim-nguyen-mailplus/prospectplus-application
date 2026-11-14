@@ -26,6 +26,8 @@ import { Switch } from '@/components/ui/switch'
 import { ChevronDown, ChevronRight, Package, Truck, ExternalLink, RefreshCw, Download, Copy, PlusCircle, Clock } from 'lucide-react'
 import Link from 'next/link'
 import { toast } from 'sonner'
+import { useStagedFilters } from '@/hooks/use-staged-filters'
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button'
 
 interface Scan {
   id: number;
@@ -120,22 +122,32 @@ export function ScansClient() {
   const [loading, setLoading] = useState(true)
   const [statusLoading, setStatusLoading] = useState<Record<string, boolean>>({})
   const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set())
-  const [filterBarcode, setFilterBarcode] = useState('')
-  const [filterCustomer, setFilterCustomer] = useState('')
-  const [filterUnlinked, setFilterUnlinked] = useState(false)
-  const [filterMissingStatus, setFilterMissingStatus] = useState(false)
-  const [filterNotDelivered, setFilterNotDelivered] = useState(false)
-  const [filterDate, setFilterDate] = useState('')
-  const [filterDateRange, setFilterDateRange] = useState('all')
-  const [filterRecipient, setFilterRecipient] = useState('')
-  const [filterConnoteNumber, setFilterConnoteNumber] = useState('')
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    filterBarcode: '',
+    filterCustomer: '',
+    filterUnlinked: false,
+    filterMissingStatus: false,
+    filterNotDelivered: false,
+    filterDate: '',
+    filterDateRange: 'all',
+    filterRecipient: '',
+    filterConnoteNumber: '',
+    selectedSpeed: [] as string[],
+    selectedScanType: [] as string[],
+    selectedCourier: [] as string[],
+    selectedFranchise: [] as string[],
+    selectedProductType: [] as string[],
+    fetchLimit: 5000,
+  })
   const [selectedBarcodes, setSelectedBarcodes] = useState<Set<string>>(new Set())
-  const [selectedSpeed, setSelectedSpeed] = useState<string[]>([])
-  const [selectedScanType, setSelectedScanType] = useState<string[]>([])
-  const [selectedCourier, setSelectedCourier] = useState<string[]>([])
-  const [selectedFranchise, setSelectedFranchise] = useState<string[]>([])
-  const [selectedProductType, setSelectedProductType] = useState<string[]>([])
-  const [fetchLimit, setFetchLimit] = useState<number>(5000)
   const [currentPage, setCurrentPage] = useState(1)
   const itemsPerPage = 100
 
@@ -144,32 +156,16 @@ export function ScansClient() {
       const params = new URLSearchParams(window.location.search);
       const barcode = params.get('barcode');
       if (barcode) {
-        setFilterBarcode(barcode);
+        applyFilters((prev) => ({ ...prev, filterBarcode: barcode }));
       }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Reset pagination when filters change
+  // Reset pagination when applied filters change
   useEffect(() => {
     setCurrentPage(1)
-  }, [filterBarcode, filterConnoteNumber, filterCustomer, filterDate, filterDateRange, filterRecipient, selectedSpeed, selectedScanType, selectedCourier, selectedFranchise, selectedProductType, filterUnlinked, filterMissingStatus, filterNotDelivered, fetchLimit])
-
-  const [debouncedBarcode, setDebouncedBarcode] = useState('')
-  const [debouncedConnoteNumber, setDebouncedConnoteNumber] = useState('')
-
-  useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedBarcode(filterBarcode);
-    }, 400);
-    return () => clearTimeout(handler);
-  }, [filterBarcode]);
-
-  useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedConnoteNumber(filterConnoteNumber);
-    }, 400);
-    return () => clearTimeout(handler);
-  }, [filterConnoteNumber]);
+  }, [appliedFilters])
 
   useEffect(() => {
     async function fetchData() {
@@ -177,19 +173,19 @@ export function ScansClient() {
       try {
         let pkgs: PackageRecord[] = [];
         
-        if (debouncedBarcode) {
+        if (appliedFilters.filterBarcode.trim()) {
           // Query by barcode
           const q = query(
             collection(firestore, 'packages'),
-            where('code', '==', debouncedBarcode.trim())
+            where('code', '==', appliedFilters.filterBarcode.trim())
           )
           const snap = await getDocs(q)
           pkgs = snap.docs.map(doc => doc.data() as PackageRecord)
-        } else if (debouncedConnoteNumber) {
+        } else if (appliedFilters.filterConnoteNumber.trim()) {
           // Query by connote number
           const q = query(
             collection(firestore, 'packages'),
-            where('connote_numbers', 'array-contains', debouncedConnoteNumber.trim())
+            where('connote_numbers', 'array-contains', appliedFilters.filterConnoteNumber.trim())
           )
           const snap = await getDocs(q)
           pkgs = snap.docs.map(doc => doc.data() as PackageRecord)
@@ -208,19 +204,19 @@ export function ScansClient() {
           let actualEnd: Date | null = null;
           const now = new Date();
 
-          if (filterDateRange !== 'all' && filterDateRange !== 'custom') {
-            const mappedName = rangeNameMap[filterDateRange];
+          if (appliedFilters.filterDateRange !== 'all' && appliedFilters.filterDateRange !== 'custom') {
+            const mappedName = rangeNameMap[appliedFilters.filterDateRange];
             if (mappedName) {
               const range = getQuickDateRange(mappedName);
               actualStart = range.from;
             } else {
               actualStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
             }
-          } else if (filterDateRange === 'custom' && filterDate) {
-            const startD = new Date(`${filterDate}T00:00:00.000Z`);
+          } else if (appliedFilters.filterDateRange === 'custom' && appliedFilters.filterDate) {
+            const startD = new Date(`${appliedFilters.filterDate}T00:00:00.000Z`);
             startD.setDate(startD.getDate() - 1); // 1-day margin before for AEST/UTC offset
             actualStart = startD;
-            const endD = new Date(`${filterDate}T23:59:59.999Z`);
+            const endD = new Date(`${appliedFilters.filterDate}T23:59:59.999Z`);
             endD.setDate(endD.getDate() + 1); // 1-day margin after for AEST/UTC offset
             actualEnd = endD;
           } else {
@@ -230,7 +226,7 @@ export function ScansClient() {
 
           // Shifting start date back by 30 days buffer ONLY for preset date ranges
           const queryStart = new Date(actualStart);
-          if (filterDateRange !== 'all' && filterDateRange !== 'custom') {
+          if (appliedFilters.filterDateRange !== 'all' && appliedFilters.filterDateRange !== 'custom') {
             queryStart.setDate(queryStart.getDate() - 30);
           }
 
@@ -249,7 +245,7 @@ export function ScansClient() {
                   query(
                     collection(firestore, 'packages'),
                     where('franchisee_name', '==', targetFranName),
-                    limit(fetchLimit)
+                    limit(appliedFilters.fetchLimit)
                   )
                 ).then(snap => {
                   snap.docs.forEach(doc => {
@@ -288,7 +284,7 @@ export function ScansClient() {
                     if (actualEndIso) {
                       cq = query(cq, where('latest_scan_at', '<=', actualEndIso));
                     }
-                    cq = query(cq, orderBy('latest_scan_at', 'desc'), limit(fetchLimit));
+                    cq = query(cq, orderBy('latest_scan_at', 'desc'), limit(appliedFilters.fetchLimit));
                     chunkPromises.push(
                       getDocs(cq).then(snap => {
                         snap.docs.forEach(doc => {
@@ -309,7 +305,7 @@ export function ScansClient() {
                 const bTime = (b as any).latest_scan_at || b.sync_date || '';
                 return bTime.localeCompare(aTime);
               })
-              .slice(0, fetchLimit);
+              .slice(0, appliedFilters.fetchLimit);
           } else {
             let q = query(
               collection(firestore, 'packages'),
@@ -321,7 +317,7 @@ export function ScansClient() {
             }
             
             // Order by latest_scan_at and limit
-            q = query(q, orderBy('latest_scan_at', 'desc'), limit(fetchLimit));
+            q = query(q, orderBy('latest_scan_at', 'desc'), limit(appliedFilters.fetchLimit));
             
             const snap = await getDocs(q)
             pkgs = snap.docs.map(doc => doc.data() as PackageRecord)
@@ -489,7 +485,7 @@ export function ScansClient() {
     }
 
     fetchData()
-  }, [debouncedBarcode, debouncedConnoteNumber, filterDateRange, filterDate, fetchLimit, isFranchisee, userProfile?.activeFranchiseeId, userProfile?.franchisee])
+  }, [appliedFilters.filterBarcode, appliedFilters.filterConnoteNumber, appliedFilters.filterDateRange, appliedFilters.filterDate, appliedFilters.fetchLimit, isFranchisee, userProfile?.activeFranchiseeId, userProfile?.franchisee])
 
 
 
@@ -678,23 +674,23 @@ export function ScansClient() {
     };
 
     const isLinked = companyName !== 'Unlinked';
-    if (!isFranchisee && filterUnlinked && isLinked) return false;
-    if (filterMissingStatus && !isMissingRealTimeStatus(pkg)) return false;
-    if (filterNotDelivered && (isMissingRealTimeStatus(pkg) || pkg.real_time_status?.status.toLowerCase().includes('delivered') || hasExcludedScans(pkg))) return false;
+    if (!isFranchisee && appliedFilters.filterUnlinked && isLinked) return false;
+    if (appliedFilters.filterMissingStatus && !isMissingRealTimeStatus(pkg)) return false;
+    if (appliedFilters.filterNotDelivered && (isMissingRealTimeStatus(pkg) || pkg.real_time_status?.status.toLowerCase().includes('delivered') || hasExcludedScans(pkg))) return false;
 
-    if (filterBarcode && (!pkg.code || typeof pkg.code !== 'string' || !pkg.code.toLowerCase().includes(filterBarcode.toLowerCase()))) return false;
-    if (filterConnoteNumber) {
+    if (appliedFilters.filterBarcode && (!pkg.code || typeof pkg.code !== 'string' || !pkg.code.toLowerCase().includes(appliedFilters.filterBarcode.toLowerCase()))) return false;
+    if (appliedFilters.filterConnoteNumber) {
       let hasConnoteMatch = false;
-      if (pkg.connote_number && typeof pkg.connote_number === 'string' && pkg.connote_number.toLowerCase().includes(filterConnoteNumber.toLowerCase())) {
+      if (pkg.connote_number && typeof pkg.connote_number === 'string' && pkg.connote_number.toLowerCase().includes(appliedFilters.filterConnoteNumber.toLowerCase())) {
         hasConnoteMatch = true;
-      } else if (pkg.connote_numbers && Array.isArray(pkg.connote_numbers) && pkg.connote_numbers.some((num: string) => num.toLowerCase().includes(filterConnoteNumber.toLowerCase()))) {
+      } else if (pkg.connote_numbers && Array.isArray(pkg.connote_numbers) && pkg.connote_numbers.some((num: string) => num.toLowerCase().includes(appliedFilters.filterConnoteNumber.toLowerCase()))) {
         hasConnoteMatch = true;
-      } else if (pkg.scans && Array.isArray(pkg.scans) && pkg.scans.some((s: any) => s.connote_number && typeof s.connote_number === 'string' && s.connote_number.toLowerCase().includes(filterConnoteNumber.toLowerCase()))) {
+      } else if (pkg.scans && Array.isArray(pkg.scans) && pkg.scans.some((s: any) => s.connote_number && typeof s.connote_number === 'string' && s.connote_number.toLowerCase().includes(appliedFilters.filterConnoteNumber.toLowerCase()))) {
         hasConnoteMatch = true;
       }
       if (!hasConnoteMatch) return false;
     }
-    if (!filterUnlinked && filterCustomer && !companyNameLower.includes(filterCustomer.toLowerCase())) return false;
+    if (!appliedFilters.filterUnlinked && appliedFilters.filterCustomer && !companyNameLower.includes(appliedFilters.filterCustomer.toLowerCase())) return false;
     
     // Determine the latest scan for the new filters
     let latestScanFilter = pkg.scans?.[pkg.scans.length - 1];
@@ -722,8 +718,8 @@ export function ScansClient() {
         last_month: 'Last Month',
       };
 
-      if (filterDateRange !== 'all' && filterDateRange !== 'custom') {
-        const mappedName = rangeNameMap[filterDateRange];
+      if (appliedFilters.filterDateRange !== 'all' && appliedFilters.filterDateRange !== 'custom') {
+        const mappedName = rangeNameMap[appliedFilters.filterDateRange];
         if (mappedName) {
           const range = getQuickDateRange(mappedName);
           if (range && range.from && range.to) {
@@ -735,10 +731,10 @@ export function ScansClient() {
       return true;
     };
 
-    if (filterDateRange !== 'all') {
-      if (filterDateRange === 'custom' && filterDate) {
-        const hasMatchingScan = pkg.scans?.some(scan => matchesCustomDate(scan.updated_at, filterDate));
-        const hasMatchingSync = matchesCustomDate(pkg.sync_date, filterDate);
+    if (appliedFilters.filterDateRange !== 'all') {
+      if (appliedFilters.filterDateRange === 'custom' && appliedFilters.filterDate) {
+        const hasMatchingScan = pkg.scans?.some(scan => matchesCustomDate(scan.updated_at, appliedFilters.filterDate));
+        const hasMatchingSync = matchesCustomDate(pkg.sync_date, appliedFilters.filterDate);
         if (!hasMatchingScan && !hasMatchingSync) return false;
       } else {
         const hasMatchingScan = pkg.scans?.some(scan => checkDate(scan.updated_at));
@@ -746,8 +742,8 @@ export function ScansClient() {
       }
     }
 
-    if (filterRecipient && latestScanFilter) {
-      const rec = filterRecipient.toLowerCase();
+    if (appliedFilters.filterRecipient && latestScanFilter) {
+      const rec = appliedFilters.filterRecipient.toLowerCase();
       const rName = latestScanFilter.receiver_name?.toLowerCase() || '';
       const rSub = latestScanFilter.receiver_suburb?.toLowerCase() || '';
       const rState = latestScanFilter.state?.toLowerCase() || '';
@@ -755,11 +751,11 @@ export function ScansClient() {
       if (!rName.includes(rec) && !rSub.includes(rec) && !rState.includes(rec) && !rPost.includes(rec)) return false;
     }
 
-    if (selectedSpeed.length > 0 && (!latestScanFilter?.delivery_speed || !selectedSpeed.includes(latestScanFilter.delivery_speed))) return false;
-    if (selectedScanType.length > 0 && (!latestScanFilter?.scan_type || !selectedScanType.includes(latestScanFilter.scan_type))) return false;
-    if (selectedCourier.length > 0 && (!latestScanFilter?.courier || !selectedCourier.includes(latestScanFilter.courier))) return false;
-    if (selectedFranchise.length > 0 && (!franchisee || !selectedFranchise.includes(franchisee))) return false;
-    if (selectedProductType.length > 0 && (!latestScanFilter?.product_type || !selectedProductType.includes(latestScanFilter.product_type))) return false;
+    if (appliedFilters.selectedSpeed.length > 0 && (!latestScanFilter?.delivery_speed || !appliedFilters.selectedSpeed.includes(latestScanFilter.delivery_speed))) return false;
+    if (appliedFilters.selectedScanType.length > 0 && (!latestScanFilter?.scan_type || !appliedFilters.selectedScanType.includes(latestScanFilter.scan_type))) return false;
+    if (appliedFilters.selectedCourier.length > 0 && (!latestScanFilter?.courier || !appliedFilters.selectedCourier.includes(latestScanFilter.courier))) return false;
+    if (appliedFilters.selectedFranchise.length > 0 && (!franchisee || !appliedFilters.selectedFranchise.includes(franchisee))) return false;
+    if (appliedFilters.selectedProductType.length > 0 && (!latestScanFilter?.product_type || !appliedFilters.selectedProductType.includes(latestScanFilter.product_type))) return false;
 
     return true;
   });
@@ -941,8 +937,8 @@ export function ScansClient() {
 
       <div id="step-scan-kpis" className="grid grid-cols-1 md:grid-cols-4 gap-4">
         <Card 
-          className={`cursor-pointer transition-colors ${filterMissingStatus ? 'border-indigo-500 ring-1 ring-indigo-500' : 'hover:border-indigo-200'}`}
-          onClick={() => setFilterMissingStatus(!filterMissingStatus)}
+          className={`cursor-pointer transition-colors ${appliedFilters.filterMissingStatus ? 'border-indigo-500 ring-1 ring-indigo-500' : 'hover:border-indigo-200'}`}
+          onClick={() => applyFilters((prev) => ({ ...prev, filterMissingStatus: !prev.filterMissingStatus }))}
         >
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-slate-500 flex items-center gap-2">
@@ -955,14 +951,14 @@ export function ScansClient() {
               {scopedPackages.filter(p => isMissingRealTimeStatus(p)).length}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              Click to {filterMissingStatus ? 'clear' : 'filter'}
+              Click to {appliedFilters.filterMissingStatus ? 'clear' : 'filter'}
             </p>
           </CardContent>
         </Card>
 
         <Card 
-          className={`cursor-pointer transition-colors ${filterNotDelivered ? 'border-indigo-500 ring-1 ring-indigo-500' : 'hover:border-indigo-200'}`}
-          onClick={() => setFilterNotDelivered(!filterNotDelivered)}
+          className={`cursor-pointer transition-colors ${appliedFilters.filterNotDelivered ? 'border-indigo-500 ring-1 ring-indigo-500' : 'hover:border-indigo-200'}`}
+          onClick={() => applyFilters((prev) => ({ ...prev, filterNotDelivered: !prev.filterNotDelivered }))}
         >
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-slate-500 flex items-center gap-2">
@@ -978,7 +974,7 @@ export function ScansClient() {
               }) || false)).length}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              Click to {filterNotDelivered ? 'clear' : 'filter'}
+              Click to {appliedFilters.filterNotDelivered ? 'clear' : 'filter'}
             </p>
           </CardContent>
         </Card>
@@ -993,41 +989,59 @@ export function ScansClient() {
           <CardDescription>All scanned packages synced from MailPlus API. Showing {filteredPackages.length} package(s).</CardDescription>
         </CardHeader>
         <CardContent>
-          <div id="step-scan-filters" className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4 mb-6">
+          <div id="step-scan-filters" className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4 mb-4">
             <div>
               <label className="text-xs font-medium text-slate-700 mb-1 block">Search Barcode</label>
-              <Input placeholder="E.g. MP123456" value={filterBarcode} onChange={e => setFilterBarcode(e.target.value)} />
+              <Input
+                placeholder="E.g. MP123456"
+                value={draftFilters.filterBarcode}
+                onChange={e => updateDraftFilter('filterBarcode', e.target.value)}
+                onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
+              />
             </div>
             <div>
               <label className="text-xs font-medium text-slate-700 mb-1 block">Connote Number</label>
-              <Input placeholder="E.g. CON-123" value={filterConnoteNumber} onChange={e => setFilterConnoteNumber(e.target.value)} />
+              <Input
+                placeholder="E.g. CON-123"
+                value={draftFilters.filterConnoteNumber}
+                onChange={e => updateDraftFilter('filterConnoteNumber', e.target.value)}
+                onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
+              />
             </div>
             <div>
               <div className="flex justify-between items-center mb-1">
                 <label className="text-xs font-medium text-slate-700 block">Signed Customer</label>
                 {!isFranchisee && (
                   <div className="flex items-center gap-1.5">
-                    <Switch id="unlinked-filter-events" checked={filterUnlinked} onCheckedChange={setFilterUnlinked} className="scale-75 data-[state=checked]:bg-indigo-600" />
+                    <Switch id="unlinked-filter-events" checked={draftFilters.filterUnlinked} onCheckedChange={(val) => updateDraftFilter('filterUnlinked', val)} className="scale-75 data-[state=checked]:bg-indigo-600" />
                     <label htmlFor="unlinked-filter-events" className="text-[10px] font-medium text-slate-500 cursor-pointer">Unlinked Only</label>
                   </div>
                 )}
               </div>
-              <Input placeholder="E.g. Acme Corp" value={filterCustomer} onChange={e => setFilterCustomer(e.target.value)} disabled={!isFranchisee && filterUnlinked} className={!isFranchisee && filterUnlinked ? "opacity-50 bg-slate-50" : ""} />
+              <Input
+                placeholder="E.g. Acme Corp"
+                value={draftFilters.filterCustomer}
+                onChange={e => updateDraftFilter('filterCustomer', e.target.value)}
+                onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
+                disabled={!isFranchisee && draftFilters.filterUnlinked}
+                className={!isFranchisee && draftFilters.filterUnlinked ? "opacity-50 bg-slate-50" : ""}
+              />
             </div>
             {!isFranchisee && (
               <div>
                 <label className="text-xs font-medium text-slate-700 mb-1 block">Franchise</label>
-                <MultiSelectCombobox options={uniqueFranchisees} selected={selectedFranchise} onSelectedChange={setSelectedFranchise} placeholder="Select Franchise..." />
+                <MultiSelectCombobox options={uniqueFranchisees} selected={draftFilters.selectedFranchise} onSelectedChange={(val) => updateDraftFilter('selectedFranchise', val)} placeholder="Select Franchise..." />
               </div>
             )}
             <div>
               <label className="text-xs font-medium text-slate-700 mb-1 block">Scan / Sync Date</label>
               <select 
-                value={filterDateRange} 
+                value={draftFilters.filterDateRange} 
                 onChange={e => {
-                  setFilterDateRange(e.target.value);
-                  if (e.target.value !== 'custom') {
-                    setFilterDate(''); // Clear custom date if preset chosen
+                  const val = e.target.value;
+                  updateDraftFilter('filterDateRange', val);
+                  if (val !== 'custom') {
+                    updateDraftFilter('filterDate', '');
                   }
                 }}
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
@@ -1042,17 +1056,17 @@ export function ScansClient() {
                 <option value="custom">Custom Date</option>
               </select>
             </div>
-            {filterDateRange === 'custom' && (
+            {draftFilters.filterDateRange === 'custom' && (
               <div>
                 <label className="text-xs font-medium text-slate-700 mb-1 block">Custom Date</label>
-                <Input type="date" value={filterDate} onChange={e => setFilterDate(e.target.value)} />
+                <Input type="date" value={draftFilters.filterDate} onChange={e => updateDraftFilter('filterDate', e.target.value)} />
               </div>
             )}
             <div>
               <label className="text-xs font-medium text-slate-700 mb-1 block">Max Records</label>
               <select 
-                value={fetchLimit} 
-                onChange={e => setFetchLimit(Number(e.target.value))}
+                value={draftFilters.fetchLimit} 
+                onChange={e => updateDraftFilter('fetchLimit', Number(e.target.value))}
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <option value={1000}>1,000 Records</option>
@@ -1063,24 +1077,39 @@ export function ScansClient() {
             </div>
             <div>
               <label className="text-xs font-medium text-slate-700 mb-1 block">Recipient (Suburb, State, Postcode)</label>
-              <Input placeholder="E.g. Sydney" value={filterRecipient} onChange={e => setFilterRecipient(e.target.value)} />
+              <Input
+                placeholder="E.g. Sydney"
+                value={draftFilters.filterRecipient}
+                onChange={e => updateDraftFilter('filterRecipient', e.target.value)}
+                onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
+              />
             </div>
             <div>
               <label className="text-xs font-medium text-slate-700 mb-1 block">Product Type</label>
-              <MultiSelectCombobox options={uniqueProductTypes} selected={selectedProductType} onSelectedChange={setSelectedProductType} placeholder="Select Product..." />
+              <MultiSelectCombobox options={uniqueProductTypes} selected={draftFilters.selectedProductType} onSelectedChange={(val) => updateDraftFilter('selectedProductType', val)} placeholder="Select Product..." />
             </div>
             <div>
               <label className="text-xs font-medium text-slate-700 mb-1 block">Speed</label>
-              <MultiSelectCombobox options={uniqueSpeeds} selected={selectedSpeed} onSelectedChange={setSelectedSpeed} placeholder="Select Speed..." />
+              <MultiSelectCombobox options={uniqueSpeeds} selected={draftFilters.selectedSpeed} onSelectedChange={(val) => updateDraftFilter('selectedSpeed', val)} placeholder="Select Speed..." />
             </div>
             <div>
               <label className="text-xs font-medium text-slate-700 mb-1 block">Scan Type</label>
-              <MultiSelectCombobox options={uniqueScanTypes} selected={selectedScanType} onSelectedChange={setSelectedScanType} placeholder="Select Type..." />
+              <MultiSelectCombobox options={uniqueScanTypes} selected={draftFilters.selectedScanType} onSelectedChange={(val) => updateDraftFilter('selectedScanType', val)} placeholder="Select Type..." />
             </div>
             <div>
               <label className="text-xs font-medium text-slate-700 mb-1 block">Courier</label>
-              <MultiSelectCombobox options={uniqueCouriers} selected={selectedCourier} onSelectedChange={setSelectedCourier} placeholder="Select Courier..." />
+              <MultiSelectCombobox options={uniqueCouriers} selected={draftFilters.selectedCourier} onSelectedChange={(val) => updateDraftFilter('selectedCourier', val)} placeholder="Select Courier..." />
             </div>
+          </div>
+          <div className="flex justify-end mb-6">
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              onReset={() => resetFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              isLoading={loading}
+              showPendingHint
+            />
           </div>
           <div id="step-scan-table" className="rounded-md border border-slate-200">
             <Table>

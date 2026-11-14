@@ -21,6 +21,8 @@ import { AccessDenied } from '@/components/access-denied';
 import { CreateUserDialog } from '@/components/admin/create-user-dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { encodeProspectToken } from '@/lib/presale-token';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 
 const TERRITORY_OPTIONS = [
   { group: 'NSW', items: ['Arncliffe, NSW', 'Hunter Valley, NSW', 'Macquarie Park, NSW', 'Mascot, NSW', 'Newcastle, NSW', 'Northern Beaches, NSW', 'Waterloo, NSW'] },
@@ -41,10 +43,20 @@ export default function FranchiseProspectsClient() {
   const [loading, setLoading] = useState(true);
   const [selectedProspect, setSelectedProspect] = useState<FranchiseProspect | null>(null);
 
-  // Search & Filter
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [stateFilter, setStateFilter] = useState<string>('all');
+  // Search & Filter (Staged draft vs applied)
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    searchTerm: '',
+    statusFilter: 'all',
+    stateFilter: 'all',
+  });
 
   // Notes state
   const [newNoteText, setNewNoteText] = useState('');
@@ -179,6 +191,7 @@ export default function FranchiseProspectsClient() {
   }, []);
 
   const filteredProspects = useMemo(() => {
+    const { searchTerm, statusFilter, stateFilter } = appliedFilters;
     return prospects.filter((p) => {
       const q = searchTerm.toLowerCase();
       const matchesSearch =
@@ -193,7 +206,7 @@ export default function FranchiseProspectsClient() {
 
       return matchesSearch && matchesStatus && matchesState;
     });
-  }, [prospects, searchTerm, statusFilter, stateFilter]);
+  }, [prospects, appliedFilters]);
 
   const metrics = useMemo(() => {
     const total = prospects.length;
@@ -686,15 +699,16 @@ export default function FranchiseProspectsClient() {
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
               placeholder="Search by applicant name, email, phone, or territory..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              value={draftFilters.searchTerm}
+              onChange={(e) => updateDraftFilter('searchTerm', e.target.value)}
+              onKeyDown={(e) => onFilterKeyDown(e, applyFilters)}
               className="pl-9"
             />
           </div>
-          <div className="flex items-center gap-3 w-full md:w-auto">
+          <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
             <SearchableSelect
-              value={statusFilter}
-              onValueChange={setStatusFilter}
+              value={draftFilters.statusFilter}
+              onValueChange={(v) => updateDraftFilter('statusFilter', v)}
               placeholder="Filter by Status"
               searchPlaceholder="Search statuses..."
               options={[
@@ -718,8 +732,8 @@ export default function FranchiseProspectsClient() {
             />
 
             <SearchableSelect
-              value={stateFilter}
-              onValueChange={setStateFilter}
+              value={draftFilters.stateFilter}
+              onValueChange={(v) => updateDraftFilter('stateFilter', v)}
               placeholder="Filter by State"
               searchPlaceholder="Search states..."
               options={[
@@ -734,6 +748,14 @@ export default function FranchiseProspectsClient() {
                 { value: "NT", label: "NT" },
               ]}
               triggerClassName="w-[140px]"
+            />
+
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              onReset={() => resetFilters()}
+              showPendingHint
             />
           </div>
         </CardContent>

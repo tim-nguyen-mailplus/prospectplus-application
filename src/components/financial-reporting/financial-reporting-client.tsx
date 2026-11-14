@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton } from '@/components/ui/apply-filters-button';
 import {
   DollarSign,
   TrendingUp,
@@ -136,17 +138,27 @@ export default function FinancialReportingClient() {
   const [activeTab, setActiveTab] = useState<string>('executive');
 
   // Filter States - Defaults to the latest completed billing month with complete invoices (2026-10)
-  const [selectedMonth, setSelectedMonth] = useState<string>('2026-10');
-  const [selectedStates, setSelectedStates] = useState<string[]>([]);
-  const [selectedFranchisees, setSelectedFranchisees] = useState<string[]>([]);
-  const [selectedCustomer, setSelectedCustomer] = useState<string>('all');
-  const [selectedCustomerName, setSelectedCustomerName] = useState<string>('');
-  const [selectedInvoiceType, setSelectedInvoiceType] = useState<string>('all');
-  const [selectedStatus, setSelectedStatus] = useState<string>('all');
-  const [selectedPartnerChannel, setSelectedPartnerChannel] = useState<string>('all');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    selectedMonth: '2026-10',
+    selectedStates: [] as string[],
+    selectedFranchisees: [] as string[],
+    selectedCustomer: 'all',
+    selectedCustomerName: '',
+    selectedInvoiceType: 'all',
+    selectedStatus: 'all',
+    selectedPartnerChannel: 'all',
+    fuelSurchargeMode: 'with_fuel' as 'with_fuel' | 'without_fuel',
+    comparisonMode: 'mom' as 'none' | 'mom' | 'qoq' | 'yoy',
+  });
   const [useGstInc, setUseGstInc] = useState<boolean>(false);
-  const [fuelSurchargeMode, setFuelSurchargeMode] = useState<'with_fuel' | 'without_fuel'>('with_fuel');
-  const [comparisonMode, setComparisonMode] = useState<'none' | 'mom' | 'qoq' | 'yoy'>('mom');
 
   // State Options for Multi-Select
   const stateOptions: MultiSelectOption[] = useMemo(
@@ -214,31 +226,24 @@ export default function FinancialReportingClient() {
   const [serviceSearch, setServiceSearch] = useState('');
   const [customerSearch, setCustomerSearch] = useState('');
 
-  // Fetch Report Data
+  // Fetch Report Data (depends exclusively on appliedFilters)
   const fetchReport = useCallback(
-    async (
-      overrideMonth?: string,
-      overrideCustomer?: string,
-      overrideStates?: string[],
-      overrideFranchisees?: string[],
-      overrideFuelMode?: 'with_fuel' | 'without_fuel',
-      options?: { silent?: boolean; forceRefresh?: boolean }
-    ) => {
-      const m = overrideMonth !== undefined ? overrideMonth : selectedMonth;
-      const c = overrideCustomer !== undefined ? overrideCustomer : selectedCustomer;
-      const states = overrideStates !== undefined ? overrideStates : selectedStates;
-      const frans = overrideFranchisees !== undefined ? overrideFranchisees : selectedFranchisees;
-      const fuel = overrideFuelMode !== undefined ? overrideFuelMode : fuelSurchargeMode;
+    async (options?: { silent?: boolean; forceRefresh?: boolean }) => {
+      const m = appliedFilters.selectedMonth;
+      const c = appliedFilters.selectedCustomer;
+      const states = appliedFilters.selectedStates;
+      const frans = appliedFilters.selectedFranchisees;
+      const fuel = appliedFilters.fuelSurchargeMode;
 
       const queryParams = new URLSearchParams();
       if (m && m !== 'all') queryParams.set('month', m);
       if (c && c !== 'all') queryParams.set('customerId', c);
       if (states.length > 0) queryParams.set('state', states.join(','));
       if (frans.length > 0) queryParams.set('franchiseeId', frans.join(','));
-      if (selectedInvoiceType && selectedInvoiceType !== 'all') queryParams.set('invoiceType', selectedInvoiceType);
-      if (selectedStatus && selectedStatus !== 'all') queryParams.set('status', selectedStatus);
-      if (selectedPartnerChannel && selectedPartnerChannel !== 'all') queryParams.set('partnerChannel', selectedPartnerChannel);
-      if (comparisonMode) queryParams.set('compare', comparisonMode);
+      if (appliedFilters.selectedInvoiceType && appliedFilters.selectedInvoiceType !== 'all') queryParams.set('invoiceType', appliedFilters.selectedInvoiceType);
+      if (appliedFilters.selectedStatus && appliedFilters.selectedStatus !== 'all') queryParams.set('status', appliedFilters.selectedStatus);
+      if (appliedFilters.selectedPartnerChannel && appliedFilters.selectedPartnerChannel !== 'all') queryParams.set('partnerChannel', appliedFilters.selectedPartnerChannel);
+      if (appliedFilters.comparisonMode) queryParams.set('compare', appliedFilters.comparisonMode);
       if (user?.uid) queryParams.set('uid', user.uid);
       queryParams.set('fuel', fuel);
 
@@ -278,15 +283,6 @@ export default function FinancialReportingClient() {
         if (json.success && json.data) {
           setData(json.data);
           writeCachedFinancialReport(cacheKey, json.data);
-          if (overrideMonth !== undefined) {
-            setSelectedMonth(overrideMonth);
-          }
-          if (overrideCustomer !== undefined) {
-            setSelectedCustomer(overrideCustomer);
-          }
-          if (overrideFuelMode !== undefined) {
-            setFuelSurchargeMode(overrideFuelMode);
-          }
         } else {
           toast({
             title: 'Report Load Failed',
@@ -308,40 +304,28 @@ export default function FinancialReportingClient() {
         }
       }
     },
-    [
-      selectedMonth,
-      selectedCustomer,
-      selectedStates,
-      selectedFranchisees,
-      selectedInvoiceType,
-      selectedStatus,
-      selectedPartnerChannel,
-      comparisonMode,
-      fuelSurchargeMode,
-      user?.uid,
-      toast,
-    ]
+    [appliedFilters, user?.uid, toast]
   );
 
   useEffect(() => {
     if (!hasAttemptedInitialHydrationRef.current) {
       hasAttemptedInitialHydrationRef.current = true;
       const initialParams = new URLSearchParams();
-      if (selectedMonth && selectedMonth !== 'all') initialParams.set('month', selectedMonth);
-      if (comparisonMode) initialParams.set('compare', comparisonMode);
+      if (appliedFilters.selectedMonth && appliedFilters.selectedMonth !== 'all') initialParams.set('month', appliedFilters.selectedMonth);
+      if (appliedFilters.comparisonMode) initialParams.set('compare', appliedFilters.comparisonMode);
       if (user?.uid) initialParams.set('uid', user.uid);
-      initialParams.set('fuel', fuelSurchargeMode);
+      initialParams.set('fuel', appliedFilters.fuelSurchargeMode);
       const cached = readCachedFinancialReport(initialParams.toString());
       if (cached) {
         setData(cached);
         setLoading(false);
-        fetchReport(undefined, undefined, undefined, undefined, undefined, { silent: true });
+        fetchReport({ silent: true });
         return;
       }
     }
     fetchReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedCustomer, selectedStates, selectedFranchisees, selectedInvoiceType, selectedStatus, selectedPartnerChannel, comparisonMode, fuelSurchargeMode]);
+  }, [appliedFilters]);
 
   // CSV Export
   const handleExportCsv = useCallback(() => {
@@ -588,11 +572,11 @@ export default function FinancialReportingClient() {
 
     const rows: string[] = [];
     rows.push(`MailPlus Daily Average Revenue Report - Period: ${formatMonthLabel(data?.selectedMonth || 'all')}`);
-    if (selectedCustomer !== 'all') {
-      rows.push(`Customer Filter: ${selectedCustomerName || selectedCustomer}`);
+    if (appliedFilters.selectedCustomer !== 'all') {
+      rows.push(`Customer Filter: ${appliedFilters.selectedCustomerName || appliedFilters.selectedCustomer}`);
     }
-    if (selectedStates.length > 0) rows.push(`State Filter: ${selectedStates.join(', ')}`);
-    if (selectedFranchisees.length > 0) rows.push(`Franchisee Filter: ${selectedFranchisees.join(', ')}`);
+    if (appliedFilters.selectedStates.length > 0) rows.push(`State Filter: ${appliedFilters.selectedStates.join(', ')}`);
+    if (appliedFilters.selectedFranchisees.length > 0) rows.push(`Franchisee Filter: ${appliedFilters.selectedFranchisees.join(', ')}`);
     rows.push(`Calculation Formula: Daily Average Rate = Monthly Invoiced Total ÷ No. of Customers ÷ Working Days in State (accounting for state public holidays)`);
     rows.push(`Exported: ${new Date().toLocaleString('en-AU')}`);
     rows.push('');
@@ -624,7 +608,7 @@ export default function FinancialReportingClient() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  }, [data?.dailyRevenueSummary, data?.selectedMonth, selectedCustomer, selectedCustomerName, selectedStates, selectedFranchisees]);
+  }, [data?.dailyRevenueSummary, data?.selectedMonth, appliedFilters.selectedCustomer, appliedFilters.selectedCustomerName, appliedFilters.selectedStates, appliedFilters.selectedFranchisees]);
 
   // Filtered & Sorted Customer Daily Average Revenue
   const filteredCustomerDailyAverages = useMemo(() => {
@@ -845,69 +829,7 @@ export default function FinancialReportingClient() {
         </div>
 
         {/* Global Toolbar Action Controls */}
-        <div className="flex flex-wrap items-center gap-2 no-print">
-          {/* Segmented GST Switch: Ex GST vs Inc GST */}
-          <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-xl border border-slate-200/80 shadow-xs">
-            <button
-              type="button"
-              onClick={() => setUseGstInc(false)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${!useGstInc
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-                }`}
-              title="Show all revenue, commissions, and margins excluding Australian GST"
-            >
-              <Percent className="w-3.5 h-3.5 text-slate-500" />
-              <span>Ex GST</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setUseGstInc(true)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${useGstInc
-                  ? 'bg-[#095c7b] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-                }`}
-              title="Show all revenue, commissions, and billings including 10% Australian GST"
-            >
-              <Percent className="w-3.5 h-3.5" />
-              <span>Inc GST</span>
-            </button>
-          </div>
-
-          {/* Segmented Service Fuel Surcharge Switch */}
-          <div className="inline-flex items-center p-0.5 bg-slate-100 rounded-xl border border-slate-200/80 shadow-xs">
-            <button
-              type="button"
-              onClick={() => {
-                setFuelSurchargeMode('with_fuel');
-                fetchReport(undefined, undefined, undefined, undefined, 'with_fuel');
-              }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${fuelSurchargeMode === 'with_fuel'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-                }`}
-              title="Includes indexed fuel surcharges on service invoices"
-            >
-              <Fuel className="w-3.5 h-3.5 text-amber-600" />
-              <span>With Fuel</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setFuelSurchargeMode('without_fuel');
-                fetchReport(undefined, undefined, undefined, undefined, 'without_fuel');
-              }}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${fuelSurchargeMode === 'without_fuel'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-                }`}
-              title="Isolates pure baseline service delivery by deducting fuel levies"
-            >
-              <Fuel className="w-3.5 h-3.5" />
-              <span>Without Fuel (Base)</span>
-            </button>
-          </div>
-
+        <div className="flex flex-wrap items-center gap-2 no-print shrink-0">
           <Button
             variant="outline"
             size="sm"
@@ -915,7 +837,7 @@ export default function FinancialReportingClient() {
             disabled={!data || loading}
             className="bg-white text-slate-700 hover:bg-slate-50 text-xs h-9 font-medium"
           >
-            <Download className="w-3.5 h-3.5 mr-1 text-slate-500" />
+            <Download className="w-3.5 h-3.5 mr-1.5 text-slate-500" />
             Export CSV
           </Button>
 
@@ -924,22 +846,22 @@ export default function FinancialReportingClient() {
             size="sm"
             onClick={handlePrint}
             disabled={!data || loading}
-            className="bg-[#095c7b] hover:bg-[#07475f] text-white font-medium shadow-sm"
+            className="bg-[#095c7b] hover:bg-[#07475f] text-white font-medium h-9 shadow-sm"
           >
-            <Printer className="w-4 h-4 mr-1" />
+            <Printer className="w-4 h-4 mr-1.5" />
             Print / Save PDF
           </Button>
 
           <Button
-            variant="ghost"
+            variant="outline"
             size="icon"
             onClick={() =>
-              fetchReport(undefined, undefined, undefined, undefined, undefined, {
+              fetchReport({
                 forceRefresh: true,
               })
             }
             disabled={loading || isRefreshing}
-            className="text-slate-600 hover:text-slate-900"
+            className="bg-white text-slate-600 hover:text-slate-900 h-9 w-9"
             title="Refresh Data"
           >
             <RefreshCw className={`w-4 h-4 ${loading || isRefreshing ? 'animate-spin' : ''}`} />
@@ -948,12 +870,56 @@ export default function FinancialReportingClient() {
       </div>
 
       {/* Filter Bar Controls */}
-      <div className="bg-white/95 backdrop-blur-sm p-4 rounded-xl border border-slate-200/80 shadow-sm space-y-3 no-print">
-        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">
-          <Filter className="w-3.5 h-3.5" />
-          Report Filters &amp; Dimensions
+      <div className="bg-white/95 backdrop-blur-sm p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4 no-print">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <Filter className="w-3.5 h-3.5 text-[#095c7b]" />
+            Report Filters &amp; Dimensions
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Segmented GST Switch: Ex GST vs Inc GST */}
+            <div
+              className="inline-flex items-center p-0.5 bg-slate-100 rounded-xl border border-slate-200/80 shadow-xs"
+              role="group"
+              aria-label="GST Calculation Mode"
+            >
+              <button
+                type="button"
+                onClick={() => setUseGstInc(false)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${!useGstInc
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                title="Show all revenue, commissions, and margins excluding Australian GST"
+              >
+                <Percent className="w-3.5 h-3.5 text-slate-500" />
+                <span>Ex GST</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setUseGstInc(true)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${useGstInc
+                    ? 'bg-[#095c7b] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                title="Show all revenue, commissions, and billings including 10% Australian GST"
+              >
+                <Percent className="w-3.5 h-3.5" />
+                <span>Inc GST</span>
+              </button>
+            </div>
+
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              onReset={() => resetFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              isLoading={loading || isRefreshing}
+              showPendingHint
+            />
+          </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
           {/* Month Selector */}
           <div className="space-y-1">
             <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
@@ -961,11 +927,8 @@ export default function FinancialReportingClient() {
               Billing Month
             </label>
             <SearchableSelect
-              value={selectedMonth}
-              onValueChange={(val) => {
-                setSelectedMonth(val);
-                fetchReport(val);
-              }}
+              value={draftFilters.selectedMonth}
+              onValueChange={(val) => updateDraftFilter('selectedMonth', val)}
               placeholder="Select Month"
               searchPlaceholder="Search month..."
               sortAlphabetically={false}
@@ -990,8 +953,8 @@ export default function FinancialReportingClient() {
               label="State"
               placeholder="All States & Territories"
               options={stateOptions}
-              selected={selectedStates}
-              onChange={setSelectedStates}
+              selected={draftFilters.selectedStates}
+              onChange={(val) => updateDraftFilter('selectedStates', val)}
               searchable={false}
               className="w-full bg-white h-9"
               popoverWidth="w-64"
@@ -1008,8 +971,8 @@ export default function FinancialReportingClient() {
               label="Franchisee"
               placeholder="All Franchisees"
               options={franchiseeOptions}
-              selected={selectedFranchisees}
-              onChange={setSelectedFranchisees}
+              selected={draftFilters.selectedFranchisees}
+              onChange={(val) => updateDraftFilter('selectedFranchisees', val)}
               searchable={true}
               className="w-full bg-white h-9"
               popoverWidth="w-80"
@@ -1023,8 +986,8 @@ export default function FinancialReportingClient() {
               Invoice Type
             </label>
             <SearchableSelect
-              value={selectedInvoiceType}
-              onValueChange={setSelectedInvoiceType}
+              value={draftFilters.selectedInvoiceType}
+              onValueChange={(val) => updateDraftFilter('selectedInvoiceType', val)}
               placeholder="All Types"
               searchPlaceholder="Search invoice type..."
               triggerClassName="bg-white border-slate-200 h-9 text-sm"
@@ -1043,8 +1006,8 @@ export default function FinancialReportingClient() {
               Payment Status
             </label>
             <SearchableSelect
-              value={selectedStatus}
-              onValueChange={setSelectedStatus}
+              value={draftFilters.selectedStatus}
+              onValueChange={(val) => updateDraftFilter('selectedStatus', val)}
               placeholder="All Statuses"
               searchPlaceholder="Search payment status..."
               triggerClassName="bg-white border-slate-200 h-9 text-sm"
@@ -1062,8 +1025,8 @@ export default function FinancialReportingClient() {
               Partner Program
             </label>
             <SearchableSelect
-              value={selectedPartnerChannel}
-              onValueChange={setSelectedPartnerChannel}
+              value={draftFilters.selectedPartnerChannel}
+              onValueChange={(val) => updateDraftFilter('selectedPartnerChannel', val)}
               placeholder="All Channels"
               searchPlaceholder="Search partner channel..."
               triggerClassName="bg-white border-slate-200 h-9 text-sm"
@@ -1083,8 +1046,8 @@ export default function FinancialReportingClient() {
               Comparison Baseline
             </label>
             <SearchableSelect
-              value={comparisonMode}
-              onValueChange={(val: any) => setComparisonMode(val)}
+              value={draftFilters.comparisonMode}
+              onValueChange={(val: any) => updateDraftFilter('comparisonMode', val)}
               placeholder="Baseline"
               searchPlaceholder="Search baseline..."
               sortAlphabetically={false}
@@ -1104,15 +1067,12 @@ export default function FinancialReportingClient() {
               Fuel Surcharge
             </label>
             <SearchableSelect
-              value={fuelSurchargeMode}
-              onValueChange={(val: any) => {
-                setFuelSurchargeMode(val);
-                fetchReport(undefined, undefined, undefined, undefined, val);
-              }}
+              value={draftFilters.fuelSurchargeMode}
+              onValueChange={(val: any) => updateDraftFilter('fuelSurchargeMode', val)}
               placeholder="Fuel Mode"
               searchPlaceholder="Search fuel mode..."
               sortAlphabetically={false}
-              triggerClassName={`bg-white border-slate-200 h-9 text-xs font-medium ${fuelSurchargeMode === 'without_fuel' ? 'border-amber-300 text-amber-800' : 'text-slate-800'}`}
+              triggerClassName={`bg-white border-slate-200 h-9 text-xs font-medium ${draftFilters.fuelSurchargeMode === 'without_fuel' ? 'border-amber-300 text-amber-800' : 'text-slate-800'}`}
             >
               <SearchableSelectItem value="with_fuel">With Fuel Surcharge (Total)</SearchableSelectItem>
               <SearchableSelectItem value="without_fuel">Without Fuel (Base Only)</SearchableSelectItem>
@@ -1121,22 +1081,24 @@ export default function FinancialReportingClient() {
         </div>
 
         {/* Active Customer Filter Scope Banner */}
-        {selectedCustomer !== 'all' && (
+        {appliedFilters.selectedCustomer !== 'all' && (
           <div className="flex items-center justify-between gap-2 p-2.5 px-3 bg-blue-50/80 border border-blue-200/90 rounded-lg text-xs text-blue-900 font-medium">
             <div className="flex items-center gap-2">
               <Filter className="w-3.5 h-3.5 text-[#095c7b]" />
               <span>
                 Scoped to Customer:{' '}
-                <strong className="text-slate-900 font-bold">{selectedCustomerName || selectedCustomer}</strong>
+                <strong className="text-slate-900 font-bold">{appliedFilters.selectedCustomerName || appliedFilters.selectedCustomer}</strong>
               </span>
             </div>
             <Button
               variant="ghost"
               size="sm"
               onClick={() => {
-                setSelectedCustomer('all');
-                setSelectedCustomerName('');
-                fetchReport(undefined, 'all');
+                applyFilters((prev) => ({
+                  ...prev,
+                  selectedCustomer: 'all',
+                  selectedCustomerName: '',
+                }));
               }}
               className="h-6 px-2 text-blue-700 hover:text-red-700 hover:bg-red-50 text-[11px] font-semibold"
             >
@@ -2356,21 +2318,21 @@ export default function FinancialReportingClient() {
                     <h3 className="text-lg font-bold text-slate-900">
                       Monthly Working-Day Daily Average Revenue
                     </h3>
-                    {selectedCustomer !== 'all' ? (
+                    {appliedFilters.selectedCustomer !== 'all' ? (
                       <Badge className="bg-blue-100 text-blue-900 border-blue-200 text-xs font-semibold">
-                        Customer: {selectedCustomerName || selectedCustomer}
+                        Customer: {appliedFilters.selectedCustomerName || appliedFilters.selectedCustomer}
                       </Badge>
-                    ) : selectedStates.length > 0 ? (
+                    ) : appliedFilters.selectedStates.length > 0 ? (
                       <Badge className="bg-emerald-100 text-emerald-900 border-emerald-200 text-xs font-semibold">
-                        State: {selectedStates.join(', ')}
+                        State: {appliedFilters.selectedStates.join(', ')}
                       </Badge>
-                    ) : selectedFranchisees.length > 0 ? (
+                    ) : appliedFilters.selectedFranchisees.length > 0 ? (
                       <Badge className="bg-amber-100 text-amber-900 border-amber-200 text-xs font-semibold">
-                        Franchisees: {selectedFranchisees.length === 1 ? selectedFranchisees[0] : `${selectedFranchisees.length} Selected`}
+                        Franchisees: {appliedFilters.selectedFranchisees.length === 1 ? appliedFilters.selectedFranchisees[0] : `${appliedFilters.selectedFranchisees.length} Selected`}
                       </Badge>
-                    ) : selectedPartnerChannel !== 'all' ? (
+                    ) : appliedFilters.selectedPartnerChannel !== 'all' ? (
                       <Badge className="bg-purple-100 text-purple-900 border-purple-200 text-xs font-semibold">
-                        Program: {selectedPartnerChannel}
+                        Program: {appliedFilters.selectedPartnerChannel}
                       </Badge>
                     ) : (
                       <Badge variant="outline" className="text-xs text-slate-600 border-slate-300">
@@ -2380,21 +2342,23 @@ export default function FinancialReportingClient() {
                   </div>
                   <p className="text-xs text-slate-600 max-w-4xl">
                     Monthly billing is averaged across legitimate business working days for each Australian state in {formatMonthLabel(data.selectedMonth)}, accounting for gazetted public holidays. Average daily rate per customer account = Total Invoiced ÷ Active Accounts ÷ State Working Days.
-                    {selectedCustomer !== 'all' && ' Scoped exclusively to the selected customer account.'}
-                    {selectedStates.length > 0 && ` Scoped to ${selectedStates.join(', ')} operations.`}
-                    {selectedFranchisees.length > 0 && ` Scoped to ${selectedFranchisees.length} selected franchisee(s).`}
+                    {appliedFilters.selectedCustomer !== 'all' && ' Scoped exclusively to the selected customer account.'}
+                    {appliedFilters.selectedStates.length > 0 && ` Scoped to ${appliedFilters.selectedStates.join(', ')} operations.`}
+                    {appliedFilters.selectedFranchisees.length > 0 && ` Scoped to ${appliedFilters.selectedFranchisees.length} selected franchisee(s).`}
                   </p>
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap shrink-0 no-print">
-                  {selectedCustomer !== 'all' && (
+                  {appliedFilters.selectedCustomer !== 'all' && (
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => {
-                        setSelectedCustomer('all');
-                        setSelectedCustomerName('');
-                        fetchReport(undefined, 'all');
+                        applyFilters((prev) => ({
+                          ...prev,
+                          selectedCustomer: 'all',
+                          selectedCustomerName: '',
+                        }));
                       }}
                       className="h-9 text-xs text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700 font-semibold"
                     >
@@ -2936,12 +2900,12 @@ export default function FinancialReportingClient() {
                         </CardTitle>
                         <Badge
                           variant="outline"
-                          className={`text-xs font-semibold ${fuelSurchargeMode === 'without_fuel'
+                          className={`text-xs font-semibold ${appliedFilters.fuelSurchargeMode === 'without_fuel'
                               ? 'bg-amber-50 text-amber-800 border-amber-300'
                               : 'bg-emerald-50 text-emerald-800 border-emerald-300'
                             }`}
                         >
-                          {fuelSurchargeMode === 'without_fuel'
+                          {appliedFilters.fuelSurchargeMode === 'without_fuel'
                             ? 'Deducting Fuel Levy (Base Only)'
                             : 'Indexed with Fuel Surcharge (Total)'}
                         </Badge>
@@ -2956,10 +2920,9 @@ export default function FinancialReportingClient() {
                       <button
                         type="button"
                         onClick={() => {
-                          setFuelSurchargeMode('with_fuel');
-                          fetchReport(undefined, undefined, undefined, undefined, 'with_fuel');
+                          applyFilters((prev) => ({ ...prev, fuelSurchargeMode: 'with_fuel' }));
                         }}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${fuelSurchargeMode === 'with_fuel'
+                        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${appliedFilters.fuelSurchargeMode === 'with_fuel'
                             ? 'bg-white text-slate-900 shadow-xs'
                             : 'text-slate-600 hover:text-slate-900'
                           }`}
@@ -2970,10 +2933,9 @@ export default function FinancialReportingClient() {
                       <button
                         type="button"
                         onClick={() => {
-                          setFuelSurchargeMode('without_fuel');
-                          fetchReport(undefined, undefined, undefined, undefined, 'without_fuel');
+                          applyFilters((prev) => ({ ...prev, fuelSurchargeMode: 'without_fuel' }));
                         }}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${fuelSurchargeMode === 'without_fuel'
+                        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${appliedFilters.fuelSurchargeMode === 'without_fuel'
                             ? 'bg-amber-600 text-white shadow-xs'
                             : 'text-slate-600 hover:text-slate-900'
                           }`}
@@ -3524,9 +3486,11 @@ export default function FinancialReportingClient() {
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => {
-                                      setSelectedCustomer(c.customerId);
-                                      setSelectedCustomerName(c.customerName);
-                                      fetchReport(undefined, c.customerId);
+                                      applyFilters((prev) => ({
+                                        ...prev,
+                                        selectedCustomer: c.customerId,
+                                        selectedCustomerName: c.customerName,
+                                      }));
                                       setActiveTab('daily');
                                     }}
                                     className="h-7 px-2 text-xs font-medium text-[#095c7b] hover:bg-[#095c7b]/10 hover:text-[#095c7b]"
@@ -4054,26 +4018,26 @@ export default function FinancialReportingClient() {
                       {/* Fast Baseline Switcher */}
                       <div className="flex items-center gap-1.5 bg-slate-100/80 p-1 rounded-xl no-print">
                         <Button
-                          variant={comparisonMode === 'mom' ? 'default' : 'ghost'}
+                          variant={appliedFilters.comparisonMode === 'mom' ? 'default' : 'ghost'}
                           size="sm"
-                          onClick={() => setComparisonMode('mom')}
-                          className={`text-xs h-7 px-2.5 ${comparisonMode === 'mom' ? 'bg-[#095c7b] text-white' : 'text-slate-600'}`}
+                          onClick={() => applyFilters((prev) => ({ ...prev, comparisonMode: 'mom' }))}
+                          className={`text-xs h-7 px-2.5 ${appliedFilters.comparisonMode === 'mom' ? 'bg-[#095c7b] text-white' : 'text-slate-600'}`}
                         >
                           Month-on-Month
                         </Button>
                         <Button
-                          variant={comparisonMode === 'qoq' ? 'default' : 'ghost'}
+                          variant={appliedFilters.comparisonMode === 'qoq' ? 'default' : 'ghost'}
                           size="sm"
-                          onClick={() => setComparisonMode('qoq')}
-                          className={`text-xs h-7 px-2.5 ${comparisonMode === 'qoq' ? 'bg-[#095c7b] text-white' : 'text-slate-600'}`}
+                          onClick={() => applyFilters((prev) => ({ ...prev, comparisonMode: 'qoq' }))}
+                          className={`text-xs h-7 px-2.5 ${appliedFilters.comparisonMode === 'qoq' ? 'bg-[#095c7b] text-white' : 'text-slate-600'}`}
                         >
                           Quarter-on-Quarter
                         </Button>
                         <Button
-                          variant={comparisonMode === 'yoy' ? 'default' : 'ghost'}
+                          variant={appliedFilters.comparisonMode === 'yoy' ? 'default' : 'ghost'}
                           size="sm"
-                          onClick={() => setComparisonMode('yoy')}
-                          className={`text-xs h-7 px-2.5 ${comparisonMode === 'yoy' ? 'bg-[#095c7b] text-white' : 'text-slate-600'}`}
+                          onClick={() => applyFilters((prev) => ({ ...prev, comparisonMode: 'yoy' }))}
+                          className={`text-xs h-7 px-2.5 ${appliedFilters.comparisonMode === 'yoy' ? 'bg-[#095c7b] text-white' : 'text-slate-600'}`}
                         >
                           Year-on-Year
                         </Button>

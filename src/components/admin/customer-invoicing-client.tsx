@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import {
   Building2,
   Search,
@@ -354,7 +356,19 @@ export function CustomerInvoicingClient() {
     []
   );
 
-  const [selectedMonth, setSelectedMonth] = useState<string>(initialPersistedState.selectedMonth);
+  const {
+    draftFilters: draftInvoicingState,
+    appliedFilters: appliedInvoicingState,
+    setDraftFilters: setDraftInvoicingState,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+  } = useStagedFilters({
+    selectedMonth: initialPersistedState.selectedMonth,
+    filters: initialPersistedState.filters,
+    trackerStatusFilter: 'pending' as 'all' | 'pending' | 'completed',
+  });
+  const { selectedMonth, filters, trackerStatusFilter } = appliedInvoicingState;
 
   const selectedMonthLabel = useMemo(
     () => formatBillingMonthLabel(selectedMonth),
@@ -401,7 +415,6 @@ export function CustomerInvoicingClient() {
   const [allMonthCompletions, setAllMonthCompletions] = useState<Record<string, any>>({});
   const [allMonthReminders, setAllMonthReminders] = useState<Record<string, any>>({});
   const [isTrackerExpanded, setIsTrackerExpanded] = useState<boolean>(false);
-  const [trackerStatusFilter, setTrackerStatusFilter] = useState<'all' | 'pending' | 'completed'>('pending');
   const [remindingFranchiseeKey, setRemindingFranchiseeKey] = useState<string | null>(null);
   const [isBulkReminding, setIsBulkReminding] = useState<boolean>(false);
   const [showStickyCompletionBar, setShowStickyCompletionBar] = useState<boolean>(false);
@@ -483,10 +496,7 @@ export function CustomerInvoicingClient() {
     [canDeleteInvoice, userProfile?.uid, removeInvoiceFromGroupedState, toast]
   );
 
-  // Filter state (initialized from URL params or sessionStorage so filters persist when navigating back)
-  const [filters, setFilters] = useState<FilterState>(initialPersistedState.filters);
-
-  // Pagination state
+  // Pagination state (filter state is managed by useStagedFilters above)
   const [currentPage, setCurrentPage] = useState<number>(initialPersistedState.currentPage);
   const [pageSize, setPageSize] = useState<number>(initialPersistedState.pageSize);
 
@@ -601,9 +611,12 @@ export function CustomerInvoicingClient() {
       prevGlobalFranchiseeKeyRef.current = currentKey;
       if (isFranchisee) {
         setCurrentPage(1);
-        setFilters((prev) => ({
+        applyFilters((prev) => ({
           ...prev,
-          customerId: 'all',
+          filters: {
+            ...prev.filters,
+            customerId: 'all',
+          },
         }));
       }
     }
@@ -1256,7 +1269,10 @@ export function CustomerInvoicingClient() {
       filters.invoiceType !== 'all' &&
       !invoiceTypeBreakdown.items.some((item) => item.type === filters.invoiceType)
     ) {
-      setFilters((prev) => ({ ...prev, invoiceType: 'all' }));
+      applyFilters((prev) => ({
+        ...prev,
+        filters: { ...prev.filters, invoiceType: 'all' },
+      }));
     }
   }, [loading, loadingInvoices, filters.invoiceType, invoiceTypeBreakdown.items]);
 
@@ -1656,13 +1672,12 @@ export function CustomerInvoicingClient() {
     ]
   );
 
-  // Navigate to Prev / Next Month
+  // Navigate to Prev / Next Month (staged in draft until Apply Filters)
   const handleStepMonth = (delta: number) => {
     try {
-      const current = parse(`${selectedMonth}-01`, 'yyyy-MM-dd', new Date());
+      const current = parse(`${draftInvoicingState.selectedMonth}-01`, 'yyyy-MM-dd', new Date());
       const next = addMonths(current, delta);
-      setSelectedMonth(format(next, 'yyyy-MM'));
-      setCurrentPage(1);
+      setDraftInvoicingState((prev) => ({ ...prev, selectedMonth: format(next, 'yyyy-MM') }));
     } catch {
       // ignore
     }
@@ -1681,13 +1696,17 @@ export function CustomerInvoicingClient() {
 
   // Reset filters
   const handleResetFilters = () => {
-    setFilters({
-      franchisee: 'all',
-      customerId: 'all',
-      companyName: '',
-      companyId: '',
-      invoiceStatus: 'all',
-      invoiceType: 'all',
+    resetFilters({
+      selectedMonth: defaultMonthInfo.yearMonth,
+      filters: {
+        franchisee: isFranchisee && activeFranchiseeName ? activeFranchiseeName : 'all',
+        customerId: 'all',
+        companyName: '',
+        companyId: '',
+        invoiceStatus: 'all',
+        invoiceType: 'all',
+      },
+      trackerStatusFilter: 'pending',
     });
     setCurrentPage(1);
   };
@@ -1977,56 +1996,8 @@ export function CustomerInvoicingClient() {
           </p>
         </div>
 
-        {/* Right Controls: Month Switcher + Start / Complete Actions */}
+        {/* Right Controls: Start / Complete Actions */}
         <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-center">
-          {/* Month Switcher */}
-          <div className="flex items-center bg-white/10 backdrop-blur-sm rounded-xl p-1 border border-white/20">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => handleStepMonth(-1)}
-              className="h-8 w-8 text-white hover:bg-white/20 hover:text-white rounded-lg"
-              title="Previous Billing Month"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-
-            <Select
-              value={selectedMonth}
-              onValueChange={(val) => {
-                setSelectedMonth(val);
-                setCurrentPage(1);
-              }}
-            >
-              <SelectTrigger className="h-8 min-w-[165px] bg-transparent border-0 text-white font-semibold text-xs focus:ring-0 focus:ring-offset-0">
-                <div className="flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-[#eaf143]" />
-                  <SelectValue />
-                </div>
-              </SelectTrigger>
-              <SelectContent>
-                {monthOptions.map((m) => (
-                  <SelectItem key={m.value} value={m.value} className="text-xs font-medium">
-                    {m.label}
-                    {m.value === defaultMonthInfo.yearMonth ? ' (Default)' : ''}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => handleStepMonth(1)}
-              className="h-8 w-8 text-white hover:bg-white/20 hover:text-white rounded-lg"
-              title="Next Billing Month"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
-          </div>
-
           {firstUninvoicedCustomer && (
             <Button
               size="sm"
@@ -2382,8 +2353,8 @@ export function CustomerInvoicingClient() {
                 <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5 text-xs">
                   <button
                     type="button"
-                    onClick={() => setTrackerStatusFilter('pending')}
-                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${trackerStatusFilter === 'pending'
+                    onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'pending' }))}
+                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'pending'
                         ? 'bg-white text-amber-800 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                       }`}
@@ -2392,8 +2363,8 @@ export function CustomerInvoicingClient() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTrackerStatusFilter('completed')}
-                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${trackerStatusFilter === 'completed'
+                    onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'completed' }))}
+                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'completed'
                         ? 'bg-white text-emerald-800 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                       }`}
@@ -2402,8 +2373,8 @@ export function CustomerInvoicingClient() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTrackerStatusFilter('all')}
-                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${trackerStatusFilter === 'all'
+                    onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'all' }))}
+                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'all'
                         ? 'bg-white text-[#095c7b] shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                       }`}
@@ -2411,6 +2382,14 @@ export function CustomerInvoicingClient() {
                     All ({adminTrackerSummary.total})
                   </button>
                 </div>
+                <ApplyFiltersButton
+                  onApply={() => {
+                    applyFilters();
+                    setCurrentPage(1);
+                  }}
+                  hasUnappliedFilters={hasUnappliedFilters}
+                  isLoading={loading || loadingInvoices}
+                />
                 <span className="text-[11px] text-slate-500">
                   Clicking &ldquo;Notify Franchisee&rdquo; sends an HTML email reminder and an in-app Bell notification with a direct completion link.
                 </span>
@@ -2442,11 +2421,14 @@ export function CustomerInvoicingClient() {
                             <button
                               type="button"
                               onClick={() => {
-                                setFilters((prev) => ({
+                                applyFilters((prev) => ({
                                   ...prev,
-                                  franchisee:
-                                    prev.franchisee === item.name ? 'all' : item.name,
-                                  customerId: 'all',
+                                  filters: {
+                                    ...prev.filters,
+                                    franchisee:
+                                      prev.filters.franchisee === item.name ? 'all' : item.name,
+                                    customerId: 'all',
+                                  },
                                 }));
                                 setCurrentPage(1);
                               }}
@@ -2504,11 +2486,14 @@ export function CustomerInvoicingClient() {
                               size="sm"
                               variant="ghost"
                               onClick={() => {
-                                setFilters((prev) => ({
+                                applyFilters((prev) => ({
                                   ...prev,
-                                  franchisee:
-                                    prev.franchisee === item.name ? 'all' : item.name,
-                                  customerId: 'all',
+                                  filters: {
+                                    ...prev.filters,
+                                    franchisee:
+                                      prev.filters.franchisee === item.name ? 'all' : item.name,
+                                    customerId: 'all',
+                                  },
                                 }));
                                 setCurrentPage(1);
                               }}
@@ -2551,7 +2536,7 @@ export function CustomerInvoicingClient() {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card
           onClick={() => {
-            setFilters((prev) => ({ ...prev, invoiceStatus: 'all' }));
+            applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'all' } }));
             setCurrentPage(1);
           }}
           className={`cursor-pointer border transition-all ${filters.invoiceStatus === 'all'
@@ -2581,7 +2566,7 @@ export function CustomerInvoicingClient() {
 
         <Card
           onClick={() => {
-            setFilters((prev) => ({ ...prev, invoiceStatus: 'not_invoiced_for_month' }));
+            applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'not_invoiced_for_month' } }));
             setCurrentPage(1);
           }}
           className={`cursor-pointer border transition-all ${filters.invoiceStatus === 'not_invoiced_for_month'
@@ -2611,7 +2596,7 @@ export function CustomerInvoicingClient() {
 
         <Card
           onClick={() => {
-            setFilters((prev) => ({ ...prev, invoiceStatus: 'invoiced_for_month' }));
+            applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'invoiced_for_month' } }));
             setCurrentPage(1);
           }}
           className={`cursor-pointer border transition-all ${filters.invoiceStatus === 'invoiced_for_month'
@@ -2749,7 +2734,10 @@ export function CustomerInvoicingClient() {
               <button
                 type="button"
                 onClick={() => {
-                  setFilters((prev) => ({ ...prev, invoiceType: 'all' }));
+                  applyFilters((prev) => ({
+        ...prev,
+        filters: { ...prev.filters, invoiceType: 'all' },
+      }));
                   setCurrentPage(1);
                 }}
                 className={`text-left rounded-xl border p-3 transition-all ${filters.invoiceType === 'all'
@@ -2799,9 +2787,12 @@ export function CustomerInvoicingClient() {
                     key={item.type}
                     type="button"
                     onClick={() => {
-                      setFilters((prev) => ({
+                      applyFilters((prev) => ({
                         ...prev,
-                        invoiceType: prev.invoiceType === item.type ? 'all' : item.type,
+                        filters: {
+                          ...prev.filters,
+                          invoiceType: prev.filters.invoiceType === item.type ? 'all' : item.type,
+                        },
                       }));
                       setCurrentPage(1);
                     }}
@@ -2860,16 +2851,15 @@ export function CustomerInvoicingClient() {
                 Filter Signed Customers & Billing Status
               </CardTitle>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {/* Quick status filter pills */}
               <div className="hidden md:flex items-center bg-white border border-slate-200 rounded-lg p-0.5 text-xs">
                 <button
                   type="button"
                   onClick={() => {
-                    setFilters((prev) => ({ ...prev, invoiceStatus: 'all' }));
-                    setCurrentPage(1);
+                    setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'all' } }));
                   }}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${filters.invoiceStatus === 'all'
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${draftInvoicingState.filters.invoiceStatus === 'all'
                       ? 'bg-[#095c7b] text-white'
                       : 'text-slate-600 hover:text-slate-900'
                     }`}
@@ -2879,13 +2869,12 @@ export function CustomerInvoicingClient() {
                 <button
                   type="button"
                   onClick={() => {
-                    setFilters((prev) => ({
+                    setDraftInvoicingState((prev) => ({
                       ...prev,
-                      invoiceStatus: 'not_invoiced_for_month',
+                      filters: { ...prev.filters, invoiceStatus: 'not_invoiced_for_month' },
                     }));
-                    setCurrentPage(1);
                   }}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${filters.invoiceStatus === 'not_invoiced_for_month'
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${draftInvoicingState.filters.invoiceStatus === 'not_invoiced_for_month'
                       ? 'bg-amber-600 text-white'
                       : 'text-slate-600 hover:text-slate-900'
                     }`}
@@ -2895,10 +2884,9 @@ export function CustomerInvoicingClient() {
                 <button
                   type="button"
                   onClick={() => {
-                    setFilters((prev) => ({ ...prev, invoiceStatus: 'invoiced_for_month' }));
-                    setCurrentPage(1);
+                    setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'invoiced_for_month' } }));
                   }}
-                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${filters.invoiceStatus === 'invoiced_for_month'
+                  className={`px-2.5 py-1 rounded-md font-medium transition-colors ${draftInvoicingState.filters.invoiceStatus === 'invoiced_for_month'
                       ? 'bg-emerald-600 text-white'
                       : 'text-slate-600 hover:text-slate-900'
                     }`}
@@ -2907,22 +2895,72 @@ export function CustomerInvoicingClient() {
                 </button>
               </div>
 
-              {hasActiveFilters && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleResetFilters}
-                  className="h-8 text-xs text-slate-500 hover:text-slate-800 hover:bg-slate-200/60"
-                >
-                  <X className="h-3.5 w-3.5 mr-1" />
-                  Clear Filters
-                </Button>
-              )}
+              <ApplyFiltersButton
+                onApply={() => {
+                  applyFilters();
+                  setCurrentPage(1);
+                }}
+                onReset={handleResetFilters}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasActiveFilters}
+                isLoading={loading || loadingInvoices}
+                showPendingHint
+              />
             </div>
           </div>
         </CardHeader>
         <CardContent className="p-4 sm:p-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+            {/* 0. Billing Month Switcher */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5 text-[#095c7b]" />
+                Billing Month
+              </label>
+              <div className="flex items-center h-9 bg-white border border-slate-200 rounded-md px-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => handleStepMonth(-1)}
+                  className="h-7 w-7 text-slate-600 hover:bg-slate-100 hover:text-slate-900 rounded shrink-0"
+                  title="Previous Billing Month"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+
+                <Select
+                  value={draftInvoicingState.selectedMonth}
+                  onValueChange={(val) => {
+                    setDraftInvoicingState((prev) => ({ ...prev, selectedMonth: val }));
+                  }}
+                >
+                  <SelectTrigger className="h-7 flex-1 bg-transparent border-0 text-slate-800 font-semibold text-xs focus:ring-0 focus:ring-offset-0 px-1.5">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {monthOptions.map((m) => (
+                      <SelectItem key={m.value} value={m.value} className="text-xs font-medium">
+                        {m.label}
+                        {m.value === defaultMonthInfo.yearMonth ? ' (Default)' : ''}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => handleStepMonth(1)}
+                  className="h-7 w-7 text-slate-600 hover:bg-slate-100 hover:text-slate-900 rounded shrink-0"
+                  title="Next Billing Month"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+
             {/* 1. Franchisee Filter */}
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
@@ -2930,11 +2968,10 @@ export function CustomerInvoicingClient() {
                 Franchisee
               </label>
               <SearchableSelect
-                value={filters.franchisee}
+                value={draftInvoicingState.filters.franchisee}
                 disabled={isFranchisee}
                 onValueChange={(val) => {
-                  setFilters((prev) => ({ ...prev, franchisee: val, customerId: 'all' }));
-                  setCurrentPage(1);
+                  setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, franchisee: val, customerId: 'all' } }));
                 }}
                 placeholder={
                   isFranchisee ? activeFranchiseeName : 'All Franchisees'
@@ -2949,10 +2986,10 @@ export function CustomerInvoicingClient() {
                     : `All Franchisees (${companies.length})`}
                 </SearchableSelectItem>
                 {!isFranchisee &&
-                  filters.franchisee !== 'all' &&
-                  !uniqueFranchisees.some((f) => f.name === filters.franchisee) && (
-                    <SearchableSelectItem value={filters.franchisee} className="text-xs">
-                      {filters.franchisee}
+                  draftInvoicingState.filters.franchisee !== 'all' &&
+                  !uniqueFranchisees.some((f) => f.name === draftInvoicingState.filters.franchisee) && (
+                    <SearchableSelectItem value={draftInvoicingState.filters.franchisee} className="text-xs">
+                      {draftInvoicingState.filters.franchisee}
                     </SearchableSelectItem>
                   )}
                 {!isFranchisee &&
@@ -2971,10 +3008,9 @@ export function CustomerInvoicingClient() {
                 Select Customer
               </label>
               <Select
-                value={filters.customerId}
+                value={draftInvoicingState.filters.customerId}
                 onValueChange={(val) => {
-                  setFilters((prev) => ({ ...prev, customerId: val }));
-                  setCurrentPage(1);
+                  setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, customerId: val } }));
                 }}
               >
                 <SelectTrigger className="w-full h-9 bg-white border-slate-200 text-xs">
@@ -2984,11 +3020,11 @@ export function CustomerInvoicingClient() {
                   <SelectItem value="all" className="font-semibold text-slate-700 text-xs">
                     All Customers ({franchiseeScopedCompanies.length})
                   </SelectItem>
-                  {filters.customerId !== 'all' &&
-                    !customerDropdownCompanies.some((c) => c.id === filters.customerId) && (
-                      <SelectItem value={filters.customerId} className="text-xs">
-                        {companies.find((c) => c.id === filters.customerId)?.companyName ||
-                          filters.customerId}
+                  {draftInvoicingState.filters.customerId !== 'all' &&
+                    !customerDropdownCompanies.some((c) => c.id === draftInvoicingState.filters.customerId) && (
+                      <SelectItem value={draftInvoicingState.filters.customerId} className="text-xs">
+                        {companies.find((c) => c.id === draftInvoicingState.filters.customerId)?.companyName ||
+                          draftInvoicingState.filters.customerId}
                       </SelectItem>
                     )}
                   {customerDropdownCompanies.map((c) => {
@@ -3022,18 +3058,17 @@ export function CustomerInvoicingClient() {
                 <Input
                   type="text"
                   placeholder="Type customer name..."
-                  value={filters.companyName}
+                  value={draftInvoicingState.filters.companyName}
                   onChange={(e) => {
-                    setFilters((prev) => ({ ...prev, companyName: e.target.value }));
-                    setCurrentPage(1);
+                    setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, companyName: e.target.value } }));
                   }}
+                  onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setCurrentPage(1); })}
                   className="pl-9 h-9 bg-white border-slate-200 text-xs"
                 />
-                {filters.companyName && (
+                {draftInvoicingState.filters.companyName && (
                   <button
                     onClick={() => {
-                      setFilters((prev) => ({ ...prev, companyName: '' }));
-                      setCurrentPage(1);
+                      setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, companyName: '' } }));
                     }}
                     className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
                   >
@@ -3054,18 +3089,17 @@ export function CustomerInvoicingClient() {
                 <Input
                   type="text"
                   placeholder="e.g. 10425, CUST-1002..."
-                  value={filters.companyId}
+                  value={draftInvoicingState.filters.companyId}
                   onChange={(e) => {
-                    setFilters((prev) => ({ ...prev, companyId: e.target.value }));
-                    setCurrentPage(1);
+                    setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, companyId: e.target.value } }));
                   }}
+                  onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setCurrentPage(1); })}
                   className="pl-9 h-9 bg-white border-slate-200 text-xs"
                 />
-                {filters.companyId && (
+                {draftInvoicingState.filters.companyId && (
                   <button
                     onClick={() => {
-                      setFilters((prev) => ({ ...prev, companyId: '' }));
-                      setCurrentPage(1);
+                      setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, companyId: '' } }));
                     }}
                     className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-600"
                   >
@@ -3082,10 +3116,9 @@ export function CustomerInvoicingClient() {
                 {selectedMonthLabel} Status
               </label>
               <Select
-                value={filters.invoiceStatus}
+                value={draftInvoicingState.filters.invoiceStatus}
                 onValueChange={(val: FilterState['invoiceStatus']) => {
-                  setFilters((prev) => ({ ...prev, invoiceStatus: val }));
-                  setCurrentPage(1);
+                  setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: val } }));
                 }}
               >
                 <SelectTrigger className="w-full h-9 bg-white border-slate-200 text-xs">
@@ -3112,10 +3145,9 @@ export function CustomerInvoicingClient() {
                 Invoice Type ({selectedMonthLabel})
               </label>
               <Select
-                value={filters.invoiceType}
+                value={draftInvoicingState.filters.invoiceType}
                 onValueChange={(val) => {
-                  setFilters((prev) => ({ ...prev, invoiceType: val }));
-                  setCurrentPage(1);
+                  setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, invoiceType: val } }));
                 }}
               >
                 <SelectTrigger className="w-full h-9 bg-white border-slate-200 text-xs">
@@ -3158,7 +3190,7 @@ export function CustomerInvoicingClient() {
                   <button
                     type="button"
                     onClick={() => {
-                      setFilters((prev) => ({ ...prev, franchisee: 'all', customerId: 'all' }));
+                      applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, franchisee: 'all', customerId: 'all' } }));
                       setCurrentPage(1);
                     }}
                     className="hover:bg-sky-200/60 rounded-full p-0.5"
@@ -3181,7 +3213,7 @@ export function CustomerInvoicingClient() {
                   <button
                     type="button"
                     onClick={() => {
-                      setFilters((prev) => ({ ...prev, customerId: 'all' }));
+                      applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, customerId: 'all' } }));
                       setCurrentPage(1);
                     }}
                     className="hover:bg-sky-200/60 rounded-full p-0.5"
@@ -3200,7 +3232,7 @@ export function CustomerInvoicingClient() {
                   <button
                     type="button"
                     onClick={() => {
-                      setFilters((prev) => ({ ...prev, companyName: '' }));
+                      applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, companyName: '' } }));
                       setCurrentPage(1);
                     }}
                     className="hover:bg-sky-200/60 rounded-full p-0.5"
@@ -3219,7 +3251,7 @@ export function CustomerInvoicingClient() {
                   <button
                     type="button"
                     onClick={() => {
-                      setFilters((prev) => ({ ...prev, companyId: '' }));
+                      applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, companyId: '' } }));
                       setCurrentPage(1);
                     }}
                     className="hover:bg-sky-200/60 rounded-full p-0.5"
@@ -3243,7 +3275,7 @@ export function CustomerInvoicingClient() {
                   <button
                     type="button"
                     onClick={() => {
-                      setFilters((prev) => ({ ...prev, invoiceStatus: 'all' }));
+                      applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'all' } }));
                       setCurrentPage(1);
                     }}
                     className="hover:bg-sky-200/60 rounded-full p-0.5"
@@ -3262,7 +3294,10 @@ export function CustomerInvoicingClient() {
                   <button
                     type="button"
                     onClick={() => {
-                      setFilters((prev) => ({ ...prev, invoiceType: 'all' }));
+                      applyFilters((prev) => ({
+        ...prev,
+        filters: { ...prev.filters, invoiceType: 'all' },
+      }));
                       setCurrentPage(1);
                     }}
                     className="hover:bg-sky-200/60 rounded-full p-0.5"

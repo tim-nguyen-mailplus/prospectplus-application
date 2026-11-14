@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
     const encryptedToken = encryptLeadId(docSnap.id);
     const origin = process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
     const baseUrl = origin.replace(/\/$/, '');
-    const publicUrl = `${baseUrl}/lpo-opportunity/${encodeURIComponent(encryptedToken)}`;
+    const publicUrl = `${baseUrl}/lpo-opportunities/${encodeURIComponent(encryptedToken)}`;
 
     // Build Email HTML per AGENTS.md rules
     const emailSubject = subject || `Shared LPO Opportunity: ${companyName}`;

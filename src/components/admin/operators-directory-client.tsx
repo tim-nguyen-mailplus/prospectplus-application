@@ -26,6 +26,8 @@ import { Loader } from '@/components/ui/loader';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { CompactMultiSelect, MultiSelectOption } from '@/components/ui/compact-multi-select';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { Search, Download, Mail, Phone, X, Loader2, FilterX } from 'lucide-react';
 import { SmsDialog } from '@/components/sms-dialog';
 import { EmailDialog } from '@/components/email-dialog';
@@ -60,12 +62,28 @@ export default function OperatorsDirectoryClient() {
   const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Filter states
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedFranchisees, setSelectedFranchisees] = useState<string[]>([]);
-  const [emailFilter, setEmailFilter] = useState('');
-  const [phoneFilter, setPhoneFilter] = useState('');
-  const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
+  // Filter states (staged)
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    searchQuery: string;
+    selectedFranchisees: string[];
+    emailFilter: string;
+    phoneFilter: string;
+    selectedStatuses: string[];
+  }>({
+    searchQuery: '',
+    selectedFranchisees: [],
+    emailFilter: '',
+    phoneFilter: '',
+    selectedStatuses: [],
+  });
 
   // Status update tracking
   const [updatingOperatorIds, setUpdatingOperatorIds] = useState<Record<string, boolean>>({});
@@ -192,9 +210,9 @@ export default function OperatorsDirectoryClient() {
   }, [operators]);
 
   const filteredOperators = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const emailQ = emailFilter.trim().toLowerCase();
-    const phoneQRaw = phoneFilter.trim().toLowerCase();
+    const q = appliedFilters.searchQuery.trim().toLowerCase();
+    const emailQ = appliedFilters.emailFilter.trim().toLowerCase();
+    const phoneQRaw = appliedFilters.phoneFilter.trim().toLowerCase();
     const phoneQDigits = phoneQRaw.replace(/\D/g, '');
 
     return operators.filter((op) => {
@@ -211,13 +229,13 @@ export default function OperatorsDirectoryClient() {
       }
 
       // 2. Franchisee filter (multi-select)
-      if (selectedFranchisees.length > 0) {
+      if (appliedFilters.selectedFranchisees.length > 0) {
         const opFranIds = new Set<string>();
         if (op.mainFranchiseeId) opFranIds.add(String(op.mainFranchiseeId));
         (op.linkedFranchiseeIds || []).forEach((id) => {
           if (id) opFranIds.add(String(id));
         });
-        const matchesFranchisee = selectedFranchisees.some((selId) => opFranIds.has(String(selId)));
+        const matchesFranchisee = appliedFilters.selectedFranchisees.some((selId) => opFranIds.has(String(selId)));
         if (!matchesFranchisee) return false;
       }
 
@@ -237,9 +255,9 @@ export default function OperatorsDirectoryClient() {
       }
 
       // 5. Status filter
-      if (selectedStatuses.length > 0) {
+      if (appliedFilters.selectedStatuses.length > 0) {
         const opStatus = (op.operatorStatus || '').trim() || 'Unknown';
-        const matchesStatus = selectedStatuses.some(
+        const matchesStatus = appliedFilters.selectedStatuses.some(
           (sel) => sel.toLowerCase() === opStatus.toLowerCase()
         );
         if (!matchesStatus) return false;
@@ -247,21 +265,10 @@ export default function OperatorsDirectoryClient() {
 
       return true;
     });
-  }, [operators, searchQuery, selectedFranchisees, emailFilter, phoneFilter, selectedStatuses, franchisees]);
-
-  const hasActiveFilters =
-    searchQuery.trim().length > 0 ||
-    selectedFranchisees.length > 0 ||
-    emailFilter.trim().length > 0 ||
-    phoneFilter.trim().length > 0 ||
-    selectedStatuses.length > 0;
+  }, [operators, appliedFilters, franchisees]);
 
   const clearAllFilters = () => {
-    setSearchQuery('');
-    setSelectedFranchisees([]);
-    setEmailFilter('');
-    setPhoneFilter('');
-    setSelectedStatuses([]);
+    resetFilters();
   };
 
   const handleStatusChange = async (operator: Operator, newStatus: string) => {
@@ -363,13 +370,14 @@ export default function OperatorsDirectoryClient() {
           <Input
             placeholder="Search by operator name..."
             className="pl-8 pr-8 h-9 text-sm bg-white"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            value={draftFilters.searchQuery}
+            onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+            onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
           />
-          {searchQuery && (
+          {draftFilters.searchQuery && (
             <button
               type="button"
-              onClick={() => setSearchQuery('')}
+              onClick={() => updateDraftFilter('searchQuery', '')}
               className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
               aria-label="Clear search"
             >
@@ -394,8 +402,8 @@ export default function OperatorsDirectoryClient() {
           label="Franchisee"
           placeholder="All Franchisees"
           options={franchiseeOptions}
-          selected={selectedFranchisees}
-          onChange={setSelectedFranchisees}
+          selected={draftFilters.selectedFranchisees}
+          onChange={(val) => updateDraftFilter('selectedFranchisees', val)}
           popoverWidth="w-72"
           triggerClassName="min-w-[180px]"
           searchable={true}
@@ -406,11 +414,11 @@ export default function OperatorsDirectoryClient() {
           label="Status"
           placeholder="All Statuses"
           options={statusOptions}
-          selected={selectedStatuses}
-          onChange={setSelectedStatuses}
+          selected={draftFilters.selectedStatuses}
+          onChange={(val) => updateDraftFilter('selectedStatuses', val)}
           popoverWidth="w-60"
           triggerClassName="min-w-[150px]"
-          searchable={false}
+          searchable={true}
         />
 
         {/* Email Filter */}
@@ -419,13 +427,14 @@ export default function OperatorsDirectoryClient() {
           <Input
             placeholder="Filter by email..."
             className="pl-8 pr-7 h-9 text-xs bg-white"
-            value={emailFilter}
-            onChange={(e) => setEmailFilter(e.target.value)}
+            value={draftFilters.emailFilter}
+            onChange={(e) => updateDraftFilter('emailFilter', e.target.value)}
+            onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
           />
-          {emailFilter && (
+          {draftFilters.emailFilter && (
             <button
               type="button"
-              onClick={() => setEmailFilter('')}
+              onClick={() => updateDraftFilter('emailFilter', '')}
               className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
               aria-label="Clear email filter"
             >
@@ -440,13 +449,14 @@ export default function OperatorsDirectoryClient() {
           <Input
             placeholder="Filter by phone..."
             className="pl-8 pr-7 h-9 text-xs bg-white"
-            value={phoneFilter}
-            onChange={(e) => setPhoneFilter(e.target.value)}
+            value={draftFilters.phoneFilter}
+            onChange={(e) => updateDraftFilter('phoneFilter', e.target.value)}
+            onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
           />
-          {phoneFilter && (
+          {draftFilters.phoneFilter && (
             <button
               type="button"
-              onClick={() => setPhoneFilter('')}
+              onClick={() => updateDraftFilter('phoneFilter', '')}
               className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
               aria-label="Clear phone filter"
             >
@@ -455,17 +465,13 @@ export default function OperatorsDirectoryClient() {
           )}
         </div>
 
-        {hasActiveFilters && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={clearAllFilters}
-            className="h-9 px-2.5 text-xs text-slate-600 hover:text-slate-900 flex items-center gap-1.5"
-          >
-            <FilterX className="h-3.5 w-3.5" />
-            Reset Filters
-          </Button>
-        )}
+        <ApplyFiltersButton
+          onApply={() => applyFilters()}
+          hasUnappliedFilters={hasUnappliedFilters}
+          hasActiveFilters={hasActiveFilters}
+          onReset={clearAllFilters}
+          resetLabel="Reset Filters"
+        />
 
         <div className="ml-auto text-xs text-muted-foreground font-medium">
           Showing <span className="text-foreground font-semibold">{filteredOperators.length}</span> of{' '}

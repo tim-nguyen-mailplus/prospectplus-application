@@ -22,6 +22,8 @@ import {
   isCustomerLinkedToLoggedInFranchisee,
 } from '@/lib/lead-permissions'
 import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver'
+import { useStagedFilters } from '@/hooks/use-staged-filters'
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button'
 
 interface CustomerStats {
   id: string;
@@ -58,13 +60,23 @@ export function ContactReportClient() {
   const activeFranchisee = useMemo(() => getActiveFranchiseeForUser(userProfile), [userProfile])
   const [loading, setLoading] = useState(true)
   const [topUsers, setTopUsers] = useState<CustomerStats[]>([])
-  const [searchTerm, setSearchTerm] = useState('')
-  const [selectedFranchise, setSelectedFranchise] = useState<string[]>([])
-  const [filterDateRange, setFilterDateRange] = useState('all')
-  const [customStartDate, setCustomStartDate] = useState('')
-  const [customEndDate, setCustomEndDate] = useState('')
-  const [contactStatusFilter, setContactStatusFilter] = useState('all') // 'all', 'contacted', 'not_contacted'
-  const [contactedByFilter, setContactedByFilter] = useState('all')
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    searchTerm: '',
+    selectedFranchise: [] as string[],
+    filterDateRange: 'all',
+    customStartDate: '',
+    customEndDate: '',
+    contactStatusFilter: 'all', // 'all', 'contacted', 'not_contacted'
+    contactedByFilter: 'all',
+  })
   const [selectedCustomerForNote, setSelectedCustomerForNote] = useState<{ id: string; companyName: string; type: 'companies' | 'leads' } | null>(null)
 
   const fetchData = async () => {
@@ -79,17 +91,17 @@ export function ContactReportClient() {
       let startDate = new Date(0)
       let endDate = new Date(today)
 
-      if (filterDateRange && filterDateRange !== 'all' && filterDateRange !== 'custom') {
-        const range = getQuickDateRange(filterDateRange === 'last_7' ? 'last7' : (filterDateRange === 'last_30' ? 'last30' : filterDateRange))
+      if (appliedFilters.filterDateRange && appliedFilters.filterDateRange !== 'all' && appliedFilters.filterDateRange !== 'custom') {
+        const range = getQuickDateRange(appliedFilters.filterDateRange === 'last_7' ? 'last7' : (appliedFilters.filterDateRange === 'last_30' ? 'last30' : appliedFilters.filterDateRange))
         startDate = range.from
         endDate = range.to
-      } else if (filterDateRange === 'custom') {
-        if (customStartDate) {
-          startDate = new Date(customStartDate)
+      } else if (appliedFilters.filterDateRange === 'custom') {
+        if (appliedFilters.customStartDate) {
+          startDate = new Date(appliedFilters.customStartDate)
           startDate.setHours(0, 0, 0, 0)
         }
-        if (customEndDate) {
-          endDate = new Date(customEndDate)
+        if (appliedFilters.customEndDate) {
+          endDate = new Date(appliedFilters.customEndDate)
           endDate.setHours(23, 59, 59, 999)
         }
       }
@@ -102,7 +114,7 @@ export function ContactReportClient() {
       const params = new URLSearchParams({
         startDate: startStr,
         endDate: endStr,
-        range: filterDateRange,
+        range: appliedFilters.filterDateRange,
       })
       if (isFranchisee) {
         params.set('isFranchisee', 'true')
@@ -126,7 +138,8 @@ export function ContactReportClient() {
 
   useEffect(() => {
     fetchData()
-  }, [filterDateRange, customStartDate, customEndDate, isFranchisee, activeFranchisee.name, activeFranchisee.id])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appliedFilters.filterDateRange, appliedFilters.customStartDate, appliedFilters.customEndDate, isFranchisee, activeFranchisee.name, activeFranchisee.id])
 
   const scopedTopUsers = useMemo(() => {
     if (!isFranchisee) return topUsers
@@ -159,33 +172,33 @@ export function ContactReportClient() {
   const filteredStats = useMemo(() => {
     return scopedTopUsers.filter(stat => {
       // Search term
-      if (searchTerm && !stat.name.toLowerCase().includes(searchTerm.toLowerCase()) && 
-          !stat.franchisee.toLowerCase().includes(searchTerm.toLowerCase()) &&
-          !stat.id.toLowerCase().includes(searchTerm.toLowerCase())) {
+      if (appliedFilters.searchTerm && !stat.name.toLowerCase().includes(appliedFilters.searchTerm.toLowerCase()) && 
+          !stat.franchisee.toLowerCase().includes(appliedFilters.searchTerm.toLowerCase()) &&
+          !stat.id.toLowerCase().includes(appliedFilters.searchTerm.toLowerCase())) {
         return false
       }
 
       // Franchisee
-      if (!isFranchisee && selectedFranchise.length > 0 && !franchiseeLookup.matchesFilter(stat, selectedFranchise)) {
+      if (!isFranchisee && appliedFilters.selectedFranchise.length > 0 && !franchiseeLookup.matchesFilter(stat, appliedFilters.selectedFranchise)) {
         return false
       }
 
       // Contact Status Filter
-      if (contactStatusFilter === 'contacted' && !stat.lastContact) {
+      if (appliedFilters.contactStatusFilter === 'contacted' && !stat.lastContact) {
         return false
       }
-      if (contactStatusFilter === 'not_contacted' && stat.lastContact) {
+      if (appliedFilters.contactStatusFilter === 'not_contacted' && stat.lastContact) {
         return false
       }
 
       // Contacted By Filter
-      if (contactedByFilter !== 'all' && stat.lastContact?.author !== contactedByFilter) {
+      if (appliedFilters.contactedByFilter !== 'all' && stat.lastContact?.author !== appliedFilters.contactedByFilter) {
         return false
       }
 
       return true
     })
-  }, [scopedTopUsers, isFranchisee, searchTerm, selectedFranchise, contactStatusFilter, contactedByFilter])
+  }, [scopedTopUsers, isFranchisee, appliedFilters, franchiseeLookup])
 
   const handleExportCSV = () => {
     const headers = [
@@ -297,7 +310,7 @@ export function ContactReportClient() {
           </div>
           <div className="flex flex-wrap items-center gap-3 w-full xl:w-auto">
             <div className="w-44">
-              <Select value={contactStatusFilter} onValueChange={setContactStatusFilter}>
+              <Select value={draftFilters.contactStatusFilter} onValueChange={(val) => updateDraftFilter('contactStatusFilter', val)}>
                 <SelectTrigger>
                   <SelectValue placeholder="Contact Status" />
                 </SelectTrigger>
@@ -309,7 +322,7 @@ export function ContactReportClient() {
               </Select>
             </div>
             <div className="w-44">
-              <Select value={contactedByFilter} onValueChange={setContactedByFilter}>
+              <Select value={draftFilters.contactedByFilter} onValueChange={(val) => updateDraftFilter('contactedByFilter', val)}>
                 <SelectTrigger>
                   <SelectValue placeholder="Contacted By" />
                 </SelectTrigger>
@@ -325,14 +338,14 @@ export function ContactReportClient() {
               <div className="w-48">
                 <MultiSelectCombobox 
                   options={uniqueFranchisees} 
-                  selected={selectedFranchise} 
-                  onSelectedChange={setSelectedFranchise} 
+                  selected={draftFilters.selectedFranchise} 
+                  onSelectedChange={(val) => updateDraftFilter('selectedFranchise', val)} 
                   placeholder="Filter Franchise..." 
                 />
               </div>
             )}
             <div className="w-40">
-              <Select value={filterDateRange} onValueChange={setFilterDateRange}>
+              <Select value={draftFilters.filterDateRange} onValueChange={(val) => updateDraftFilter('filterDateRange', val)}>
                 <SelectTrigger>
                   <SelectValue placeholder="Scan Date Range" />
                 </SelectTrigger>
@@ -349,16 +362,16 @@ export function ContactReportClient() {
                 </SelectContent>
               </Select>
             </div>
-            {filterDateRange === 'custom' && (
+            {draftFilters.filterDateRange === 'custom' && (
               <div className="w-64">
                 <DateRangePicker
                   value={{
-                    from: customStartDate ? new Date(customStartDate) : undefined,
-                    to: customEndDate ? new Date(customEndDate) : undefined,
+                    from: draftFilters.customStartDate ? new Date(draftFilters.customStartDate) : undefined,
+                    to: draftFilters.customEndDate ? new Date(draftFilters.customEndDate) : undefined,
                   }}
                   onChange={(range) => {
-                    setCustomStartDate(range?.from ? format(range.from, 'yyyy-MM-dd') : '')
-                    setCustomEndDate(range?.to ? format(range.to, 'yyyy-MM-dd') : '')
+                    updateDraftFilter('customStartDate', range?.from ? format(range.from, 'yyyy-MM-dd') : '')
+                    updateDraftFilter('customEndDate', range?.to ? format(range.to, 'yyyy-MM-dd') : '')
                   }}
                   placeholder="Select custom dates..."
                 />
@@ -367,10 +380,19 @@ export function ContactReportClient() {
             <div className="w-48">
               <Input 
                 placeholder="Search..." 
-                value={searchTerm} 
-                onChange={e => setSearchTerm(e.target.value)} 
+                value={draftFilters.searchTerm} 
+                onChange={e => updateDraftFilter('searchTerm', e.target.value)}
+                onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
               />
             </div>
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              onReset={() => resetFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              isLoading={loading}
+              showPendingHint
+            />
           </div>
         </CardHeader>
         <CardContent>

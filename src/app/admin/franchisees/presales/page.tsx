@@ -15,6 +15,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Search, Tag, FileCheck, Building2, Plus, Edit3, ShieldAlert } from 'lucide-react';
 import { PresaleRecord } from '@/lib/presale-types';
@@ -27,8 +29,21 @@ export default function TerritoryPresalesPage() {
   const [presales, setPresales] = useState<PresaleRecord[]>([]);
   const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    searchQuery: string;
+    statusFilter: string;
+  }>({
+    searchQuery: '',
+    statusFilter: 'all',
+  });
 
   const [selectedFranchiseeId, setSelectedFranchiseeId] = useState<string | null>(null);
 
@@ -144,7 +159,7 @@ export default function TerritoryPresalesPage() {
 
   const filteredPresales = useMemo(() => {
     return presales.filter((p) => {
-      const q = searchQuery.toLowerCase();
+      const q = appliedFilters.searchQuery.toLowerCase();
       const matchesText =
         !q ||
         p.franchiseeName?.toLowerCase().includes(q) ||
@@ -153,25 +168,25 @@ export default function TerritoryPresalesPage() {
         p.mainDetails?.email?.toLowerCase().includes(q) ||
         p.franchiseeId?.toLowerCase().includes(q);
 
-      let matchesStatus = statusFilter === 'all';
+      let matchesStatus = appliedFilters.statusFilter === 'all';
       if (!matchesStatus) {
         const pStatus = p.status as string;
-        if (statusFilter === 'Draft' || statusFilter === 'Step 1: Main Details') {
+        if (appliedFilters.statusFilter === 'Draft' || appliedFilters.statusFilter === 'Step 1: Main Details') {
           matchesStatus = pStatus === 'Draft' || pStatus === 'Step 1: Main Details';
-        } else if (statusFilter === 'Deed Pending' || statusFilter === 'Step 2: Deed Pending') {
+        } else if (appliedFilters.statusFilter === 'Deed Pending' || appliedFilters.statusFilter === 'Step 2: Deed Pending') {
           matchesStatus = pStatus === 'Deed Pending' || pStatus === 'Step 2: Deed Pending';
-        } else if (statusFilter === 'Deed Signed' || statusFilter === 'Step 3: Verification Pending') {
+        } else if (appliedFilters.statusFilter === 'Deed Signed' || appliedFilters.statusFilter === 'Step 3: Verification Pending') {
           matchesStatus = pStatus === 'Deed Signed' || pStatus === 'Step 3: Verification Pending';
-        } else if (statusFilter === 'Step 4: Presales Details') {
+        } else if (appliedFilters.statusFilter === 'Step 4: Presales Details') {
           matchesStatus = pStatus === 'Step 4: Presales Details';
         } else {
-          matchesStatus = pStatus === statusFilter;
+          matchesStatus = pStatus === appliedFilters.statusFilter;
         }
       }
 
       return matchesText && matchesStatus;
     });
-  }, [presales, searchQuery, statusFilter]);
+  }, [presales, appliedFilters]);
 
   const handleOpenWizard = (id: string) => {
     router.push(`/admin/franchisees/presales/${id}`);
@@ -222,15 +237,16 @@ export default function TerritoryPresalesPage() {
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
           <Input
             placeholder="Search by territory, franchisee name, contact..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            value={draftFilters.searchQuery}
+            onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+            onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
             className="pl-9 text-xs bg-white"
           />
         </div>
 
         <SearchableSelect
-          value={statusFilter}
-          onValueChange={setStatusFilter}
+          value={draftFilters.statusFilter}
+          onValueChange={(val) => updateDraftFilter('statusFilter', val)}
           placeholder="Filter by Status"
           searchPlaceholder="Search statuses..."
           options={[
@@ -244,6 +260,13 @@ export default function TerritoryPresalesPage() {
             { value: "Cancelled", label: "Cancelled" },
           ]}
           triggerClassName="w-[240px] text-xs bg-white"
+        />
+
+        <ApplyFiltersButton
+          onApply={() => applyFilters()}
+          hasUnappliedFilters={hasUnappliedFilters}
+          hasActiveFilters={hasActiveFilters}
+          onReset={() => resetFilters()}
         />
       </div>
 

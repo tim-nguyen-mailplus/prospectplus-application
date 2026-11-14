@@ -32,6 +32,8 @@ import {
 import { FranchiseeSwitcher } from '@/components/franchisee-switcher';
 import { AccessDenied } from '@/components/access-denied';
 import { FullScreenLoader } from '@/components/ui/loader';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Card,
@@ -305,7 +307,6 @@ export default function FranchiseeLeaveRegisterClient() {
   // Leave Cycles & Reset Management states
   const [cycles, setCycles] = useState<FranchiseeLeaveCycle[]>([]);
   const [activeCycle, setActiveCycle] = useState<FranchiseeLeaveCycle | null>(null);
-  const [selectedCycleFilter, setSelectedCycleFilter] = useState<string>('ACTIVE');
   const [isCycleManagerOpen, setIsCycleManagerOpen] = useState<boolean>(false);
   const [isResettingCycle, setIsResettingCycle] = useState<boolean>(false);
   const [isSavingCycle, setIsSavingCycle] = useState<boolean>(false);
@@ -328,11 +329,22 @@ export default function FranchiseeLeaveRegisterClient() {
   const [submitting, setSubmitting] = useState(false);
 
   // Filter states for the register table
-  const [selectedFranchiseeFilter, setSelectedFranchiseeFilter] = useState<string>('ALL');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  const [coverageFilter, setCoverageFilter] = useState<string>('ALL');
-  const [customerNoticeFilter, setCustomerNoticeFilter] = useState<string>('ALL');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    selectedCycleFilter: 'ACTIVE',
+    selectedFranchiseeFilter: 'ALL',
+    statusFilter: 'ALL',
+    coverageFilter: 'ALL',
+    customerNoticeFilter: 'ALL',
+    searchQuery: '',
+  });
 
   // Form states
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
@@ -546,8 +558,8 @@ export default function FranchiseeLeaveRegisterClient() {
         } else if (isFranchiseeUser) {
           if (currentFranId) params.set('franchiseeId', currentFranId);
           if (activeFranName) params.set('franchiseeName', activeFranName);
-        } else if (selectedFranchiseeFilter && selectedFranchiseeFilter !== 'ALL') {
-          params.set('franchiseeId', selectedFranchiseeFilter);
+        } else if (appliedFilters.selectedFranchiseeFilter && appliedFilters.selectedFranchiseeFilter !== 'ALL') {
+          params.set('franchiseeId', appliedFilters.selectedFranchiseeFilter);
         }
 
         const res = await fetch(`/api/franchisee-leave?${params.toString()}`, {
@@ -589,13 +601,13 @@ export default function FranchiseeLeaveRegisterClient() {
             }
           } else if (
             !editingEntryId &&
-            selectedFranchiseeFilter &&
-            selectedFranchiseeFilter !== 'ALL' &&
+            appliedFilters.selectedFranchiseeFilter &&
+            appliedFilters.selectedFranchiseeFilter !== 'ALL' &&
             !formFranchiseeId
           ) {
-            setFormFranchiseeId(selectedFranchiseeFilter);
+            setFormFranchiseeId(appliedFilters.selectedFranchiseeFilter);
             const matched = allFranchisees.find(
-              (f) => String(f.internalId || f.id) === String(selectedFranchiseeFilter)
+              (f) => String(f.internalId || f.id) === String(appliedFilters.selectedFranchiseeFilter)
             );
             if (matched?.name) {
               setFormFranchiseeName(matched.name);
@@ -665,7 +677,7 @@ export default function FranchiseeLeaveRegisterClient() {
       isFranchiseeUser,
       currentFranId,
       activeFranName,
-      selectedFranchiseeFilter,
+      appliedFilters.selectedFranchiseeFilter,
       formFranchiseeId,
       editingEntryId,
       allFranchisees,
@@ -684,7 +696,7 @@ export default function FranchiseeLeaveRegisterClient() {
     hasPageAccess,
     urlToken,
     currentFranId,
-    selectedFranchiseeFilter,
+    appliedFilters.selectedFranchiseeFilter,
     loadLeaveData,
   ]);
 
@@ -743,7 +755,7 @@ export default function FranchiseeLeaveRegisterClient() {
     if (!newFranId || newFranId === 'ALL') {
       setFormFranchiseeId('');
       setFormFranchiseeName('');
-      setSelectedFranchiseeFilter('ALL');
+      applyFilters((prev) => ({ ...prev, selectedFranchiseeFilter: 'ALL' }));
       setOperatorsOnLeave([createDefaultOwnerOperatorLeave()]);
       setTerritoryOperators([]);
       return;
@@ -754,7 +766,7 @@ export default function FranchiseeLeaveRegisterClient() {
     const newName = matched?.name || newFranId;
     setFormFranchiseeId(newFranId);
     setFormFranchiseeName(newName);
-    setSelectedFranchiseeFilter(newFranId);
+    applyFilters((prev) => ({ ...prev, selectedFranchiseeFilter: newFranId }));
     setErrors((prev) => ({ ...prev, franchiseeId: undefined }));
 
     await fetchOperatorsForFranchisee(newFranId, newName);
@@ -922,11 +934,11 @@ export default function FranchiseeLeaveRegisterClient() {
     if (isFranchiseeUser) {
       setFormFranchiseeId(currentFranId);
       setFormFranchiseeName(activeFranName);
-    } else if (selectedFranchiseeFilter && selectedFranchiseeFilter !== 'ALL') {
+    } else if (appliedFilters.selectedFranchiseeFilter && appliedFilters.selectedFranchiseeFilter !== 'ALL') {
       const matched = allFranchisees.find(
-        (f) => String(f.internalId || f.id) === String(selectedFranchiseeFilter)
+        (f) => String(f.internalId || f.id) === String(appliedFilters.selectedFranchiseeFilter)
       );
-      setFormFranchiseeId(selectedFranchiseeFilter);
+      setFormFranchiseeId(appliedFilters.selectedFranchiseeFilter);
       setFormFranchiseeName(matched?.name || '');
     } else {
       setFormFranchiseeId('');
@@ -937,7 +949,7 @@ export default function FranchiseeLeaveRegisterClient() {
     isFranchiseeUser,
     currentFranId,
     activeFranName,
-    selectedFranchiseeFilter,
+    appliedFilters.selectedFranchiseeFilter,
     allFranchisees,
   ]);
 
@@ -1793,21 +1805,21 @@ export default function FranchiseeLeaveRegisterClient() {
 
   // Filtered entries for the register table
   const filteredEntries = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = appliedFilters.searchQuery.trim().toLowerCase();
     return entries.filter((entry) => {
-      if (statusFilter !== 'ALL' && entry.status !== statusFilter) {
+      if (appliedFilters.statusFilter !== 'ALL' && entry.status !== appliedFilters.statusFilter) {
         return false;
       }
-      if (coverageFilter === 'COVERED' && !entry.hasOperatorCovering) {
+      if (appliedFilters.coverageFilter === 'COVERED' && !entry.hasOperatorCovering) {
         return false;
       }
-      if (coverageFilter === 'UNCOVERED' && entry.hasOperatorCovering) {
+      if (appliedFilters.coverageFilter === 'UNCOVERED' && entry.hasOperatorCovering) {
         return false;
       }
-      if (customerNoticeFilter === 'INFORMED' && !entry.customersInformed) {
+      if (appliedFilters.customerNoticeFilter === 'INFORMED' && !entry.customersInformed) {
         return false;
       }
-      if (customerNoticeFilter === 'NOT_INFORMED' && entry.customersInformed) {
+      if (appliedFilters.customerNoticeFilter === 'NOT_INFORMED' && entry.customersInformed) {
         return false;
       }
       if (q) {
@@ -1833,7 +1845,7 @@ export default function FranchiseeLeaveRegisterClient() {
       }
       return true;
     });
-  }, [entries, statusFilter, coverageFilter, customerNoticeFilter, searchQuery]);
+  }, [entries, appliedFilters]);
 
   // KPI metrics calculated from non-cancelled entries
   const kpiMetrics = useMemo(() => {
@@ -1868,19 +1880,19 @@ export default function FranchiseeLeaveRegisterClient() {
 
   // Filtered no-leave declarations for the directory table
   const filteredNoLeaveRecords = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = appliedFilters.searchQuery.trim().toLowerCase();
     return noLeaveRecords.filter((rec) => {
       // Period / Cycle Filter
-      if (selectedCycleFilter === 'ACTIVE') {
+      if (appliedFilters.selectedCycleFilter === 'ACTIVE') {
         if (activeCycle && rec.periodKey !== activeCycle.id) return false;
-      } else if (selectedCycleFilter !== 'ALL') {
-        if (rec.periodKey !== selectedCycleFilter) return false;
+      } else if (appliedFilters.selectedCycleFilter !== 'ALL') {
+        if (rec.periodKey !== appliedFilters.selectedCycleFilter) return false;
       }
 
       if (
-        selectedFranchiseeFilter &&
-        selectedFranchiseeFilter !== 'ALL' &&
-        String(rec.franchiseeId) !== String(selectedFranchiseeFilter)
+        appliedFilters.selectedFranchiseeFilter &&
+        appliedFilters.selectedFranchiseeFilter !== 'ALL' &&
+        String(rec.franchiseeId) !== String(appliedFilters.selectedFranchiseeFilter)
       ) {
         return false;
       }
@@ -1890,7 +1902,7 @@ export default function FranchiseeLeaveRegisterClient() {
       }
       return true;
     });
-  }, [noLeaveRecords, selectedCycleFilter, activeCycle, selectedFranchiseeFilter, searchQuery]);
+  }, [noLeaveRecords, appliedFilters.selectedCycleFilter, activeCycle, appliedFilters.selectedFranchiseeFilter, appliedFilters.searchQuery]);
 
   // Check if current franchisee territory has an active no-leave confirmation
   const activeFranNoLeaveRecord = useMemo(() => {
@@ -1904,20 +1916,14 @@ export default function FranchiseeLeaveRegisterClient() {
   }, [noLeaveRecords, formFranchiseeId, tokenFranchiseeInfo, currentFranId, activeCycle]);
 
   const hasActiveTableFilters =
-    statusFilter !== 'ALL' ||
-    coverageFilter !== 'ALL' ||
-    customerNoticeFilter !== 'ALL' ||
-    searchQuery.trim().length > 0 ||
-    (!isFranchiseeUser && selectedFranchiseeFilter !== 'ALL');
+    appliedFilters.statusFilter !== 'ALL' ||
+    appliedFilters.coverageFilter !== 'ALL' ||
+    appliedFilters.customerNoticeFilter !== 'ALL' ||
+    appliedFilters.searchQuery.trim().length > 0 ||
+    (!isFranchiseeUser && appliedFilters.selectedFranchiseeFilter !== 'ALL');
 
   const clearTableFilters = () => {
-    setStatusFilter('ALL');
-    setCoverageFilter('ALL');
-    setCustomerNoticeFilter('ALL');
-    setSearchQuery('');
-    if (!isFranchiseeUser) {
-      setSelectedFranchiseeFilter('ALL');
-    }
+    resetFilters();
   };
 
   // Self-service request for a unique franchisee leave link
@@ -2275,7 +2281,7 @@ export default function FranchiseeLeaveRegisterClient() {
     const selectedFran =
       targetFranId ||
       formFranchiseeId ||
-      (selectedFranchiseeFilter !== 'ALL' ? selectedFranchiseeFilter : '') ||
+      (appliedFilters.selectedFranchiseeFilter !== 'ALL' ? appliedFilters.selectedFranchiseeFilter : '') ||
       (allFranchisees[0]?.internalId ? String(allFranchisees[0].internalId) : '');
 
     setLinkTargetFranId(selectedFran);
@@ -2722,7 +2728,7 @@ export default function FranchiseeLeaveRegisterClient() {
             {!isFranchiseeUser && allFranchisees.length > 0 && (
               <div className="w-60">
                 <SearchableSelect
-                  value={formFranchiseeId || (selectedFranchiseeFilter !== 'ALL' ? selectedFranchiseeFilter : 'ALL')}
+                  value={formFranchiseeId || (appliedFilters.selectedFranchiseeFilter !== 'ALL' ? appliedFilters.selectedFranchiseeFilter : 'ALL')}
                   onValueChange={handleFormFranchiseeChange}
                   placeholder="All Territories (Network)"
                   searchPlaceholder="Search territory..."
@@ -4944,8 +4950,8 @@ export default function FranchiseeLeaveRegisterClient() {
                         size="sm"
                         onClick={() => {
                           setAdminNoLeaveFranId(
-                            selectedFranchiseeFilter !== 'ALL'
-                              ? selectedFranchiseeFilter
+                            appliedFilters.selectedFranchiseeFilter !== 'ALL'
+                              ? appliedFilters.selectedFranchiseeFilter
                               : ''
                           );
                           setIsAdminNoLeaveModalOpen(true);
@@ -5012,8 +5018,9 @@ export default function FranchiseeLeaveRegisterClient() {
                           type="text"
                           placeholder="Search driver, notes, territory..."
                           aria-label="Search leave register"
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
+                          value={draftFilters.searchQuery}
+                          onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                          onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                           className="pl-8 h-9 text-xs bg-white"
                         />
                       </div>
@@ -5021,8 +5028,8 @@ export default function FranchiseeLeaveRegisterClient() {
                       {/* Franchisee Filter for Internal Staff */}
                       {!isFranchiseeUser && (
                         <SearchableSelect
-                          value={selectedFranchiseeFilter}
-                          onValueChange={setSelectedFranchiseeFilter}
+                          value={draftFilters.selectedFranchiseeFilter}
+                          onValueChange={(v) => updateDraftFilter('selectedFranchiseeFilter', v)}
                           placeholder="All Franchisees"
                           searchPlaceholder="Search franchisee..."
                           sortAlphabetically={true}
@@ -5043,8 +5050,8 @@ export default function FranchiseeLeaveRegisterClient() {
 
                       {/* Status Filter */}
                       <SearchableSelect
-                        value={statusFilter}
-                        onValueChange={setStatusFilter}
+                        value={draftFilters.statusFilter}
+                        onValueChange={(v) => updateDraftFilter('statusFilter', v)}
                         placeholder="All Statuses"
                         searchPlaceholder="Search status..."
                         sortAlphabetically={false}
@@ -5060,8 +5067,8 @@ export default function FranchiseeLeaveRegisterClient() {
 
                       {/* Operator Coverage Filter */}
                       <SearchableSelect
-                        value={coverageFilter}
-                        onValueChange={setCoverageFilter}
+                        value={draftFilters.coverageFilter}
+                        onValueChange={(v) => updateDraftFilter('coverageFilter', v)}
                         placeholder="All Coverage"
                         searchPlaceholder="Search coverage..."
                         sortAlphabetically={false}
@@ -5078,14 +5085,14 @@ export default function FranchiseeLeaveRegisterClient() {
                       </SearchableSelect>
 
                       {/* Customer Notification Filter */}
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <SearchableSelect
-                          value={customerNoticeFilter}
-                          onValueChange={setCustomerNoticeFilter}
+                          value={draftFilters.customerNoticeFilter}
+                          onValueChange={(v) => updateDraftFilter('customerNoticeFilter', v)}
                           placeholder="Customer Status"
                           searchPlaceholder="Search notice status..."
                           sortAlphabetically={false}
-                          triggerClassName="h-9 text-xs bg-white flex-1"
+                          triggerClassName="h-9 text-xs bg-white flex-1 min-w-[140px]"
                           aria-label="Filter by customer notification status"
                         >
                           <SearchableSelectItem value="ALL">All Customer Statuses</SearchableSelectItem>
@@ -5095,19 +5102,13 @@ export default function FranchiseeLeaveRegisterClient() {
                           </SearchableSelectItem>
                         </SearchableSelect>
 
-                        {hasActiveTableFilters && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            onClick={clearTableFilters}
-                            title="Clear all filters"
-                            aria-label="Clear all filters"
-                            className="h-9 w-9 shrink-0 text-slate-500 hover:text-slate-900 cursor-pointer"
-                          >
-                            <FilterX className="h-4 w-4" aria-hidden="true" />
-                          </Button>
-                        )}
+                        <ApplyFiltersButton
+                          onApply={() => applyFilters()}
+                          hasUnappliedFilters={hasUnappliedFilters}
+                          hasActiveFilters={hasActiveFilters}
+                          isLoading={refreshing}
+                          onReset={clearTableFilters}
+                        />
                       </div>
                     </div>
                   </>
@@ -5140,16 +5141,17 @@ export default function FranchiseeLeaveRegisterClient() {
                           type="text"
                           placeholder="Search territory, confirmed by, notes..."
                           aria-label="Search working as normal records"
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
+                          value={draftFilters.searchQuery}
+                          onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                          onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                           className="pl-8 h-9 text-xs bg-white"
                         />
                       </div>
 
                       {/* Period / Cycle Filter */}
                       <SearchableSelect
-                        value={selectedCycleFilter}
-                        onValueChange={setSelectedCycleFilter}
+                        value={draftFilters.selectedCycleFilter}
+                        onValueChange={(v) => updateDraftFilter('selectedCycleFilter', v)}
                         placeholder="Leave Cycle"
                         searchPlaceholder="Search cycle..."
                         sortAlphabetically={false}
@@ -5169,8 +5171,8 @@ export default function FranchiseeLeaveRegisterClient() {
 
                       {!isFranchiseeUser && (
                         <SearchableSelect
-                          value={selectedFranchiseeFilter}
-                          onValueChange={setSelectedFranchiseeFilter}
+                          value={draftFilters.selectedFranchiseeFilter}
+                          onValueChange={(v) => updateDraftFilter('selectedFranchiseeFilter', v)}
                           placeholder="All Franchisees"
                           searchPlaceholder="Search franchisee..."
                           sortAlphabetically={true}
@@ -5189,7 +5191,7 @@ export default function FranchiseeLeaveRegisterClient() {
                         </SearchableSelect>
                       )}
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         {isInternalStaff && (
                           <Button
                             type="button"
@@ -5202,17 +5204,13 @@ export default function FranchiseeLeaveRegisterClient() {
                             Cycle &amp; Reset
                           </Button>
                         )}
-                        {searchQuery && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setSearchQuery('')}
-                            className="h-9 text-xs text-slate-600 hover:text-slate-900 cursor-pointer"
-                          >
-                            Clear
-                          </Button>
-                        )}
+                        <ApplyFiltersButton
+                          onApply={() => applyFilters()}
+                          hasUnappliedFilters={hasUnappliedFilters}
+                          hasActiveFilters={hasActiveFilters}
+                          isLoading={refreshing}
+                          onReset={clearTableFilters}
+                        />
                       </div>
                     </div>
                   </>
@@ -5745,8 +5743,8 @@ export default function FranchiseeLeaveRegisterClient() {
                       No &ldquo;Working As Normal&rdquo; Declarations Found
                     </p>
                     <p className="text-xs text-slate-500 max-w-md mx-auto">
-                      {searchQuery ||
-                      (!isFranchiseeUser && selectedFranchiseeFilter !== 'ALL')
+                      {appliedFilters.searchQuery ||
+                      (!isFranchiseeUser && appliedFilters.selectedFranchiseeFilter !== 'ALL')
                         ? 'No declarations matched your search/filter.'
                         : 'When franchisees click "No" in their leave email or confirm that they are not taking leave, their confirmed status will be tracked here.'}
                     </p>

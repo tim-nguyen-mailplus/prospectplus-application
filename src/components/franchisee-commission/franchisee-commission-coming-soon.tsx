@@ -42,7 +42,7 @@ export function FranchiseeCommissionComingSoon({
           {/* Badge */}
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 border border-white/25 text-xs font-semibold tracking-wide uppercase text-white/95 mb-4">
             <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-            <span>Franchise Partner Portal • Early Access</span>
+            <span>Franchise Partner Portal • Coming Soon</span>
           </div>
 
           <div className="w-16 h-16 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center text-white mx-auto shadow-sm mb-4">
@@ -53,7 +53,7 @@ export function FranchiseeCommissionComingSoon({
             Franchisee Commission Portal
           </h1>
           <p className="mt-2 text-sm sm:text-base text-white/80 max-w-lg mx-auto leading-relaxed">
-            We&apos;re putting the finishing touches on your dedicated territory earnings workbench.
+            We&apos;re putting the finishing touches on your territory&apos;s commission dashboard.
           </p>
 
           {/* Territory Scope Tag if available */}
@@ -77,10 +77,10 @@ export function FranchiseeCommissionComingSoon({
             </div>
             <div className="space-y-1 text-xs">
               <div className="font-bold text-amber-900">
-                Rollout in Progress — Coming Soon
+                Almost Ready — Coming Soon
               </div>
               <p className="text-amber-800/90 leading-relaxed">
-                Automated monthly commission tracking and remittance statements are undergoing final quality and bank settlement reconciliation with the MailPlus National Finance Team.
+                We&apos;re currently rolling out monthly commission tracking across our franchise network. Your territory&apos;s commission view is being finalised with our Finance team and will be available here shortly.
               </p>
             </div>
           </div>
@@ -88,7 +88,7 @@ export function FranchiseeCommissionComingSoon({
           {/* Features Preview Grid */}
           <div className="space-y-2.5">
             <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-              What&apos;s Arriving in Your Portal:
+              What&apos;s Coming to Your Commission View:
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -96,9 +96,9 @@ export function FranchiseeCommissionComingSoon({
                 <div className="h-7 w-7 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center">
                   <TrendingUp className="h-3.5 w-3.5" />
                 </div>
-                <div className="text-xs font-bold text-slate-900">Live Commission</div>
+                <div className="text-xs font-bold text-slate-900">Monthly Commissions</div>
                 <div className="text-[11px] text-slate-500 leading-snug">
-                  Real-time reporting on delivery commissions earned across your territory.
+                  Clear, up-to-date visibility into the commissions earned across your territory each month.
                 </div>
               </div>
 
@@ -106,9 +106,9 @@ export function FranchiseeCommissionComingSoon({
                 <div className="h-7 w-7 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/50 flex items-center justify-center">
                   <ShieldCheck className="h-3.5 w-3.5" />
                 </div>
-                <div className="text-xs font-bold text-slate-900">Settlement Flow</div>
+                <div className="text-xs font-bold text-slate-900">Commission Breakdown</div>
                 <div className="text-[11px] text-slate-500 leading-snug">
-                  Transparent breakdown of paid customer invoices vs pending remittances.
+                  See how your monthly commission is calculated across your territory&apos;s customer activity.
                 </div>
               </div>
 
@@ -116,9 +116,9 @@ export function FranchiseeCommissionComingSoon({
                 <div className="h-7 w-7 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200/50 flex items-center justify-center">
                   <Download className="h-3.5 w-3.5" />
                 </div>
-                <div className="text-xs font-bold text-slate-900">Statement Exports</div>
+                <div className="text-xs font-bold text-slate-900">Commission Statements</div>
                 <div className="text-[11px] text-slate-500 leading-snug">
-                  1-click monthly CSV and PDF statements for your accountant and BAS records.
+                  Download monthly CSV and PDF commission statements in one click for your records and accountant.
                 </div>
               </div>
             </div>
@@ -141,7 +141,7 @@ export function FranchiseeCommissionComingSoon({
               className="text-xs text-slate-500 hover:text-[#095c7b] flex items-center gap-1.5 transition-colors"
             >
               <Mail className="h-3.5 w-3.5" />
-              <span>Need statement details? Contact Finance</span>
+              <span>Questions about your commission? Contact Finance</span>
             </a>
           </div>
 

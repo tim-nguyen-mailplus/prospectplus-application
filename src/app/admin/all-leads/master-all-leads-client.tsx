@@ -30,6 +30,8 @@ import { resolveFranchiseeDisplayName, buildFranchiseeLookup, buildFranchiseeFil
 import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { CustomBulkSelectControl } from '@/components/ui/custom-bulk-select-control'
 import { DateRangePicker } from '@/components/ui/date-range-picker'
+import { useStagedFilters } from '@/hooks/use-staged-filters'
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button'
 import { 
   Search, 
   Filter, 
@@ -174,16 +176,31 @@ export function MasterAllLeadsClient() {
   const [selectedLeads, setSelectedLeads] = useState<string[]>([])
 
   // Filters state
-  const [searchQuery, setSearchQuery] = useState('')
-  const [filterSource, setFilterSource] = useState('ALL')
-  const [filterBucket, setFilterBucket] = useState('ALL')
-  const [filterStatus, setFilterStatus] = useState('ALL')
-  const [filterFranchisee, setFilterFranchisee] = useState('ALL')
-  const [filterActiveLpo, setFilterActiveLpo] = useState<'ALL' | 'YES' | 'NO'>('ALL')
-  const [filterDialer, setFilterDialer] = useState('ALL')
-  const [filterAccountManager, setFilterAccountManager] = useState('ALL')
-  const [filterExportStatus, setFilterExportStatus] = useState<'ALL' | 'UNEXPORTED' | 'EXPORTED'>('ALL')
-  const [filterNetSuiteSync, setFilterNetSuiteSync] = useState<'ALL' | 'UNSYNCED' | 'FAILED' | 'SYNCED'>('ALL')
+  const {
+    draftFilters,
+    appliedFilters,
+    setDraftFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    searchQuery: '',
+    filterSource: 'ALL',
+    filterBucket: 'ALL',
+    filterStatus: 'ALL',
+    filterFranchisee: 'ALL',
+    filterActiveLpo: 'ALL' as 'ALL' | 'YES' | 'NO',
+    filterDialer: 'ALL',
+    filterAccountManager: 'ALL',
+    filterExportStatus: 'ALL' as 'ALL' | 'UNEXPORTED' | 'EXPORTED',
+    filterNetSuiteSync: 'ALL' as 'ALL' | 'UNSYNCED' | 'FAILED' | 'SYNCED',
+    dateCreatedFrom: '',
+    dateCreatedTo: '',
+    dateEnteredFrom: '',
+    dateEnteredTo: '',
+  })
   const [isBulkSyncingNetSuite, setIsBulkSyncingNetSuite] = useState(false)
 
   const handleBulkNetSuiteSync = async () => {
@@ -209,11 +226,6 @@ export function MasterAllLeadsClient() {
     }
   }
   
-  const [dateCreatedFrom, setDateCreatedFrom] = useState('')
-  const [dateCreatedTo, setDateCreatedTo] = useState('')
-  const [dateEnteredFrom, setDateEnteredFrom] = useState('')
-  const [dateEnteredTo, setDateEnteredTo] = useState('')
-
   // Assignment action state
   const [selectedTargetBucket, setSelectedTargetBucket] = useState<string>('')
   const [selectedUsers, setSelectedUsers] = useState<string[]>([])
@@ -298,6 +310,22 @@ export function MasterAllLeadsClient() {
 
   // Filter logic
   const filteredLeads = useMemo(() => {
+    const {
+      searchQuery,
+      filterSource,
+      filterBucket,
+      filterStatus,
+      filterFranchisee,
+      filterActiveLpo,
+      filterDialer,
+      filterAccountManager,
+      filterExportStatus,
+      filterNetSuiteSync,
+      dateCreatedFrom,
+      dateCreatedTo,
+      dateEnteredFrom,
+      dateEnteredTo,
+    } = appliedFilters
     return leads.filter(lead => {
       // 1. Text Search (Company Name, Contact Name, ID)
       if (searchQuery.trim()) {
@@ -415,22 +443,12 @@ export function MasterAllLeadsClient() {
 
       return true
     })
-  }, [
-    leads, searchQuery, filterSource, filterBucket, filterStatus,
-    filterFranchisee, filterActiveLpo,
-    filterDialer, filterAccountManager, filterExportStatus,
-    dateCreatedFrom, dateCreatedTo, dateEnteredFrom, dateEnteredTo
-  ])
+  }, [leads, appliedFilters, franchiseeLookup])
 
   // Reset pagination on filter change
   useEffect(() => {
     setCurrentPage(1)
-  }, [
-    searchQuery, filterSource, filterBucket, filterStatus,
-    filterFranchisee, filterActiveLpo,
-    filterDialer, filterAccountManager, filterExportStatus,
-    dateCreatedFrom, dateCreatedTo, dateEnteredFrom, dateEnteredTo
-  ])
+  }, [appliedFilters])
 
   // Paginated View
   const totalPages = Math.ceil(filteredLeads.length / pageSize) || 1
@@ -482,20 +500,14 @@ export function MasterAllLeadsClient() {
     }
   }
 
+  const handleApplyFilters = () => {
+    applyFilters()
+    setCurrentPage(1)
+  }
+
   const handleClearFilters = () => {
-    setSearchQuery('')
-    setFilterSource('ALL')
-    setFilterBucket('ALL')
-    setFilterStatus('ALL')
-    setFilterFranchisee('ALL')
-    setFilterActiveLpo('ALL')
-    setFilterDialer('ALL')
-    setFilterAccountManager('ALL')
-    setFilterExportStatus('ALL')
-    setDateCreatedFrom('')
-    setDateCreatedTo('')
-    setDateEnteredFrom('')
-    setDateEnteredTo('')
+    resetFilters()
+    setCurrentPage(1)
   }
 
   // Bulk Reassignment Handler
@@ -953,10 +965,14 @@ export function MasterAllLeadsClient() {
               <Filter className="w-5 h-5 text-primary" />
               Master Lead Filters
             </CardTitle>
-            <Button variant="outline" size="sm" onClick={handleClearFilters} className="h-8 gap-1">
-              <RotateCcw className="w-3.5 h-3.5" />
-              Reset Filters
-            </Button>
+            <ApplyFiltersButton
+              onApply={handleApplyFilters}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              onReset={handleClearFilters}
+              resetLabel="Reset Filters"
+              showPendingHint
+            />
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -968,8 +984,9 @@ export function MasterAllLeadsClient() {
                 <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
                 <Input 
                   placeholder="Company, contact or ID..." 
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
+                  value={draftFilters.searchQuery}
+                  onChange={e => updateDraftFilter('searchQuery', e.target.value)}
+                  onKeyDown={e => onFilterKeyDown(e, handleApplyFilters)}
                   className="pl-8 text-xs h-9"
                 />
               </div>
@@ -980,8 +997,8 @@ export function MasterAllLeadsClient() {
               <div className="space-y-1">
                 <Label className="text-xs font-medium">Customer Source</Label>
                 <SearchableSelect
-                  value={filterSource}
-                  onValueChange={setFilterSource}
+                  value={draftFilters.filterSource}
+                  onValueChange={val => updateDraftFilter('filterSource', val)}
                   placeholder="All Sources"
                   searchPlaceholder="Search sources..."
                   options={[
@@ -997,8 +1014,8 @@ export function MasterAllLeadsClient() {
             <div className="space-y-1">
               <Label className="text-xs font-medium">Lead Bucket</Label>
               <SearchableSelect
-                value={filterBucket}
-                onValueChange={setFilterBucket}
+                value={draftFilters.filterBucket}
+                onValueChange={val => updateDraftFilter('filterBucket', val)}
                 placeholder="All Buckets"
                 searchPlaceholder="Search buckets..."
                 options={[
@@ -1022,8 +1039,8 @@ export function MasterAllLeadsClient() {
             <div className="space-y-1">
               <Label className="text-xs font-medium">Status</Label>
               <SearchableSelect
-                value={filterStatus}
-                onValueChange={setFilterStatus}
+                value={draftFilters.filterStatus}
+                onValueChange={val => updateDraftFilter('filterStatus', val)}
                 placeholder="All Statuses"
                 searchPlaceholder="Search statuses..."
                 options={[
@@ -1039,8 +1056,8 @@ export function MasterAllLeadsClient() {
               <div className="space-y-1">
                 <Label className="text-xs font-medium">Franchisee</Label>
                 <SearchableSelect
-                  value={filterFranchisee}
-                  onValueChange={setFilterFranchisee}
+                  value={draftFilters.filterFranchisee}
+                  onValueChange={val => updateDraftFilter('filterFranchisee', val)}
                   placeholder="All Franchisees"
                   searchPlaceholder="Search franchisees..."
                   sortAlphabetically={true}
@@ -1058,8 +1075,8 @@ export function MasterAllLeadsClient() {
             <div className="space-y-1">
               <Label className="text-xs font-medium">Active LPO</Label>
               <SearchableSelect
-                value={filterActiveLpo}
-                onValueChange={(val: any) => setFilterActiveLpo(val)}
+                value={draftFilters.filterActiveLpo}
+                onValueChange={(val: any) => updateDraftFilter('filterActiveLpo', val)}
                 placeholder="All LPO Statuses"
                 searchPlaceholder="Search LPO statuses..."
                 options={[
@@ -1075,8 +1092,8 @@ export function MasterAllLeadsClient() {
             <div className="space-y-1">
               <Label className="text-xs font-medium">Dialer Assigned</Label>
               <SearchableSelect
-                value={filterDialer}
-                onValueChange={setFilterDialer}
+                value={draftFilters.filterDialer}
+                onValueChange={val => updateDraftFilter('filterDialer', val)}
                 placeholder="All Dialers"
                 searchPlaceholder="Search dialers..."
                 options={[
@@ -1092,8 +1109,8 @@ export function MasterAllLeadsClient() {
             <div className="space-y-1">
               <Label className="text-xs font-medium">Account Manager</Label>
               <SearchableSelect
-                value={filterAccountManager}
-                onValueChange={setFilterAccountManager}
+                value={draftFilters.filterAccountManager}
+                onValueChange={val => updateDraftFilter('filterAccountManager', val)}
                 placeholder="All Account Managers"
                 searchPlaceholder="Search account managers..."
                 options={[
@@ -1109,8 +1126,8 @@ export function MasterAllLeadsClient() {
             <div className="space-y-1">
               <Label className="text-xs font-medium">Export Status</Label>
               <SearchableSelect
-                value={filterExportStatus}
-                onValueChange={(val: any) => setFilterExportStatus(val)}
+                value={draftFilters.filterExportStatus}
+                onValueChange={(val: any) => updateDraftFilter('filterExportStatus', val)}
                 placeholder="All Export Statuses"
                 searchPlaceholder="Search export statuses..."
                 options={[
@@ -1126,8 +1143,8 @@ export function MasterAllLeadsClient() {
             <div className="space-y-1">
               <Label className="text-xs font-medium">NetSuite Sync Status</Label>
               <SearchableSelect
-                value={filterNetSuiteSync}
-                onValueChange={(val: any) => setFilterNetSuiteSync(val)}
+                value={draftFilters.filterNetSuiteSync}
+                onValueChange={(val: any) => updateDraftFilter('filterNetSuiteSync', val)}
                 placeholder="All NetSuite Statuses"
                 searchPlaceholder="Search NetSuite sync..."
                 options={[
@@ -1145,12 +1162,15 @@ export function MasterAllLeadsClient() {
               <Label className="text-xs font-medium">Date Created Range</Label>
               <DateRangePicker
                 value={{
-                  from: dateCreatedFrom ? new Date(dateCreatedFrom) : undefined,
-                  to: dateCreatedTo ? new Date(dateCreatedTo) : undefined,
+                  from: draftFilters.dateCreatedFrom ? new Date(draftFilters.dateCreatedFrom) : undefined,
+                  to: draftFilters.dateCreatedTo ? new Date(draftFilters.dateCreatedTo) : undefined,
                 }}
                 onChange={(range) => {
-                  setDateCreatedFrom(range?.from ? format(range.from, 'yyyy-MM-dd') : '')
-                  setDateCreatedTo(range?.to ? format(range.to, 'yyyy-MM-dd') : '')
+                  setDraftFilters(prev => ({
+                    ...prev,
+                    dateCreatedFrom: range?.from ? format(range.from, 'yyyy-MM-dd') : '',
+                    dateCreatedTo: range?.to ? format(range.to, 'yyyy-MM-dd') : '',
+                  }))
                 }}
                 placeholder="Select created dates..."
               />
@@ -1161,12 +1181,15 @@ export function MasterAllLeadsClient() {
               <Label className="text-xs font-medium">Date Lead Entered Range</Label>
               <DateRangePicker
                 value={{
-                  from: dateEnteredFrom ? new Date(dateEnteredFrom) : undefined,
-                  to: dateEnteredTo ? new Date(dateEnteredTo) : undefined,
+                  from: draftFilters.dateEnteredFrom ? new Date(draftFilters.dateEnteredFrom) : undefined,
+                  to: draftFilters.dateEnteredTo ? new Date(draftFilters.dateEnteredTo) : undefined,
                 }}
                 onChange={(range) => {
-                  setDateEnteredFrom(range?.from ? format(range.from, 'yyyy-MM-dd') : '')
-                  setDateEnteredTo(range?.to ? format(range.to, 'yyyy-MM-dd') : '')
+                  setDraftFilters(prev => ({
+                    ...prev,
+                    dateEnteredFrom: range?.from ? format(range.from, 'yyyy-MM-dd') : '',
+                    dateEnteredTo: range?.to ? format(range.to, 'yyyy-MM-dd') : '',
+                  }))
                 }}
                 placeholder="Select lead entered dates..."
               />

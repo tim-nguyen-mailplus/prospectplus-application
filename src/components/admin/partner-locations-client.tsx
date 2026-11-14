@@ -19,6 +19,8 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { firestore } from '@/lib/firebase';
 import { FullScreenLoader } from '@/components/ui/loader';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { collection, getDocs, doc, setDoc, deleteDoc } from 'firebase/firestore';
 
 export interface PartnerLocationRecord {
@@ -57,10 +59,24 @@ export function PartnerLocationsClient() {
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
-  // Search & Filter state
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [stateFilter, setStateFilter] = useState<string>('ALL');
-  const [typeFilter, setTypeFilter] = useState<string>('ALL');
+  // Search & Filter state (staged)
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    searchQuery: string;
+    stateFilter: string;
+    typeFilter: string;
+  }>({
+    searchQuery: '',
+    stateFilter: 'ALL',
+    typeFilter: 'ALL',
+  });
 
   // Create / Edit Dialog state
   const [isFormOpen, setIsFormOpen] = useState<boolean>(false);
@@ -151,16 +167,16 @@ export function PartnerLocationsClient() {
   const filteredLocations = useMemo(() => {
     return locations.filter((loc) => {
       // State Filter
-      if (stateFilter !== 'ALL' && loc.state.toUpperCase() !== stateFilter.toUpperCase()) {
+      if (appliedFilters.stateFilter !== 'ALL' && loc.state.toUpperCase() !== appliedFilters.stateFilter.toUpperCase()) {
         return false;
       }
       // Type Filter
-      if (typeFilter !== 'ALL' && loc.locationType.toLowerCase() !== typeFilter.toLowerCase()) {
+      if (appliedFilters.typeFilter !== 'ALL' && loc.locationType.toLowerCase() !== appliedFilters.typeFilter.toLowerCase()) {
         return false;
       }
       // Search Query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (appliedFilters.searchQuery.trim()) {
+        const q = appliedFilters.searchQuery.toLowerCase().trim();
         const matchInternalId = loc.internalId.toLowerCase().includes(q);
         const matchName = loc.name.toLowerCase().includes(q);
         const matchSuburb = loc.suburb.toLowerCase().includes(q);
@@ -175,7 +191,7 @@ export function PartnerLocationsClient() {
       }
       return true;
     });
-  }, [locations, searchQuery, stateFilter, typeFilter]);
+  }, [locations, appliedFilters]);
 
   // Statistics counters
   const stats = useMemo(() => {
@@ -518,8 +534,9 @@ export function PartnerLocationsClient() {
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
             <Input
               placeholder="Search by ID, name, suburb, postcode, phone..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              value={draftFilters.searchQuery}
+              onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+              onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
               className="pl-9 h-9 border-slate-300 focus-visible:ring-[#095c7b]"
             />
           </div>
@@ -527,7 +544,7 @@ export function PartnerLocationsClient() {
           <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
             <div className="flex items-center gap-1.5 w-full sm:w-auto">
               <Label className="text-xs font-semibold text-slate-500 shrink-0">State:</Label>
-              <Select value={stateFilter} onValueChange={setStateFilter}>
+              <Select value={draftFilters.stateFilter} onValueChange={(val) => updateDraftFilter('stateFilter', val)}>
                 <SelectTrigger className="h-9 w-[130px] border-slate-300">
                   <SelectValue placeholder="All States" />
                 </SelectTrigger>
@@ -542,7 +559,7 @@ export function PartnerLocationsClient() {
 
             <div className="flex items-center gap-1.5 w-full sm:w-auto">
               <Label className="text-xs font-semibold text-slate-500 shrink-0">Type:</Label>
-              <Select value={typeFilter} onValueChange={setTypeFilter}>
+              <Select value={draftFilters.typeFilter} onValueChange={(val) => updateDraftFilter('typeFilter', val)}>
                 <SelectTrigger className="h-9 w-[140px] border-slate-300">
                   <SelectValue placeholder="All Types" />
                 </SelectTrigger>
@@ -555,20 +572,13 @@ export function PartnerLocationsClient() {
               </Select>
             </div>
 
-            {(searchQuery || stateFilter !== 'ALL' || typeFilter !== 'ALL') && (
-              <Button 
-                variant="ghost" 
-                size="sm" 
-                onClick={() => {
-                  setSearchQuery('');
-                  setStateFilter('ALL');
-                  setTypeFilter('ALL');
-                }}
-                className="h-9 text-xs text-slate-500 hover:text-slate-900"
-              >
-                Reset Filters
-              </Button>
-            )}
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              onReset={() => resetFilters()}
+              resetLabel="Reset Filters"
+            />
           </div>
         </CardContent>
       </Card>

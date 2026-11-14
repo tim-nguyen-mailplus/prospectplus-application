@@ -33,6 +33,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
 import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { 
   TrendingDown, 
   TrendingUp, 
@@ -583,31 +585,57 @@ export default function CancellationReportingClient() {
   };
 
   // Filters
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [cancellationTypeFilter, setCancellationTypeFilter] = useState<string>('all');
-  const [themeFilter, setThemeFilter] = useState<string>('all');
-  const [whyFilter, setWhyFilter] = useState<string>('all');
-  const [reasonFilter, setReasonFilter] = useState<string>('all');
-  const [strategyFilter, setStrategyFilter] = useState<string>('all');
-  const [selectedFranchisees, setSelectedFranchisees] = useState<string[]>([]);
   const [franchiseeSearch, setFranchiseeSearch] = useState<string>('');
-  const [commissionOnlyFilter, setCommissionOnlyFilter] = useState<boolean>(false);
-  const [multiRequestOnlyFilter, setMultiRequestOnlyFilter] = useState<boolean>(false);
-
-  // Date filters (Default: Current month on Date Processed)
-  const [dateBasis, setDateBasis] = useState<'requested' | 'processed' | 'effective' | 'any'>('processed');
-  const [quickDateRange, setQuickDateRange] = useState<string>('thisMonth');
-  const [dateRange, setDateRange] = useState<DateRange | undefined>({
-    from: startOfMonth(new Date()),
-    to: endOfMonth(new Date())
+  const {
+    draftFilters,
+    appliedFilters,
+    setDraftFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters: stagedResetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    searchQuery: string;
+    statusFilter: string;
+    cancellationTypeFilter: string;
+    themeFilter: string;
+    whyFilter: string;
+    reasonFilter: string;
+    strategyFilter: string;
+    selectedFranchisees: string[];
+    commissionOnlyFilter: boolean;
+    multiRequestOnlyFilter: boolean;
+    dateBasis: 'requested' | 'processed' | 'effective' | 'any';
+    quickDateRange: string;
+    dateRange: DateRange | undefined;
+    requestedDateRange: DateRange | undefined;
+    processedDateRange: DateRange | undefined;
+    effectiveDateRange: DateRange | undefined;
+  }>({
+    searchQuery: '',
+    statusFilter: 'all',
+    cancellationTypeFilter: 'all',
+    themeFilter: 'all',
+    whyFilter: 'all',
+    reasonFilter: 'all',
+    strategyFilter: 'all',
+    selectedFranchisees: [],
+    commissionOnlyFilter: false,
+    multiRequestOnlyFilter: false,
+    dateBasis: 'processed',
+    quickDateRange: 'thisMonth',
+    dateRange: {
+      from: startOfMonth(new Date()),
+      to: endOfMonth(new Date()),
+    },
+    requestedDateRange: undefined,
+    processedDateRange: {
+      from: startOfMonth(new Date()),
+      to: endOfMonth(new Date()),
+    },
+    effectiveDateRange: undefined,
   });
-  const [requestedDateRange, setRequestedDateRange] = useState<DateRange | undefined>(undefined);
-  const [processedDateRange, setProcessedDateRange] = useState<DateRange | undefined>({
-    from: startOfMonth(new Date()),
-    to: endOfMonth(new Date())
-  });
-  const [effectiveDateRange, setEffectiveDateRange] = useState<DateRange | undefined>(undefined);
 
   // AI Summary States
   const [aiSummaryLoading, setAiSummaryLoading] = useState(false);
@@ -824,7 +852,6 @@ export default function CancellationReportingClient() {
   };
 
   const handleQuickDateChange = (val: string) => {
-    setQuickDateRange(val);
     const now = new Date();
     let newRange: DateRange | undefined = undefined;
 
@@ -843,74 +870,35 @@ export default function CancellationReportingClient() {
       newRange = undefined;
     }
 
-    setDateRange(newRange);
-    if (!newRange) {
-      setRequestedDateRange(undefined);
-      setProcessedDateRange(undefined);
-      setEffectiveDateRange(undefined);
-      return;
-    }
-
-    if (dateBasis === 'requested') {
-      setRequestedDateRange(newRange);
-      setProcessedDateRange(undefined);
-      setEffectiveDateRange(undefined);
-    } else if (dateBasis === 'processed') {
-      setProcessedDateRange(newRange);
-      setRequestedDateRange(undefined);
-      setEffectiveDateRange(undefined);
-    } else if (dateBasis === 'effective') {
-      setEffectiveDateRange(newRange);
-      setRequestedDateRange(undefined);
-      setProcessedDateRange(undefined);
-    } else if (dateBasis === 'any') {
-      setRequestedDateRange(undefined);
-      setProcessedDateRange(undefined);
-      setEffectiveDateRange(undefined);
-    }
+    setDraftFilters((prev) => ({
+      ...prev,
+      quickDateRange: val,
+      dateRange: newRange,
+      requestedDateRange: prev.dateBasis === 'requested' ? newRange : undefined,
+      processedDateRange: prev.dateBasis === 'processed' ? newRange : undefined,
+      effectiveDateRange: prev.dateBasis === 'effective' ? newRange : undefined,
+    }));
   };
 
   const handleDateBasisChange = (basis: 'requested' | 'processed' | 'effective' | 'any') => {
-    setDateBasis(basis);
-    if (basis === 'requested') {
-      setRequestedDateRange(dateRange);
-      setProcessedDateRange(undefined);
-      setEffectiveDateRange(undefined);
-    } else if (basis === 'processed') {
-      setProcessedDateRange(dateRange);
-      setRequestedDateRange(undefined);
-      setEffectiveDateRange(undefined);
-    } else if (basis === 'effective') {
-      setEffectiveDateRange(dateRange);
-      setRequestedDateRange(undefined);
-      setProcessedDateRange(undefined);
-    } else if (basis === 'any') {
-      setRequestedDateRange(undefined);
-      setProcessedDateRange(undefined);
-      setEffectiveDateRange(undefined);
-    }
+    setDraftFilters((prev) => ({
+      ...prev,
+      dateBasis: basis,
+      requestedDateRange: basis === 'requested' ? prev.dateRange : undefined,
+      processedDateRange: basis === 'processed' ? prev.dateRange : undefined,
+      effectiveDateRange: basis === 'effective' ? prev.dateRange : undefined,
+    }));
   };
 
   const handlePrimaryDateRangeSelect = (range: DateRange | undefined) => {
-    setDateRange(range);
-    setQuickDateRange('custom');
-    if (dateBasis === 'requested') {
-      setRequestedDateRange(range);
-      setProcessedDateRange(undefined);
-      setEffectiveDateRange(undefined);
-    } else if (dateBasis === 'processed') {
-      setProcessedDateRange(range);
-      setRequestedDateRange(undefined);
-      setEffectiveDateRange(undefined);
-    } else if (dateBasis === 'effective') {
-      setEffectiveDateRange(range);
-      setRequestedDateRange(undefined);
-      setProcessedDateRange(undefined);
-    } else if (dateBasis === 'any') {
-      setRequestedDateRange(undefined);
-      setProcessedDateRange(undefined);
-      setEffectiveDateRange(undefined);
-    }
+    setDraftFilters((prev) => ({
+      ...prev,
+      dateRange: range,
+      quickDateRange: 'custom',
+      requestedDateRange: prev.dateBasis === 'requested' ? range : undefined,
+      processedDateRange: prev.dateBasis === 'processed' ? range : undefined,
+      effectiveDateRange: prev.dateBasis === 'effective' ? range : undefined,
+    }));
   };
 
   // Toggle Cancelled by Franchisee (EOM Yellow Tag) inline
@@ -1089,65 +1077,30 @@ export default function CancellationReportingClient() {
 
   const handleSelectAllFilteredFranchisees = () => {
     if (!franchiseeSearch.trim()) {
-      setSelectedFranchisees(availableOptions.franchisees);
+      updateDraftFilter('selectedFranchisees', availableOptions.franchisees);
     } else {
-      setSelectedFranchisees(prev => Array.from(new Set([...prev, ...filteredFranchiseesList])));
+      setDraftFilters(prev => ({
+        ...prev,
+        selectedFranchisees: Array.from(new Set([...prev.selectedFranchisees, ...filteredFranchiseesList])),
+      }));
     }
   };
 
   const handleClearFilteredFranchisees = () => {
     if (!franchiseeSearch.trim()) {
-      setSelectedFranchisees([]);
+      updateDraftFilter('selectedFranchisees', []);
     } else {
-      setSelectedFranchisees(prev => prev.filter(f => !filteredFranchiseesList.includes(f)));
+      setDraftFilters(prev => ({
+        ...prev,
+        selectedFranchisees: prev.selectedFranchisees.filter(f => !filteredFranchiseesList.includes(f)),
+      }));
     }
   };
 
   const resetFilters = () => {
-    setSearchQuery('');
-    setStatusFilter('all');
-    setCancellationTypeFilter('all');
-    setThemeFilter('all');
-    setWhyFilter('all');
-    setReasonFilter('all');
-    setStrategyFilter('all');
-    setSelectedFranchisees([]);
     setFranchiseeSearch('');
-    setCommissionOnlyFilter(false);
-    setMultiRequestOnlyFilter(false);
-    setDateBasis('processed');
-    setQuickDateRange('thisMonth');
-    const now = new Date();
-    const currMonthRange: DateRange = {
-      from: startOfMonth(now),
-      to: endOfMonth(now)
-    };
-    setDateRange(currMonthRange);
-    setRequestedDateRange(undefined);
-    setProcessedDateRange(currMonthRange);
-    setEffectiveDateRange(undefined);
+    stagedResetFilters();
   };
-
-  const isDefaultDateFilter = 
-    dateBasis === 'processed' &&
-    quickDateRange === 'thisMonth' &&
-    processedDateRange?.from &&
-    !requestedDateRange?.from &&
-    !effectiveDateRange?.from;
-
-  const hasActiveFilters = Boolean(
-    searchQuery.trim() ||
-    statusFilter !== 'all' ||
-    cancellationTypeFilter !== 'all' ||
-    themeFilter !== 'all' ||
-    whyFilter !== 'all' ||
-    reasonFilter !== 'all' ||
-    strategyFilter !== 'all' ||
-    selectedFranchisees.length > 0 ||
-    commissionOnlyFilter ||
-    multiRequestOnlyFilter ||
-    !isDefaultDateFilter
-  );
 
   // Filtered requests
   const filteredRequests = useMemo(() => {
@@ -1158,8 +1111,8 @@ export default function CancellationReportingClient() {
       }
 
       // Search
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
+      if (appliedFilters.searchQuery.trim()) {
+        const q = appliedFilters.searchQuery.toLowerCase();
         const matchName = req.companyName?.toLowerCase().includes(q);
         const matchContact = req.contactName?.toLowerCase().includes(q);
         const matchReason = req.cancellationReason?.toLowerCase().includes(q);
@@ -1174,77 +1127,77 @@ export default function CancellationReportingClient() {
       }
 
       // Status
-      if (statusFilter !== 'all') {
-        if (statusFilter === 'Service Change Processed' || statusFilter === 'Completed') {
+      if (appliedFilters.statusFilter !== 'all') {
+        if (appliedFilters.statusFilter === 'Service Change Processed' || appliedFilters.statusFilter === 'Completed') {
           if (!isServiceChangeProcessed(req.status)) return false;
-        } else if (statusFilter === 'Cancelled') {
+        } else if (appliedFilters.statusFilter === 'Cancelled') {
           if (req.status !== 'Cancelled') return false;
-        } else if (statusFilter === 'Saved') {
+        } else if (appliedFilters.statusFilter === 'Saved') {
           if (req.status !== 'Saved') return false;
-        } else if (req.status !== statusFilter) {
+        } else if (req.status !== appliedFilters.statusFilter) {
           return false;
         }
       }
 
       // Cancellation Types Filter (Customer Cancellation vs Franchisee vs Change of Entity / Relocation / Datawash + sub-types)
-      if (cancellationTypeFilter !== 'all') {
+      if (appliedFilters.cancellationTypeFilter !== 'all') {
         const dual = getDualCancellationType(req);
-        if ((cancellationTypeFilter === 'CUSTOMER_CANCELLATION' || cancellationTypeFilter === 'TRUE_CANCELLATION') && dual.type !== 'CUSTOMER_CANCELLATION' && dual.type !== 'TRUE_CANCELLATION') {
+        if ((appliedFilters.cancellationTypeFilter === 'CUSTOMER_CANCELLATION' || appliedFilters.cancellationTypeFilter === 'TRUE_CANCELLATION') && dual.type !== 'CUSTOMER_CANCELLATION' && dual.type !== 'TRUE_CANCELLATION') {
           return false;
         }
-        if (cancellationTypeFilter === 'FRANCHISEE' && dual.type !== 'FRANCHISEE') {
+        if (appliedFilters.cancellationTypeFilter === 'FRANCHISEE' && dual.type !== 'FRANCHISEE') {
           return false;
         }
-        if (cancellationTypeFilter === 'NON_TRUE_CANCELLATION' && dual.type !== 'NON_TRUE_CANCELLATION') {
+        if (appliedFilters.cancellationTypeFilter === 'NON_TRUE_CANCELLATION' && dual.type !== 'NON_TRUE_CANCELLATION') {
           return false;
         }
-        if (cancellationTypeFilter === 'SUB_ENTITY' && dual.subCategory !== 'Change of Entity') {
+        if (appliedFilters.cancellationTypeFilter === 'SUB_ENTITY' && dual.subCategory !== 'Change of Entity') {
           return false;
         }
-        if (cancellationTypeFilter === 'SUB_RELOCATION' && dual.subCategory !== 'Relocation') {
+        if (appliedFilters.cancellationTypeFilter === 'SUB_RELOCATION' && dual.subCategory !== 'Relocation') {
           return false;
         }
-        if (cancellationTypeFilter === 'SUB_DATAWASH' && dual.subCategory !== 'Datawash') {
+        if (appliedFilters.cancellationTypeFilter === 'SUB_DATAWASH' && dual.subCategory !== 'Datawash') {
           return false;
         }
       }
 
       // Franchisee Multi-select Filter
-      if (selectedFranchisees.length > 0) {
+      if (appliedFilters.selectedFranchisees.length > 0) {
         const reqFran = req.franchisee || 'Unassigned';
-        if (!selectedFranchisees.includes(reqFran)) {
+        if (!appliedFilters.selectedFranchisees.includes(reqFran)) {
           return false;
         }
       }
 
       // Theme
-      if (themeFilter !== 'all' && req.cancellationTheme !== themeFilter) {
+      if (appliedFilters.themeFilter !== 'all' && req.cancellationTheme !== appliedFilters.themeFilter) {
         return false;
       }
 
       // Category / Why
-      if (whyFilter !== 'all') {
+      if (appliedFilters.whyFilter !== 'all') {
         const reqWhy = req.cancellationCategory || req.cancellationWhy;
-        if (reqWhy !== whyFilter) return false;
+        if (reqWhy !== appliedFilters.whyFilter) return false;
       }
 
       // Reason
-      if (reasonFilter !== 'all' && req.cancellationReason !== reasonFilter) {
+      if (appliedFilters.reasonFilter !== 'all' && req.cancellationReason !== appliedFilters.reasonFilter) {
         return false;
       }
 
       // Retention Strategy
-      if (strategyFilter !== 'all' && normalizeRetentionStrategy(req.saveStrategy) !== strategyFilter) {
+      if (appliedFilters.strategyFilter !== 'all' && normalizeRetentionStrategy(req.saveStrategy) !== appliedFilters.strategyFilter) {
         return false;
       }
 
       // Commission Saved Reductions Only
-      if (commissionOnlyFilter && !req.isReductionTurnedCancellation) {
+      if (appliedFilters.commissionOnlyFilter && !req.isReductionTurnedCancellation) {
         return false;
       }
 
       // Multi-Request Customers Only filter
-      if (multiRequestOnlyFilter) {
+      if (appliedFilters.multiRequestOnlyFilter) {
         const mirroredCount = (req as any).mirroredIds?.length || 1;
         const subCount = (req as any).customerAllSubmissions?.length || 1;
         if (mirroredCount <= 1 && subCount <= 1) {
@@ -1253,59 +1206,42 @@ export default function CancellationReportingClient() {
       }
 
       // Date Requested Filter
-      if (requestedDateRange?.from) {
+      if (appliedFilters.requestedDateRange?.from) {
         const reqDateVal = req.requestedDate || (req as any).createdAt;
-        if (!isDateInRange(reqDateVal, requestedDateRange)) {
+        if (!isDateInRange(reqDateVal, appliedFilters.requestedDateRange)) {
           return false;
         }
       }
 
       // Date Processed Filter
-      if (processedDateRange?.from) {
+      if (appliedFilters.processedDateRange?.from) {
         const procDateVal = req.processedAt || req.serviceCancelledOnDate || req.savedDate;
-        if (!isDateInRange(procDateVal, processedDateRange)) {
+        if (!isDateInRange(procDateVal, appliedFilters.processedDateRange)) {
           return false;
         }
       }
 
       // Effective Date Filter
-      if (effectiveDateRange?.from) {
+      if (appliedFilters.effectiveDateRange?.from) {
         const effDateVal = req.effectiveDate || req.trueServiceCancellationDate || req.cancellationDate;
-        if (!isDateInRange(effDateVal, effectiveDateRange)) {
+        if (!isDateInRange(effDateVal, appliedFilters.effectiveDateRange)) {
           return false;
         }
       }
 
       // General / Fallback Date filter (when dateBasis === 'any' and dateRange is set)
-      if (dateBasis === 'any' && dateRange?.from) {
+      if (appliedFilters.dateBasis === 'any' && appliedFilters.dateRange?.from) {
         const targetDateStr = (req.status === 'Saved' 
           ? (req.savedDate || req.processedAt || req.effectiveDate || req.requestedDate) 
           : (req.processedAt || req.requestedDate || req.cancellationDate || req.trueServiceCancellationDate || (req as any).createdAt));
-        if (!isDateInRange(targetDateStr, dateRange)) {
+        if (!isDateInRange(targetDateStr, appliedFilters.dateRange)) {
           return false;
         }
       }
 
       return true;
     });
-  }, [
-    requests,
-    searchQuery,
-    statusFilter,
-    cancellationTypeFilter,
-    selectedFranchisees,
-    themeFilter,
-    whyFilter,
-    reasonFilter,
-    strategyFilter,
-    commissionOnlyFilter,
-    multiRequestOnlyFilter,
-    requestedDateRange,
-    processedDateRange,
-    effectiveDateRange,
-    dateBasis,
-    dateRange
-  ]);
+  }, [requests, appliedFilters]);
 
   // Comprehensive Metrics, Charts, & Tallies (Grouped by Unique Customers)
   const metrics = useMemo(() => {
@@ -1343,7 +1279,7 @@ export default function CancellationReportingClient() {
 
     // 2. Dual Classification Tallies (Cancellation Types Donut Chart)
     // When viewing Saved Only, classify savedCustomerGroups; otherwise classify cancelledCustomerGroups
-    const targetCustomerGroups = statusFilter === 'Saved' ? savedCustomerGroups : cancelledCustomerGroups;
+    const targetCustomerGroups = appliedFilters.statusFilter === 'Saved' ? savedCustomerGroups : cancelledCustomerGroups;
 
     let dualCustomerCount = 0; // UNIQUE CUSTOMERS!
     let dualCustomerRequestCount = 0;
@@ -1763,7 +1699,7 @@ export default function CancellationReportingClient() {
       totalServiceChangeRequests,
       netServiceChangeDelta
     };
-  }, [filteredRequests, statusFilter]);
+  }, [filteredRequests, appliedFilters.statusFilter]);
 
   // Sorted Customer Groups per Table
   const sortedCancelledGroups = useMemo(() => {
@@ -1825,7 +1761,7 @@ export default function CancellationReportingClient() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           items: filteredRequests,
-          periodName: quickDateRange === 'thisMonth' ? 'this month' : quickDateRange === '7days' ? 'the past 7 days' : 'the filtered period'
+          periodName: appliedFilters.quickDateRange === 'thisMonth' ? 'this month' : appliedFilters.quickDateRange === '7days' ? 'the past 7 days' : 'the filtered period'
         })
       });
 
@@ -2017,16 +1953,13 @@ export default function CancellationReportingClient() {
             </Badge>
           </div>
           <div className="flex items-center gap-2">
-            {hasActiveFilters && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={resetFilters}
-                className="h-7 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 gap-1 px-2 font-semibold cursor-pointer"
-              >
-                <RotateCcw className="h-3 w-3" aria-hidden="true" /> Reset All Filters
-              </Button>
-            )}
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              onReset={resetFilters}
+              resetLabel="Reset All Filters"
+            />
           </div>
         </CardHeader>
         <CardContent className="p-4 space-y-3">
@@ -2038,7 +1971,7 @@ export default function CancellationReportingClient() {
                 <Button
                   variant="outline"
                   className={`text-xs border-slate-200 font-medium justify-between px-3 h-9 gap-1.5 truncate cursor-pointer ${
-                    selectedFranchisees.length > 0
+                    draftFilters.selectedFranchisees.length > 0
                       ? 'bg-sky-50/70 border-sky-300 text-[#095c7b] font-semibold'
                       : 'bg-white text-slate-700'
                   }`}
@@ -2046,24 +1979,24 @@ export default function CancellationReportingClient() {
                   <div className="flex items-center gap-1.5 truncate">
                     <Building className="h-3.5 w-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
                     <span className="truncate">
-                      {selectedFranchisees.length === 0
+                      {draftFilters.selectedFranchisees.length === 0
                         ? `Franchisee: All (${availableOptions.franchisees.length})`
-                        : selectedFranchisees.length === 1
-                        ? `${selectedFranchisees[0]}`
-                        : `${selectedFranchisees.length} Franchisees`}
+                        : draftFilters.selectedFranchisees.length === 1
+                        ? `${draftFilters.selectedFranchisees[0]}`
+                        : `${draftFilters.selectedFranchisees.length} Franchisees`}
                     </span>
                   </div>
-                  {selectedFranchisees.length > 0 && (
+                  {draftFilters.selectedFranchisees.length > 0 && (
                     <Badge variant="secondary" className="ml-1 text-[10px] px-1.5 py-0 bg-sky-100 text-[#095c7b] tabular-nums">
-                      {selectedFranchisees.length}
+                      {draftFilters.selectedFranchisees.length}
                     </Badge>
                   )}
-                  {selectedFranchisees.length > 0 ? (
+                  {draftFilters.selectedFranchisees.length > 0 ? (
                     <span
                       title="Clear Franchisee selection"
                       onClick={(e) => {
                         e.stopPropagation();
-                        setSelectedFranchisees([]);
+                        updateDraftFilter('selectedFranchisees', []);
                       }}
                       className="inline-flex items-center"
                     >
@@ -2080,9 +2013,9 @@ export default function CancellationReportingClient() {
                     <Building className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
                     Filter Franchisees
                   </span>
-                  {selectedFranchisees.length > 0 && (
+                  {draftFilters.selectedFranchisees.length > 0 && (
                     <span className="text-[10px] bg-sky-50 text-[#095c7b] font-bold px-1.5 py-0.5 rounded tabular-nums">
-                      {selectedFranchisees.length} selected
+                      {draftFilters.selectedFranchisees.length} selected
                     </span>
                   )}
                 </div>
@@ -2124,14 +2057,17 @@ export default function CancellationReportingClient() {
                     </div>
                   ) : (
                     filteredFranchiseesList.map((f) => {
-                      const isChecked = selectedFranchisees.includes(f);
+                      const isChecked = draftFilters.selectedFranchisees.includes(f);
                       return (
                         <div
                           key={f}
                           onClick={() => {
-                            setSelectedFranchisees(prev =>
-                              prev.includes(f) ? prev.filter(x => x !== f) : [...prev, f]
-                            );
+                            setDraftFilters(prev => ({
+                              ...prev,
+                              selectedFranchisees: prev.selectedFranchisees.includes(f)
+                                ? prev.selectedFranchisees.filter(x => x !== f)
+                                : [...prev.selectedFranchisees, f],
+                            }));
                           }}
                           className={`flex items-center justify-between p-1.5 rounded cursor-pointer text-xs transition-colors ${
                             isChecked ? 'bg-sky-50/70 font-semibold text-[#095c7b]' : 'hover:bg-slate-100 text-slate-700'
@@ -2154,8 +2090,8 @@ export default function CancellationReportingClient() {
 
             {/* Cancellation Type Classification Filter */}
             <SearchableSelect
-              value={cancellationTypeFilter}
-              onValueChange={setCancellationTypeFilter}
+              value={draftFilters.cancellationTypeFilter}
+              onValueChange={(v) => updateDraftFilter('cancellationTypeFilter', v)}
               placeholder="Type: All Types"
               searchPlaceholder="Search types..."
               options={[
@@ -2168,14 +2104,14 @@ export default function CancellationReportingClient() {
                 { value: "SUB_DATAWASH", label: "— Data Wash Only" },
               ]}
               triggerClassName={`text-xs border-slate-200 font-semibold h-9 ${
-                cancellationTypeFilter !== 'all' ? 'bg-rose-50/80 text-rose-800 border-rose-300' : 'bg-white text-slate-700'
+                draftFilters.cancellationTypeFilter !== 'all' ? 'bg-rose-50/80 text-rose-800 border-rose-300' : 'bg-white text-slate-700'
               }`}
             />
 
             {/* Status Filter */}
             <SearchableSelect
-              value={statusFilter}
-              onValueChange={setStatusFilter}
+              value={draftFilters.statusFilter}
+              onValueChange={(v) => updateDraftFilter('statusFilter', v)}
               placeholder="Status: All"
               searchPlaceholder="Search statuses..."
               options={[
@@ -2185,14 +2121,14 @@ export default function CancellationReportingClient() {
                 { value: "Service Change Processed", label: `Service Changes (${metrics.uniqueServiceChangeCount})` },
               ]}
               triggerClassName={`text-xs border-slate-200 h-9 ${
-                statusFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
+                draftFilters.statusFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
               }`}
             />
 
             {/* Theme Filter */}
             <SearchableSelect
-              value={themeFilter}
-              onValueChange={setThemeFilter}
+              value={draftFilters.themeFilter}
+              onValueChange={(v) => updateDraftFilter('themeFilter', v)}
               placeholder="Theme: All"
               searchPlaceholder="Search themes..."
               options={[
@@ -2200,14 +2136,14 @@ export default function CancellationReportingClient() {
                 ...availableOptions.themes.map(t => ({ value: t, label: t }))
               ]}
               triggerClassName={`text-xs border-slate-200 h-9 ${
-                themeFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
+                draftFilters.themeFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
               }`}
             />
 
             {/* Category / Why Filter */}
             <SearchableSelect
-              value={whyFilter}
-              onValueChange={setWhyFilter}
+              value={draftFilters.whyFilter}
+              onValueChange={(v) => updateDraftFilter('whyFilter', v)}
               placeholder="Category: All"
               searchPlaceholder="Search categories..."
               options={[
@@ -2215,14 +2151,14 @@ export default function CancellationReportingClient() {
                 ...availableOptions.whys.map(w => ({ value: w, label: w }))
               ]}
               triggerClassName={`text-xs border-slate-200 h-9 ${
-                whyFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
+                draftFilters.whyFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
               }`}
             />
 
             {/* Retention Strategy Filter */}
             <SearchableSelect
-              value={strategyFilter}
-              onValueChange={setStrategyFilter}
+              value={draftFilters.strategyFilter}
+              onValueChange={(v) => updateDraftFilter('strategyFilter', v)}
               placeholder="Strategy: All"
               searchPlaceholder="Search strategies..."
               options={[
@@ -2230,7 +2166,7 @@ export default function CancellationReportingClient() {
                 ...availableOptions.strategies.map(s => ({ value: s, label: s }))
               ]}
               triggerClassName={`text-xs border-slate-200 h-9 ${
-                strategyFilter !== 'all' ? 'bg-emerald-50/80 text-emerald-800 border-emerald-300 font-semibold' : 'bg-white text-slate-700'
+                draftFilters.strategyFilter !== 'all' ? 'bg-emerald-50/80 text-emerald-800 border-emerald-300 font-semibold' : 'bg-white text-slate-700'
               }`}
             />
 
@@ -2239,15 +2175,16 @@ export default function CancellationReportingClient() {
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" aria-hidden="true" />
               <Input
                 placeholder="Search company, contact..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                value={draftFilters.searchQuery}
+                onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                 className="pl-8 pr-7 text-xs bg-white border-slate-200 h-9"
               />
-              {searchQuery && (
+              {draftFilters.searchQuery && (
                 <button
                   type="button"
                   aria-label="Clear search"
-                  onClick={() => setSearchQuery('')}
+                  onClick={() => updateDraftFilter('searchQuery', '')}
                   className="absolute right-2 top-2.5 text-slate-400 hover:text-slate-600 cursor-pointer"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -2265,7 +2202,7 @@ export default function CancellationReportingClient() {
 
             {/* Quick Date Range Preset */}
             <SearchableSelect
-              value={quickDateRange}
+              value={draftFilters.quickDateRange}
               onValueChange={handleQuickDateChange}
               placeholder="Preset Range"
               searchPlaceholder="Search presets..."
@@ -2282,7 +2219,7 @@ export default function CancellationReportingClient() {
 
             {/* Date Basis: Which date field quick presets bind to */}
             <SearchableSelect
-              value={dateBasis}
+              value={draftFilters.dateBasis}
               onValueChange={(val: any) => handleDateBasisChange(val)}
               placeholder="Date Basis"
               searchPlaceholder="Search basis..."
@@ -2298,12 +2235,12 @@ export default function CancellationReportingClient() {
             {/* Date Requested Filter */}
             <div className="w-56">
               <DateRangePicker
-                value={requestedDateRange}
-                onChange={setRequestedDateRange}
+                value={draftFilters.requestedDateRange}
+                onChange={(r) => updateDraftFilter('requestedDateRange', r)}
                 placeholder="Date Requested: Any"
                 numberOfMonths={1}
                 triggerClassName={`h-8 text-xs ${
-                  requestedDateRange?.from
+                  draftFilters.requestedDateRange?.from
                     ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
                     : 'bg-white text-slate-600'
                 }`}
@@ -2313,12 +2250,12 @@ export default function CancellationReportingClient() {
             {/* Date Processed Filter */}
             <div className="w-56">
               <DateRangePicker
-                value={processedDateRange}
-                onChange={setProcessedDateRange}
+                value={draftFilters.processedDateRange}
+                onChange={(r) => updateDraftFilter('processedDateRange', r)}
                 placeholder="Date Processed: Any"
                 numberOfMonths={1}
                 triggerClassName={`h-8 text-xs ${
-                  processedDateRange?.from
+                  draftFilters.processedDateRange?.from
                     ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
                     : 'bg-white text-slate-600'
                 }`}
@@ -2332,20 +2269,20 @@ export default function CancellationReportingClient() {
                   variant="outline"
                   size="sm"
                   className={`h-8 text-xs border-slate-200 gap-1.5 cursor-pointer ${
-                    effectiveDateRange?.from
+                    draftFilters.effectiveDateRange?.from
                       ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
                       : 'bg-white text-slate-600'
                   }`}
                 >
                   <CalendarDays className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
-                  {effectiveDateRange?.from ? (
+                  {draftFilters.effectiveDateRange?.from ? (
                     <div className="flex items-center gap-1">
-                      <span>Effective: {format(effectiveDateRange.from, 'dd MMM')} - {effectiveDateRange.to ? format(effectiveDateRange.to, 'dd MMM yyyy') : format(effectiveDateRange.from, 'dd MMM yyyy')}</span>
+                      <span>Effective: {format(draftFilters.effectiveDateRange.from, 'dd MMM')} - {draftFilters.effectiveDateRange.to ? format(draftFilters.effectiveDateRange.to, 'dd MMM yyyy') : format(draftFilters.effectiveDateRange.from, 'dd MMM yyyy')}</span>
                       <X
                         className="h-3 w-3 ml-1 hover:text-rose-600 shrink-0"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setEffectiveDateRange(undefined);
+                          updateDraftFilter('effectiveDateRange', undefined);
                         }}
                       />
                     </div>
@@ -2361,7 +2298,7 @@ export default function CancellationReportingClient() {
                     variant="ghost"
                     size="sm"
                     className="h-6 text-[11px] text-slate-500 hover:text-rose-600 px-1.5"
-                    onClick={() => setEffectiveDateRange(undefined)}
+                    onClick={() => updateDraftFilter('effectiveDateRange', undefined)}
                   >
                     Clear
                   </Button>
@@ -2373,7 +2310,7 @@ export default function CancellationReportingClient() {
                     className="h-6 text-[10px] px-2"
                     onClick={() => {
                       const now = new Date();
-                      setEffectiveDateRange({ from: startOfMonth(now), to: endOfMonth(now) });
+                      updateDraftFilter('effectiveDateRange', { from: startOfMonth(now), to: endOfMonth(now) });
                     }}
                   >
                     This Month
@@ -2384,7 +2321,7 @@ export default function CancellationReportingClient() {
                     className="h-6 text-[10px] px-2"
                     onClick={() => {
                       const now = new Date();
-                      setEffectiveDateRange({ from: subDays(now, 30), to: now });
+                      updateDraftFilter('effectiveDateRange', { from: subDays(now, 30), to: now });
                     }}
                   >
                     Last 30 Days
@@ -2393,7 +2330,7 @@ export default function CancellationReportingClient() {
                     variant="outline"
                     size="sm"
                     className="h-6 text-[10px] px-2"
-                    onClick={() => setEffectiveDateRange(undefined)}
+                    onClick={() => updateDraftFilter('effectiveDateRange', undefined)}
                   >
                     All Time
                   </Button>
@@ -2401,9 +2338,9 @@ export default function CancellationReportingClient() {
                 <CalendarComponent
                   initialFocus
                   mode="range"
-                  defaultMonth={effectiveDateRange?.from || new Date()}
-                  selected={effectiveDateRange}
-                  onSelect={setEffectiveDateRange}
+                  defaultMonth={draftFilters.effectiveDateRange?.from || new Date()}
+                  selected={draftFilters.effectiveDateRange}
+                  onSelect={(r) => updateDraftFilter('effectiveDateRange', r)}
                   numberOfMonths={1}
                 />
               </PopoverContent>
@@ -2416,9 +2353,9 @@ export default function CancellationReportingClient() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setMultiRequestOnlyFilter(!multiRequestOnlyFilter)}
+                  onClick={() => updateDraftFilter('multiRequestOnlyFilter', !draftFilters.multiRequestOnlyFilter)}
                   className={`h-8 text-xs font-semibold gap-1.5 transition-all cursor-pointer ${
-                    multiRequestOnlyFilter
+                    draftFilters.multiRequestOnlyFilter
                       ? 'bg-amber-100 text-amber-900 border-amber-400 hover:bg-amber-200'
                       : 'bg-white text-slate-700 hover:bg-slate-50 border-slate-200'
                   }`}
@@ -2434,8 +2371,8 @@ export default function CancellationReportingClient() {
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
                 <Checkbox 
                   id="commissionFilter" 
-                  checked={commissionOnlyFilter} 
-                  onCheckedChange={(checked) => setCommissionOnlyFilter(Boolean(checked))}
+                  checked={draftFilters.commissionOnlyFilter} 
+                  onCheckedChange={(checked) => updateDraftFilter('commissionOnlyFilter', Boolean(checked))}
                 />
                 <Label htmlFor="commissionFilter" className="cursor-pointer flex items-center gap-1.5">
                   <Award className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
@@ -2454,127 +2391,127 @@ export default function CancellationReportingClient() {
               </span>
 
               {/* Franchisee Multiselect Badges */}
-              {selectedFranchisees.length > 0 && (
+              {appliedFilters.selectedFranchisees.length > 0 && (
                 <>
-                  {selectedFranchisees.length <= 3 ? (
-                    selectedFranchisees.map(f => (
+                  {appliedFilters.selectedFranchisees.length <= 3 ? (
+                    appliedFilters.selectedFranchisees.map(f => (
                       <Badge key={f} variant="secondary" className="bg-sky-50 text-[#095c7b] border border-sky-200 text-[11px] gap-1 px-2 py-0.5 font-semibold">
                         <Building className="h-3 w-3" aria-hidden="true" />
                         {f}
                         <X 
                           className="h-3 w-3 cursor-pointer hover:text-rose-600" 
-                          onClick={() => setSelectedFranchisees(prev => prev.filter(x => x !== f))} 
+                          onClick={() => applyFilters(prev => ({ ...prev, selectedFranchisees: prev.selectedFranchisees.filter(x => x !== f) }))} 
                         />
                       </Badge>
                     ))
                   ) : (
                     <Badge variant="secondary" className="bg-sky-50 text-[#095c7b] border border-sky-200 text-[11px] gap-1 px-2 py-0.5 font-semibold">
                       <Building className="h-3 w-3" aria-hidden="true" />
-                      Franchisees: {selectedFranchisees.length} selected
-                      <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setSelectedFranchisees([])} />
+                      Franchisees: {appliedFilters.selectedFranchisees.length} selected
+                      <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => applyFilters(prev => ({ ...prev, selectedFranchisees: [] }))} />
                     </Badge>
                   )}
                 </>
               )}
 
               {/* Multi-Request Customers Badge */}
-              {multiRequestOnlyFilter && (
+              {appliedFilters.multiRequestOnlyFilter && (
                 <Badge variant="secondary" className="bg-amber-50 text-amber-900 border border-amber-300 text-[11px] gap-1 px-2 py-0.5 font-bold">
                   <Repeat className="h-3 w-3 text-amber-700" aria-hidden="true" />
                   Multi-Request Customers Only ({metrics.repeatTotalCustomersCount})
-                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setMultiRequestOnlyFilter(false)} />
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => applyFilters(prev => ({ ...prev, multiRequestOnlyFilter: false }))} />
                 </Badge>
               )}
 
               {/* Cancellation Type Badge */}
-              {cancellationTypeFilter !== 'all' && (
+              {appliedFilters.cancellationTypeFilter !== 'all' && (
                 <Badge variant="secondary" className="bg-rose-50 text-rose-800 border border-rose-200 text-[11px] gap-1.5 px-2 py-0.5 font-bold">
                   <span className={`h-2 w-2 rounded-full ${
-                    (cancellationTypeFilter === 'CUSTOMER_CANCELLATION' || cancellationTypeFilter === 'TRUE_CANCELLATION') ? 'bg-rose-600' :
-                    cancellationTypeFilter === 'FRANCHISEE' ? 'bg-amber-500' : 'bg-slate-400'
+                    (appliedFilters.cancellationTypeFilter === 'CUSTOMER_CANCELLATION' || appliedFilters.cancellationTypeFilter === 'TRUE_CANCELLATION') ? 'bg-rose-600' :
+                    appliedFilters.cancellationTypeFilter === 'FRANCHISEE' ? 'bg-amber-500' : 'bg-slate-400'
                   }`} aria-hidden="true" />
                   Type: {
-                    (cancellationTypeFilter === 'CUSTOMER_CANCELLATION' || cancellationTypeFilter === 'TRUE_CANCELLATION') ? 'Customer Cancellation' :
-                    cancellationTypeFilter === 'FRANCHISEE' ? 'Franchisee' :
-                    cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'Entity / Reloc / Wash' :
-                    cancellationTypeFilter === 'SUB_ENTITY' ? 'Entity Change' :
-                    cancellationTypeFilter === 'SUB_RELOCATION' ? 'Relocation' :
+                    (appliedFilters.cancellationTypeFilter === 'CUSTOMER_CANCELLATION' || appliedFilters.cancellationTypeFilter === 'TRUE_CANCELLATION') ? 'Customer Cancellation' :
+                    appliedFilters.cancellationTypeFilter === 'FRANCHISEE' ? 'Franchisee' :
+                    appliedFilters.cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'Entity / Reloc / Wash' :
+                    appliedFilters.cancellationTypeFilter === 'SUB_ENTITY' ? 'Entity Change' :
+                    appliedFilters.cancellationTypeFilter === 'SUB_RELOCATION' ? 'Relocation' :
                     'Data Wash'
                   }
-                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setCancellationTypeFilter('all')} />
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => applyFilters(prev => ({ ...prev, cancellationTypeFilter: 'all' }))} />
                 </Badge>
               )}
 
               {/* Date Requested Badge */}
-              {requestedDateRange?.from && (
+              {appliedFilters.requestedDateRange?.from && (
                 <Badge variant="secondary" className="bg-blue-50 text-blue-800 border border-blue-200 text-[11px] gap-1 px-2 py-0.5 font-medium">
-                  Requested: {format(requestedDateRange.from, 'dd MMM')} - {requestedDateRange.to ? format(requestedDateRange.to, 'dd MMM yyyy') : format(requestedDateRange.from, 'dd MMM yyyy')}
-                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setRequestedDateRange(undefined)} />
+                  Requested: {format(appliedFilters.requestedDateRange.from, 'dd MMM')} - {appliedFilters.requestedDateRange.to ? format(appliedFilters.requestedDateRange.to, 'dd MMM yyyy') : format(appliedFilters.requestedDateRange.from, 'dd MMM yyyy')}
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => applyFilters(prev => ({ ...prev, requestedDateRange: undefined }))} />
                 </Badge>
               )}
 
               {/* Date Processed Badge */}
-              {processedDateRange?.from && (
+              {appliedFilters.processedDateRange?.from && (
                 <Badge variant="secondary" className="bg-indigo-50 text-indigo-800 border border-indigo-200 text-[11px] gap-1 px-2 py-0.5 font-medium">
-                  Processed: {format(processedDateRange.from, 'dd MMM')} - {processedDateRange.to ? format(processedDateRange.to, 'dd MMM yyyy') : format(processedDateRange.from, 'dd MMM yyyy')}
-                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setProcessedDateRange(undefined)} />
+                  Processed: {format(appliedFilters.processedDateRange.from, 'dd MMM')} - {appliedFilters.processedDateRange.to ? format(appliedFilters.processedDateRange.to, 'dd MMM yyyy') : format(appliedFilters.processedDateRange.from, 'dd MMM yyyy')}
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => applyFilters(prev => ({ ...prev, processedDateRange: undefined }))} />
                 </Badge>
               )}
 
               {/* Effective Date Badge */}
-              {effectiveDateRange?.from && (
+              {appliedFilters.effectiveDateRange?.from && (
                 <Badge variant="secondary" className="bg-purple-50 text-purple-800 border border-purple-200 text-[11px] gap-1 px-2 py-0.5 font-medium">
-                  Effective: {format(effectiveDateRange.from, 'dd MMM')} - {effectiveDateRange.to ? format(effectiveDateRange.to, 'dd MMM yyyy') : format(effectiveDateRange.from, 'dd MMM yyyy')}
-                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setEffectiveDateRange(undefined)} />
+                  Effective: {format(appliedFilters.effectiveDateRange.from, 'dd MMM')} - {appliedFilters.effectiveDateRange.to ? format(appliedFilters.effectiveDateRange.to, 'dd MMM yyyy') : format(appliedFilters.effectiveDateRange.from, 'dd MMM yyyy')}
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => applyFilters(prev => ({ ...prev, effectiveDateRange: undefined }))} />
                 </Badge>
               )}
 
               {/* Search Badge */}
-              {searchQuery.trim() && (
+              {appliedFilters.searchQuery.trim() && (
                 <Badge variant="secondary" className="bg-slate-100 text-slate-700 text-[11px] gap-1 px-2 py-0.5 font-medium">
-                  Search: &ldquo;{searchQuery}&rdquo;
-                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setSearchQuery('')} />
+                  Search: &ldquo;{appliedFilters.searchQuery}&rdquo;
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => applyFilters(prev => ({ ...prev, searchQuery: '' }))} />
                 </Badge>
               )}
 
               {/* Status Badge */}
-              {statusFilter !== 'all' && (
+              {appliedFilters.statusFilter !== 'all' && (
                 <Badge variant="secondary" className="bg-slate-100 text-slate-700 text-[11px] gap-1 px-2 py-0.5 font-medium">
-                  Status: {statusFilter}
-                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setStatusFilter('all')} />
+                  Status: {appliedFilters.statusFilter}
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => applyFilters(prev => ({ ...prev, statusFilter: 'all' }))} />
                 </Badge>
               )}
 
               {/* Theme Badge */}
-              {themeFilter !== 'all' && (
+              {appliedFilters.themeFilter !== 'all' && (
                 <Badge variant="secondary" className="bg-slate-100 text-slate-700 text-[11px] gap-1 px-2 py-0.5 font-medium">
-                  Theme: {themeFilter}
-                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setThemeFilter('all')} />
+                  Theme: {appliedFilters.themeFilter}
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => applyFilters(prev => ({ ...prev, themeFilter: 'all' }))} />
                 </Badge>
               )}
 
               {/* Category / Why Badge */}
-              {whyFilter !== 'all' && (
+              {appliedFilters.whyFilter !== 'all' && (
                 <Badge variant="secondary" className="bg-slate-100 text-slate-700 text-[11px] gap-1 px-2 py-0.5 font-medium">
-                  Category: {whyFilter}
-                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setWhyFilter('all')} />
+                  Category: {appliedFilters.whyFilter}
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => applyFilters(prev => ({ ...prev, whyFilter: 'all' }))} />
                 </Badge>
               )}
 
               {/* Retention Strategy Badge */}
-              {strategyFilter !== 'all' && (
+              {appliedFilters.strategyFilter !== 'all' && (
                 <Badge variant="secondary" className="bg-emerald-50 text-emerald-800 border border-emerald-200 text-[11px] gap-1 px-2 py-0.5 font-medium">
-                  Strategy: {strategyFilter}
-                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setStrategyFilter('all')} />
+                  Strategy: {appliedFilters.strategyFilter}
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => applyFilters(prev => ({ ...prev, strategyFilter: 'all' }))} />
                 </Badge>
               )}
 
               {/* Commission Only Badge */}
-              {commissionOnlyFilter && (
+              {appliedFilters.commissionOnlyFilter && (
                 <Badge variant="secondary" className="bg-amber-50 text-amber-900 border border-amber-200 text-[11px] gap-1 px-2 py-0.5 font-medium">
                   <Award className="h-3 w-3 text-amber-700" aria-hidden="true" />
                   Commission Saves Only
-                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => setCommissionOnlyFilter(false)} />
+                  <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => applyFilters(prev => ({ ...prev, commissionOnlyFilter: false }))} />
                 </Badge>
               )}
 
@@ -2597,10 +2534,10 @@ export default function CancellationReportingClient() {
         <Card
           role="button"
           tabIndex={0}
-          onClick={() => setCancellationTypeFilter(cancellationTypeFilter === 'CUSTOMER_CANCELLATION' ? 'all' : 'CUSTOMER_CANCELLATION')}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCancellationTypeFilter(cancellationTypeFilter === 'CUSTOMER_CANCELLATION' ? 'all' : 'CUSTOMER_CANCELLATION'); } }}
+          onClick={() => applyFilters(prev => ({ ...prev, cancellationTypeFilter: prev.cancellationTypeFilter === 'CUSTOMER_CANCELLATION' ? 'all' : 'CUSTOMER_CANCELLATION' }))}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); applyFilters(prev => ({ ...prev, cancellationTypeFilter: prev.cancellationTypeFilter === 'CUSTOMER_CANCELLATION' ? 'all' : 'CUSTOMER_CANCELLATION' })); } }}
           className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-rose-600 shadow-xs hover:shadow-md transition-all cursor-pointer ${
-            cancellationTypeFilter === 'CUSTOMER_CANCELLATION' ? 'ring-2 ring-rose-500 border-rose-300 bg-rose-50/30' : 'border-slate-200/80'
+            appliedFilters.cancellationTypeFilter === 'CUSTOMER_CANCELLATION' ? 'ring-2 ring-rose-500 border-rose-300 bg-rose-50/30' : 'border-slate-200/80'
           }`}
         >
           <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
@@ -2639,10 +2576,10 @@ export default function CancellationReportingClient() {
         <Card
           role="button"
           tabIndex={0}
-          onClick={() => setCancellationTypeFilter(cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'all' : 'NON_TRUE_CANCELLATION')}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCancellationTypeFilter(cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'all' : 'NON_TRUE_CANCELLATION'); } }}
+          onClick={() => applyFilters(prev => ({ ...prev, cancellationTypeFilter: prev.cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'all' : 'NON_TRUE_CANCELLATION' }))}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); applyFilters(prev => ({ ...prev, cancellationTypeFilter: prev.cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'all' : 'NON_TRUE_CANCELLATION' })); } }}
           className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-slate-600 shadow-xs hover:shadow-md transition-all cursor-pointer ${
-            cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'ring-2 ring-slate-600 border-slate-300 bg-slate-50/60' : 'border-slate-200/80'
+            appliedFilters.cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'ring-2 ring-slate-600 border-slate-300 bg-slate-50/60' : 'border-slate-200/80'
           }`}
         >
           <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
@@ -2676,10 +2613,10 @@ export default function CancellationReportingClient() {
         <Card
           role="button"
           tabIndex={0}
-          onClick={() => setStatusFilter(statusFilter === 'Saved' ? 'all' : 'Saved')}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setStatusFilter(statusFilter === 'Saved' ? 'all' : 'Saved'); } }}
+          onClick={() => applyFilters(prev => ({ ...prev, statusFilter: prev.statusFilter === 'Saved' ? 'all' : 'Saved' }))}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); applyFilters(prev => ({ ...prev, statusFilter: prev.statusFilter === 'Saved' ? 'all' : 'Saved' })); } }}
           className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-emerald-600 shadow-xs hover:shadow-md transition-all cursor-pointer ${
-            statusFilter === 'Saved' ? 'ring-2 ring-emerald-600 border-emerald-300 bg-emerald-50/30' : 'border-slate-200/80'
+            appliedFilters.statusFilter === 'Saved' ? 'ring-2 ring-emerald-600 border-emerald-300 bg-emerald-50/30' : 'border-slate-200/80'
           }`}
         >
           <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
@@ -2715,10 +2652,10 @@ export default function CancellationReportingClient() {
         <Card
           role="button"
           tabIndex={0}
-          onClick={() => setCommissionOnlyFilter(!commissionOnlyFilter)}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setCommissionOnlyFilter(!commissionOnlyFilter); } }}
+          onClick={() => applyFilters(prev => ({ ...prev, commissionOnlyFilter: !prev.commissionOnlyFilter }))}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); applyFilters(prev => ({ ...prev, commissionOnlyFilter: !prev.commissionOnlyFilter })); } }}
           className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-amber-500 shadow-xs hover:shadow-md transition-all cursor-pointer ${
-            commissionOnlyFilter ? 'ring-2 ring-amber-500 border-amber-300 bg-amber-50/30' : 'border-slate-200/80'
+            appliedFilters.commissionOnlyFilter ? 'ring-2 ring-amber-500 border-amber-300 bg-amber-50/30' : 'border-slate-200/80'
           }`}
         >
           <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">

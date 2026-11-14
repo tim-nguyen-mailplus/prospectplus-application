@@ -39,6 +39,8 @@ import { AppointmentStatusBadge } from '@/components/appointment-status-badge'
 import { ScoreIndicator } from '@/components/score-indicator'
 import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-combobox'
 import { getQuickDateRange } from '@/lib/utils'
+import { useStagedFilters } from '@/hooks/use-staged-filters'
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button'
 
 
 type AppointmentWithLead = Appointment & { leadId: string; leadName: string; dialerAssigned?: string; leadStatus: LeadStatus; discoveryData?: DiscoveryData; };
@@ -51,7 +53,15 @@ export default function AllAppointmentsPage() {
   const [allAppointments, setAllAppointments] = useState<AppointmentWithLead[]>([]);
   const [loading, setLoading] = useState(true);
   const [sortConfig, setSortConfig] = useState<{ key: SortableAppointmentKeys; direction: 'ascending' | 'descending' } | null>(null);
-  const [filters, setFilters] = useState({
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
     user: [] as string[],
     leadAssignedTo: [] as string[],
     date: undefined as DateRange | undefined,
@@ -89,12 +99,12 @@ export default function AllAppointmentsPage() {
 
   }, [user, authLoading, router]);
 
-  const handleFilterChange = (filterName: keyof typeof filters, value: any) => {
-    setFilters(prev => ({ ...prev, [filterName]: value }));
+  const handleFilterChange = (filterName: keyof typeof draftFilters, value: any) => {
+    updateDraftFilter(filterName, value);
   };
   
   const clearFilters = () => {
-    setFilters({ user: [], leadAssignedTo: [], date: undefined, createdDate: undefined, leadName: '', status: [], appointmentStatus: [] });
+    resetFilters();
   };
   
   const parseDateString = (dateStr: string | undefined): Date | null => {
@@ -138,41 +148,41 @@ export default function AllAppointmentsPage() {
 
 
     return uniqueAppointments.filter(appointment => {
-        const appointmentUserMatch = filters.user.length === 0 || filters.user.includes(appointment.assignedTo);
-        const leadUserMatch = filters.leadAssignedTo.length === 0 || (appointment.dialerAssigned && filters.leadAssignedTo.includes(appointment.dialerAssigned));
+        const appointmentUserMatch = appliedFilters.user.length === 0 || appliedFilters.user.includes(appointment.assignedTo);
+        const leadUserMatch = appliedFilters.leadAssignedTo.length === 0 || (appointment.dialerAssigned && appliedFilters.leadAssignedTo.includes(appointment.dialerAssigned));
         
         let dateMatch = true;
-        if (filters.date?.from) {
+        if (appliedFilters.date?.from) {
             const appointmentDate = new Date(appointment.duedate);
-            const fromDate = startOfDay(filters.date.from);
-            const toDate = filters.date.to ? endOfDay(filters.date.to) : endOfDay(filters.date.from);
+            const fromDate = startOfDay(appliedFilters.date.from);
+            const toDate = appliedFilters.date.to ? endOfDay(appliedFilters.date.to) : endOfDay(appliedFilters.date.from);
             dateMatch = appointmentDate >= fromDate && appointmentDate <= toDate;
         }
 
         let createdDateMatch = true;
-        if (filters.createdDate?.from) {
+        if (appliedFilters.createdDate?.from) {
             const createdDate = parseDateString(appointment.appointmentDate);
             if(createdDate) {
-              const fromDate = startOfDay(filters.createdDate.from);
-              const toDate = filters.createdDate.to ? endOfDay(filters.createdDate.to) : endOfDay(filters.createdDate.from);
+              const fromDate = startOfDay(appliedFilters.createdDate.from);
+              const toDate = appliedFilters.createdDate.to ? endOfDay(appliedFilters.createdDate.to) : endOfDay(appliedFilters.createdDate.from);
               createdDateMatch = createdDate >= fromDate && createdDate <= toDate;
             } else {
               createdDateMatch = false;
             }
         }
         
-        const leadNameMatch = filters.leadName ? appointment.leadName.toLowerCase().includes(filters.leadName.toLowerCase()) : true;
+        const leadNameMatch = appliedFilters.leadName ? appointment.leadName.toLowerCase().includes(appliedFilters.leadName.toLowerCase()) : true;
         
         const finalAppointmentUserMatch = userProfile?.activeRole === 'admin' ? appointmentUserMatch : true;
         const finalLeadUserMatch = userProfile?.activeRole === 'admin' ? leadUserMatch : true;
 
-        const statusMatch = filters.status.length === 0 || filters.status.includes(appointment.leadStatus);
+        const statusMatch = appliedFilters.status.length === 0 || appliedFilters.status.includes(appointment.leadStatus);
         
-        const appointmentStatusMatch = filters.appointmentStatus.length === 0 || filters.appointmentStatus.includes(appointment.appointmentStatus || 'Pending');
+        const appointmentStatusMatch = appliedFilters.appointmentStatus.length === 0 || appliedFilters.appointmentStatus.includes(appointment.appointmentStatus || 'Pending');
 
         return finalAppointmentUserMatch && finalLeadUserMatch && dateMatch && createdDateMatch && leadNameMatch && statusMatch && appointmentStatusMatch;
     });
-  }, [allAppointments, filters, userProfile]);
+  }, [allAppointments, appliedFilters, userProfile]);
   
   const sortedAppointments = useMemo(() => {
     let sortableItems = [...filteredAppointments];
@@ -278,8 +288,6 @@ export default function AllAppointmentsPage() {
     return <FullScreenLoader />;
   }
 
-  const hasActiveFilters = Object.values(filters).some(val => (Array.isArray(val) && val.length > 0) || (typeof val === 'string' && val !== '') || (typeof val === 'object' && val !== undefined));
-  
   const leadStatusOptions: Option[] = leadStatuses.map(s => ({ value: s, label: s })).sort((a,b) => a.label.localeCompare(b.label));
   const appointmentStatusOptions: Option[] = appointmentStatuses.map(s => ({ value: s, label: s })).sort((a,b) => a.label.localeCompare(b.label));
 
@@ -306,142 +314,151 @@ export default function AllAppointmentsPage() {
               </CollapsibleTrigger>
             </CardHeader>
             <CollapsibleContent>
-                <CardContent className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 items-end">
-                    <div className="space-y-2">
-                        <Label htmlFor="leadName">Lead Name</Label>
-                        <Input id="leadName" value={filters.leadName} onChange={(e) => handleFilterChange('leadName', e.target.value)} />
-                    </div>
-                    {userProfile?.activeRole === 'admin' && (
-                       <>
+                <CardContent className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 items-end">
                         <div className="space-y-2">
-                            <Label htmlFor="leadAssignedTo">Assigned To (Lead)</Label>
+                            <Label htmlFor="leadName">Lead Name</Label>
+                            <Input
+                                id="leadName"
+                                value={draftFilters.leadName}
+                                onChange={(e) => handleFilterChange('leadName', e.target.value)}
+                                onKeyDown={(e) => onFilterKeyDown(e, applyFilters)}
+                            />
+                        </div>
+                        {userProfile?.activeRole === 'admin' && (
+                           <>
+                            <div className="space-y-2">
+                                <Label htmlFor="leadAssignedTo">Assigned To (Lead)</Label>
+                                <MultiSelectCombobox
+                                    options={allLeadUsers}
+                                    selected={draftFilters.leadAssignedTo}
+                                    onSelectedChange={(selected) => handleFilterChange('leadAssignedTo', selected)}
+                                    placeholder="Select users..."
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <Label htmlFor="user">Assigned To (Appointment)</Label>
+                                <MultiSelectCombobox
+                                    options={allUsers}
+                                    selected={draftFilters.user}
+                                    onSelectedChange={(selected) => handleFilterChange('user', selected)}
+                                    placeholder="Select users..."
+                                />
+                            </div>
+                           </>
+                        )}
+                        <div className="space-y-2">
+                            <Label htmlFor="status">Lead Status</Label>
                             <MultiSelectCombobox
-                                options={allLeadUsers}
-                                selected={filters.leadAssignedTo}
-                                onSelectedChange={(selected) => handleFilterChange('leadAssignedTo', selected)}
-                                placeholder="Select users..."
+                                options={leadStatusOptions}
+                                selected={draftFilters.status}
+                                onSelectedChange={(selected) => handleFilterChange('status', selected)}
+                                placeholder="Select statuses..."
+                            />
+                        </div>
+                         <div className="space-y-2">
+                            <Label htmlFor="appointmentStatus">Appointment Status</Label>
+                            <MultiSelectCombobox
+                                options={appointmentStatusOptions}
+                                selected={draftFilters.appointmentStatus}
+                                onSelectedChange={(selected) => handleFilterChange('appointmentStatus', selected)}
+                                placeholder="Select statuses..."
                             />
                         </div>
                         <div className="space-y-2">
-                            <Label htmlFor="user">Assigned To (Appointment)</Label>
-                            <MultiSelectCombobox
-                                options={allUsers}
-                                selected={filters.user}
-                                onSelectedChange={(selected) => handleFilterChange('user', selected)}
-                                placeholder="Select users..."
-                            />
+                            <Label htmlFor="date">Appointment Date</Label>
+                            <Popover>
+                                <PopoverTrigger asChild>
+                                  <Button
+                                    id="date"
+                                    variant={"outline"}
+                                    className="w-full justify-start text-left font-normal"
+                                  >
+                                    <CalendarIcon className="mr-2 h-4 w-4" />
+                                    {draftFilters.date?.from ? (
+                                      draftFilters.date.to ? (
+                                        <>
+                                          {format(draftFilters.date.from, "LLL d, y")} -{" "}
+                                          {format(draftFilters.date.to, "LLL d, y")}
+                                        </>
+                                      ) : (
+                                        format(draftFilters.date.from, "LLL d, y")
+                                      )
+                                    ) : (
+                                      <span>Pick a date</span>
+                                    )}
+                                  </Button>
+                                </PopoverTrigger>
+                                <PopoverContent className="w-auto p-0 flex" align="start">
+                                    <div className="flex flex-col space-y-2 border-r p-2">
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Today'))}>Today</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Yesterday'))}>Yesterday</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('This Week'))}>This Week</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Last Week'))}>Last Week</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('This Month'))}>This Month</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Last Month'))}>Last Month</Button>
+                                    </div>
+                                    <CalendarPicker
+                                      mode="range"
+                                      selected={draftFilters.date}
+                                      onSelect={(date) => handleFilterChange('date', date)}
+                                      initialFocus
+                                    />
+                                </PopoverContent>
+                            </Popover>
                         </div>
-                       </>
-                    )}
-                    <div className="space-y-2">
-                        <Label htmlFor="status">Lead Status</Label>
-                        <MultiSelectCombobox
-                            options={leadStatusOptions}
-                            selected={filters.status}
-                            onSelectedChange={(selected) => handleFilterChange('status', selected)}
-                            placeholder="Select statuses..."
+                        <div className="space-y-2">
+                            <Label htmlFor="createdDate">Date Created</Label>
+                            <Popover>
+                                <PopoverTrigger asChild>
+                                  <Button
+                                    id="createdDate"
+                                    variant={"outline"}
+                                    className="w-full justify-start text-left font-normal"
+                                  >
+                                    <CalendarIcon className="mr-2 h-4 w-4" />
+                                    {draftFilters.createdDate?.from ? (
+                                      draftFilters.createdDate.to ? (
+                                        <>
+                                          {format(draftFilters.createdDate.from, "LLL d, y")} -{" "}
+                                          {format(draftFilters.createdDate.to, "LLL d, y")}
+                                        </>
+                                      ) : (
+                                        format(draftFilters.createdDate.from, "LLL d, y")
+                                      )
+                                    ) : (
+                                      <span>Pick a date</span>
+                                    )}
+                                  </Button>
+                                </PopoverTrigger>
+                                <PopoverContent className="w-auto p-0 flex" align="start">
+                                    <div className="flex flex-col space-y-2 border-r p-2">
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('createdDate', getQuickDateRange('Today'))}>Today</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('createdDate', getQuickDateRange('Yesterday'))}>Yesterday</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('createdDate', getQuickDateRange('This Week'))}>This Week</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('createdDate', getQuickDateRange('Last Week'))}>Last Week</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('createdDate', getQuickDateRange('This Month'))}>This Month</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('createdDate', getQuickDateRange('Last Month'))}>Last Month</Button>
+                                    </div>
+                                    <CalendarPicker
+                                      mode="range"
+                                      selected={draftFilters.createdDate}
+                                      onSelect={(date) => handleFilterChange('createdDate', date)}
+                                      initialFocus
+                                    />
+                                </PopoverContent>
+                            </Popover>
+                        </div>
+                    </div>
+                    <div className="flex items-center justify-end pt-2 border-t border-slate-100">
+                        <ApplyFiltersButton
+                            onApply={() => applyFilters()}
+                            hasUnappliedFilters={hasUnappliedFilters}
+                            hasActiveFilters={hasActiveFilters}
+                            onReset={clearFilters}
+                            showPendingHint
                         />
                     </div>
-                     <div className="space-y-2">
-                        <Label htmlFor="appointmentStatus">Appointment Status</Label>
-                        <MultiSelectCombobox
-                            options={appointmentStatusOptions}
-                            selected={filters.appointmentStatus}
-                            onSelectedChange={(selected) => handleFilterChange('appointmentStatus', selected)}
-                            placeholder="Select statuses..."
-                        />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="date">Appointment Date</Label>
-                        <Popover>
-                            <PopoverTrigger asChild>
-                              <Button
-                                id="date"
-                                variant={"outline"}
-                                className="w-full justify-start text-left font-normal"
-                              >
-                                <CalendarIcon className="mr-2 h-4 w-4" />
-                                {filters.date?.from ? (
-                                  filters.date.to ? (
-                                    <>
-                                      {format(filters.date.from, "LLL d, y")} -{" "}
-                                      {format(filters.date.to, "LLL d, y")}
-                                    </>
-                                  ) : (
-                                    format(filters.date.from, "LLL d, y")
-                                  )
-                                ) : (
-                                  <span>Pick a date</span>
-                                )}
-                              </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0 flex" align="start">
-                                <div className="flex flex-col space-y-2 border-r p-2">
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Today'))}>Today</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Yesterday'))}>Yesterday</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('This Week'))}>This Week</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Last Week'))}>Last Week</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('This Month'))}>This Month</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Last Month'))}>Last Month</Button>
-                                </div>
-                                <CalendarPicker
-                                  mode="range"
-                                  selected={filters.date}
-                                  onSelect={(date) => handleFilterChange('date', date)}
-                                  initialFocus
-                                />
-                            </PopoverContent>
-                        </Popover>
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="createdDate">Date Created</Label>
-                        <Popover>
-                            <PopoverTrigger asChild>
-                              <Button
-                                id="createdDate"
-                                variant={"outline"}
-                                className="w-full justify-start text-left font-normal"
-                              >
-                                <CalendarIcon className="mr-2 h-4 w-4" />
-                                {filters.createdDate?.from ? (
-                                  filters.createdDate.to ? (
-                                    <>
-                                      {format(filters.createdDate.from, "LLL d, y")} -{" "}
-                                      {format(filters.createdDate.to, "LLL d, y")}
-                                    </>
-                                  ) : (
-                                    format(filters.createdDate.from, "LLL d, y")
-                                  )
-                                ) : (
-                                  <span>Pick a date</span>
-                                )}
-                              </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0 flex" align="start">
-                                <div className="flex flex-col space-y-2 border-r p-2">
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('createdDate', getQuickDateRange('Today'))}>Today</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('createdDate', getQuickDateRange('Yesterday'))}>Yesterday</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('createdDate', getQuickDateRange('This Week'))}>This Week</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('createdDate', getQuickDateRange('Last Week'))}>Last Week</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('createdDate', getQuickDateRange('This Month'))}>This Month</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('createdDate', getQuickDateRange('Last Month'))}>Last Month</Button>
-                                </div>
-                                <CalendarPicker
-                                  mode="range"
-                                  selected={filters.createdDate}
-                                  onSelect={(date) => handleFilterChange('createdDate', date)}
-                                  initialFocus
-                                />
-                            </PopoverContent>
-                        </Popover>
-                    </div>
-                     {hasActiveFilters && (
-                        <div className="space-y-2 col-start-1">
-                            <Button variant="ghost" onClick={clearFilters}>
-                                <X className="mr-2 h-4 w-4" /> Clear Filters
-                            </Button>
-                        </div>
-                    )}
                 </CardContent>
             </CollapsibleContent>
           </Card>

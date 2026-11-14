@@ -66,6 +66,8 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { format, startOfDay, endOfDay } from 'date-fns'
 import { MultiSelectCombobox, type Option } from './ui/multi-select-combobox'
 import { SearchableSelect } from '@/components/ui/searchable-select'
+import { useStagedFilters } from '@/hooks/use-staged-filters'
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button'
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command'
 import { cn, parseDateString } from '@/lib/utils'
 import {
@@ -779,7 +781,21 @@ export default function LeadsClientPage({
 
   const LEADS_PER_PAGE = 10;
   const [paginationState, setPaginationState] = useState<Record<string, number>>({});
-  const [filters, setFilters] = useState({
+  const initialAiEnrichment = (searchParams.get('aiEnriched') === 'enriched' || searchParams.get('enriched') === 'true'
+    ? 'enriched'
+    : searchParams.get('aiEnriched') === 'not_enriched' || searchParams.get('enriched') === 'false'
+      ? 'not_enriched'
+      : 'all') as 'all' | 'enriched' | 'not_enriched';
+
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
     prospectPlusId: '',
     companyName: '',
     status: [] as string[],
@@ -793,23 +809,19 @@ export default function LeadsClientPage({
     entityId: '',
     bucket: initialBucket,
     customerStatus: [] as string[],
-    aiEnrichment: (searchParams.get('aiEnriched') === 'enriched' || searchParams.get('enriched') === 'true'
-      ? 'enriched'
-      : searchParams.get('aiEnriched') === 'not_enriched' || searchParams.get('enriched') === 'false'
-        ? 'not_enriched'
-        : 'all') as 'all' | 'enriched' | 'not_enriched',
+    aiEnrichment: initialAiEnrichment,
   });
 
   useEffect(() => {
     const aiParam = searchParams.get('aiEnriched') || searchParams.get('enriched');
     if (aiParam) {
       if (aiParam === 'enriched' || aiParam === 'true') {
-        setFilters(prev => ({ ...prev, aiEnrichment: 'enriched' }));
+        applyFilters(prev => ({ ...prev, aiEnrichment: 'enriched' }));
       } else if (aiParam === 'not_enriched' || aiParam === 'false') {
-        setFilters(prev => ({ ...prev, aiEnrichment: 'not_enriched' }));
+        applyFilters(prev => ({ ...prev, aiEnrichment: 'not_enriched' }));
       }
     }
-  }, [searchParams]);
+  }, [searchParams, applyFilters]);
 
   useEffect(() => {
     if (!user && !authLoading) {
@@ -1034,13 +1046,17 @@ export default function LeadsClientPage({
   };
 
   const [currentPage, setCurrentPage] = useState(1);
-  const handleFilterChange = (filterName: keyof typeof filters, value: string | string[] | DateRange | undefined) => {
-    setFilters(prev => ({ ...prev, [filterName]: value }));
+  const handleFilterChange = (filterName: keyof typeof draftFilters, value: string | string[] | DateRange | undefined) => {
+    updateDraftFilter(filterName, value as never);
+  };
+
+  const handleApplyFilters = () => {
+    applyFilters();
     setCurrentPage(1);
   };
 
   const clearFilters = () => {
-    setFilters({
+    resetFilters({
       prospectPlusId: '',
       companyName: '',
       status: [],
@@ -1082,21 +1098,21 @@ export default function LeadsClientPage({
         }
       }
 
-      const companyNameMatch = filters.companyName ? (lead.companyName.toLowerCase().includes(filters.companyName.toLowerCase()) || (lead.prospectPlusId && lead.prospectPlusId.toLowerCase().includes(filters.companyName.toLowerCase()))) : true;
-      const prospectPlusIdMatch = filters.prospectPlusId ? (lead.prospectPlusId && lead.prospectPlusId.toLowerCase().includes(filters.prospectPlusId.toLowerCase())) : true;
-      const statusMatch = filters.status.length > 0 ? filters.status.includes(lead.status) : true;
-      const franchiseeMatch = filters.franchisee.length === 0 || franchiseeLookup.matchesFilter(lead, filters.franchisee);
-      const suburbMatch = filters.suburb ? lead.address?.city?.toLowerCase().includes(filters.suburb.toLowerCase()) : true;
-      const stateMatch = filters.state.length === 0 || (
-        Boolean(lead.address?.state) && filters.state.some(s => s.toLowerCase() === lead.address?.state?.trim().toLowerCase())
+      const companyNameMatch = appliedFilters.companyName ? (lead.companyName.toLowerCase().includes(appliedFilters.companyName.toLowerCase()) || (lead.prospectPlusId && lead.prospectPlusId.toLowerCase().includes(appliedFilters.companyName.toLowerCase()))) : true;
+      const prospectPlusIdMatch = appliedFilters.prospectPlusId ? (lead.prospectPlusId && lead.prospectPlusId.toLowerCase().includes(appliedFilters.prospectPlusId.toLowerCase())) : true;
+      const statusMatch = appliedFilters.status.length > 0 ? appliedFilters.status.includes(lead.status) : true;
+      const franchiseeMatch = appliedFilters.franchisee.length === 0 || franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee);
+      const suburbMatch = appliedFilters.suburb ? lead.address?.city?.toLowerCase().includes(appliedFilters.suburb.toLowerCase()) : true;
+      const stateMatch = appliedFilters.state.length === 0 || (
+        Boolean(lead.address?.state) && appliedFilters.state.some(s => s.toLowerCase() === lead.address?.state?.trim().toLowerCase())
       );
-      const isArchived = filters.bucket === 'inbound'
+      const isArchived = appliedFilters.bucket === 'inbound'
         ? ['Lost', 'Won', 'LPO Review', 'LPO Opportunity'].includes(lead.status)
         : ['Lost', 'Qualified', 'Appointment Booked', 'LPO Review', 'LPO Opportunity', 'Unqualified', 'Trialing ShipMate', 'Won', 'LocalMile Pending', 'Free Trial', 'Prospect Opportunity', 'Customer Opportunity', 'Email Brush Off', 'In Qualification', 'Quote Sent', 'Quote Accepted'].includes(lead.status);
       // New bucket filtering logic
       let bucketMatch = true;
-      if (filters.bucket !== 'all') {
-        bucketMatch = lead.bucket === filters.bucket;
+      if (appliedFilters.bucket !== 'all') {
+        bucketMatch = lead.bucket === appliedFilters.bucket;
       } else {
         bucketMatch = lead.bucket !== 'nurture' && lead.bucket !== 'account_manager' && lead.bucket !== 'customer_success' && lead.bucket !== 'marketing' && lead.bucket !== 'lpo_plus';
       }
@@ -1104,9 +1120,9 @@ export default function LeadsClientPage({
       const isFieldSalesLead = (lead.bucket === 'field_sales' || (lead.fieldSales === true && !lead.bucket)) && lead.status !== 'Priority Field Lead';
 
       let campaignMatch = true;
-      if (filters.campaign && filters.campaign !== 'all') {
+      if (appliedFilters.campaign && appliedFilters.campaign !== 'all') {
         const leadCampaign = (lead as Lead).campaign;
-        const filterCampaign = filters.campaign;
+        const filterCampaign = appliedFilters.campaign;
         if (filterCampaign === 'D2D') {
           campaignMatch = leadCampaign === 'Door-to-Door Field Sales' || leadCampaign === 'Door-to-door Field Sales';
         } else {
@@ -1115,18 +1131,18 @@ export default function LeadsClientPage({
       }
 
       const parsedDate = parseDateString(lead.dateLeadEntered);
-      const dateLeadEnteredMatch = !filters.dateLeadEntered?.from || (parsedDate && parsedDate >= startOfDay(filters.dateLeadEntered.from) && parsedDate <= endOfDay(filters.dateLeadEntered.to || filters.dateLeadEntered.from));
+      const dateLeadEnteredMatch = !appliedFilters.dateLeadEntered?.from || (parsedDate && parsedDate >= startOfDay(appliedFilters.dateLeadEntered.from) && parsedDate <= endOfDay(appliedFilters.dateLeadEntered.to || appliedFilters.dateLeadEntered.from));
       const parsedDialerDate = parseDateString(lead.assignedToDialerAt);
-      const dateDialerAssignedMatch = !filters.dateDialerAssigned?.from || (parsedDialerDate && parsedDialerDate >= startOfDay(filters.dateDialerAssigned.from) && parsedDialerDate <= endOfDay(filters.dateDialerAssigned.to || filters.dateDialerAssigned.from));
-      const sourceMatch = filters.source.length === 0 || (lead.customerSource && filters.source.includes(lead.customerSource));
-      const entityIdMatch = filters.entityId ? lead.entityId?.toLowerCase().includes(filters.entityId.toLowerCase()) : true;
-      const customerStatusMatch = filters.customerStatus.length === 0 || (lead.customerStatus && filters.customerStatus.includes(lead.customerStatus));
+      const dateDialerAssignedMatch = !appliedFilters.dateDialerAssigned?.from || (parsedDialerDate && parsedDialerDate >= startOfDay(appliedFilters.dateDialerAssigned.from) && parsedDialerDate <= endOfDay(appliedFilters.dateDialerAssigned.to || appliedFilters.dateDialerAssigned.from));
+      const sourceMatch = appliedFilters.source.length === 0 || (lead.customerSource && appliedFilters.source.includes(lead.customerSource));
+      const entityIdMatch = appliedFilters.entityId ? lead.entityId?.toLowerCase().includes(appliedFilters.entityId.toLowerCase()) : true;
+      const customerStatusMatch = appliedFilters.customerStatus.length === 0 || (lead.customerStatus && appliedFilters.customerStatus.includes(lead.customerStatus));
 
       const isEnriched = isLeadEnriched(lead);
       const aiEnrichmentMatch =
-        filters.aiEnrichment === 'all' ||
-        (filters.aiEnrichment === 'enriched' && isEnriched) ||
-        (filters.aiEnrichment === 'not_enriched' && !isEnriched);
+        appliedFilters.aiEnrichment === 'all' ||
+        (appliedFilters.aiEnrichment === 'enriched' && isEnriched) ||
+        (appliedFilters.aiEnrichment === 'not_enriched' && !isEnriched);
 
       return !isArchived && !isFieldSalesLead && companyNameMatch && prospectPlusIdMatch && statusMatch && franchiseeMatch && campaignMatch && suburbMatch && stateMatch && dateLeadEnteredMatch && dateDialerAssignedMatch && sourceMatch && entityIdMatch && bucketMatch && customerStatusMatch && aiEnrichmentMatch;
     });
@@ -1158,11 +1174,11 @@ export default function LeadsClientPage({
       });
     }
     return leads;
-  }, [allLeads, filters, sortConfig]);
+  }, [allLeads, appliedFilters, sortConfig]);
 
   const myLeads = useMemo(() => {
     if (user?.displayName) {
-      const isInbound = filters.bucket === 'inbound';
+      const isInbound = appliedFilters.bucket === 'inbound';
       return filteredLeads.filter(lead => {
         const assignedToMe = isInbound
           ? lead.salesRepAssigned === user.displayName
@@ -1171,7 +1187,7 @@ export default function LeadsClientPage({
       });
     }
     return [];
-  }, [filteredLeads, user, userProfile, filters.bucket]);
+  }, [filteredLeads, user, userProfile, appliedFilters.bucket]);
 
   const groupedMyLeads = useMemo(() => {
     return myLeads.reduce((acc, lead) => {
@@ -1185,7 +1201,7 @@ export default function LeadsClientPage({
   }, [myLeads]);
 
   const groupedAssignedLeads = useMemo(() => {
-    const isInbound = filters.bucket === 'inbound';
+    const isInbound = appliedFilters.bucket === 'inbound';
     const assignedLeads = filteredLeads.filter(lead =>
       isInbound ? !!lead.salesRepAssigned : !!lead.dialerAssigned
     );
@@ -1204,15 +1220,15 @@ export default function LeadsClientPage({
 
       return acc;
     }, {} as Record<string, Record<string, LeadWithDetails[]>>);
-  }, [filteredLeads, filters.bucket]);
+  }, [filteredLeads, appliedFilters.bucket]);
 
 
   const unassignedLeads = useMemo(() => {
-    const isInbound = filters.bucket === 'inbound';
+    const isInbound = appliedFilters.bucket === 'inbound';
     return filteredLeads.filter(lead =>
       isInbound ? !lead.salesRepAssigned : !lead.dialerAssigned
     );
-  }, [filteredLeads, filters.bucket]);
+  }, [filteredLeads, appliedFilters.bucket]);
 
   const groupedUnassignedLeads = useMemo(() => {
     return unassignedLeads.reduce((acc, lead) => {
@@ -1230,7 +1246,7 @@ export default function LeadsClientPage({
       return { dialers: [], statuses: [], unassignedCount: 0, filteredPool: [] };
     }
     const leadMap = new Map(allLeads.map(l => [l.id, l]));
-    const isInbound = filters.bucket === 'inbound';
+    const isInbound = appliedFilters.bucket === 'inbound';
     const leads = idsForReassignment.map(id => leadMap.get(id)).filter(Boolean) as LeadWithDetails[];
 
     const dialerCounts = new Map<string, number>();
@@ -1285,7 +1301,7 @@ export default function LeadsClientPage({
       statuses: Array.from(statusCounts.entries()).map(([status, count]) => ({ status, count })).sort((a, b) => a.status.localeCompare(b.status)),
       filteredPool: filtered.map(l => l.id),
     };
-  }, [idsForReassignment, allLeads, filters.bucket, reassignDialerFilter, reassignStatusFilter]);
+  }, [idsForReassignment, allLeads, appliedFilters.bucket, reassignDialerFilter, reassignStatusFilter]);
 
   const escapeCsvCell = (cellData: any) => {
     if (cellData === null || cellData === undefined) {
@@ -1361,7 +1377,7 @@ export default function LeadsClientPage({
         escapeCsvCell(franchiseeLookup.resolveName(lead.franchisee, lead) || lead.franchisee),
         escapeCsvCell(lead.dialerAssigned),
         escapeCsvCell(lead.salesRepAssigned),
-        escapeCsvCell(filters.bucket === 'inbound' ? lead.salesRepAssigned : lead.dialerAssigned),
+        escapeCsvCell(appliedFilters.bucket === 'inbound' ? lead.salesRepAssigned : lead.dialerAssigned),
         escapeCsvCell(lead.industryCategory),
         escapeCsvCell(lead.industrySubCategory),
         escapeCsvCell(lead.aiScore),
@@ -1546,7 +1562,7 @@ export default function LeadsClientPage({
     }
     if (idsToUnassign.length === 0) return;
     try {
-      const isInbound = filters.bucket === 'inbound';
+      const isInbound = appliedFilters.bucket === 'inbound';
       const updateData = isInbound ? { salesRepAssigned: undefined } : { dialerAssigned: undefined };
       await bulkUpdateLeadDialerRep(idsToUnassign, [null], isInbound);
 
@@ -1565,7 +1581,7 @@ export default function LeadsClientPage({
   const handleBulkAssign = async () => {
     if (selectedLeads.length === 0 || !user?.displayName) return;
     try {
-      const isInbound = filters.bucket === 'inbound';
+      const isInbound = appliedFilters.bucket === 'inbound';
       const updateData = isInbound ? { salesRepAssigned: user.displayName! } : { dialerAssigned: user.displayName! };
       await bulkUpdateLeadDialerRep(selectedLeads, [user.displayName], isInbound);
 
@@ -1713,7 +1729,7 @@ export default function LeadsClientPage({
           leadNames: leadNamesMap,
           leadAssignments: leadAssignmentsMap,
           assignedDialers: assignedDialersList,
-          isInbound: filters.bucket === 'inbound',
+          isInbound: appliedFilters.bucket === 'inbound',
           requestorUid: userProfile?.uid || user?.uid,
         }),
       });
@@ -1771,7 +1787,7 @@ export default function LeadsClientPage({
     }
 
     try {
-      const isInbound = filters.bucket === 'inbound';
+      const isInbound = appliedFilters.bucket === 'inbound';
       await bulkUpdateLeadDialerRep(targetIdsToReassign, reassignToUsers, isInbound);
 
       const assignedLeadsMap = new Map<string, string>();
@@ -1837,7 +1853,7 @@ export default function LeadsClientPage({
       return;
     }
     try {
-      const isInbound = filters.bucket === 'inbound';
+      const isInbound = appliedFilters.bucket === 'inbound';
       await updateLeadDialerRep(leadId, null, isInbound);
       const updatedLeads = allLeads.map(lead => {
         if (lead.id === leadId) {
@@ -1856,7 +1872,7 @@ export default function LeadsClientPage({
   const handleAssign = async (leadId: string) => {
     if (!user?.displayName) return;
     try {
-      const isInbound = filters.bucket === 'inbound';
+      const isInbound = appliedFilters.bucket === 'inbound';
       await updateLeadDialerRep(leadId, user.displayName!, isInbound);
       const updatedLeads = allLeads.map(lead => {
         if (lead.id === leadId) {
@@ -2043,8 +2059,6 @@ export default function LeadsClientPage({
     setIsAllocateBucketDialogOpen(true);
   };
 
-  const hasActiveFilters = Object.values(filters).some(val => (Array.isArray(val) ? val.length > 0 : val && val !== 'all'));
-
   const leadStatusOptions: Option[] = leadStatuses.map(s => ({ value: s, label: s === 'Won' ? 'Signed' : s })).sort((a, b) => a.label.localeCompare(b.label));
 
   const uniqueFranchisees: Option[] = useMemo(() => {
@@ -2138,7 +2152,7 @@ export default function LeadsClientPage({
           setSelectedLeads([]);
         }}
         targetBucket="field"
-        currentBucket={filters.bucket}
+        currentBucket={appliedFilters.bucket}
       />
       <MergeLeadsDialog
         masterLead={masterLeadForMerge}
@@ -2507,25 +2521,25 @@ export default function LeadsClientPage({
               <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 items-end">
                 <div className="space-y-2">
                   <Label htmlFor="prospectPlusId">Prospect+ ID</Label>
-                  <Input id="prospectPlusId" value={filters.prospectPlusId} onChange={(e) => handleFilterChange('prospectPlusId', e.target.value)} placeholder="Filter Prospect+ ID..." />
+                  <Input id="prospectPlusId" value={draftFilters.prospectPlusId} onChange={(e) => handleFilterChange('prospectPlusId', e.target.value)} onKeyDown={(e) => onFilterKeyDown(e, handleApplyFilters)} placeholder="Filter Prospect+ ID..." />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="entityId">Customer ID</Label>
-                  <Input id="entityId" value={filters.entityId} onChange={(e) => handleFilterChange('entityId', e.target.value)} />
+                  <Input id="entityId" value={draftFilters.entityId} onChange={(e) => handleFilterChange('entityId', e.target.value)} onKeyDown={(e) => onFilterKeyDown(e, handleApplyFilters)} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="companyName">Company Name</Label>
-                  <Input id="companyName" value={filters.companyName} onChange={(e) => handleFilterChange('companyName', e.target.value)} />
+                  <Input id="companyName" value={draftFilters.companyName} onChange={(e) => handleFilterChange('companyName', e.target.value)} onKeyDown={(e) => onFilterKeyDown(e, handleApplyFilters)} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="suburb">Suburb</Label>
-                  <Input id="suburb" value={filters.suburb} onChange={(e) => handleFilterChange('suburb', e.target.value)} />
+                  <Input id="suburb" value={draftFilters.suburb} onChange={(e) => handleFilterChange('suburb', e.target.value)} onKeyDown={(e) => onFilterKeyDown(e, handleApplyFilters)} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="state">State</Label>
                   <MultiSelectCombobox
                     options={uniqueStates}
-                    selected={filters.state}
+                    selected={draftFilters.state}
                     onSelectedChange={(selected) => handleFilterChange('state', selected)}
                     placeholder="Select states..."
                   />
@@ -2534,7 +2548,7 @@ export default function LeadsClientPage({
                   <Label htmlFor="status">Status</Label>
                   <MultiSelectCombobox
                     options={leadStatusOptions}
-                    selected={filters.status}
+                    selected={draftFilters.status}
                     onSelectedChange={(selected) => handleFilterChange('status', selected)}
                     placeholder="Select statuses..."
                   />
@@ -2545,7 +2559,7 @@ export default function LeadsClientPage({
                       <Label htmlFor="franchisee">Franchisee</Label>
                       <MultiSelectCombobox
                         options={uniqueFranchisees}
-                        selected={filters.franchisee}
+                        selected={draftFilters.franchisee}
                         onSelectedChange={(selected) => handleFilterChange('franchisee', selected)}
                         placeholder="Select franchisees..."
                       />
@@ -2554,7 +2568,7 @@ export default function LeadsClientPage({
                       <Label htmlFor="campaign">Campaign</Label>
                       <SearchableSelect
                         id="campaign-select"
-                        value={filters.campaign}
+                        value={draftFilters.campaign}
                         onValueChange={(value) => handleFilterChange('campaign', value)}
                         placeholder="Select a campaign"
                         searchPlaceholder="Search campaigns..."
@@ -2569,7 +2583,7 @@ export default function LeadsClientPage({
                       <Label htmlFor="source">Source</Label>
                       <MultiSelectCombobox
                         options={uniqueSources}
-                        selected={filters.source}
+                        selected={draftFilters.source}
                         onSelectedChange={(selected) => handleFilterChange('source', selected)}
                         placeholder="Select sources..."
                       />
@@ -2580,7 +2594,7 @@ export default function LeadsClientPage({
                   <Label htmlFor="dateLeadEntered">Date Lead Entered</Label>
                   <DateRangePicker
                     id="dateLeadEntered"
-                    value={filters.dateLeadEntered}
+                    value={draftFilters.dateLeadEntered}
                     onChange={(range) => handleFilterChange('dateLeadEntered', range)}
                     placeholder="Pick a date window"
                   />
@@ -2590,7 +2604,7 @@ export default function LeadsClientPage({
                   <Label htmlFor="dateDialerAssigned">Date Dialer Assigned</Label>
                   <DateRangePicker
                     id="dateDialerAssigned"
-                    value={filters.dateDialerAssigned}
+                    value={draftFilters.dateDialerAssigned}
                     onChange={(range) => handleFilterChange('dateDialerAssigned', range)}
                     placeholder="Pick a date window"
                   />
@@ -2600,7 +2614,7 @@ export default function LeadsClientPage({
                   <Label htmlFor="customerStatus">Status</Label>
                   <MultiSelectCombobox
                     options={uniqueCustomerStatuses}
-                    selected={filters.customerStatus}
+                    selected={draftFilters.customerStatus}
                     onSelectedChange={(selected) => handleFilterChange('customerStatus', selected)}
                     placeholder="Select statuses..."
                   />
@@ -2610,7 +2624,7 @@ export default function LeadsClientPage({
                   <Label htmlFor="aiEnrichment-select">AI Enrichment</Label>
                   <SearchableSelect
                     id="aiEnrichment-select"
-                    value={filters.aiEnrichment}
+                    value={draftFilters.aiEnrichment}
                     onValueChange={(value) => handleFilterChange('aiEnrichment', value)}
                     placeholder="All Leads"
                     searchPlaceholder="Search options..."
@@ -2623,13 +2637,16 @@ export default function LeadsClientPage({
                   />
                 </div>
               </CardContent>
-              {hasActiveFilters && (
-                <CardContent>
-                  <Button variant="ghost" onClick={clearFilters}>
-                    <X className="mr-2 h-4 w-4" /> Clear Filters
-                  </Button>
-                </CardContent>
-              )}
+              <CardContent className="pt-0 flex items-center justify-end">
+                <ApplyFiltersButton
+                  onApply={handleApplyFilters}
+                  hasUnappliedFilters={hasUnappliedFilters}
+                  hasActiveFilters={hasActiveFilters}
+                  onReset={clearFilters}
+                  resetLabel="Clear Filters"
+                  showPendingHint
+                />
+              </CardContent>
             </CollapsibleContent>
           </Card>
         </Collapsible>
@@ -2641,7 +2658,7 @@ export default function LeadsClientPage({
               <CustomBulkSelectControl
                 allAvailableIds={isAdminView ? filteredLeads.map(l => l.id) : myLeads.map(l => l.id)}
                 scopeLeads={isAdminView ? filteredLeads : myLeads}
-                isInbound={filters.bucket === 'inbound'}
+                isInbound={appliedFilters.bucket === 'inbound'}
                 selectedIds={selectedLeads}
                 onSelect={setSelectedLeads}
                 onClear={() => setSelectedLeads([])}
@@ -2794,7 +2811,7 @@ export default function LeadsClientPage({
                               label={`My Leads (${status})`}
                               allAvailableIds={leads.map(l => l.id)}
                               scopeLeads={myLeads}
-                              isInbound={filters.bucket === 'inbound'}
+                              isInbound={appliedFilters.bucket === 'inbound'}
                               initialStatusScope={status}
                               selectedIds={selectedLeads}
                               onSelect={setSelectedLeads}
@@ -3029,7 +3046,7 @@ export default function LeadsClientPage({
                               label={`Leads for ${dialer}`}
                               allAvailableIds={Object.values(statusGroups).flat().map(l => l.id)}
                               scopeLeads={Object.values(statusGroups).flat()}
-                              isInbound={filters.bucket === 'inbound'}
+                              isInbound={appliedFilters.bucket === 'inbound'}
                               initialDialerScope={dialer}
                               selectedIds={selectedLeads}
                               onSelect={setSelectedLeads}
@@ -3070,7 +3087,7 @@ export default function LeadsClientPage({
                                       label={`Leads for ${dialer} (${status})`}
                                       allAvailableIds={leads.map(l => l.id)}
                                       scopeLeads={Object.values(statusGroups).flat()}
-                                      isInbound={filters.bucket === 'inbound'}
+                                      isInbound={appliedFilters.bucket === 'inbound'}
                                       initialDialerScope={dialer}
                                       initialStatusScope={status}
                                       selectedIds={selectedLeads}
@@ -3247,7 +3264,7 @@ export default function LeadsClientPage({
                 label="Unassigned Leads"
                 allAvailableIds={unassignedLeads.map(l => l.id)}
                 scopeLeads={unassignedLeads}
-                isInbound={filters.bucket === 'inbound'}
+                isInbound={appliedFilters.bucket === 'inbound'}
                 initialDialerScope="unassigned"
                 selectedIds={selectedLeads}
                 onSelect={setSelectedLeads}
@@ -3283,7 +3300,7 @@ export default function LeadsClientPage({
                                 label={`Unassigned (${status})`}
                                 allAvailableIds={leads.map(l => l.id)}
                                 scopeLeads={unassignedLeads}
-                                isInbound={filters.bucket === 'inbound'}
+                                isInbound={appliedFilters.bucket === 'inbound'}
                                 initialDialerScope="unassigned"
                                 initialStatusScope={status}
                                 selectedIds={selectedLeads}

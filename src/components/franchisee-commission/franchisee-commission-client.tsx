@@ -593,7 +593,7 @@ export default function FranchiseeCommissionClient() {
           </div>
           <div className="flex items-center gap-3 shrink-0">
             <Link
-              href="/admin/financial-dashboard"
+              href="/admin/chart-of-accounts"
               className="inline-flex items-center gap-1.5 font-semibold text-[#095c7b] hover:text-[#07475f] transition-colors"
             >
               <span>General Ledger &amp; Accounting</span>

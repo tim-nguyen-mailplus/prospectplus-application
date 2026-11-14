@@ -18,6 +18,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { LeadStatusBadge } from '@/components/lead-status-badge';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { 
   Network, Building2, Search, RefreshCw, Download, 
   CheckCircle2, AlertCircle, Phone, Calendar, Mail, FileText, CheckSquare,
@@ -118,12 +120,22 @@ export function MultiSiteReportingClient() {
   const [multisiteLeads, setMultisiteLeads] = useState<Lead[]>([]);
   const [amSmUserIdentifiers, setAmSmUserIdentifiers] = useState<Set<string>>(new Set());
 
-  // Filters
-  const [dateRange, setDateRange] = useState<string>('all');
-  const [stateFilter, setStateFilter] = useState<string>('all');
-  const [amFilter, setAmFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  // Filters (Staged draft vs applied)
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    dateRange: 'all',
+    stateFilter: 'all',
+    amFilter: 'all',
+    statusFilter: 'all',
+    searchQuery: '',
+  });
 
   // Expandable table rows
   const [expandedParents, setExpandedParents] = useState<Record<string, boolean>>({});
@@ -650,8 +662,9 @@ export function MultiSiteReportingClient() {
     return Array.from(amSet).sort();
   }, [multisiteLeads]);
 
-  // Filtered dataset
+  // Filtered dataset (reads appliedFilters)
   const filteredLeads = useMemo(() => {
+    const { dateRange, stateFilter, amFilter, statusFilter, searchQuery } = appliedFilters;
     return multisiteLeads.filter(lead => {
       const leadAny = lead as any;
 
@@ -708,7 +721,7 @@ export function MultiSiteReportingClient() {
 
       return true;
     });
-  }, [multisiteLeads, dateRange, stateFilter, amFilter, statusFilter, searchQuery]);
+  }, [multisiteLeads, appliedFilters]);
 
   // Modal filtered leads
   const filteredModalLeads = useMemo(() => {
@@ -1318,7 +1331,7 @@ export function MultiSiteReportingClient() {
 
       {/* Dynamic Filter Bar */}
       <Card className="border-slate-200 dark:border-slate-800 bg-white/50 dark:bg-slate-900/50 backdrop-blur-sm">
-        <CardContent className="p-4">
+        <CardContent className="p-4 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
               <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 block">Search Accounts</label>
@@ -1327,15 +1340,16 @@ export function MultiSiteReportingClient() {
                 <Input 
                   placeholder="Parent, branch, ABN, or tagged by..." 
                   className="pl-9 h-9 text-sm"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  value={draftFilters.searchQuery}
+                  onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                  onKeyDown={(e) => onFilterKeyDown(e, applyFilters)}
                 />
               </div>
             </div>
 
             <div>
               <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 block">Date Range</label>
-              <Select value={dateRange} onValueChange={setDateRange}>
+              <Select value={draftFilters.dateRange} onValueChange={(v) => updateDraftFilter('dateRange', v)}>
                 <SelectTrigger className="h-9 text-sm">
                   <SelectValue placeholder="All Time" />
                 </SelectTrigger>
@@ -1350,7 +1364,7 @@ export function MultiSiteReportingClient() {
 
             <div>
               <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 block">State / Region</label>
-              <Select value={stateFilter} onValueChange={setStateFilter}>
+              <Select value={draftFilters.stateFilter} onValueChange={(v) => updateDraftFilter('stateFilter', v)}>
                 <SelectTrigger className="h-9 text-sm">
                   <SelectValue placeholder="All States" />
                 </SelectTrigger>
@@ -1365,7 +1379,7 @@ export function MultiSiteReportingClient() {
 
             <div>
               <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 block">Account Manager</label>
-              <Select value={amFilter} onValueChange={setAmFilter}>
+              <Select value={draftFilters.amFilter} onValueChange={(v) => updateDraftFilter('amFilter', v)}>
                 <SelectTrigger className="h-9 text-sm">
                   <SelectValue placeholder="All Account Managers" />
                 </SelectTrigger>
@@ -1380,7 +1394,7 @@ export function MultiSiteReportingClient() {
 
             <div>
               <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 block">Status</label>
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <Select value={draftFilters.statusFilter} onValueChange={(v) => updateDraftFilter('statusFilter', v)}>
                 <SelectTrigger className="h-9 text-sm">
                   <SelectValue placeholder="All Statuses" />
                 </SelectTrigger>
@@ -1394,6 +1408,15 @@ export function MultiSiteReportingClient() {
                 </SelectContent>
               </Select>
             </div>
+          </div>
+          <div className="flex items-center justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              onReset={() => resetFilters()}
+              showPendingHint
+            />
           </div>
         </CardContent>
       </Card>

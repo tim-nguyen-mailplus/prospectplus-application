@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { Franchisee, Lead, Operator } from '@/lib/types';
 import { getAllFranchisees } from '@/services/firebase';
 import {
@@ -151,11 +153,36 @@ export function RunScheduleWorkbench() {
     );
   const hasAccess = canManageRunSchedules(userProfile, isSuperAdmin);
 
-  // Franchisee selection state
+  // Franchisee & Workbench Staged Filter State
   const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
-  const [selectedFranchiseeName, setSelectedFranchiseeName] = useState<string>('');
-  const [selectedFranchiseeId, setSelectedFranchiseeId] = useState<string>('');
   const [franchiseeSearch, setFranchiseeSearch] = useState<string>('');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    setDraftFilters,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    selectedFranchiseeName: '',
+    selectedFranchiseeId: '',
+    selectedDay: getCurrentWeekday(),
+    selectedShift: 'ALL' as RunShiftSlot | 'ALL',
+    selectedOperatorId: 'ALL',
+    searchQuery: '',
+    selectedDateStr: new Date().toISOString().slice(0, 10),
+  });
+  const {
+    selectedFranchiseeName,
+    selectedFranchiseeId,
+    selectedDay,
+    selectedShift,
+    selectedOperatorId,
+    searchQuery,
+    selectedDateStr,
+  } = appliedFilters;
 
   // Schedule & customer state
   const [loading, setLoading] = useState<boolean>(true);
@@ -170,7 +197,7 @@ export function RunScheduleWorkbench() {
   const [operators, setOperators] = useState<Operator[]>([]);
   const [driftItems, setDriftItems] = useState<CustomerScheduleDriftItem[]>([]);
 
-  // Workbench filter & view state
+  // Workbench view state
   const [activeTab, setActiveTab] = useState<string>('daily');
   const [dailyLayoutMode, setDailyLayoutMode] = useState<'split' | 'list' | 'map'>('split');
   const [expandAllRouteStops, setExpandAllRouteStops] = useState<boolean>(true);
@@ -180,14 +207,6 @@ export function RunScheduleWorkbench() {
   const [showOnCallDrawer, setShowOnCallDrawer] = useState<boolean>(false);
   const [collapseAmGroup, setCollapseAmGroup] = useState<boolean>(false);
   const [collapsePmGroup, setCollapsePmGroup] = useState<boolean>(false);
-
-  const [selectedDay, setSelectedDay] = useState<RunDayOfWeek>(getCurrentWeekday);
-  const [selectedShift, setSelectedShift] = useState<RunShiftSlot | 'ALL'>('ALL');
-  const [selectedOperatorId, setSelectedOperatorId] = useState<string>('ALL');
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [selectedDateStr, setSelectedDateStr] = useState<string>(() =>
-    new Date().toISOString().slice(0, 10)
-  );
 
   // Add / Edit Customer Visit Modal State
   const [isAddVisitOpen, setIsAddVisitOpen] = useState<boolean>(false);
@@ -226,8 +245,11 @@ export function RunScheduleWorkbench() {
         const franName =
           matchedLinked?.franchiseeName || userProfile?.franchisee || '';
 
-        setSelectedFranchiseeId(activeId);
-        setSelectedFranchiseeName(franName);
+        applyFilters((prev) => ({
+          ...prev,
+          selectedFranchiseeId: activeId,
+          selectedFranchiseeName: franName,
+        }));
         return;
       }
 
@@ -244,17 +266,26 @@ export function RunScheduleWorkbench() {
               f.id === queryFran
           );
           if (found) {
-            setSelectedFranchiseeName(found.name);
-            setSelectedFranchiseeId(String(found.internalId || found.id));
+            applyFilters((prev) => ({
+              ...prev,
+              selectedFranchiseeName: found.name,
+              selectedFranchiseeId: String(found.internalId || found.id),
+            }));
             return;
           }
-          setSelectedFranchiseeName(queryFran);
+          applyFilters((prev) => ({
+            ...prev,
+            selectedFranchiseeName: queryFran,
+          }));
           return;
         }
 
         if (list.length > 0 && !selectedFranchiseeName) {
-          setSelectedFranchiseeName(list[0].name);
-          setSelectedFranchiseeId(String(list[0].internalId || list[0].id));
+          applyFilters((prev) => ({
+            ...prev,
+            selectedFranchiseeName: list[0].name,
+            selectedFranchiseeId: String(list[0].internalId || list[0].id),
+          }));
         }
       } catch (err) {
         console.error('Failed to load franchisees:', err);
@@ -1716,13 +1747,14 @@ export function RunScheduleWorkbench() {
               ) : (
                 <div className="w-full sm:w-64">
                   <SearchableSelect
-                    value={selectedFranchiseeName}
+                    value={draftFilters.selectedFranchiseeName}
                     onValueChange={(val) => {
-                      setSelectedFranchiseeName(val);
                       const found = allFranchisees.find((f) => f.name === val);
-                      setSelectedFranchiseeId(
-                        found ? String(found.internalId || found.id) : ''
-                      );
+                      setDraftFilters((prev) => ({
+                        ...prev,
+                        selectedFranchiseeName: val,
+                        selectedFranchiseeId: found ? String(found.internalId || found.id) : '',
+                      }));
                     }}
                     placeholder="Choose Franchisee Territory..."
                     searchPlaceholder="Search franchisee name or ID..."
@@ -1895,9 +1927,9 @@ export function RunScheduleWorkbench() {
                   <button
                     key={slot}
                     type="button"
-                    onClick={() => setSelectedShift(slot)}
+                    onClick={() => updateDraftFilter('selectedShift', slot)}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                      selectedShift === slot
+                      draftFilters.selectedShift === slot
                         ? 'bg-white text-slate-900 shadow-xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
@@ -1909,8 +1941,8 @@ export function RunScheduleWorkbench() {
 
               {operators.length > 0 && (
                 <SearchableSelect
-                  value={selectedOperatorId}
-                  onValueChange={setSelectedOperatorId}
+                  value={draftFilters.selectedOperatorId}
+                  onValueChange={(val) => updateDraftFilter('selectedOperatorId', val)}
                   placeholder="All Drivers"
                   searchPlaceholder="Search driver..."
                   sortAlphabetically={true}
@@ -1933,11 +1965,20 @@ export function RunScheduleWorkbench() {
                 <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <Input
                   placeholder="Search customer..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  value={draftFilters.searchQuery}
+                  onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                  onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                   className="h-8 pl-8 text-xs bg-white"
                 />
               </div>
+
+              <ApplyFiltersButton
+                onApply={() => applyFilters()}
+                onReset={() => resetFilters()}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasActiveFilters}
+                isLoading={loading}
+              />
 
               {activeTab === 'daily' && (
                 <div className="flex items-center bg-slate-100 rounded-lg p-0.5">
@@ -2031,13 +2072,13 @@ export function RunScheduleWorkbench() {
                   {/* Weekday Pills (Mon - Fri) */}
                   <div className="flex flex-wrap items-center gap-1">
                     {RUN_DAYS_OF_WEEK.map((day) => {
-                      const active = selectedDay === day;
+                      const active = draftFilters.selectedDay === day;
                       const stat = stopCountsByDay[day];
                       return (
                         <button
                           key={day}
                           type="button"
-                          onClick={() => setSelectedDay(day)}
+                          onClick={() => updateDraftFilter('selectedDay', day)}
                           className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
                             active
                               ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-xs'
@@ -2364,8 +2405,8 @@ export function RunScheduleWorkbench() {
                   <span>Date:</span>
                   <div className="w-36">
                     <DatePicker
-                      value={selectedDateStr}
-                      onChange={(_date, dateStr) => setSelectedDateStr(dateStr)}
+                      value={draftFilters.selectedDateStr}
+                      onChange={(_date, dateStr) => updateDraftFilter('selectedDateStr', dateStr)}
                       placeholder="DD/MM/YYYY"
                       inputClassName="h-7 text-xs bg-white px-2"
                     />

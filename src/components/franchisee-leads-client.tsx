@@ -18,6 +18,8 @@ import { FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
 import { getStatusOutcomeExplanation } from '@/lib/status-outcome-mapping';
 import { format, parseISO, isValid } from 'date-fns';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { 
   Briefcase, 
   Search, 
@@ -91,12 +93,22 @@ export default function FranchiseeLeadsClientPage() {
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
   // Filter States
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    searchQuery: '',
+    selectedSpecificStatus: 'all',
+    selectedLeadSource: 'all', // all, inbound, outbound
+    selectedBucket: 'all',
+    selectedCustomerSource: 'all',
+  });
   const [selectedCategoryTab, setSelectedCategoryTab] = useState<string>('all');
-  const [selectedSpecificStatus, setSelectedSpecificStatus] = useState<string>('all');
-  const [selectedLeadSource, setSelectedLeadSource] = useState<string>('all'); // all, inbound, outbound
-  const [selectedBucket, setSelectedBucket] = useState<string>('all');
-  const [selectedCustomerSource, setSelectedCustomerSource] = useState<string>('all');
 
   // Pagination States
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -283,7 +295,7 @@ export default function FranchiseeLeadsClientPage() {
   // Reset to page 1 whenever filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, selectedCategoryTab, selectedSpecificStatus, selectedLeadSource, selectedBucket, selectedCustomerSource, pageSize]);
+  }, [appliedFilters, selectedCategoryTab, pageSize]);
 
   // Metric counts and distribution breakdown
   const metrics = useMemo(() => {
@@ -384,6 +396,13 @@ export default function FranchiseeLeadsClientPage() {
 
   // Filtered Leads list
   const filteredLeads = useMemo(() => {
+    const {
+      searchQuery,
+      selectedSpecificStatus,
+      selectedLeadSource,
+      selectedBucket,
+      selectedCustomerSource,
+    } = appliedFilters;
     return leads.filter(lead => {
       // 1. Search Query (Company, Contact, Email, Phone, City, Suburb, ID, Source, Bucket)
       if (searchQuery.trim()) {
@@ -457,7 +476,7 @@ export default function FranchiseeLeadsClientPage() {
 
       return true;
     });
-  }, [leads, searchQuery, selectedCategoryTab, selectedSpecificStatus, selectedLeadSource, selectedBucket, selectedCustomerSource]);
+  }, [leads, appliedFilters, selectedCategoryTab]);
 
   // Exact Status Priority Weighting according to User Specification:
   // Tier 1: ShipMate Trial / LocalMile Trial / Free Trial (Weight 1 - TOP)
@@ -606,12 +625,9 @@ export default function FranchiseeLeadsClientPage() {
 
   // Clear all filters helper
   const handleClearFilters = () => {
-    setSearchQuery('');
+    resetFilters();
     setSelectedCategoryTab('all');
-    setSelectedSpecificStatus('all');
-    setSelectedLeadSource('all');
-    setSelectedBucket('all');
-    setSelectedCustomerSource('all');
+    setCurrentPage(1);
   };
 
   // Helper to check if a lead is in the Outbound bucket
@@ -845,15 +861,6 @@ export default function FranchiseeLeadsClientPage() {
     return <FullScreenLoader message="Loading Franchisee Leads Overview..." />;
   }
 
-  const activeFiltersCount = [
-    selectedCategoryTab !== 'all',
-    selectedSpecificStatus !== 'all',
-    selectedLeadSource !== 'all',
-    selectedBucket !== 'all',
-    selectedCustomerSource !== 'all',
-    searchQuery.trim().length > 0
-  ].filter(Boolean).length;
-
   return (
     <div className="container mx-auto p-3 sm:p-4 md:p-6 space-y-4 md:space-y-6 max-w-[1450px]">
       {/* Header Banner */}
@@ -1071,17 +1078,14 @@ export default function FranchiseeLeadsClientPage() {
               </Button>
             </div>
 
-            {activeFiltersCount > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleClearFilters}
-                className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/30 self-start sm:self-auto shrink-0"
-              >
-                <X className="h-3.5 w-3.5 mr-1" />
-                Clear All Filters ({activeFiltersCount})
-              </Button>
-            )}
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters || selectedCategoryTab !== 'all'}
+              onReset={handleClearFilters}
+              resetLabel="Clear All Filters"
+              showPendingHint
+            />
           </div>
 
           {/* Filter Dropdowns Grid */}
@@ -1091,15 +1095,16 @@ export default function FranchiseeLeadsClientPage() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
               <Input
                 placeholder="Search company, contact, city, source, bucket..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                value={draftFilters.searchQuery}
+                onChange={e => updateDraftFilter('searchQuery', e.target.value)}
+                onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
                 className="pl-9 text-sm"
               />
             </div>
 
             {/* Bucket Filter */}
             <div>
-              <Select value={selectedBucket} onValueChange={setSelectedBucket}>
+              <Select value={draftFilters.selectedBucket} onValueChange={val => updateDraftFilter('selectedBucket', val)}>
                 <SelectTrigger className="text-sm">
                   <SelectValue placeholder="All Lead Buckets" />
                 </SelectTrigger>
@@ -1115,7 +1120,7 @@ export default function FranchiseeLeadsClientPage() {
             {/* Customer Source Filter */}
             {!isFranchisee && (
               <div>
-                <Select value={selectedCustomerSource} onValueChange={setSelectedCustomerSource}>
+                <Select value={draftFilters.selectedCustomerSource} onValueChange={val => updateDraftFilter('selectedCustomerSource', val)}>
                   <SelectTrigger className="text-sm">
                     <SelectValue placeholder="All Customer Sources" />
                   </SelectTrigger>

@@ -29,6 +29,8 @@ import { canManageInvoicingCatalog } from '@/lib/lead-permissions';
 import { Button } from '@/components/ui/button';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { Input } from '@/components/ui/input';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
@@ -103,13 +105,30 @@ export function ProductsCatalogManager() {
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
-  // Filters & Search
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [speedFilter, setSpeedFilter] = useState<string>('all');
-  const [pricePlanFilter, setPricePlanFilter] = useState<string>('all');
-  const [carrierFilter, setCarrierFilter] = useState<string>('all');
-  const [productTypeFilter, setProductTypeFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | 'all'>('active');
+  // Filters & Search (staged)
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    searchQuery: string;
+    speedFilter: string;
+    pricePlanFilter: string;
+    carrierFilter: string;
+    productTypeFilter: string;
+    statusFilter: 'active' | 'inactive' | 'all';
+  }>({
+    searchQuery: '',
+    speedFilter: 'all',
+    pricePlanFilter: 'all',
+    carrierFilter: 'all',
+    productTypeFilter: 'all',
+    statusFilter: 'active',
+  });
 
   // Create / Edit Product Modal
   const [isProductModalOpen, setIsProductModalOpen] = useState<boolean>(false);
@@ -239,16 +258,16 @@ export function ProductsCatalogManager() {
   // Filtered Products
   const filteredProducts = useMemo(() => {
     return products.filter(p => {
-      if (statusFilter === 'active' && !p.isActive) return false;
-      if (statusFilter === 'inactive' && p.isActive) return false;
+      if (appliedFilters.statusFilter === 'active' && !p.isActive) return false;
+      if (appliedFilters.statusFilter === 'inactive' && p.isActive) return false;
 
-      if (speedFilter !== 'all' && p.deliverySpeed?.toLowerCase() !== speedFilter.toLowerCase()) return false;
-      if (pricePlanFilter !== 'all' && p.pricePlan?.toLowerCase() !== pricePlanFilter.toLowerCase()) return false;
-      if (carrierFilter !== 'all' && p.carrier?.toLowerCase() !== carrierFilter.toLowerCase()) return false;
-      if (productTypeFilter !== 'all' && p.productType?.toLowerCase() !== productTypeFilter.toLowerCase()) return false;
+      if (appliedFilters.speedFilter !== 'all' && p.deliverySpeed?.toLowerCase() !== appliedFilters.speedFilter.toLowerCase()) return false;
+      if (appliedFilters.pricePlanFilter !== 'all' && p.pricePlan?.toLowerCase() !== appliedFilters.pricePlanFilter.toLowerCase()) return false;
+      if (appliedFilters.carrierFilter !== 'all' && p.carrier?.toLowerCase() !== appliedFilters.carrierFilter.toLowerCase()) return false;
+      if (appliedFilters.productTypeFilter !== 'all' && p.productType?.toLowerCase() !== appliedFilters.productTypeFilter.toLowerCase()) return false;
 
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (appliedFilters.searchQuery.trim()) {
+        const q = appliedFilters.searchQuery.toLowerCase().trim();
         const matchId = p.id?.toLowerCase().includes(q) || p.internalId?.toLowerCase().includes(q);
         const matchName = p.name?.toLowerCase().includes(q) || p.displayName?.toLowerCase().includes(q);
         const matchPlan = p.pricePlan?.toLowerCase().includes(q);
@@ -259,7 +278,7 @@ export function ProductsCatalogManager() {
 
       return true;
     });
-  }, [products, statusFilter, speedFilter, pricePlanFilter, carrierFilter, productTypeFilter, searchQuery]);
+  }, [products, appliedFilters]);
 
   // Summary Metrics
   const metrics = useMemo(() => {
@@ -285,21 +304,8 @@ export function ProductsCatalogManager() {
     };
   }, [products]);
 
-  const hasActiveFilters =
-    searchQuery.trim() !== '' ||
-    speedFilter !== 'all' ||
-    pricePlanFilter !== 'all' ||
-    carrierFilter !== 'all' ||
-    productTypeFilter !== 'all' ||
-    statusFilter !== 'active';
-
   const handleResetFilters = () => {
-    setSearchQuery('');
-    setSpeedFilter('all');
-    setPricePlanFilter('all');
-    setCarrierFilter('all');
-    setProductTypeFilter('all');
-    setStatusFilter('active');
+    resetFilters();
   };
 
   // Create / Edit Handlers
@@ -669,9 +675,9 @@ export function ProductsCatalogManager() {
       {/* Summary KPI Cards (Interactive Quick Filters) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card
-          onClick={() => { setSpeedFilter(speedFilter === 'Express' ? 'all' : 'Express'); setStatusFilter('active'); }}
+          onClick={() => applyFilters((prev) => ({ ...prev, speedFilter: prev.speedFilter === 'Express' ? 'all' : 'Express', statusFilter: 'active' }))}
           className={`cursor-pointer transition-all rounded-xl border bg-white shadow-sm hover:shadow-md ${
-            speedFilter === 'Express' ? 'ring-2 ring-[#095c7b] border-[#095c7b]' : 'border-slate-200/80 hover:border-slate-300'
+            appliedFilters.speedFilter === 'Express' ? 'ring-2 ring-[#095c7b] border-[#095c7b]' : 'border-slate-200/80 hover:border-slate-300'
           }`}
         >
           <CardContent className="p-5 flex items-start justify-between">
@@ -693,9 +699,9 @@ export function ProductsCatalogManager() {
         </Card>
 
         <Card
-          onClick={() => { setSpeedFilter(speedFilter === 'Premium' ? 'all' : 'Premium'); setStatusFilter('active'); }}
+          onClick={() => applyFilters((prev) => ({ ...prev, speedFilter: prev.speedFilter === 'Premium' ? 'all' : 'Premium', statusFilter: 'active' }))}
           className={`cursor-pointer transition-all rounded-xl border bg-white shadow-sm hover:shadow-md ${
-            speedFilter === 'Premium' ? 'ring-2 ring-indigo-600 border-indigo-600' : 'border-slate-200/80 hover:border-slate-300'
+            appliedFilters.speedFilter === 'Premium' ? 'ring-2 ring-indigo-600 border-indigo-600' : 'border-slate-200/80 hover:border-slate-300'
           }`}
         >
           <CardContent className="p-5 flex items-start justify-between">
@@ -717,9 +723,9 @@ export function ProductsCatalogManager() {
         </Card>
 
         <Card
-          onClick={() => { setCarrierFilter(carrierFilter === 'MP' ? 'all' : 'MP'); setStatusFilter('active'); }}
+          onClick={() => applyFilters((prev) => ({ ...prev, carrierFilter: prev.carrierFilter === 'MP' ? 'all' : 'MP', statusFilter: 'active' }))}
           className={`cursor-pointer transition-all rounded-xl border bg-white shadow-sm hover:shadow-md ${
-            carrierFilter === 'MP' ? 'ring-2 ring-amber-500 border-amber-500' : 'border-slate-200/80 hover:border-slate-300'
+            appliedFilters.carrierFilter === 'MP' ? 'ring-2 ring-amber-500 border-amber-500' : 'border-slate-200/80 hover:border-slate-300'
           }`}
         >
           <CardContent className="p-5 flex items-start justify-between">
@@ -768,20 +774,20 @@ export function ProductsCatalogManager() {
             <div className="inline-flex items-center p-1 rounded-xl bg-slate-100/80 border border-slate-200/60 w-fit">
               <button
                 type="button"
-                onClick={() => setSpeedFilter('all')}
+                onClick={() => applyFilters((prev) => ({ ...prev, speedFilter: 'all' }))}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  speedFilter === 'all'
+                  appliedFilters.speedFilter === 'all'
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                All Products ({products.filter(p => statusFilter === 'all' ? true : statusFilter === 'active' ? p.isActive : !p.isActive).length})
+                All Products ({products.filter(p => appliedFilters.statusFilter === 'all' ? true : appliedFilters.statusFilter === 'active' ? p.isActive : !p.isActive).length})
               </button>
               <button
                 type="button"
-                onClick={() => setSpeedFilter('Express')}
+                onClick={() => applyFilters((prev) => ({ ...prev, speedFilter: 'Express' }))}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  speedFilter === 'Express'
+                  appliedFilters.speedFilter === 'Express'
                     ? 'bg-[#095c7b] text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
@@ -790,9 +796,9 @@ export function ProductsCatalogManager() {
               </button>
               <button
                 type="button"
-                onClick={() => setSpeedFilter('Premium')}
+                onClick={() => applyFilters((prev) => ({ ...prev, speedFilter: 'Premium' }))}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  speedFilter === 'Premium'
+                  appliedFilters.speedFilter === 'Premium'
                     ? 'bg-indigo-600 text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
@@ -808,13 +814,14 @@ export function ProductsCatalogManager() {
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <Input
                   placeholder="Search by Internal ID, product name, weight, carrier..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  value={draftFilters.searchQuery}
+                  onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                  onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                   className="pl-9 pr-8 h-9 text-xs sm:text-sm bg-slate-50/60 border-slate-200 focus:bg-white transition-colors"
                 />
-                {searchQuery && (
+                {draftFilters.searchQuery && (
                   <button
-                    onClick={() => setSearchQuery('')}
+                    onClick={() => updateDraftFilter('searchQuery', '')}
                     className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700"
                     aria-label="Clear search"
                   >
@@ -824,7 +831,7 @@ export function ProductsCatalogManager() {
               </div>
 
               {/* Price Plan Filter */}
-              <Select value={pricePlanFilter} onValueChange={setPricePlanFilter}>
+              <Select value={draftFilters.pricePlanFilter} onValueChange={(val) => updateDraftFilter('pricePlanFilter', val)}>
                 <SelectTrigger className="h-9 w-[165px] text-xs bg-white border-slate-200">
                   <SelectValue placeholder="All Price Plans" />
                 </SelectTrigger>
@@ -837,7 +844,7 @@ export function ProductsCatalogManager() {
               </Select>
 
               {/* Carrier Filter */}
-              <Select value={carrierFilter} onValueChange={setCarrierFilter}>
+              <Select value={draftFilters.carrierFilter} onValueChange={(val) => updateDraftFilter('carrierFilter', val)}>
                 <SelectTrigger className="h-9 w-[130px] text-xs bg-white border-slate-200">
                   <SelectValue placeholder="All Carriers" />
                 </SelectTrigger>
@@ -850,7 +857,7 @@ export function ProductsCatalogManager() {
               </Select>
 
               {/* Product Type Filter */}
-              <Select value={productTypeFilter} onValueChange={setProductTypeFilter}>
+              <Select value={draftFilters.productTypeFilter} onValueChange={(val) => updateDraftFilter('productTypeFilter', val)}>
                 <SelectTrigger className="h-9 w-[130px] text-xs bg-white border-slate-200">
                   <SelectValue placeholder="All Types" />
                 </SelectTrigger>
@@ -863,7 +870,7 @@ export function ProductsCatalogManager() {
               </Select>
 
               {/* Status Filter */}
-              <Select value={statusFilter} onValueChange={(val: any) => setStatusFilter(val)}>
+              <Select value={draftFilters.statusFilter} onValueChange={(val: any) => updateDraftFilter('statusFilter', val)}>
                 <SelectTrigger className="h-9 w-[125px] text-xs bg-white border-slate-200">
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
@@ -874,17 +881,13 @@ export function ProductsCatalogManager() {
                 </SelectContent>
               </Select>
 
-              {hasActiveFilters && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleResetFilters}
-                  className="h-9 px-2.5 text-xs text-slate-500 hover:text-slate-900 gap-1"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Reset
-                </Button>
-              )}
+              <ApplyFiltersButton
+                onApply={() => applyFilters()}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasActiveFilters}
+                onReset={handleResetFilters}
+                resetLabel="Reset"
+              />
             </div>
           </div>
         </CardHeader>

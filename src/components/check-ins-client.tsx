@@ -25,6 +25,8 @@ import { Badge } from './ui/badge';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from './ui/select';
 import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver';
 import type { Franchisee } from '@/lib/types';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton } from '@/components/ui/apply-filters-button';
 
 type SortableKeys = 'dateLeadEntered' | 'leadId' | 'entityId' | 'companyName' | 'status' | 'franchisee' | 'dialerAssigned' | 'outcome' | 'address';
 type LeadWithVisitNote = Lead & { visitNote?: VisitNote };
@@ -41,7 +43,15 @@ export default function CheckinsClientPage() {
   const isFranchisee = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
   const { toast } = useToast();
 
-  const [filters, setFilters] = useState({
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
     date: undefined as DateRange | undefined,
     user: [] as string[],
     franchisee: [] as string[],
@@ -58,7 +68,12 @@ export default function CheckinsClientPage() {
     const dateTo = searchParams.get('dateTo');
     const statusParam = searchParams.get('status');
 
-    const newFilters = { ...filters };
+    const newFilters = {
+      date: undefined as DateRange | undefined,
+      user: [] as string[],
+      franchisee: [] as string[],
+      status: [] as string[],
+    };
     if (userParam) newFilters.user = userParam.split(',');
     if (franchiseeParam) newFilters.franchisee = franchiseeParam.split(',');
     
@@ -76,7 +91,8 @@ export default function CheckinsClientPage() {
             to: dateTo ? parseISO(dateTo) : undefined
         };
     }
-    setFilters(newFilters);
+    applyFilters(newFilters);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
   const fetchData = async () => {
@@ -106,17 +122,12 @@ export default function CheckinsClientPage() {
     fetchData();
   }, []);
 
-  const handleFilterChange = (filterName: keyof typeof filters, value: any) => {
-    setFilters(prev => ({ ...prev, [filterName]: value }));
+  const handleFilterChange = (filterName: keyof typeof draftFilters, value: any) => {
+    updateDraftFilter(filterName, value);
   };
 
   const clearFilters = () => {
-    setFilters({
-      date: undefined,
-      user: [],
-      franchisee: [],
-      status: [],
-    });
+    resetFilters();
   };
   
   const leadsWithVisitNotes = useMemo(() => {
@@ -139,21 +150,21 @@ export default function CheckinsClientPage() {
 
     if (userProfile?.activeRole === 'Field Sales') {
         leads = leads.filter(l => l.visitNote?.capturedBy === userProfile.displayName);
-    } else if (filters.user.length > 0) {
-        leads = leads.filter(l => l.visitNote && filters.user.includes(l.visitNote.capturedBy));
+    } else if (appliedFilters.user.length > 0) {
+        leads = leads.filter(l => l.visitNote && appliedFilters.user.includes(l.visitNote.capturedBy));
     }
     
-    if (filters.franchisee.length > 0) {
-        leads = leads.filter(l => franchiseeLookup.matchesFilter(l, filters.franchisee));
+    if (appliedFilters.franchisee.length > 0) {
+        leads = leads.filter(l => franchiseeLookup.matchesFilter(l, appliedFilters.franchisee));
     }
     
-    if (filters.status.length > 0) {
-        leads = leads.filter(l => filters.status.includes(l.status));
+    if (appliedFilters.status.length > 0) {
+        leads = leads.filter(l => appliedFilters.status.includes(l.status));
     }
 
-    if (filters.date?.from) {
-        const fromDate = startOfDay(filters.date.from);
-        const toDate = filters.date.to ? endOfDay(filters.date.to) : endOfDay(filters.date.from);
+    if (appliedFilters.date?.from) {
+        const fromDate = startOfDay(appliedFilters.date.from);
+        const toDate = appliedFilters.date.to ? endOfDay(appliedFilters.date.to) : endOfDay(appliedFilters.date.from);
         leads = leads.filter(l => {
             if (!l.visitNote?.createdAt) return false;
             const noteDate = new Date(l.visitNote.createdAt);
@@ -163,7 +174,7 @@ export default function CheckinsClientPage() {
 
     return leads;
 
-  }, [leadsWithVisitNotes, filters, userProfile]);
+  }, [leadsWithVisitNotes, appliedFilters, userProfile, franchiseeLookup]);
 
   const sortedLeads = useMemo(() => {
     let sortableItems: LeadWithVisitNote[] = [...filteredLeads];
@@ -243,8 +254,6 @@ export default function CheckinsClientPage() {
     return Array.from(statuses).map(s => ({ value: s, label: s}));
   }, [allLeads]);
 
-  const hasActiveFilters = Object.values(filters).some(val => (Array.isArray(val) ? val.length > 0 : !!val));
-
   const escapeCsvCell = (cellData: any) => {
     if (cellData === null || cellData === undefined) {
         return '';
@@ -318,39 +327,43 @@ export default function CheckinsClientPage() {
                     </div>
                 </CardHeader>
                  <CollapsibleContent>
-                    <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
-                        {userProfile?.activeRole !== 'Field Sales' && (
+                    <CardContent className="space-y-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+                            {userProfile?.activeRole !== 'Field Sales' && (
+                                <div className="space-y-2">
+                                    <Label htmlFor="user">Field Sales User</Label>
+                                    <MultiSelectCombobox options={userOptions} selected={draftFilters.user} onSelectedChange={(selected) => handleFilterChange('user', selected)} placeholder="Select users..." />
+                                </div>
+                            )}
+                            {!isFranchisee && (
+                                <div className="space-y-2">
+                                    <Label htmlFor="franchisee">Franchisee</Label>
+                                    <MultiSelectCombobox options={franchiseeOptions} selected={draftFilters.franchisee} onSelectedChange={(selected) => handleFilterChange('franchisee', selected)} placeholder="Select franchisees..." />
+                                </div>
+                            )}
                             <div className="space-y-2">
-                                <Label htmlFor="user">Field Sales User</Label>
-                                <MultiSelectCombobox options={userOptions} selected={filters.user} onSelectedChange={(selected) => handleFilterChange('user', selected)} placeholder="Select users..." />
+                                <Label htmlFor="status">Status</Label>
+                                <MultiSelectCombobox options={statusOptions} selected={draftFilters.status} onSelectedChange={(selected) => handleFilterChange('status', selected)} placeholder="Select statuses..." />
                             </div>
-                        )}
-                        {!isFranchisee && (
                             <div className="space-y-2">
-                                <Label htmlFor="franchisee">Franchisee</Label>
-                                <MultiSelectCombobox options={franchiseeOptions} selected={filters.franchisee} onSelectedChange={(selected) => handleFilterChange('franchisee', selected)} placeholder="Select franchisees..." />
+                                <Label htmlFor="date">Date Created</Label>
+                                <Popover>
+                                    <PopoverTrigger asChild><Button id="date" variant={"outline"} className="w-full justify-start text-left font-normal"><CalendarIcon className="mr-2 h-4 w-4" />{draftFilters.date?.from ? (draftFilters.date.to ? <>{format(draftFilters.date.from, "LLL dd, y")} - {format(draftFilters.date.to, "LLL dd, y")}</> : format(draftFilters.date.from, "LLL dd, y")) : <span>Pick a date range</span>}</Button></PopoverTrigger>
+                                    <PopoverContent className="w-auto p-0 flex" align="start">
+                                        <Calendar mode="range" selected={draftFilters.date} onSelect={(date) => handleFilterChange('date', date)} />
+                                    </PopoverContent>
+                                </Popover>
                             </div>
-                        )}
-                        <div className="space-y-2">
-                            <Label htmlFor="status">Status</Label>
-                            <MultiSelectCombobox options={statusOptions} selected={filters.status} onSelectedChange={(selected) => handleFilterChange('status', selected)} placeholder="Select statuses..." />
                         </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="date">Date Created</Label>
-                            <Popover>
-                                <PopoverTrigger asChild><Button id="date" variant={"outline"} className="w-full justify-start text-left font-normal"><CalendarIcon className="mr-2 h-4 w-4" />{filters.date?.from ? (filters.date.to ? <>{format(filters.date.from, "LLL dd, y")} - {format(filters.date.to, "LLL dd, y")}</> : format(filters.date.from, "LLL dd, y")) : <span>Pick a date range</span>}</Button></PopoverTrigger>
-                                <PopoverContent className="w-auto p-0 flex" align="start">
-                                    <Calendar mode="range" selected={filters.date} onSelect={(date) => handleFilterChange('date', date)} />
-                                </PopoverContent>
-                            </Popover>
+                        <div className="flex items-center justify-end pt-2 border-t border-slate-100">
+                            <ApplyFiltersButton
+                                onApply={() => applyFilters()}
+                                hasUnappliedFilters={hasUnappliedFilters}
+                                hasActiveFilters={hasActiveFilters}
+                                onReset={clearFilters}
+                                showPendingHint
+                            />
                         </div>
-                         {hasActiveFilters && (
-                            <div className="space-y-2 col-start-1">
-                                <Button variant="ghost" onClick={clearFilters}>
-                                    <X className="mr-2 h-4 w-4" /> Clear Filters
-                                </Button>
-                            </div>
-                        )}
                     </CardContent>
                  </CollapsibleContent>
             </Card>

@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useStagedFilters } from "@/hooks/use-staged-filters";
+import { ApplyFiltersButton, onFilterKeyDown } from "@/components/ui/apply-filters-button";
 import { Textarea } from "@/components/ui/textarea";
 import { 
   PlusCircle, 
@@ -93,10 +95,20 @@ export default function AppTicketsPage() {
   
   // Filtering & View states
   const [selectedTicket, setSelectedTicket] = useState<AppTicket | null>(null);
-  const [typeFilter, setTypeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("open");
-  const [platformFilter, setPlatformFilter] = useState<string>("all");
-  const [searchQuery, setSearchQuery] = useState<string>("");
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    typeFilter: "all",
+    platformFilter: "all",
+    searchQuery: "",
+  });
   const [viewMode, setViewMode] = useState<"table" | "grid">("table");
   const [showAnalytics, setShowAnalytics] = useState<boolean>(true);
 
@@ -470,10 +482,10 @@ export default function AppTicketsPage() {
   // Filtering tickets
   const filteredTickets = useMemo(() => {
     return tickets.filter(ticket => {
-      const matchesType = typeFilter === "all" || ticket.type === typeFilter;
+      const matchesType = appliedFilters.typeFilter === "all" || ticket.type === appliedFilters.typeFilter;
       const matchesStatus = statusFilter === "all" || (ticket.status || "open") === statusFilter;
-      const matchesPlatform = platformFilter === "all" || (ticket.platform || "ProspectPlus") === platformFilter;
-      const queryLower = searchQuery.toLowerCase().trim();
+      const matchesPlatform = appliedFilters.platformFilter === "all" || (ticket.platform || "ProspectPlus") === appliedFilters.platformFilter;
+      const queryLower = appliedFilters.searchQuery.toLowerCase().trim();
       const matchesSearch = !queryLower || 
         ticket.title?.toLowerCase().includes(queryLower) ||
         ticket.description?.toLowerCase().includes(queryLower) ||
@@ -482,7 +494,7 @@ export default function AppTicketsPage() {
 
       return matchesType && matchesStatus && matchesPlatform && matchesSearch;
     });
-  }, [tickets, typeFilter, statusFilter, platformFilter, searchQuery]);
+  }, [tickets, statusFilter, appliedFilters]);
 
   // CSV Export handler
   const handleExportCSV = () => {
@@ -849,13 +861,14 @@ export default function AppTicketsPage() {
             <Input
               type="text"
               placeholder="Search by title, description, author..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              value={draftFilters.searchQuery}
+              onChange={(e) => updateDraftFilter("searchQuery", e.target.value)}
+              onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
               className="pl-9 pr-8 text-sm h-9 border-gray-200 focus-visible:ring-[#095c7b]"
             />
-            {searchQuery && (
+            {draftFilters.searchQuery && (
               <button
-                onClick={() => setSearchQuery("")}
+                onClick={() => updateDraftFilter("searchQuery", "")}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-0.5"
               >
                 <X className="h-3.5 w-3.5" />
@@ -865,8 +878,8 @@ export default function AppTicketsPage() {
 
           {/* Category Filter */}
           <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
+            value={draftFilters.typeFilter}
+            onChange={(e) => updateDraftFilter("typeFilter", e.target.value)}
             className="text-xs h-9 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#095c7b] font-medium"
           >
             <option value="all">All Categories</option>
@@ -878,8 +891,8 @@ export default function AppTicketsPage() {
 
           {/* Platform Filter */}
           <select
-            value={platformFilter}
-            onChange={(e) => setPlatformFilter(e.target.value)}
+            value={draftFilters.platformFilter}
+            onChange={(e) => updateDraftFilter("platformFilter", e.target.value)}
             className="text-xs h-9 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-gray-700 focus:outline-none focus:ring-2 focus:ring-[#095c7b] font-medium"
           >
             <option value="all">All Platforms</option>
@@ -888,6 +901,15 @@ export default function AppTicketsPage() {
             <option value="LPO.Plus">LPO.Plus</option>
             <option value="Website">Website</option>
           </select>
+
+          <ApplyFiltersButton
+            onApply={() => applyFilters()}
+            hasUnappliedFilters={hasUnappliedFilters}
+            hasActiveFilters={hasActiveFilters}
+            onReset={() => resetFilters()}
+            showReset
+            size="sm"
+          />
         </div>
 
         {/* Right: View Mode Toggle & CSV Export */}

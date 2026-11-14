@@ -31,6 +31,8 @@ import { collection, query, where, getDocs } from "firebase/firestore";
 import { firestore } from "@/lib/firebase";
 import { getLeadsFromFirebase } from "@/services/firebase";
 import { Lead } from "@/lib/types";
+import { useStagedFilters } from "@/hooks/use-staged-filters";
+import { ApplyFiltersButton } from "@/components/ui/apply-filters-button";
 
 const DEFAULT_POSTHOG_EMBED_URL = "https://us.posthog.com/embedded/7Z9Z0b9fmbffgKPARNW10Eua81T3dA";
 const DEFAULT_POSTHOG_WEB_ANALYTICS_URL = "https://us.posthog.com/embedded/pQEAhZnilUU4jhKDLWvt-YHGVP00sg";
@@ -77,8 +79,18 @@ export default function PostHogReportingClient() {
   );
   const [customUrlInput, setCustomUrlInput] = useState<string>("");
   const [showSettings, setShowSettings] = useState<boolean>(false);
-  const [channelFilter, setChannelFilter] = useState<string>("all");
-  const [dateRange, setDateRange] = useState<string>("default");
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    channelFilter: "all",
+    dateRange: "default",
+  });
 
   const [posthogWebAnalyticsUrl, setPosthogWebAnalyticsUrl] = useState<string>(
     DEFAULT_POSTHOG_WEB_ANALYTICS_URL
@@ -277,9 +289,9 @@ export default function PostHogReportingClient() {
   );
 
   const filteredLeads = attributionLeads.filter((l) => {
-    if (channelFilter === "all") return true;
+    if (appliedFilters.channelFilter === "all") return true;
     const channel = l.inboundDetails?.channel || l.marketingChannel || l.attribution?.channel || "";
-    return channel.toLowerCase().includes(channelFilter.toLowerCase());
+    return channel.toLowerCase().includes(appliedFilters.channelFilter.toLowerCase());
   });
 
   // Calculate top-line metrics
@@ -604,59 +616,65 @@ export default function PostHogReportingClient() {
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <Button
-                    variant={dateRange === "default" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "default" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("default")}
+                    onClick={() => updateDraftFilter("dateRange", "default")}
                   >
                     Dashboard Default
                   </Button>
                   <Button
-                    variant={dateRange === "-7d" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "-7d" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("-7d")}
+                    onClick={() => updateDraftFilter("dateRange", "-7d")}
                   >
                     Last 7 Days
                   </Button>
                   <Button
-                    variant={dateRange === "-14d" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "-14d" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("-14d")}
+                    onClick={() => updateDraftFilter("dateRange", "-14d")}
                   >
                     Last 14 Days
                   </Button>
                   <Button
-                    variant={dateRange === "-30d" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "-30d" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("-30d")}
+                    onClick={() => updateDraftFilter("dateRange", "-30d")}
                   >
                     Last 30 Days
                   </Button>
                   <Button
-                    variant={dateRange === "-90d" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "-90d" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("-90d")}
+                    onClick={() => updateDraftFilter("dateRange", "-90d")}
                   >
                     Last 90 Days
                   </Button>
                   <Button
-                    variant={dateRange === "-1y" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "-1y" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("-1y")}
+                    onClick={() => updateDraftFilter("dateRange", "-1y")}
                   >
                     Last 1 Year
                   </Button>
+                  <ApplyFiltersButton
+                    onApply={() => applyFilters()}
+                    hasUnappliedFilters={hasUnappliedFilters}
+                    hasActiveFilters={hasActiveFilters}
+                    onReset={() => resetFilters()}
+                  />
                 </div>
               </div>
 
               <div className="w-full h-[750px] relative bg-muted/20">
                 <iframe
-                  src={applyDateRangeToUrl(posthogDashboardUrl, dateRange)}
+                  src={applyDateRangeToUrl(posthogDashboardUrl, appliedFilters.dateRange)}
                   className="w-full h-full border-0 rounded-b-lg"
                   title="PostHog Analytics Dashboard"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -740,59 +758,65 @@ export default function PostHogReportingClient() {
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <Button
-                    variant={dateRange === "default" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "default" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("default")}
+                    onClick={() => updateDraftFilter("dateRange", "default")}
                   >
                     Dashboard Default
                   </Button>
                   <Button
-                    variant={dateRange === "-7d" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "-7d" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("-7d")}
+                    onClick={() => updateDraftFilter("dateRange", "-7d")}
                   >
                     Last 7 Days
                   </Button>
                   <Button
-                    variant={dateRange === "-14d" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "-14d" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("-14d")}
+                    onClick={() => updateDraftFilter("dateRange", "-14d")}
                   >
                     Last 14 Days
                   </Button>
                   <Button
-                    variant={dateRange === "-30d" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "-30d" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("-30d")}
+                    onClick={() => updateDraftFilter("dateRange", "-30d")}
                   >
                     Last 30 Days
                   </Button>
                   <Button
-                    variant={dateRange === "-90d" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "-90d" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("-90d")}
+                    onClick={() => updateDraftFilter("dateRange", "-90d")}
                   >
                     Last 90 Days
                   </Button>
                   <Button
-                    variant={dateRange === "-1y" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "-1y" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("-1y")}
+                    onClick={() => updateDraftFilter("dateRange", "-1y")}
                   >
                     Last 1 Year
                   </Button>
+                  <ApplyFiltersButton
+                    onApply={() => applyFilters()}
+                    hasUnappliedFilters={hasUnappliedFilters}
+                    hasActiveFilters={hasActiveFilters}
+                    onReset={() => resetFilters()}
+                  />
                 </div>
               </div>
 
               <div className="w-full h-[750px] relative bg-muted/20">
                 <iframe
-                  src={applyDateRangeToUrl(posthogWebAnalyticsUrl, dateRange)}
+                  src={applyDateRangeToUrl(posthogWebAnalyticsUrl, appliedFilters.dateRange)}
                   className="w-full h-full border-0 rounded-b-lg"
                   title="PostHog Web Analytics"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -951,43 +975,49 @@ export default function PostHogReportingClient() {
                 </div>
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <Button
-                    variant={dateRange === "default" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "default" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("default")}
+                    onClick={() => updateDraftFilter("dateRange", "default")}
                   >
                     Default
                   </Button>
                   <Button
-                    variant={dateRange === "-7d" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "-7d" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("-7d")}
+                    onClick={() => updateDraftFilter("dateRange", "-7d")}
                   >
                     Last 7 Days
                   </Button>
                   <Button
-                    variant={dateRange === "-30d" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "-30d" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("-30d")}
+                    onClick={() => updateDraftFilter("dateRange", "-30d")}
                   >
                     Last 30 Days
                   </Button>
                   <Button
-                    variant={dateRange === "-90d" ? "default" : "outline"}
+                    variant={draftFilters.dateRange === "-90d" ? "default" : "outline"}
                     size="sm"
                     className="h-7 text-xs px-2.5"
-                    onClick={() => setDateRange("-90d")}
+                    onClick={() => updateDraftFilter("dateRange", "-90d")}
                   >
                     Last 90 Days
                   </Button>
+                  <ApplyFiltersButton
+                    onApply={() => applyFilters()}
+                    hasUnappliedFilters={hasUnappliedFilters}
+                    hasActiveFilters={hasActiveFilters}
+                    onReset={() => resetFilters()}
+                  />
                 </div>
               </div>
 
               <div className="w-full h-[750px] relative bg-muted/20">
                 <iframe
-                  src={applyDateRangeToUrl(posthogDashboardUrl, dateRange)}
+                  src={applyDateRangeToUrl(posthogDashboardUrl, appliedFilters.dateRange)}
                   className="w-full h-full border-0 rounded-b-lg"
                   title="PostHog Insights"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
@@ -1008,11 +1038,11 @@ export default function PostHogReportingClient() {
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <Filter className="w-4 h-4 text-muted-foreground" />
               <select
-                value={channelFilter}
-                onChange={(e) => setChannelFilter(e.target.value)}
+                value={draftFilters.channelFilter}
+                onChange={(e) => updateDraftFilter("channelFilter", e.target.value)}
                 className="text-xs bg-background border border-input rounded-md px-3 py-1.5 focus:ring-1 focus:ring-primary"
               >
                 <option value="all">All Ad Channels ({attributionLeads.length})</option>
@@ -1021,6 +1051,12 @@ export default function PostHogReportingClient() {
                 <option value="linkedin">LinkedIn Ads</option>
                 <option value="direct">Direct / Organic</option>
               </select>
+              <ApplyFiltersButton
+                onApply={() => applyFilters()}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasActiveFilters}
+                onReset={() => resetFilters()}
+              />
             </div>
           </div>
 

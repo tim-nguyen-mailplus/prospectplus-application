@@ -967,7 +967,7 @@ export default function CallsClientPage() {
                             </Button>
                         )}
                         <Button onClick={applyFilters} className="bg-[#095c7b] hover:bg-[#074b64] text-white">
-                            Apply Filter
+                            Apply Filters
                         </Button>
                     </div>
                 </CardContent>

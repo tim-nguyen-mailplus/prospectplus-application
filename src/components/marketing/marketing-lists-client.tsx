@@ -23,6 +23,8 @@ import { MoveToNurtureDialog } from './move-to-nurture-dialog'
 import { LeadStatusBadge } from '@/components/lead-status-badge'
 import { canAssignToAm } from '@/lib/leave-utils'
 import { isAccountManagerUser } from '@/lib/lead-permissions'
+import { useStagedFilters } from '@/hooks/use-staged-filters'
+import { ApplyFiltersButton } from '@/components/ui/apply-filters-button'
 
 
 export default function MarketingListsClient() {
@@ -38,9 +40,19 @@ export default function MarketingListsClient() {
   const [addingLead, setAddingLead] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
 
-  const [statusFilter, setStatusFilter] = useState('all')
-  const [franchiseeFilter, setFranchiseeFilter] = useState('all')
-  const [amFilter, setAmFilter] = useState('all')
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    statusFilter: 'all',
+    franchiseeFilter: 'all',
+    amFilter: 'all',
+  })
   const [selectedLeadIds, setSelectedLeadIds] = useState<Set<string>>(new Set())
   const [isAssignDialogOpen, setIsAssignDialogOpen] = useState(false)
   const [allAMs, setAllAMs] = useState<UserProfile[]>([])
@@ -85,9 +97,7 @@ export default function MarketingListsClient() {
   }, [])
 
   useEffect(() => {
-    setStatusFilter('all')
-    setFranchiseeFilter('all')
-    setAmFilter('all')
+    resetFilters()
     setSelectedLeadIds(new Set())
   }, [selectedList])
 
@@ -128,7 +138,7 @@ export default function MarketingListsClient() {
     
     return {
       statuses: Array.from(statuses).sort(),
-      franchisees: Array.from(franchisees).sort(),
+      franchisees: Array.from(franchisees).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
       ams: Array.from(ams).sort()
     }
   }, [selectedListData])
@@ -136,12 +146,12 @@ export default function MarketingListsClient() {
   const filteredLeads = useMemo(() => {
     if (!selectedListData) return []
     return selectedListData.leads.filter(lead => {
-      if (statusFilter !== 'all' && lead.status !== statusFilter) return false
-      if (franchiseeFilter !== 'all' && lead.franchisee !== franchiseeFilter) return false
-      if (amFilter !== 'all' && lead.accountManagerAssigned !== amFilter) return false
+      if (appliedFilters.statusFilter !== 'all' && lead.status !== appliedFilters.statusFilter) return false
+      if (appliedFilters.franchiseeFilter !== 'all' && lead.franchisee !== appliedFilters.franchiseeFilter) return false
+      if (appliedFilters.amFilter !== 'all' && lead.accountManagerAssigned !== appliedFilters.amFilter) return false
       return true
     })
-  }, [selectedListData, statusFilter, franchiseeFilter, amFilter])
+  }, [selectedListData, appliedFilters])
 
   const isAllSelected = useMemo(() => {
     if (filteredLeads.length === 0) return false
@@ -426,7 +436,7 @@ export default function MarketingListsClient() {
             
             {/* Status Filter */}
             <div className="w-[150px]">
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <Select value={draftFilters.statusFilter} onValueChange={(v) => updateDraftFilter('statusFilter', v)}>
                 <SelectTrigger className="h-9 bg-white">
                   <SelectValue placeholder="All Statuses" />
                 </SelectTrigger>
@@ -442,7 +452,7 @@ export default function MarketingListsClient() {
             {/* Franchisee Filter */}
             {!isFranchisee && (
               <div className="w-[180px]">
-                <Select value={franchiseeFilter} onValueChange={setFranchiseeFilter}>
+                <Select value={draftFilters.franchiseeFilter} onValueChange={(v) => updateDraftFilter('franchiseeFilter', v)}>
                   <SelectTrigger className="h-9 bg-white">
                     <SelectValue placeholder="All Franchisees" />
                   </SelectTrigger>
@@ -458,7 +468,7 @@ export default function MarketingListsClient() {
 
             {/* AM Filter */}
             <div className="w-[180px]">
-              <Select value={amFilter} onValueChange={setAmFilter}>
+              <Select value={draftFilters.amFilter} onValueChange={(v) => updateDraftFilter('amFilter', v)}>
                 <SelectTrigger className="h-9 bg-white">
                   <SelectValue placeholder="All AMs" />
                 </SelectTrigger>
@@ -471,15 +481,14 @@ export default function MarketingListsClient() {
               </Select>
             </div>
 
-            {(statusFilter !== 'all' || franchiseeFilter !== 'all' || amFilter !== 'all') && (
-              <Button variant="ghost" size="sm" onClick={() => {
-                setStatusFilter('all')
-                setFranchiseeFilter('all')
-                setAmFilter('all')
-              }} className="text-xs h-9">
-                Clear Filters
-              </Button>
-            )}
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              onReset={() => resetFilters()}
+              showReset
+              size="sm"
+            />
           </div>
 
           <div className="flex items-center gap-2">

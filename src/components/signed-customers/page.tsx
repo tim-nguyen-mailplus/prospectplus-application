@@ -33,6 +33,8 @@ import { Label } from '@/components/ui/label'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-combobox'
 import { SearchableSelect } from '@/components/ui/searchable-select'
+import { useStagedFilters } from '@/hooks/use-staged-filters'
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button'
 import { GoogleMap, MarkerF, InfoWindowF, DrawingManagerF } from '@react-google-maps/api'
 import { useGoogleMapsScript } from '@/hooks/use-google-maps'
 import { prospectWebsiteTool as aiProspectWebsiteTool } from '@/ai/flows/prospect-website-tool'
@@ -80,7 +82,15 @@ const center = {
 export default function SignedCustomersPage() {
   const [allMapData, setAllMapData] = useState<MapLead[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState({
+  const {
+    draftFilters: filters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
     companyName: '',
     franchisee: [] as string[],
     prospectedStatus: 'all' as 'all' | 'prospected' | 'not-prospected',
@@ -201,17 +211,16 @@ export default function SignedCustomersPage() {
   }, [user, authLoading, router, userProfile]);
   
   const handleFilterChange = (filterName: keyof typeof filters, value: any) => {
-    setFilters(prev => ({ ...prev, [filterName]: value }));
+    updateDraftFilter(filterName, value);
+  };
+
+  const handleApplyFilters = () => {
+    applyFilters();
     setCurrentPage(1);
   };
   
   const clearFilters = () => {
-    setFilters({ 
-        companyName: '', 
-        franchisee: [], 
-        prospectedStatus: 'all',
-        prospectedDate: undefined,
-    });
+    resetFilters();
     if (geoSearchInputNodeRef.current) {
         geoSearchInputNodeRef.current.value = '';
     }
@@ -227,26 +236,26 @@ export default function SignedCustomersPage() {
     return allMapData.filter(item => {
         if (!item.isCompany) return false;
         
-        const companyMatch = filters.companyName ? item.companyName.toLowerCase().includes(filters.companyName.toLowerCase()) : true;
-        const franchiseeMatch = filters.franchisee.length === 0 || (item.franchisee && filters.franchisee.includes(item.franchisee));
+        const companyMatch = appliedFilters.companyName ? item.companyName.toLowerCase().includes(appliedFilters.companyName.toLowerCase()) : true;
+        const franchiseeMatch = appliedFilters.franchisee.length === 0 || (item.franchisee && appliedFilters.franchisee.includes(item.franchisee));
         
-        const prospectedStatusMatch = filters.prospectedStatus === 'all' || 
-                                     (filters.prospectedStatus === 'prospected' && !!item.lastProspected) || 
-                                     (filters.prospectedStatus === 'not-prospected' && !item.lastProspected);
+        const prospectedStatusMatch = appliedFilters.prospectedStatus === 'all' || 
+                                     (appliedFilters.prospectedStatus === 'prospected' && !!item.lastProspected) || 
+                                     (appliedFilters.prospectedStatus === 'not-prospected' && !item.lastProspected);
 
         let prospectedDateMatch = true;
-        if (filters.prospectedDate?.from && item.lastProspected) {
+        if (appliedFilters.prospectedDate?.from && item.lastProspected) {
             const prospectedDate = new Date(item.lastProspected);
-            const fromDate = startOfDay(filters.prospectedDate.from);
-            const toDate = filters.prospectedDate.to ? endOfDay(filters.prospectedDate.to) : endOfDay(filters.prospectedDate.from);
+            const fromDate = startOfDay(appliedFilters.prospectedDate.from);
+            const toDate = appliedFilters.prospectedDate.to ? endOfDay(appliedFilters.prospectedDate.to) : endOfDay(appliedFilters.prospectedDate.from);
             prospectedDateMatch = prospectedDate >= fromDate && prospectedDate <= toDate;
-        } else if (filters.prospectedDate?.from) {
+        } else if (appliedFilters.prospectedDate?.from) {
             prospectedDateMatch = false;
         }
 
         return companyMatch && franchiseeMatch && prospectedStatusMatch && prospectedDateMatch;
     });
-  }, [allMapData, filters]);
+  }, [allMapData, appliedFilters]);
   
   const sortedCompanies = useMemo(() => {
     let sortableItems = [...filteredCompanies];
@@ -912,8 +921,6 @@ export default function SignedCustomersPage() {
   if (loading || authLoading) {
     return <FullScreenLoader message="Loading Signed Customers..." />;
   }
-  
-  const hasActiveFilters = filters.companyName !== '' || filters.franchisee.length > 0 || filters.prospectedStatus !== 'all' || !!filters.prospectedDate || (geoSearchInputNodeRef.current && geoSearchInputNodeRef.current.value !== '');
 
   return (
     <>
@@ -941,7 +948,7 @@ export default function SignedCustomersPage() {
                 <CardContent className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 items-end">
                     <div className="space-y-2">
                         <Label htmlFor="companyName">Company Name</Label>
-                        <Input id="companyName" value={filters.companyName} onChange={(e) => handleFilterChange('companyName', e.target.value)} />
+                        <Input id="companyName" value={filters.companyName} onChange={(e) => handleFilterChange('companyName', e.target.value)} onKeyDown={(e) => onFilterKeyDown(e, handleApplyFilters)} />
                     </div>
                     {!isFranchisee && (
                       <div className="space-y-2">
@@ -984,13 +991,16 @@ export default function SignedCustomersPage() {
                             </PopoverContent>
                         </Popover>
                     </div>
-                     {hasActiveFilters && (
-                        <div className="space-y-2 col-start-1">
-                            <Button variant="ghost" onClick={clearFilters}>
-                                <X className="mr-2 h-4 w-4" /> Clear Filters
-                            </Button>
-                        </div>
-                    )}
+                    <div className="space-y-2 col-span-full flex justify-end pt-2">
+                        <ApplyFiltersButton
+                            onApply={handleApplyFilters}
+                            hasUnappliedFilters={hasUnappliedFilters}
+                            hasActiveFilters={hasActiveFilters}
+                            onReset={clearFilters}
+                            resetLabel="Clear Filters"
+                            showPendingHint
+                        />
+                    </div>
                 </CardContent>
             </CollapsibleContent>
           </Card>

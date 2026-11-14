@@ -16,6 +16,8 @@ import { Calendar as CalendarPicker } from '@/components/ui/calendar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-combobox';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { LeadStatusBadge } from '@/components/lead-status-badge';
 import { AppointmentStatusBadge } from '@/components/appointment-status-badge';
 import { AnimatedStatCard } from '@/components/ui/animated-stat-card';
@@ -247,23 +249,38 @@ export function AppointmentReportingClient() {
     leadStatuses: [],
   });
 
-  // Filter States
-  const [companySearch, setCompanySearch] = useState('');
-  const [selectedAMs, setSelectedAMs] = useState<string[]>([]);
-  const [selectedBookedBy, setSelectedBookedBy] = useState<string[]>([]);
-  const [selectedBookerRoles, setSelectedBookerRoles] = useState<string[]>([]);
-  const [selectedBuckets, setSelectedBuckets] = useState<string[]>([]);
-  const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
-  const [selectedLeadStatusChange, setSelectedLeadStatusChange] = useState<string>('all'); // all, changed, unchanged, won, lost, pipeline
-  const [selectedAppointmentNature, setSelectedAppointmentNature] = useState<string>('all'); // all, initial_only, rescheduled_only
-  const [selectedHandoverTrigger, setSelectedHandoverTrigger] = useState<string>('all'); // all, moved_am_appt, moved_am_any, still_outbound
-  
-  // Date Filters - Default to Current Month for instant high-speed reporting
-  const [bookedDateRange, setBookedDateRange] = useState<DateRange | undefined>(() => getQuickDateRange('thismonth'));
-  const [bookedDatePreset, setBookedDatePreset] = useState<string>('thismonth');
-  
-  const [apptDateRange, setApptDateRange] = useState<DateRange | undefined>(undefined);
-  const [apptDatePreset, setApptDatePreset] = useState<string>('all');
+  // Filter States (Staged draft vs applied)
+  const initialFilterState = useMemo(() => ({
+    companySearch: '',
+    selectedAMs: [] as string[],
+    selectedBookedBy: [] as string[],
+    selectedBookerRoles: [] as string[],
+    selectedBuckets: [] as string[],
+    selectedStatuses: [] as string[],
+    selectedLeadStatusChange: 'all', // all, changed, unchanged, won, lost, pipeline
+    selectedAppointmentNature: 'all', // all, initial_only, rescheduled_only
+    selectedHandoverTrigger: 'all', // all, moved_am_appt, moved_am_any, still_outbound
+    bookedDateRange: getQuickDateRange('thismonth') as DateRange | undefined,
+    bookedDatePreset: 'thismonth',
+    apptDateRange: undefined as DateRange | undefined,
+    apptDatePreset: 'all',
+  }), []);
+
+  const {
+    draftFilters,
+    appliedFilters,
+    setDraftFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters(initialFilterState);
+
+  const handleApplyFilters = useCallback(() => {
+    applyFilters();
+    setCurrentPage(1);
+  }, [applyFilters]);
 
   // View & Pagination
   const [activeTab, setActiveTab] = useState<'analytics' | 'table' | 'progression'>('table');
@@ -354,51 +371,38 @@ export function AppointmentReportingClient() {
 
   // Handle Booked Date Preset
   const handleBookedDatePreset = (preset: string) => {
-    setBookedDatePreset(preset);
-    if (preset === 'all') {
-      setBookedDateRange(undefined);
-    } else {
-      const range = getQuickDateRange(preset);
-      setBookedDateRange(range);
-    }
+    setDraftFilters(prev => ({
+      ...prev,
+      bookedDatePreset: preset,
+      bookedDateRange: preset === 'all' ? undefined : getQuickDateRange(preset),
+    }));
   };
 
   // Handle Appointment Scheduled Date Preset
   const handleApptDatePreset = (preset: string) => {
-    setApptDatePreset(preset);
-    if (preset === 'all') {
-      setApptDateRange(undefined);
-    } else {
-      const range = getQuickDateRange(preset);
-      setApptDateRange(range);
-    }
+    setDraftFilters(prev => ({
+      ...prev,
+      apptDatePreset: preset,
+      apptDateRange: preset === 'all' ? undefined : getQuickDateRange(preset),
+    }));
   };
 
   // Reset Filters
   const handleClearFilters = () => {
-    setCompanySearch('');
-    setSelectedAMs([]);
-    setSelectedBookedBy([]);
-    setSelectedBookerRoles([]);
-    setSelectedBuckets([]);
-    setSelectedStatuses([]);
-    setSelectedLeadStatusChange('all');
-    setSelectedAppointmentNature('all');
-    setSelectedHandoverTrigger('all');
-    setBookedDateRange(getQuickDateRange('thismonth'));
-    setBookedDatePreset('thismonth');
-    setApptDateRange(undefined);
-    setApptDatePreset('all');
+    resetFilters();
     setCurrentPage(1);
     toast({ title: 'Filters Reset', description: 'Reset to Current Month view.' });
   };
 
   // Quick Preset to Match Outbound Reporting
   const handleMatchOutboundReport = () => {
-    setSelectedBuckets(['Outbound']);
-    setSelectedBookerRoles(['SDR / Dialer']);
-    setSelectedAppointmentNature('initial_only');
-    setSelectedHandoverTrigger('moved_am_appt');
+    applyFilters(prev => ({
+      ...prev,
+      selectedBuckets: ['Outbound'],
+      selectedBookerRoles: ['SDR / Dialer'],
+      selectedAppointmentNature: 'initial_only',
+      selectedHandoverTrigger: 'moved_am_appt',
+    }));
     setCurrentPage(1);
     toast({ 
       title: '⚡ Matched Outbound Report Settings', 
@@ -406,8 +410,22 @@ export function AppointmentReportingClient() {
     });
   };
 
-  // Filtering Logic
+  // Filtering Logic (reads appliedFilters)
   const filteredAppointments = useMemo(() => {
+    const {
+      companySearch,
+      selectedAMs,
+      selectedBookedBy,
+      selectedBookerRoles,
+      selectedBuckets,
+      selectedStatuses,
+      selectedAppointmentNature,
+      selectedHandoverTrigger,
+      selectedLeadStatusChange,
+      bookedDateRange,
+      apptDateRange,
+    } = appliedFilters;
+
     return allAppointments.filter(appt => {
       // Company name search
       if (companySearch.trim()) {
@@ -508,20 +526,7 @@ export function AppointmentReportingClient() {
 
       return true;
     });
-  }, [
-    allAppointments,
-    companySearch,
-    selectedAMs,
-    selectedBookedBy,
-    selectedBookerRoles,
-    selectedBuckets,
-    selectedStatuses,
-    selectedAppointmentNature,
-    selectedHandoverTrigger,
-    selectedLeadStatusChange,
-    bookedDateRange,
-    apptDateRange,
-  ]);
+  }, [allAppointments, appliedFilters]);
 
   // Group Appointments by Company
   const companyGroups = useMemo<CompanyAppointmentGroup[]>(() => {
@@ -997,32 +1002,19 @@ export function AppointmentReportingClient() {
 
   const activeFiltersCount = useMemo(() => {
     let count = 0;
-    if (companySearch.trim()) count++;
-    if (selectedAMs.length > 0) count++;
-    if (selectedBookedBy.length > 0) count++;
-    if (selectedBookerRoles.length > 0) count++;
-    if (selectedBuckets.length > 0) count++;
-    if (selectedStatuses.length > 0) count++;
-    if (selectedAppointmentNature !== 'all') count++;
-    if (selectedHandoverTrigger !== 'all') count++;
-    if (selectedLeadStatusChange !== 'all') count++;
-    if (bookedDateRange?.from && bookedDatePreset !== 'thismonth') count++;
-    if (apptDateRange?.from) count++;
+    if (draftFilters.companySearch.trim()) count++;
+    if (draftFilters.selectedAMs.length > 0) count++;
+    if (draftFilters.selectedBookedBy.length > 0) count++;
+    if (draftFilters.selectedBookerRoles.length > 0) count++;
+    if (draftFilters.selectedBuckets.length > 0) count++;
+    if (draftFilters.selectedStatuses.length > 0) count++;
+    if (draftFilters.selectedAppointmentNature !== 'all') count++;
+    if (draftFilters.selectedHandoverTrigger !== 'all') count++;
+    if (draftFilters.selectedLeadStatusChange !== 'all') count++;
+    if (draftFilters.bookedDateRange?.from && draftFilters.bookedDatePreset !== 'thismonth') count++;
+    if (draftFilters.apptDateRange?.from) count++;
     return count;
-  }, [
-    companySearch,
-    selectedAMs,
-    selectedBookedBy,
-    selectedBookerRoles,
-    selectedBuckets,
-    selectedStatuses,
-    selectedAppointmentNature,
-    selectedHandoverTrigger,
-    selectedLeadStatusChange,
-    bookedDateRange,
-    bookedDatePreset,
-    apptDateRange
-  ]);
+  }, [draftFilters]);
 
   if (authLoading) {
     return (
@@ -1156,7 +1148,7 @@ export function AppointmentReportingClient() {
             variant="destructive"
             size="sm"
             onClick={() => {
-              setSelectedStatuses(['Overdue Pending']);
+              applyFilters(prev => ({ ...prev, selectedStatuses: ['Overdue Pending'] }));
               setActiveTab('table');
             }}
             className="font-bold text-xs shrink-0 whitespace-nowrap shadow-sm"
@@ -1175,8 +1167,7 @@ export function AppointmentReportingClient() {
           accentColor="purple"
           description="Accounts booked"
           onClick={() => {
-            setSelectedStatuses([]);
-            setSelectedLeadStatusChange('all');
+            applyFilters(prev => ({ ...prev, selectedStatuses: [], selectedLeadStatusChange: 'all' }));
             setActiveTab('table');
           }}
           className="cursor-pointer hover:ring-2 hover:ring-indigo-500/40 transition-all"
@@ -1189,8 +1180,7 @@ export function AppointmentReportingClient() {
           accentColor="navy"
           description="All appointments"
           onClick={() => {
-            setSelectedStatuses([]);
-            setSelectedLeadStatusChange('all');
+            applyFilters(prev => ({ ...prev, selectedStatuses: [], selectedLeadStatusChange: 'all' }));
             setActiveTab('table');
           }}
           className="cursor-pointer hover:ring-2 hover:ring-primary/40 transition-all"
@@ -1204,7 +1194,7 @@ export function AppointmentReportingClient() {
           badgeText={`${stats.completionRate}%`}
           description="Successfully held"
           onClick={() => {
-            setSelectedStatuses(['Completed']);
+            applyFilters(prev => ({ ...prev, selectedStatuses: ['Completed'] }));
             setActiveTab('table');
           }}
           className="cursor-pointer hover:ring-2 hover:ring-emerald-500/40 transition-all"
@@ -1217,7 +1207,7 @@ export function AppointmentReportingClient() {
           accentColor="blue"
           description="Awaiting meeting"
           onClick={() => {
-            setSelectedStatuses(['Pending']);
+            applyFilters(prev => ({ ...prev, selectedStatuses: ['Pending'] }));
             setActiveTab('table');
           }}
           className="cursor-pointer hover:ring-2 hover:ring-blue-500/40 transition-all"
@@ -1231,7 +1221,7 @@ export function AppointmentReportingClient() {
           badgeText="Pending"
           description="Passed date"
           onClick={() => {
-            setSelectedStatuses(['Overdue Pending']);
+            applyFilters(prev => ({ ...prev, selectedStatuses: ['Overdue Pending'] }));
             setActiveTab('table');
           }}
           className="cursor-pointer hover:ring-2 hover:ring-rose-500/40 transition-all"
@@ -1245,7 +1235,7 @@ export function AppointmentReportingClient() {
           badgeText={`${stats.noShowRate}%`}
           description="Missed meeting"
           onClick={() => {
-            setSelectedStatuses(['No Show']);
+            applyFilters(prev => ({ ...prev, selectedStatuses: ['No Show'] }));
             setActiveTab('table');
           }}
           className="cursor-pointer hover:ring-2 hover:ring-amber-500/40 transition-all"
@@ -1259,7 +1249,7 @@ export function AppointmentReportingClient() {
           badgeText={`${stats.rescheduleRate}%`}
           description="Moved date"
           onClick={() => {
-            setSelectedStatuses(['Rescheduled']);
+            applyFilters(prev => ({ ...prev, selectedStatuses: ['Rescheduled'] }));
             setActiveTab('table');
           }}
           className="cursor-pointer hover:ring-2 hover:ring-purple-500/40 transition-all"
@@ -1273,7 +1263,7 @@ export function AppointmentReportingClient() {
           badgeText={`${stats.statusChangeRate}%`}
           description="Post-appt change"
           onClick={() => {
-            setSelectedLeadStatusChange('changed');
+            applyFilters(prev => ({ ...prev, selectedLeadStatusChange: 'changed' }));
             setActiveTab('table');
           }}
           className="cursor-pointer hover:ring-2 hover:ring-teal-500/40 transition-all"
@@ -1287,7 +1277,7 @@ export function AppointmentReportingClient() {
           badgeText={`${stats.wonRate}%`}
           description="Converted leads"
           onClick={() => {
-            setSelectedLeadStatusChange('won');
+            applyFilters(prev => ({ ...prev, selectedLeadStatusChange: 'won' }));
             setActiveTab('table');
           }}
           className="cursor-pointer hover:ring-2 hover:ring-emerald-500/40 transition-all"
@@ -1327,12 +1317,12 @@ export function AppointmentReportingClient() {
                 <Button
                   key={preset.id}
                   type="button"
-                  variant={bookedDatePreset === preset.id ? 'default' : 'outline'}
+                  variant={draftFilters.bookedDatePreset === preset.id ? 'default' : 'outline'}
                   size="sm"
                   onClick={() => handleBookedDatePreset(preset.id)}
                   className={cn(
                     "h-7 px-2.5 text-xs font-semibold rounded-full",
-                    bookedDatePreset === preset.id
+                    draftFilters.bookedDatePreset === preset.id
                       ? "bg-[#095c7b] text-white hover:bg-[#074760]"
                       : "bg-white text-slate-700 hover:bg-slate-100 border-slate-200"
                   )}
@@ -1381,16 +1371,14 @@ export function AppointmentReportingClient() {
                 <Search className="h-4 w-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <Input
                   placeholder="Search company, phone..."
-                  value={companySearch}
-                  onChange={e => {
-                    setCompanySearch(e.target.value);
-                    setCurrentPage(1);
-                  }}
+                  value={draftFilters.companySearch}
+                  onChange={e => updateDraftFilter('companySearch', e.target.value)}
+                  onKeyDown={e => onFilterKeyDown(e, handleApplyFilters)}
                   className="pl-8 pr-8 h-9 text-xs"
                 />
-                {companySearch && (
+                {draftFilters.companySearch && (
                   <button
-                    onClick={() => setCompanySearch('')}
+                    onClick={() => updateDraftFilter('companySearch', '')}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
                   >
                     <X className="h-3.5 w-3.5" />
@@ -1407,11 +1395,8 @@ export function AppointmentReportingClient() {
               </label>
               <MultiSelectCombobox
                 options={amOptions}
-                selected={selectedAMs}
-                onSelectedChange={(v: string[]) => {
-                  setSelectedAMs(v);
-                  setCurrentPage(1);
-                }}
+                selected={draftFilters.selectedAMs}
+                onSelectedChange={(v: string[]) => updateDraftFilter('selectedAMs', v)}
                 placeholder="All AMs"
                 className="h-9 text-xs"
               />
@@ -1425,11 +1410,8 @@ export function AppointmentReportingClient() {
               </label>
               <MultiSelectCombobox
                 options={bucketOptions}
-                selected={selectedBuckets}
-                onSelectedChange={(v: string[]) => {
-                  setSelectedBuckets(v);
-                  setCurrentPage(1);
-                }}
+                selected={draftFilters.selectedBuckets}
+                onSelectedChange={(v: string[]) => updateDraftFilter('selectedBuckets', v)}
                 placeholder="All Buckets"
                 className="h-9 text-xs"
               />
@@ -1443,11 +1425,8 @@ export function AppointmentReportingClient() {
               </label>
               <MultiSelectCombobox
                 options={statusOptions}
-                selected={selectedStatuses}
-                onSelectedChange={(v: string[]) => {
-                  setSelectedStatuses(v);
-                  setCurrentPage(1);
-                }}
+                selected={draftFilters.selectedStatuses}
+                onSelectedChange={(v: string[]) => updateDraftFilter('selectedStatuses', v)}
                 placeholder="All Outcomes"
                 className="h-9 text-xs"
               />
@@ -1461,11 +1440,8 @@ export function AppointmentReportingClient() {
               </label>
               <MultiSelectCombobox
                 options={bookerRoleOptions}
-                selected={selectedBookerRoles}
-                onSelectedChange={(v: string[]) => {
-                  setSelectedBookerRoles(v);
-                  setCurrentPage(1);
-                }}
+                selected={draftFilters.selectedBookerRoles}
+                onSelectedChange={(v: string[]) => updateDraftFilter('selectedBookerRoles', v)}
                 placeholder="All Booker Roles"
                 className="h-9 text-xs"
               />
@@ -1479,11 +1455,8 @@ export function AppointmentReportingClient() {
               </label>
               <MultiSelectCombobox
                 options={bookerOptions}
-                selected={selectedBookedBy}
-                onSelectedChange={(v: string[]) => {
-                  setSelectedBookedBy(v);
-                  setCurrentPage(1);
-                }}
+                selected={draftFilters.selectedBookedBy}
+                onSelectedChange={(v: string[]) => updateDraftFilter('selectedBookedBy', v)}
                 placeholder="All Bookers"
                 className="h-9 text-xs"
               />
@@ -1499,7 +1472,7 @@ export function AppointmentReportingClient() {
                   <CalendarClock className="h-3.5 w-3.5 text-blue-500" />
                   Booking Date (Created)
                 </label>
-                {bookedDateRange?.from && (
+                {draftFilters.bookedDateRange?.from && (
                   <button
                     onClick={() => handleBookedDatePreset('all')}
                     className="text-[10px] text-slate-400 hover:text-slate-600 underline"
@@ -1509,7 +1482,7 @@ export function AppointmentReportingClient() {
                 )}
               </div>
               <div className="flex items-center gap-1.5">
-                <Select value={bookedDatePreset} onValueChange={handleBookedDatePreset}>
+                <Select value={draftFilters.bookedDatePreset} onValueChange={handleBookedDatePreset}>
                   <SelectTrigger className="h-9 text-xs w-[110px]">
                     <SelectValue placeholder="Preset" />
                   </SelectTrigger>
@@ -1529,13 +1502,13 @@ export function AppointmentReportingClient() {
                   <PopoverTrigger asChild>
                     <Button variant="outline" className="h-9 text-xs flex-1 justify-start font-normal text-left truncate">
                       <CalendarIcon className="h-3.5 w-3.5 mr-1.5 text-slate-400 shrink-0" />
-                      {bookedDateRange?.from ? (
-                        bookedDateRange.to ? (
+                      {draftFilters.bookedDateRange?.from ? (
+                        draftFilters.bookedDateRange.to ? (
                           <>
-                            {format(bookedDateRange.from, 'd MMM')} - {format(bookedDateRange.to, 'd MMM')}
+                            {format(draftFilters.bookedDateRange.from, 'd MMM')} - {format(draftFilters.bookedDateRange.to, 'd MMM')}
                           </>
                         ) : (
-                          format(bookedDateRange.from, 'd MMM yyyy')
+                          format(draftFilters.bookedDateRange.from, 'd MMM yyyy')
                         )
                       ) : (
                         <span className="text-slate-400">Custom...</span>
@@ -1546,12 +1519,14 @@ export function AppointmentReportingClient() {
                     <CalendarPicker
                       initialFocus
                       mode="range"
-                      defaultMonth={bookedDateRange?.from}
-                      selected={bookedDateRange}
+                      defaultMonth={draftFilters.bookedDateRange?.from}
+                      selected={draftFilters.bookedDateRange}
                       onSelect={range => {
-                        setBookedDateRange(range);
-                        setBookedDatePreset('custom');
-                        setCurrentPage(1);
+                        setDraftFilters(prev => ({
+                          ...prev,
+                          bookedDateRange: range,
+                          bookedDatePreset: 'custom',
+                        }));
                       }}
                       numberOfMonths={2}
                     />
@@ -1567,7 +1542,7 @@ export function AppointmentReportingClient() {
                   <CalendarCheck className="h-3.5 w-3.5 text-emerald-500" />
                   Meeting Date (Scheduled)
                 </label>
-                {apptDateRange?.from && (
+                {draftFilters.apptDateRange?.from && (
                   <button
                     onClick={() => handleApptDatePreset('all')}
                     className="text-[10px] text-slate-400 hover:text-slate-600 underline"
@@ -1577,7 +1552,7 @@ export function AppointmentReportingClient() {
                 )}
               </div>
               <div className="flex items-center gap-1.5">
-                <Select value={apptDatePreset} onValueChange={handleApptDatePreset}>
+                <Select value={draftFilters.apptDatePreset} onValueChange={handleApptDatePreset}>
                   <SelectTrigger className="h-9 text-xs w-[110px]">
                     <SelectValue placeholder="Preset" />
                   </SelectTrigger>
@@ -1597,13 +1572,13 @@ export function AppointmentReportingClient() {
                   <PopoverTrigger asChild>
                     <Button variant="outline" className="h-9 text-xs flex-1 justify-start font-normal text-left truncate">
                       <CalendarIcon className="h-3.5 w-3.5 mr-1.5 text-slate-400 shrink-0" />
-                      {apptDateRange?.from ? (
-                        apptDateRange.to ? (
+                      {draftFilters.apptDateRange?.from ? (
+                        draftFilters.apptDateRange.to ? (
                           <>
-                            {format(apptDateRange.from, 'd MMM')} - {format(apptDateRange.to, 'd MMM')}
+                            {format(draftFilters.apptDateRange.from, 'd MMM')} - {format(draftFilters.apptDateRange.to, 'd MMM')}
                           </>
                         ) : (
-                          format(apptDateRange.from, 'd MMM yyyy')
+                          format(draftFilters.apptDateRange.from, 'd MMM yyyy')
                         )
                       ) : (
                         <span className="text-slate-400">Custom...</span>
@@ -1614,12 +1589,14 @@ export function AppointmentReportingClient() {
                     <CalendarPicker
                       initialFocus
                       mode="range"
-                      defaultMonth={apptDateRange?.from}
-                      selected={apptDateRange}
+                      defaultMonth={draftFilters.apptDateRange?.from}
+                      selected={draftFilters.apptDateRange}
                       onSelect={range => {
-                        setApptDateRange(range);
-                        setApptDatePreset('custom');
-                        setCurrentPage(1);
+                        setDraftFilters(prev => ({
+                          ...prev,
+                          apptDateRange: range,
+                          apptDatePreset: 'custom',
+                        }));
                       }}
                       numberOfMonths={2}
                     />
@@ -1635,11 +1612,8 @@ export function AppointmentReportingClient() {
                 Booking Type (Initial vs Rescheduled)
               </label>
               <Select
-                value={selectedAppointmentNature}
-                onValueChange={v => {
-                  setSelectedAppointmentNature(v);
-                  setCurrentPage(1);
-                }}
+                value={draftFilters.selectedAppointmentNature}
+                onValueChange={v => updateDraftFilter('selectedAppointmentNature', v)}
               >
                 <SelectTrigger className="h-9 text-xs">
                   <SelectValue placeholder="All Bookings" />
@@ -1659,11 +1633,8 @@ export function AppointmentReportingClient() {
                 AM Handover Stage
               </label>
               <Select
-                value={selectedHandoverTrigger}
-                onValueChange={v => {
-                  setSelectedHandoverTrigger(v);
-                  setCurrentPage(1);
-                }}
+                value={draftFilters.selectedHandoverTrigger}
+                onValueChange={v => updateDraftFilter('selectedHandoverTrigger', v)}
               >
                 <SelectTrigger className="h-9 text-xs">
                   <SelectValue placeholder="All Leads" />
@@ -1684,11 +1655,8 @@ export function AppointmentReportingClient() {
                 Lead Status Shift Post-Appt
               </label>
               <Select
-                value={selectedLeadStatusChange}
-                onValueChange={v => {
-                  setSelectedLeadStatusChange(v);
-                  setCurrentPage(1);
-                }}
+                value={draftFilters.selectedLeadStatusChange}
+                onValueChange={v => updateDraftFilter('selectedLeadStatusChange', v)}
               >
                 <SelectTrigger className="h-9 text-xs">
                   <SelectValue placeholder="All Status Shifts" />
@@ -1703,6 +1671,16 @@ export function AppointmentReportingClient() {
                 </SelectContent>
               </Select>
             </div>
+          </div>
+
+          <div className="flex items-center justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
+            <ApplyFiltersButton
+              onApply={handleApplyFilters}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              onReset={handleClearFilters}
+              showPendingHint
+            />
           </div>
         </CardContent>
       </Card>

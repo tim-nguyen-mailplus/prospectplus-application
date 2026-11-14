@@ -25,6 +25,8 @@ import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-c
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { getLeadCampaigns, LeadCampaign } from '@/services/lead-campaigns';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton } from '@/components/ui/apply-filters-button';
 
 export default function DoorToDoorReportingPage() {
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
@@ -42,7 +44,15 @@ export default function DoorToDoorReportingPage() {
     getLeadCampaigns().then(camps => setAvailableCampaigns(camps.filter(c => c.isActive))).catch(console.error);
   }, []);
 
-  const [filters, setFilters] = useState({
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
     date: undefined as DateRange | undefined,
     user: [] as string[],
     campaign: 'all',
@@ -83,47 +93,43 @@ export default function DoorToDoorReportingPage() {
     }
   }, [hasAccess]);
 
-  const handleFilterChange = (filterName: keyof typeof filters, value: any) => {
-    setFilters(prev => ({ ...prev, [filterName]: value }));
+  const handleFilterChange = (filterName: keyof typeof draftFilters, value: any) => {
+    updateDraftFilter(filterName, value);
   };
 
   const clearFilters = () => {
-    setFilters({
-      date: undefined,
-      user: [],
-      campaign: 'all',
-    });
+    resetFilters();
   };
   
-    const filteredRoutes = useMemo(() => {
+  const filteredRoutes = useMemo(() => {
     return allRoutes.filter(route => {
       let dateMatch = true;
-      if (filters.date?.from && route.scheduledDate) {
+      if (appliedFilters.date?.from && route.scheduledDate) {
         const routeDate = new Date(route.scheduledDate);
-        const fromDate = startOfDay(filters.date.from);
-        const toDate = filters.date.to ? endOfDay(filters.date.to) : endOfDay(filters.date.from);
+        const fromDate = startOfDay(appliedFilters.date.from);
+        const toDate = appliedFilters.date.to ? endOfDay(appliedFilters.date.to) : endOfDay(appliedFilters.date.from);
         dateMatch = routeDate >= fromDate && routeDate <= toDate;
-      } else if (filters.date?.from) {
+      } else if (appliedFilters.date?.from) {
         dateMatch = false; // no scheduled date, doesn't match
       }
-      const userMatch = filters.user.length === 0 || filters.user.includes((route as any).userName);
+      const userMatch = appliedFilters.user.length === 0 || appliedFilters.user.includes((route as any).userName);
       return dateMatch && userMatch;
     });
-  }, [allRoutes, filters]);
+  }, [allRoutes, appliedFilters]);
 
   const filteredActivities = useMemo(() => {
     return allActivities.filter(activity => {
       let dateMatch = true;
-      if (filters.date?.from) {
+      if (appliedFilters.date?.from) {
         const activityDate = new Date(activity.date);
-        const fromDate = startOfDay(filters.date.from);
-        const toDate = filters.date.to ? endOfDay(filters.date.to) : endOfDay(filters.date.from);
+        const fromDate = startOfDay(appliedFilters.date.from);
+        const toDate = appliedFilters.date.to ? endOfDay(appliedFilters.date.to) : endOfDay(appliedFilters.date.from);
         dateMatch = activityDate >= fromDate && activityDate <= toDate;
       }
-      const userMatch = filters.user.length === 0 || (activity.author && filters.user.includes(activity.author));
+      const userMatch = appliedFilters.user.length === 0 || (activity.author && appliedFilters.user.includes(activity.author));
       return dateMatch && userMatch;
     });
-  }, [allActivities, filters]);
+  }, [allActivities, appliedFilters]);
 
   const filteredLeads = useMemo(() => {
     return allLeads.filter(lead => {
@@ -132,17 +138,17 @@ export default function DoorToDoorReportingPage() {
             if (lead.franchisee !== userProfile.franchisee) return false;
         }
 
-        const userMatch = filters.user.length === 0 || (lead.dialerAssigned && filters.user.includes(lead.dialerAssigned));
+        const userMatch = appliedFilters.user.length === 0 || (lead.dialerAssigned && appliedFilters.user.includes(lead.dialerAssigned));
         // We need to check if any activity for this lead matches the date filter
         let dateMatch = true;
-        if (filters.date?.from) {
+        if (appliedFilters.date?.from) {
             dateMatch = filteredActivities.some(a => a.leadId === lead.id);
         }
 
-        const campaignMatch = filters.campaign === 'all' || (lead.campaign || (lead as any).customerCampaign) === filters.campaign;
+        const campaignMatch = appliedFilters.campaign === 'all' || (lead.campaign || (lead as any).customerCampaign) === appliedFilters.campaign;
         return userMatch && dateMatch && campaignMatch;
     });
-  }, [allLeads, filters, filteredActivities, userProfile]);
+  }, [allLeads, appliedFilters, filteredActivities, userProfile]);
 
   const stats = useMemo(() => {
     const checkInActivities = filteredActivities.filter(a => a.notes?.includes('Checked in at location via map.'));
@@ -228,7 +234,6 @@ export default function DoorToDoorReportingPage() {
     </Card>
   );
 
-  const hasActiveFilters = filters.user.length > 0 || !!filters.date;
   const userOptions: Option[] = useMemo(() => {
     const uniqueNames = new Set(allFieldSalesUsers.map(u => u.displayName).filter(Boolean));
     return Array.from(uniqueNames).map(name => ({ value: name!, label: name! })).sort((a,b) => a.label.localeCompare(b.label));
@@ -272,48 +277,52 @@ export default function DoorToDoorReportingPage() {
             </div>
           </CardHeader>
           <CollapsibleContent>
-            <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-end">
-              <div className="space-y-2">
-                <Label htmlFor="user">Field Sales User</Label>
-                <MultiSelectCombobox
-                    options={userOptions}
-                    selected={filters.user}
-                    onSelectedChange={(selected) => handleFilterChange('user', selected)}
-                    placeholder="Select users..."
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Campaign</Label>
-                <SearchableSelect
-                  value={filters.campaign}
-                  onValueChange={(val) => handleFilterChange('campaign', val)}
-                  placeholder="All Campaigns"
-                  searchPlaceholder="Search campaigns..."
-                  options={[
-                    { value: "all", label: "All Campaigns" },
-                    ...availableCampaigns.map((c) => ({
-                      value: c.name,
-                      label: c.name,
-                    }))
-                  ]}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="date">Date Range</Label>
-                <DateRangePicker
-                  id="date"
-                  value={filters.date}
-                  onChange={(range) => handleFilterChange('date', range)}
-                  placeholder="Pick a date range"
-                />
-              </div>
-              {hasActiveFilters && (
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-end">
                 <div className="space-y-2">
-                    <Button variant="ghost" onClick={clearFilters}>
-                        <X className="mr-2 h-4 w-4" /> Clear Filters
-                    </Button>
+                  <Label htmlFor="user">Field Sales User</Label>
+                  <MultiSelectCombobox
+                      options={userOptions}
+                      selected={draftFilters.user}
+                      onSelectedChange={(selected) => handleFilterChange('user', selected)}
+                      placeholder="Select users..."
+                  />
                 </div>
-              )}
+                <div className="space-y-2">
+                  <Label>Campaign</Label>
+                  <SearchableSelect
+                    value={draftFilters.campaign}
+                    onValueChange={(val) => handleFilterChange('campaign', val)}
+                    placeholder="All Campaigns"
+                    searchPlaceholder="Search campaigns..."
+                    options={[
+                      { value: "all", label: "All Campaigns" },
+                      ...availableCampaigns.map((c) => ({
+                        value: c.name,
+                        label: c.name,
+                      }))
+                    ]}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="date">Date Range</Label>
+                  <DateRangePicker
+                    id="date"
+                    value={draftFilters.date}
+                    onChange={(range) => handleFilterChange('date', range)}
+                    placeholder="Pick a date range"
+                  />
+                </div>
+              </div>
+              <div className="flex items-center justify-end pt-2 border-t border-slate-100">
+                <ApplyFiltersButton
+                  onApply={() => applyFilters()}
+                  hasUnappliedFilters={hasUnappliedFilters}
+                  hasActiveFilters={hasActiveFilters}
+                  onReset={clearFilters}
+                  showPendingHint
+                />
+              </div>
             </CardContent>
           </CollapsibleContent>
         </Card>

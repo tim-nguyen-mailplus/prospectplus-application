@@ -27,6 +27,8 @@ import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tool
 import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { useAuth } from '@/hooks/use-auth';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 
 interface ClickEvent {
   url: string;
@@ -104,8 +106,18 @@ export function CampaignAnalytics() {
   const { user, userProfile } = useAuth();
   const [deliveries, setDeliveries] = useState<DeliveryLog[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
-  const [selectedCampaignId, setSelectedCampaignId] = useState<string>('all');
-  const [selectedCompany, setSelectedCompany] = useState<string>('all');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    selectedCampaignId: 'all',
+    selectedCompany: 'all',
+  });
   const [statusFilter, setStatusFilter] = useState<'all' | 'opened' | 'unopened' | 'clicked' | 'bounced' | 'unsubscribed'>('all');
   const [loading, setLoading] = useState(true);
   const [simulating, setSimulating] = useState<string | null>(null);
@@ -116,7 +128,15 @@ export function CampaignAnalytics() {
   const [buttonSearchQuery, setButtonSearchQuery] = useState('');
   const [copiedEmail, setCopiedEmail] = useState<string | null>(null);
   const [resendCampaignId, setResendCampaignId] = useState<string | null>(null);
-  const [searchTerm, setSearchTerm] = useState('');
+  const {
+    draftFilters: draftTableSearch,
+    appliedFilters: appliedTableSearch,
+    updateDraftFilter: updateTableSearchDraft,
+    applyFilters: applyTableSearch,
+    hasUnappliedFilters: hasUnappliedTableSearch,
+  } = useStagedFilters({
+    searchTerm: '',
+  });
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(50);
 
@@ -245,9 +265,9 @@ export function CampaignAnalytics() {
 
   // Filtered Deliveries based on Campaign Selection
   let filteredDeliveries = deliveries;
-  if (selectedCampaignId !== 'all') {
-    const selectedCamp = campaigns.find(c => c.id === selectedCampaignId);
-    const targetCampaignIds = new Set<string>([selectedCampaignId]);
+  if (appliedFilters.selectedCampaignId !== 'all') {
+    const selectedCamp = campaigns.find(c => c.id === appliedFilters.selectedCampaignId);
+    const targetCampaignIds = new Set<string>([appliedFilters.selectedCampaignId]);
 
     if (selectedCamp) {
       if (selectedCamp.nurtureJourneyIds && selectedCamp.nurtureJourneyIds.length > 0) {
@@ -255,7 +275,7 @@ export function CampaignAnalytics() {
       }
       if (selectedCamp.type === 'journey') {
         campaigns.forEach(c => {
-          if (c.nurtureJourneyIds?.includes(selectedCampaignId)) {
+          if (c.nurtureJourneyIds?.includes(appliedFilters.selectedCampaignId)) {
             targetCampaignIds.add(c.id);
           }
         });
@@ -264,8 +284,8 @@ export function CampaignAnalytics() {
 
     filteredDeliveries = filteredDeliveries.filter(d => targetCampaignIds.has(d.campaignId));
   }
-  if (selectedCompany !== 'all') {
-    filteredDeliveries = filteredDeliveries.filter(d => d.companyName === selectedCompany);
+  if (appliedFilters.selectedCompany !== 'all') {
+    filteredDeliveries = filteredDeliveries.filter(d => d.companyName === appliedFilters.selectedCompany);
   }
 
   const uniqueCompanies = Array.from(new Set(deliveries.map(d => d.companyName).filter(Boolean))).sort();
@@ -287,8 +307,8 @@ export function CampaignAnalytics() {
 
   // Filtered deliveries for table view based on status filter, button filter, and search term
   const displayedDeliveries = filteredDeliveries.filter(d => {
-    if (searchTerm.trim()) {
-      const q = searchTerm.toLowerCase().trim();
+    if (appliedTableSearch.searchTerm.trim()) {
+      const q = appliedTableSearch.searchTerm.toLowerCase().trim();
       const matchesSearch = 
         (d.leadName && d.leadName.toLowerCase().includes(q)) ||
         (d.leadEmail && d.leadEmail.toLowerCase().includes(q)) ||
@@ -322,7 +342,7 @@ export function CampaignAnalytics() {
   // Reset pagination on filter or search changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [statusFilter, selectedCampaignId, selectedCompany, searchTerm, pageSize, selectedButtonFilter]);
+  }, [statusFilter, appliedFilters, appliedTableSearch, pageSize, selectedButtonFilter]);
 
   const totalPages = Math.max(1, Math.ceil(displayedDeliveries.length / pageSize));
   const paginatedDeliveries = displayedDeliveries.slice(
@@ -681,7 +701,7 @@ export function CampaignAnalytics() {
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto">
             <div className="w-full sm:w-64">
-              <Select value={selectedCampaignId} onValueChange={setSelectedCampaignId}>
+              <Select value={draftFilters.selectedCampaignId} onValueChange={(v) => updateDraftFilter('selectedCampaignId', v)}>
                 <SelectTrigger className="w-full h-9 text-xs bg-slate-50/70 border-slate-200/90 cursor-pointer">
                   <SelectValue placeholder="All Campaigns & Journeys" />
                 </SelectTrigger>
@@ -694,7 +714,7 @@ export function CampaignAnalytics() {
               </Select>
             </div>
             <div className="w-full sm:w-56">
-              <Select value={selectedCompany} onValueChange={setSelectedCompany}>
+              <Select value={draftFilters.selectedCompany} onValueChange={(v) => updateDraftFilter('selectedCompany', v)}>
                 <SelectTrigger className="w-full h-9 text-xs bg-slate-50/70 border-slate-200/90 cursor-pointer">
                   <SelectValue placeholder="All Companies" />
                 </SelectTrigger>
@@ -706,19 +726,14 @@ export function CampaignAnalytics() {
                 </SelectContent>
               </Select>
             </div>
-            {(selectedCampaignId !== 'all' || selectedCompany !== 'all') && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setSelectedCampaignId('all');
-                  setSelectedCompany('all');
-                }}
-                className="h-9 px-2.5 text-xs text-slate-500 hover:text-slate-800 gap-1 cursor-pointer shrink-0"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" /> Reset
-              </Button>
-            )}
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              onReset={() => resetFilters()}
+              showReset
+              size="sm"
+            />
             <Button 
               size="sm" 
               variant="outline" 
@@ -1121,8 +1136,8 @@ export function CampaignAnalytics() {
             </div>
             
             <div className="flex flex-wrap items-center gap-2">
-              {selectedCampaignId !== 'all' && (() => {
-                const selectedCampObj = campaigns.find(c => c.id === selectedCampaignId);
+              {appliedFilters.selectedCampaignId !== 'all' && (() => {
+                const selectedCampObj = campaigns.find(c => c.id === appliedFilters.selectedCampaignId);
                 const roleLower = (userProfile?.activeRole || '').toLowerCase().replace(/_/g, ' ').trim();
                 const isFullAdmin = ['admin', 'superadmin', 'super user', 'marketing manager', 'dashback'].includes(roleLower) || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
                 const canResendSelected = isFullAdmin || Boolean(selectedCampObj?.createdBy && selectedCampObj.createdBy === user?.uid);
@@ -1130,7 +1145,7 @@ export function CampaignAnalytics() {
                 return (
                   <Button
                     size="sm"
-                    onClick={() => setResendCampaignId(selectedCampaignId)}
+                    onClick={() => setResendCampaignId(appliedFilters.selectedCampaignId)}
                     disabled={totalUnopened === 0}
                     className="bg-[#095c7b] hover:bg-[#074b64] text-white gap-1.5 text-xs h-8 font-semibold shadow-xs cursor-pointer"
                     title={totalUnopened === 0 ? "All delivered emails have already been opened!" : `Resend campaign email to ${totalUnopened} unopened recipient(s)`}
@@ -1254,25 +1269,33 @@ export function CampaignAnalytics() {
             </div>
 
             {/* Quick Search */}
-            <div className="relative w-full lg:w-72">
-              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" aria-hidden="true" />
-              <Input
-                type="text"
-                placeholder="Search recipient, email, client..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="h-8 pl-8 pr-7 text-xs w-full bg-slate-50/70 focus-visible:bg-white border-slate-200/90"
+            <div className="flex items-center gap-2 w-full lg:w-auto">
+              <div className="relative w-full lg:w-72">
+                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" aria-hidden="true" />
+                <Input
+                  type="text"
+                  placeholder="Search recipient, email, client..."
+                  value={draftTableSearch.searchTerm}
+                  onChange={(e) => updateTableSearchDraft('searchTerm', e.target.value)}
+                  onKeyDown={(e) => onFilterKeyDown(e, () => applyTableSearch())}
+                  className="h-8 pl-8 pr-7 text-xs w-full bg-slate-50/70 focus-visible:bg-white border-slate-200/90"
+                />
+                {draftTableSearch.searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => updateTableSearchDraft('searchTerm', '')}
+                    className="absolute right-2 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                    aria-label="Clear search"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <ApplyFiltersButton
+                onApply={() => applyTableSearch()}
+                hasUnappliedFilters={hasUnappliedTableSearch}
+                size="sm"
               />
-              {searchTerm && (
-                <button
-                  type="button"
-                  onClick={() => setSearchTerm('')}
-                  className="absolute right-2 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  aria-label="Clear search"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
             </div>
           </div>
         </CardHeader>
@@ -1285,8 +1308,8 @@ export function CampaignAnalytics() {
             <div className="flex h-40 items-center justify-center text-muted-foreground p-6 text-sm italic">
               {deliveries.length === 0 
                 ? "No delivery records compiled. Please execute an active campaign scheduler to display outputs."
-                : searchTerm
-                ? `No delivery records found matching "${searchTerm}".`
+                : appliedTableSearch.searchTerm
+                ? `No delivery records found matching "${appliedTableSearch.searchTerm}".`
                 : statusFilter !== 'all'
                 ? `No delivery records found with status "${statusFilter}". Try selecting "All".`
                 : "No delivery records found matching the selected campaign filter."}

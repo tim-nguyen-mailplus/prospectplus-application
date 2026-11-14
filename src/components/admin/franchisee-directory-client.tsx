@@ -26,6 +26,8 @@ import { Badge } from '@/components/ui/badge';
 import { Loader } from '@/components/ui/loader';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
 import {
   Search, MapPin, Download, RefreshCw, Tag, Upload, FileText, ExternalLink,
   Users, CreditCard, Building2, Calendar, Phone, Mail, ShieldCheck, UserCheck,
@@ -261,11 +263,26 @@ export default function FranchiseeDirectoryClient() {
   const [operators, setOperators] = useState<Operator[]>([]);
   const [loadingOperators, setLoadingOperators] = useState(false);
 
-  // Search states
-  const [searchQuery, setSearchQuery] = useState('');
-  const [territoryQuery, setTerritoryQuery] = useState('');
-  const [campaignQuery, setCampaignQuery] = useState('');
-  const [ownershipFilter, setOwnershipFilter] = useState<'all' | 'company' | 'franchisee'>('all');
+  // Search states (staged)
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    searchQuery: string;
+    territoryQuery: string;
+    campaignQuery: string;
+    ownershipFilter: 'all' | 'company' | 'franchisee';
+  }>({
+    searchQuery: '',
+    territoryQuery: '',
+    campaignQuery: '',
+    ownershipFilter: 'all',
+  });
 
 
   // Dialog states
@@ -367,7 +384,7 @@ export default function FranchiseeDirectoryClient() {
 
   const filteredFranchisees = useMemo(() => {
     return franchisees.filter((franchisee) => {
-      const q = searchQuery.toLowerCase();
+      const q = appliedFilters.searchQuery.toLowerCase();
       const linked = getLinkedUsersForFranchisee(franchisee, allUsers);
       const matchesLinked = linked.some(
         lu => lu.name?.toLowerCase().includes(q) || lu.email?.toLowerCase().includes(q)
@@ -379,7 +396,7 @@ export default function FranchiseeDirectoryClient() {
         franchisee.email?.toLowerCase().includes(q) ||
         matchesLinked;
 
-      const tq = territoryQuery.toLowerCase();
+      const tq = appliedFilters.territoryQuery.toLowerCase();
       let matchesTerritory = !tq;
 
       if (tq && !matchesTerritory) {
@@ -403,22 +420,22 @@ export default function FranchiseeDirectoryClient() {
         matchesTerritory = !!(inMain || inStarTrack || inAusPost);
       }
 
-      const cq = campaignQuery.toLowerCase();
+      const cq = appliedFilters.campaignQuery.toLowerCase();
       const matchesCampaign = !cq ||
         franchisee.campaignPriorities?.some(cp => cp.campaign.toLowerCase().includes(cq));
 
       const matchesOwnership =
-        ownershipFilter === 'all' ||
-        (ownershipFilter === 'company' && !!franchisee.isCompanyOwned) ||
-        (ownershipFilter === 'franchisee' && !franchisee.isCompanyOwned);
+        appliedFilters.ownershipFilter === 'all' ||
+        (appliedFilters.ownershipFilter === 'company' && !!franchisee.isCompanyOwned) ||
+        (appliedFilters.ownershipFilter === 'franchisee' && !franchisee.isCompanyOwned);
 
       return matchesText && matchesTerritory && matchesCampaign && matchesOwnership;
     });
-  }, [franchisees, allUsers, searchQuery, territoryQuery, campaignQuery, ownershipFilter]);
+  }, [franchisees, allUsers, appliedFilters]);
 
   const sortedFranchisees = useMemo(() => {
-    if (!campaignQuery) return filteredFranchisees;
-    const cq = campaignQuery.toLowerCase();
+    if (!appliedFilters.campaignQuery) return filteredFranchisees;
+    const cq = appliedFilters.campaignQuery.toLowerCase();
     const priorityWeight = { 'High': 3, 'Medium': 2, 'Low': 1 };
 
     return [...filteredFranchisees].sort((a, b) => {
@@ -430,7 +447,7 @@ export default function FranchiseeDirectoryClient() {
 
       return bWeight - aWeight;
     });
-  }, [filteredFranchisees, campaignQuery]);
+  }, [filteredFranchisees, appliedFilters.campaignQuery]);
 
   const canEditCampaigns = useMemo(() => {
     if (!userProfile) return false;
@@ -667,15 +684,8 @@ export default function FranchiseeDirectoryClient() {
     };
   }, [sortedFranchisees, allUsers]);
 
-  const hasActiveFilters = Boolean(
-    searchQuery.trim() || territoryQuery.trim() || campaignQuery.trim() || ownershipFilter !== 'all'
-  );
-
   const handleResetFilters = () => {
-    setSearchQuery('');
-    setTerritoryQuery('');
-    setCampaignQuery('');
-    setOwnershipFilter('all');
+    resetFilters();
   };
 
   if (loading) {
@@ -813,14 +823,15 @@ export default function FranchiseeDirectoryClient() {
             <Input
               placeholder="Search by franchisee, contact, email, or linked user..."
               className="pl-9 pr-8 bg-slate-50/60 border-slate-200 focus-visible:bg-white"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              value={draftFilters.searchQuery}
+              onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+              onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
               aria-label="Search by franchisee, contact, email, or linked user"
             />
-            {searchQuery && (
+            {draftFilters.searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => updateDraftFilter('searchQuery', '')}
                 className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
                 aria-label="Clear name search"
               >
@@ -834,14 +845,15 @@ export default function FranchiseeDirectoryClient() {
             <Input
               placeholder="Filter territory (suburb, state, postcode)..."
               className="pl-9 pr-8 bg-slate-50/60 border-slate-200 focus-visible:bg-white"
-              value={territoryQuery}
-              onChange={(e) => setTerritoryQuery(e.target.value)}
+              value={draftFilters.territoryQuery}
+              onChange={(e) => updateDraftFilter('territoryQuery', e.target.value)}
+              onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
               aria-label="Filter territory by suburb, state, or postcode"
             />
-            {territoryQuery && (
+            {draftFilters.territoryQuery && (
               <button
                 type="button"
-                onClick={() => setTerritoryQuery('')}
+                onClick={() => updateDraftFilter('territoryQuery', '')}
                 className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
                 aria-label="Clear territory filter"
               >
@@ -855,14 +867,15 @@ export default function FranchiseeDirectoryClient() {
             <Input
               placeholder="Filter by campaign priority..."
               className="pl-9 pr-8 bg-slate-50/60 border-slate-200 focus-visible:bg-white"
-              value={campaignQuery}
-              onChange={(e) => setCampaignQuery(e.target.value)}
+              value={draftFilters.campaignQuery}
+              onChange={(e) => updateDraftFilter('campaignQuery', e.target.value)}
+              onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
               aria-label="Filter by campaign priority"
             />
-            {campaignQuery && (
+            {draftFilters.campaignQuery && (
               <button
                 type="button"
-                onClick={() => setCampaignQuery('')}
+                onClick={() => updateDraftFilter('campaignQuery', '')}
                 className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700 cursor-pointer"
                 aria-label="Clear campaign filter"
               >
@@ -872,7 +885,7 @@ export default function FranchiseeDirectoryClient() {
           </div>
 
           <div className="w-full sm:w-[190px] shrink-0">
-            <Select value={ownershipFilter} onValueChange={(val: 'all' | 'company' | 'franchisee') => setOwnershipFilter(val)}>
+            <Select value={draftFilters.ownershipFilter} onValueChange={(val: 'all' | 'company' | 'franchisee') => updateDraftFilter('ownershipFilter', val)}>
               <SelectTrigger className="w-full bg-slate-50/60 border-slate-200" aria-label="Filter by ownership type">
                 <SelectValue placeholder="Ownership" />
               </SelectTrigger>
@@ -883,6 +896,13 @@ export default function FranchiseeDirectoryClient() {
               </SelectContent>
             </Select>
           </div>
+          <ApplyFiltersButton
+            onApply={() => applyFilters()}
+            hasUnappliedFilters={hasUnappliedFilters}
+            hasActiveFilters={hasActiveFilters}
+            onReset={handleResetFilters}
+            resetLabel="Reset Filters"
+          />
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
@@ -894,17 +914,6 @@ export default function FranchiseeDirectoryClient() {
               <Badge className="bg-[#095c7b] text-white text-xs font-semibold tabular-nums">
                 {selectedIds.length} Selected
               </Badge>
-            )}
-            {hasActiveFilters && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleResetFilters}
-                className="h-7 px-2.5 text-xs text-slate-600 hover:text-slate-900 gap-1 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" aria-hidden="true" />
-                Reset Filters
-              </Button>
             )}
           </div>
 

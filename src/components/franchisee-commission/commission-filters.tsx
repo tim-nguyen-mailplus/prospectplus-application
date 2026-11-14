@@ -283,7 +283,7 @@ export function CommissionFilters({
               ) : (
                 <Filter className="h-3.5 w-3.5" />
               )}
-              <span>{isApplying ? 'Reloading...' : hasUnappliedFilters ? 'Apply Filter (Pending)' : 'Apply Filter'}</span>
+              <span>{isApplying ? 'Reloading...' : hasUnappliedFilters ? 'Apply Filters (Pending)' : 'Apply Filters'}</span>
             </Button>
           )}
 
@@ -409,7 +409,7 @@ export function CommissionFilters({
           <div className="flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
             <span className="font-medium">
-              Filter criteria modified. Click <strong className="font-semibold text-amber-900">&quot;Apply Filter&quot;</strong> to reload the commission dashboard.
+              Filter criteria modified. Click <strong className="font-semibold text-amber-900">&quot;Apply Filters&quot;</strong> to reload the commission dashboard.
             </span>
           </div>
           {onApplyFilters && (
@@ -421,7 +421,7 @@ export function CommissionFilters({
               className="h-7 text-xs bg-[#095c7b] hover:bg-[#074760] text-white font-semibold flex items-center gap-1.5 px-3 rounded-lg shadow-xs cursor-pointer"
             >
               {isApplying ? <Loader2 className="h-3 w-3 animate-spin" /> : <Filter className="h-3 w-3" />}
-              Apply Filter
+              Apply Filters
             </Button>
           )}
         </div>

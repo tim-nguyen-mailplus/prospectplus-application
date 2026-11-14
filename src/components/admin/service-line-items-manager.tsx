@@ -37,6 +37,8 @@ import { canManageInvoicingCatalog } from '@/lib/lead-permissions';
 import { Button } from '@/components/ui/button';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { Input } from '@/components/ui/input';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
@@ -122,12 +124,28 @@ export function ServiceLineItemsManager() {
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
-  // Filters & Search
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [typeFilter, setTypeFilter] = useState<'all' | 'service' | 'extra'>('all');
-  const [categoryFilter, setCategoryFilter] = useState<string>('all');
-  const [commissionModelFilter, setCommissionModelFilter] = useState<string>('all');
-  const [statusFilter, setStatusFilter] = useState<'active' | 'inactive' | 'all'>('active');
+  // Filters & Search (staged)
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    searchQuery: string;
+    typeFilter: 'all' | 'service' | 'extra';
+    categoryFilter: string;
+    commissionModelFilter: string;
+    statusFilter: 'active' | 'inactive' | 'all';
+  }>({
+    searchQuery: '',
+    typeFilter: 'all',
+    categoryFilter: 'all',
+    commissionModelFilter: 'all',
+    statusFilter: 'active',
+  });
 
   // Modal State for Create / Edit Service
   const [isServiceModalOpen, setIsServiceModalOpen] = useState<boolean>(false);
@@ -256,21 +274,21 @@ export function ServiceLineItemsManager() {
   const filteredServices = useMemo(() => {
     return services.filter(service => {
       // Status Filter
-      if (statusFilter === 'active' && !service.isActive) return false;
-      if (statusFilter === 'inactive' && service.isActive) return false;
+      if (appliedFilters.statusFilter === 'active' && !service.isActive) return false;
+      if (appliedFilters.statusFilter === 'inactive' && service.isActive) return false;
 
       // Type Filter
-      if (typeFilter !== 'all' && service.itemType !== typeFilter) return false;
+      if (appliedFilters.typeFilter !== 'all' && service.itemType !== appliedFilters.typeFilter) return false;
 
       // Category Filter
-      if (categoryFilter !== 'all' && service.category?.toLowerCase() !== categoryFilter.toLowerCase()) return false;
+      if (appliedFilters.categoryFilter !== 'all' && service.category?.toLowerCase() !== appliedFilters.categoryFilter.toLowerCase()) return false;
 
       // Commission Model Filter
-      if (commissionModelFilter !== 'all' && service.partnerCommissionModel !== commissionModelFilter) return false;
+      if (appliedFilters.commissionModelFilter !== 'all' && service.partnerCommissionModel !== appliedFilters.commissionModelFilter) return false;
 
       // Search Query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (appliedFilters.searchQuery.trim()) {
+        const q = appliedFilters.searchQuery.toLowerCase().trim();
         const matchesCode = service.code?.toLowerCase().includes(q);
         const matchesName = service.netsuiteItemName?.toLowerCase().includes(q);
         const matchesId = service.netsuiteItemId?.toLowerCase().includes(q) || service.id?.toLowerCase().includes(q);
@@ -283,7 +301,7 @@ export function ServiceLineItemsManager() {
 
       return true;
     });
-  }, [services, statusFilter, typeFilter, categoryFilter, commissionModelFilter, searchQuery]);
+  }, [services, appliedFilters]);
 
   // Summary Metrics
   const metrics = useMemo(() => {
@@ -311,14 +329,8 @@ export function ServiceLineItemsManager() {
     };
   }, [services]);
 
-  const hasActiveFilters = searchQuery.trim() !== '' || typeFilter !== 'all' || categoryFilter !== 'all' || commissionModelFilter !== 'all' || statusFilter !== 'active';
-
   const handleResetFilters = () => {
-    setSearchQuery('');
-    setTypeFilter('all');
-    setCategoryFilter('all');
-    setCommissionModelFilter('all');
-    setStatusFilter('active');
+    resetFilters();
   };
 
   // Open modal to Create New Service
@@ -719,7 +731,7 @@ export function ServiceLineItemsManager() {
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
           <div className="inline-flex items-center rounded-xl bg-slate-100/90 p-1 gap-1">
             <Link
-              href="/admin/financial-dashboard"
+              href="/admin/chart-of-accounts"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-white/60 transition-all"
             >
               <DollarSign className="h-3.5 w-3.5 text-[#095c7b]" />
@@ -816,9 +828,9 @@ export function ServiceLineItemsManager() {
       {/* Summary KPI Cards (Interactive Quick Filters) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card 
-          onClick={() => { setTypeFilter(typeFilter === 'service' ? 'all' : 'service'); setStatusFilter('active'); }}
+          onClick={() => applyFilters((prev) => ({ ...prev, typeFilter: prev.typeFilter === 'service' ? 'all' : 'service', statusFilter: 'active' }))}
           className={`cursor-pointer transition-all rounded-xl border bg-white shadow-sm hover:shadow-md ${
-            typeFilter === 'service' ? 'ring-2 ring-[#095c7b] border-[#095c7b]' : 'border-slate-200/80 hover:border-slate-300'
+            appliedFilters.typeFilter === 'service' ? 'ring-2 ring-[#095c7b] border-[#095c7b]' : 'border-slate-200/80 hover:border-slate-300'
           }`}
         >
           <CardContent className="p-5 flex items-start justify-between">
@@ -840,9 +852,9 @@ export function ServiceLineItemsManager() {
         </Card>
 
         <Card 
-          onClick={() => { setTypeFilter(typeFilter === 'extra' ? 'all' : 'extra'); setStatusFilter('active'); }}
+          onClick={() => applyFilters((prev) => ({ ...prev, typeFilter: prev.typeFilter === 'extra' ? 'all' : 'extra', statusFilter: 'active' }))}
           className={`cursor-pointer transition-all rounded-xl border bg-white shadow-sm hover:shadow-md ${
-            typeFilter === 'extra' ? 'ring-2 ring-amber-500 border-amber-500' : 'border-slate-200/80 hover:border-slate-300'
+            appliedFilters.typeFilter === 'extra' ? 'ring-2 ring-amber-500 border-amber-500' : 'border-slate-200/80 hover:border-slate-300'
           }`}
         >
           <CardContent className="p-5 flex items-start justify-between">
@@ -864,16 +876,16 @@ export function ServiceLineItemsManager() {
         </Card>
 
         <Card 
-          onClick={() => {
-            setCommissionModelFilter(
-              commissionModelFilter === 'Percentage of Sales - Franchisee Defined' 
-                ? 'all' 
-                : 'Percentage of Sales - Franchisee Defined'
-            );
-            setStatusFilter('active');
-          }}
+          onClick={() => applyFilters((prev) => ({
+            ...prev,
+            commissionModelFilter:
+              prev.commissionModelFilter === 'Percentage of Sales - Franchisee Defined'
+                ? 'all'
+                : 'Percentage of Sales - Franchisee Defined',
+            statusFilter: 'active',
+          }))}
           className={`cursor-pointer transition-all rounded-xl border bg-white shadow-sm hover:shadow-md ${
-            commissionModelFilter === 'Percentage of Sales - Franchisee Defined' ? 'ring-2 ring-indigo-600 border-indigo-600' : 'border-slate-200/80 hover:border-slate-300'
+            appliedFilters.commissionModelFilter === 'Percentage of Sales - Franchisee Defined' ? 'ring-2 ring-indigo-600 border-indigo-600' : 'border-slate-200/80 hover:border-slate-300'
           }`}
         >
           <CardContent className="p-5 flex items-start justify-between">
@@ -895,16 +907,16 @@ export function ServiceLineItemsManager() {
         </Card>
 
         <Card 
-          onClick={() => {
-            setCommissionModelFilter(
-              commissionModelFilter === '100% Franchisee Commission' 
-                ? 'all' 
-                : '100% Franchisee Commission'
-            );
-            setStatusFilter('active');
-          }}
+          onClick={() => applyFilters((prev) => ({
+            ...prev,
+            commissionModelFilter:
+              prev.commissionModelFilter === '100% Franchisee Commission'
+                ? 'all'
+                : '100% Franchisee Commission',
+            statusFilter: 'active',
+          }))}
           className={`cursor-pointer transition-all rounded-xl border bg-white shadow-sm hover:shadow-md ${
-            commissionModelFilter === '100% Franchisee Commission' ? 'ring-2 ring-emerald-600 border-emerald-600' : 'border-slate-200/80 hover:border-slate-300'
+            appliedFilters.commissionModelFilter === '100% Franchisee Commission' ? 'ring-2 ring-emerald-600 border-emerald-600' : 'border-slate-200/80 hover:border-slate-300'
           }`}
         >
           <CardContent className="p-5 flex items-start justify-between">
@@ -934,20 +946,20 @@ export function ServiceLineItemsManager() {
             <div className="inline-flex items-center p-1 rounded-xl bg-slate-100/80 border border-slate-200/60 w-fit">
               <button
                 type="button"
-                onClick={() => setTypeFilter('all')}
+                onClick={() => applyFilters((prev) => ({ ...prev, typeFilter: 'all' }))}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                  typeFilter === 'all'
+                  appliedFilters.typeFilter === 'all'
                     ? 'bg-white text-slate-900 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                All Items ({services.filter(s => statusFilter === 'all' ? true : statusFilter === 'active' ? s.isActive : !s.isActive).length})
+                All Items ({services.filter(s => appliedFilters.statusFilter === 'all' ? true : appliedFilters.statusFilter === 'active' ? s.isActive : !s.isActive).length})
               </button>
               <button
                 type="button"
-                onClick={() => setTypeFilter('service')}
+                onClick={() => applyFilters((prev) => ({ ...prev, typeFilter: 'service' }))}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
-                  typeFilter === 'service'
+                  appliedFilters.typeFilter === 'service'
                     ? 'bg-[#095c7b] text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
@@ -956,9 +968,9 @@ export function ServiceLineItemsManager() {
               </button>
               <button
                 type="button"
-                onClick={() => setTypeFilter('extra')}
+                onClick={() => applyFilters((prev) => ({ ...prev, typeFilter: 'extra' }))}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 ${
-                  typeFilter === 'extra'
+                  appliedFilters.typeFilter === 'extra'
                     ? 'bg-amber-600 text-white shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
@@ -974,13 +986,14 @@ export function ServiceLineItemsManager() {
                 <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                 <Input
                   placeholder="Search by code, item name, category, NetSuite ID..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  value={draftFilters.searchQuery}
+                  onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                  onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                   className="pl-9 pr-8 h-9 text-xs sm:text-sm bg-slate-50/60 border-slate-200 focus:bg-white transition-colors"
                 />
-                {searchQuery && (
+                {draftFilters.searchQuery && (
                   <button
-                    onClick={() => setSearchQuery('')}
+                    onClick={() => updateDraftFilter('searchQuery', '')}
                     className="absolute right-2.5 top-2.5 text-slate-400 hover:text-slate-700"
                     aria-label="Clear search"
                   >
@@ -990,7 +1003,7 @@ export function ServiceLineItemsManager() {
               </div>
 
               {/* Commission Model Filter */}
-              <Select value={commissionModelFilter} onValueChange={setCommissionModelFilter}>
+              <Select value={draftFilters.commissionModelFilter} onValueChange={(val) => updateDraftFilter('commissionModelFilter', val)}>
                 <SelectTrigger className="h-9 w-[185px] text-xs bg-white border-slate-200">
                   <SelectValue placeholder="Commission Model" />
                 </SelectTrigger>
@@ -1005,7 +1018,7 @@ export function ServiceLineItemsManager() {
               </Select>
 
               {/* Category Filter */}
-              <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+              <Select value={draftFilters.categoryFilter} onValueChange={(val) => updateDraftFilter('categoryFilter', val)}>
                 <SelectTrigger className="h-9 w-[145px] text-xs bg-white border-slate-200">
                   <SelectValue placeholder="All Categories" />
                 </SelectTrigger>
@@ -1018,7 +1031,7 @@ export function ServiceLineItemsManager() {
               </Select>
 
               {/* Status Filter */}
-              <Select value={statusFilter} onValueChange={(val: any) => setStatusFilter(val)}>
+              <Select value={draftFilters.statusFilter} onValueChange={(val: any) => updateDraftFilter('statusFilter', val)}>
                 <SelectTrigger className="h-9 w-[125px] text-xs bg-white border-slate-200">
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
@@ -1029,17 +1042,13 @@ export function ServiceLineItemsManager() {
                 </SelectContent>
               </Select>
 
-              {hasActiveFilters && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleResetFilters}
-                  className="h-9 px-2.5 text-xs text-slate-500 hover:text-slate-900 gap-1"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Reset
-                </Button>
-              )}
+              <ApplyFiltersButton
+                onApply={() => applyFilters()}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasActiveFilters}
+                onReset={handleResetFilters}
+                resetLabel="Reset"
+              />
             </div>
           </div>
         </CardHeader>

@@ -28,6 +28,8 @@ import type { Task, UserProfile } from '@/lib/types';
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Button } from '@/components/ui/button';
 import {
@@ -82,15 +84,21 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
 
   // Admin filter states
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
-  const [selectedUser, setSelectedUser] = useState<string>('all');
-  const [timeFrame, setTimeFrame] = useState<TimeFramePreset>('this_month');
-  const [customStartDate, setCustomStartDate] = useState<string>(
-    format(startOfMonth(new Date()), 'yyyy-MM-dd')
-  );
-  const [customEndDate, setCustomEndDate] = useState<string>(
-    format(endOfMonth(new Date()), 'yyyy-MM-dd')
-  );
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    selectedUser: 'all',
+    timeFrame: 'this_month' as TimeFramePreset,
+    customStartDate: format(startOfMonth(new Date()), 'yyyy-MM-dd'),
+    customEndDate: format(endOfMonth(new Date()), 'yyyy-MM-dd'),
+    searchQuery: '',
+  });
 
   const router = useRouter();
   const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth();
@@ -113,7 +121,7 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
     let end: Date | null = null;
     let label = '';
 
-    switch (timeFrame) {
+    switch (appliedFilters.timeFrame) {
       case 'this_month':
         start = startOfMonth(now);
         end = endOfMonth(now);
@@ -145,8 +153,8 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
         label = 'All Time';
         break;
       case 'custom':
-        start = customStartDate ? startOfDay(new Date(customStartDate)) : null;
-        end = customEndDate ? endOfDay(new Date(customEndDate)) : null;
+        start = appliedFilters.customStartDate ? startOfDay(new Date(appliedFilters.customStartDate)) : null;
+        end = appliedFilters.customEndDate ? endOfDay(new Date(appliedFilters.customEndDate)) : null;
         label = start && end
           ? `Custom (${format(start, 'd MMM yyyy')} – ${format(end, 'd MMM yyyy')})`
           : 'Custom Range';
@@ -158,7 +166,7 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
       endDateISO: end ? end.toISOString() : undefined,
       dateRangeLabel: label,
     };
-  }, [timeFrame, customStartDate, customEndDate]);
+  }, [appliedFilters.timeFrame, appliedFilters.customStartDate, appliedFilters.customEndDate]);
 
   // Load team users list for admins
   useEffect(() => {
@@ -177,18 +185,19 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
   // Set initial selected user
   useEffect(() => {
     if (!isAdmin && currentUserName) {
-      setSelectedUser(currentUserName);
+      applyFilters((prev) => ({ ...prev, selectedUser: currentUserName }));
     } else if (isAdmin && initialUser) {
-      setSelectedUser(initialUser);
+      applyFilters((prev) => ({ ...prev, selectedUser: initialUser }));
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmin, currentUserName, initialUser]);
 
-  // Fetch tasks when user or date filters change
+  // Fetch tasks when applied user or date filters change
   const fetchFilteredTasks = useCallback(async () => {
     if (authLoading) return;
     setLoading(true);
     try {
-      const targetUser = isAdmin ? selectedUser : currentUserName;
+      const targetUser = isAdmin ? appliedFilters.selectedUser : currentUserName;
       const options = {
         startDate: startDateISO,
         endDate: endDateISO,
@@ -202,7 +211,7 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
     } finally {
       setLoading(false);
     }
-  }, [isAdmin, selectedUser, currentUserName, startDateISO, endDateISO, authLoading, toast]);
+  }, [isAdmin, appliedFilters.selectedUser, currentUserName, startDateISO, endDateISO, authLoading, toast]);
 
   useEffect(() => {
     fetchFilteredTasks();
@@ -216,8 +225,8 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
 
   // Client-side text search filter
   const filteredTasks = useMemo(() => {
-    if (!searchQuery.trim()) return tasks;
-    const q = searchQuery.toLowerCase().trim();
+    if (!appliedFilters.searchQuery.trim()) return tasks;
+    const q = appliedFilters.searchQuery.toLowerCase().trim();
     return tasks.filter((t) => {
       const titleMatch = t.title?.toLowerCase().includes(q);
       const leadMatch = t.leadName?.toLowerCase().includes(q);
@@ -225,7 +234,7 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
       const assignedMatch = (t as any).dialerAssigned?.toLowerCase().includes(q);
       return titleMatch || leadMatch || authorMatch || assignedMatch;
     });
-  }, [tasks, searchQuery]);
+  }, [tasks, appliedFilters.searchQuery]);
 
   // Categorize into Overdue, Upcoming, Completed
   const { overdue, upcoming, completed } = useMemo(() => {
@@ -309,7 +318,7 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    const userSuffix = selectedUser && selectedUser !== 'all' ? `_${selectedUser.replace(/\s+/g, '_')}` : '_all_users';
+    const userSuffix = appliedFilters.selectedUser && appliedFilters.selectedUser !== 'all' ? `_${appliedFilters.selectedUser.replace(/\s+/g, '_')}` : '_all_users';
     const dateSuffix = format(new Date(), 'yyyyMMdd_HHmm');
     link.setAttribute('download', `tasks_export${userSuffix}_${dateSuffix}.csv`);
     document.body.appendChild(link);
@@ -528,8 +537,8 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
                 Filter by User
               </label>
               <SearchableSelect
-                value={selectedUser}
-                onValueChange={setSelectedUser}
+                value={draftFilters.selectedUser}
+                onValueChange={(val) => updateDraftFilter('selectedUser', val)}
                 placeholder="Select user..."
                 searchPlaceholder="Search team members..."
                 options={[
@@ -561,8 +570,8 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
               Time Frame
             </label>
             <SearchableSelect
-              value={timeFrame}
-              onValueChange={(v) => setTimeFrame(v as TimeFramePreset)}
+              value={draftFilters.timeFrame}
+              onValueChange={(v) => updateDraftFilter('timeFrame', v as TimeFramePreset)}
               placeholder="Select period..."
               searchPlaceholder="Search time frames..."
               options={[
@@ -587,13 +596,14 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
             <div className="relative">
               <Input
                 placeholder="Filter by title, company, lead..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                value={draftFilters.searchQuery}
+                onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                 className="h-9 pr-8 bg-slate-50/50 border-slate-300"
               />
-              {searchQuery && (
+              {draftFilters.searchQuery && (
                 <button
-                  onClick={() => setSearchQuery('')}
+                  onClick={() => updateDraftFilter('searchQuery', '')}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-muted-foreground hover:text-foreground"
                 >
                   ✕
@@ -602,13 +612,20 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
             </div>
           </div>
 
-          {/* ACTIONS / REFRESH & EXPORT */}
+          {/* ACTIONS / APPLY, REFRESH & EXPORT */}
           <div className="space-y-1.5 flex flex-col justify-end">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <ApplyFiltersButton
+                onApply={() => applyFilters()}
+                onReset={() => resetFilters()}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasActiveFilters}
+                isLoading={loading}
+              />
               <Button
                 variant="outline"
                 size="sm"
-                className="h-9 flex-1 border-slate-300 hover:bg-slate-50 flex items-center justify-center gap-1.5 font-medium text-slate-700"
+                className="h-9 border-slate-300 hover:bg-slate-50 flex items-center justify-center gap-1.5 font-medium text-slate-700"
                 onClick={fetchFilteredTasks}
                 disabled={loading}
                 title="Refresh current tasks"
@@ -618,7 +635,7 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
               </Button>
               <Button
                 size="sm"
-                className="h-9 flex-1 bg-[#095c7b] hover:bg-[#053647] text-white flex items-center justify-center gap-1.5 font-medium shadow-sm"
+                className="h-9 bg-[#095c7b] hover:bg-[#053647] text-white flex items-center justify-center gap-1.5 font-medium shadow-sm"
                 onClick={exportToCSV}
                 disabled={loading || filteredTasks.length === 0}
                 title="Export filtered tasks to CSV"
@@ -631,17 +648,17 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
         </div>
 
         {/* CUSTOM DATE RANGE PICKER (If Custom selected) */}
-        {timeFrame === 'custom' && (
+        {draftFilters.timeFrame === 'custom' && (
           <div className="pt-3 border-t border-slate-100 flex items-center gap-3 bg-slate-50/80 p-3 rounded-lg max-w-sm">
             <span className="text-xs font-semibold text-slate-600 shrink-0">Custom Range:</span>
             <DateRangePicker
               value={{
-                from: customStartDate ? new Date(customStartDate) : undefined,
-                to: customEndDate ? new Date(customEndDate) : undefined,
+                from: draftFilters.customStartDate ? new Date(draftFilters.customStartDate) : undefined,
+                to: draftFilters.customEndDate ? new Date(draftFilters.customEndDate) : undefined,
               }}
               onChange={(range) => {
-                setCustomStartDate(range?.from ? format(range.from, 'yyyy-MM-dd') : '')
-                setCustomEndDate(range?.to ? format(range.to, 'yyyy-MM-dd') : '')
+                updateDraftFilter('customStartDate', range?.from ? format(range.from, 'yyyy-MM-dd') : '')
+                updateDraftFilter('customEndDate', range?.to ? format(range.to, 'yyyy-MM-dd') : '')
               }}
               placeholder="Select custom dates..."
             />
@@ -655,9 +672,9 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
             <Badge variant="secondary" className="bg-[#095c7b]/10 text-[#095c7b] border-none font-semibold">
               {dateRangeLabel}
             </Badge>
-            {isAdmin && selectedUser !== 'all' && (
+            {isAdmin && appliedFilters.selectedUser !== 'all' && (
               <Badge variant="secondary" className="bg-purple-100 text-purple-800 border-none font-semibold">
-                👤 {selectedUser}
+                👤 {appliedFilters.selectedUser}
               </Badge>
             )}
           </div>

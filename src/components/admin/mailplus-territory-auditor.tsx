@@ -34,9 +34,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { CustomBulkSelectControl } from '@/components/ui/custom-bulk-select-control';
-import { useDebounce } from '@/hooks/use-debounce';
 import { Textarea } from '@/components/ui/textarea';
 import { CompactMultiSelect, type MultiSelectOption } from '@/components/ui/compact-multi-select';
+import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 
 // Icons
 import {
@@ -135,18 +137,28 @@ export function MailPlusTerritoryAuditor() {
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analyzingProgress, setAnalyzingProgress] = useState<{ current: number; total: number } | null>(null);
 
-  // Filters State
-  const [searchTerm, setSearchTerm] = useState('');
-  const [scopeFilter, setScopeFilter] = useState<'mailplus_only' | 'all_oot' | 'all_crm'>('mailplus_only');
+  // Filters State (Staged vs Applied)
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters: hasStagedAttributeFilters,
+  } = useStagedFilters({
+    searchTerm: '',
+    scopeFilter: 'mailplus_only' as 'mailplus_only' | 'all_oot' | 'all_crm',
+    diagnosticFilter: [] as string[],
+    stateFilter: [] as string[],
+    statusFilter: [] as string[],
+    distanceFilter: [] as string[],
+    sourceFilter: [] as string[],
+    bucketFilter: [] as string[],
+    dialerFilter: [] as string[],
+    accountManagerFilter: [] as string[],
+  });
   const [categoryTab, setCategoryTab] = useState<'all' | 'analyzed' | 'not_analyzed' | 'multiple_zees' | 'single_zee' | 'near_border' | 'out_of_territory' | 'lost'>('all');
-  const [diagnosticFilter, setDiagnosticFilter] = useState<string[]>([]);
-  const [stateFilter, setStateFilter] = useState<string[]>([]);
-  const [statusFilter, setStatusFilter] = useState<string[]>([]);
-  const [distanceFilter, setDistanceFilter] = useState<string[]>([]);
-  const [sourceFilter, setSourceFilter] = useState<string[]>([]);
-  const [bucketFilter, setBucketFilter] = useState<string[]>([]);
-  const [dialerFilter, setDialerFilter] = useState<string[]>([]);
-  const [accountManagerFilter, setAccountManagerFilter] = useState<string[]>([]);
 
   // Sorting State
   const [sortField, setSortField] = useState<SortField | null>(null);
@@ -177,8 +189,6 @@ export function MailPlusTerritoryAuditor() {
   // Map Inspection Modal State
   const [inspectedAudit, setInspectedAudit] = useState<TerritoryAuditResult | null>(null);
   const [isMapModalOpen, setIsMapModalOpen] = useState(false);
-
-  const debouncedSearchTerm = useDebounce(searchTerm, 300);
 
   // 1. Initial Data Fetching (Fast, no blocking analysis, loads existing audits from Firestore)
   const fetchData = useCallback(async () => {
@@ -252,16 +262,16 @@ export function MailPlusTerritoryAuditor() {
 
   // Scope leads based on corporate MailPlus holding pen or out-of-territory filter
   const scopedLeads = useMemo(() => {
-    if (scopeFilter === 'mailplus_only') {
+    if (appliedFilters.scopeFilter === 'mailplus_only') {
       return allLeads.filter((l) => isMailPlusCorporateLead(l));
     }
-    if (scopeFilter === 'all_oot') {
+    if (appliedFilters.scopeFilter === 'all_oot') {
       return allLeads.filter(
         (l) => isMailPlusCorporateLead(l) || l.status === 'Out of Territory'
       );
     }
     return allLeads;
-  }, [allLeads, scopeFilter]);
+  }, [allLeads, appliedFilters.scopeFilter]);
 
   // 2. On-Demand Analysis Runner (Saves to Firestore leads collection)
   const handleAnalyzeLeads = useCallback(
@@ -362,8 +372,8 @@ export function MailPlusTerritoryAuditor() {
       const audit = analyzedMap[lead.id];
 
       // 1. Search term filter (searches Prospect+ ID, company, address, rep, source, bucket)
-      if (debouncedSearchTerm) {
-        const query = debouncedSearchTerm.toLowerCase().trim();
+      if (appliedFilters.searchTerm) {
+        const query = appliedFilters.searchTerm.toLowerCase().trim();
         const leadId = (lead.id || '').toLowerCase();
         const pPlusId = String((lead as any).prospectPlusId || '').toLowerCase();
         const internalId = String(lead.internalId || '').toLowerCase();
@@ -402,8 +412,8 @@ export function MailPlusTerritoryAuditor() {
       }
 
       // 2. Territory Diagnostic filter (Multi-Select)
-      if (diagnosticFilter.length > 0) {
-        const matchesDiag = diagnosticFilter.some((diag) => {
+      if (appliedFilters.diagnosticFilter.length > 0) {
+        const matchesDiag = appliedFilters.diagnosticFilter.some((diag) => {
           if (diag === 'not_analyzed') return !audit;
           if (!audit) return false;
           return audit.matchType === diag;
@@ -412,8 +422,8 @@ export function MailPlusTerritoryAuditor() {
       }
 
       // 3. Distance filter (Multi-Select)
-      if (distanceFilter.length > 0) {
-        const matchesDist = distanceFilter.some((tier) => {
+      if (appliedFilters.distanceFilter.length > 0) {
+        const matchesDist = appliedFilters.distanceFilter.some((tier) => {
           if (tier === 'not_analyzed') return !audit;
           if (!audit) return false;
           const d = audit.distanceOutsideKm;
@@ -428,22 +438,22 @@ export function MailPlusTerritoryAuditor() {
       }
 
       // 4. State filter (Multi-Select)
-      if (stateFilter.length > 0) {
+      if (appliedFilters.stateFilter.length > 0) {
         const st = (lead.address?.state || lead.state || '').trim().toUpperCase();
-        if (!stateFilter.includes(st)) return false;
+        if (!appliedFilters.stateFilter.includes(st)) return false;
       }
 
       // 5. Status filter (Multi-Select)
-      if (statusFilter.length > 0) {
+      if (appliedFilters.statusFilter.length > 0) {
         const s = lead.status || '';
-        if (!statusFilter.includes(s)) return false;
+        if (!appliedFilters.statusFilter.includes(s)) return false;
       }
 
       // 6. Source filter (Multi-Select)
-      if (sourceFilter.length > 0) {
+      if (appliedFilters.sourceFilter.length > 0) {
         const src = (lead.customerSource || lead.source || lead.leadSource || '').trim();
         const isUnassigned = !src;
-        const matchesSrc = sourceFilter.some((s) => {
+        const matchesSrc = appliedFilters.sourceFilter.some((s) => {
           if (s === '__unassigned__') return isUnassigned;
           return src.toLowerCase() === s.toLowerCase();
         });
@@ -451,10 +461,10 @@ export function MailPlusTerritoryAuditor() {
       }
 
       // 7. Bucket filter (Multi-Select)
-      if (bucketFilter.length > 0) {
+      if (appliedFilters.bucketFilter.length > 0) {
         const b = (lead.bucket || '').trim();
         const isUnassigned = !b;
-        const matchesB = bucketFilter.some((item) => {
+        const matchesB = appliedFilters.bucketFilter.some((item) => {
           if (item === '__unassigned__') return isUnassigned;
           return b.toLowerCase() === item.toLowerCase();
         });
@@ -462,10 +472,10 @@ export function MailPlusTerritoryAuditor() {
       }
 
       // 8. Dialer filter (Multi-Select)
-      if (dialerFilter.length > 0) {
+      if (appliedFilters.dialerFilter.length > 0) {
         const d = (lead.dialerAssigned || '').trim();
         const isUnassigned = !d || d.toLowerCase() === 'unassigned';
-        const matchesD = dialerFilter.some((item) => {
+        const matchesD = appliedFilters.dialerFilter.some((item) => {
           if (item === '__unassigned__') return isUnassigned;
           return d.toLowerCase() === item.toLowerCase();
         });
@@ -473,10 +483,10 @@ export function MailPlusTerritoryAuditor() {
       }
 
       // 9. Account Manager filter (Multi-Select)
-      if (accountManagerFilter.length > 0) {
+      if (appliedFilters.accountManagerFilter.length > 0) {
         const am = (lead.accountManagerAssigned || '').trim();
         const isUnassigned = !am || am.toLowerCase() === 'unassigned';
-        const matchesAm = accountManagerFilter.some((item) => {
+        const matchesAm = appliedFilters.accountManagerFilter.some((item) => {
           if (item === '__unassigned__') return isUnassigned;
           return am.toLowerCase() === item.toLowerCase();
         });
@@ -488,15 +498,7 @@ export function MailPlusTerritoryAuditor() {
   }, [
     scopedLeads,
     analyzedMap,
-    debouncedSearchTerm,
-    diagnosticFilter,
-    distanceFilter,
-    stateFilter,
-    statusFilter,
-    sourceFilter,
-    bucketFilter,
-    dialerFilter,
-    accountManagerFilter,
+    appliedFilters,
   ]);
 
   // 4. Summary Statistics (Derived from attributeFilteredLeads so all cards adapt dynamically to filters!)
@@ -634,15 +636,7 @@ export function MailPlusTerritoryAuditor() {
     setJumpPageInput('');
   }, [
     categoryTab,
-    debouncedSearchTerm,
-    diagnosticFilter,
-    stateFilter,
-    statusFilter,
-    distanceFilter,
-    sourceFilter,
-    bucketFilter,
-    dialerFilter,
-    accountManagerFilter,
+    appliedFilters,
     sortField,
     sortDirection,
     pageSize,
@@ -892,31 +886,13 @@ export function MailPlusTerritoryAuditor() {
     return items;
   }, [scopedLeads]);
 
-  const hasAttributeFilters = Boolean(
-    debouncedSearchTerm.trim() ||
-    diagnosticFilter.length > 0 ||
-    stateFilter.length > 0 ||
-    statusFilter.length > 0 ||
-    distanceFilter.length > 0 ||
-    sourceFilter.length > 0 ||
-    bucketFilter.length > 0 ||
-    dialerFilter.length > 0 ||
-    accountManagerFilter.length > 0
-  );
+  const hasAttributeFilters = hasStagedAttributeFilters;
 
   const hasActiveFilters = hasAttributeFilters || categoryTab !== 'all' || sortField !== null;
 
   const handleClearFilters = () => {
-    setSearchTerm('');
-    setDiagnosticFilter([]);
-    setStateFilter([]);
-    setStatusFilter([]);
-    setDistanceFilter([]);
+    resetFilters();
     setCategoryTab('all');
-    setSourceFilter([]);
-    setBucketFilter([]);
-    setDialerFilter([]);
-    setAccountManagerFilter([]);
     setSortField(null);
     setSortDirection('asc');
   };
@@ -1325,20 +1301,6 @@ export function MailPlusTerritoryAuditor() {
         </div>
 
         <div className="flex items-center gap-2 flex-shrink-0 flex-wrap">
-          <Select 
-            value={scopeFilter} 
-            onValueChange={(val: any) => setScopeFilter(val)}
-          >
-            <SelectTrigger className="w-[200px] h-9 text-xs bg-white">
-              <SelectValue placeholder="Scope" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="mailplus_only">MailPlus Pty Ltd Only ({allLeads.filter(isMailPlusCorporateLead).length})</SelectItem>
-              <SelectItem value="all_oot">MailPlus + All &apos;Out of Territory&apos;</SelectItem>
-              <SelectItem value="all_crm">All Active CRM Leads ({allLeads.length})</SelectItem>
-            </SelectContent>
-          </Select>
-
           <Button 
             variant="outline" 
             size="sm" 
@@ -1488,25 +1450,49 @@ export function MailPlusTerritoryAuditor() {
 
       {/* 3. Filter Controls, Search & Multi-Select Filters */}
       <div className="flex flex-col gap-3 p-4 rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col md:flex-row gap-2.5 items-center justify-between">
-          <div className="relative w-full md:w-80">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-            <Input
-              placeholder="Search Prospect+ ID, company, suburb, postcode, rep..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-9 h-9 text-xs"
-            />
+        <div className="flex flex-col lg:flex-row gap-2.5 items-stretch lg:items-center justify-between">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 flex-1">
+            <div className="w-full sm:w-[230px] shrink-0">
+              <SearchableSelect
+                value={draftFilters.scopeFilter}
+                onValueChange={(val: any) => updateDraftFilter('scopeFilter', val)}
+                placeholder="Lead Scope"
+                searchPlaceholder="Search scope..."
+                sortAlphabetically={false}
+                triggerClassName="w-full h-9 text-xs bg-white border-slate-200"
+              >
+                <SearchableSelectItem value="mailplus_only">
+                  MailPlus Pty Ltd Only ({allLeads.filter(isMailPlusCorporateLead).length})
+                </SearchableSelectItem>
+                <SearchableSelectItem value="all_oot">
+                  MailPlus + All &apos;Out of Territory&apos;
+                </SearchableSelectItem>
+                <SearchableSelectItem value="all_crm">
+                  All Active CRM Leads ({allLeads.length})
+                </SearchableSelectItem>
+              </SearchableSelect>
+            </div>
+
+            <div className="relative w-full sm:w-80">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <Input
+                placeholder="Search Prospect+ ID, company, suburb, postcode, rep..."
+                value={draftFilters.searchTerm}
+                onChange={(e) => updateDraftFilter('searchTerm', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
+                className="pl-9 h-9 text-xs"
+              />
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-end">
             {/* Distance Filter (Multi-Select) */}
             <CompactMultiSelect
               label="Distance"
               placeholder="Any Distance"
               options={distanceOptions}
-              selected={distanceFilter}
-              onChange={setDistanceFilter}
+              selected={draftFilters.distanceFilter}
+              onChange={(val) => updateDraftFilter('distanceFilter', val)}
               popoverWidth="w-56"
               searchable={false}
             />
@@ -1516,8 +1502,8 @@ export function MailPlusTerritoryAuditor() {
               label="Diagnostic"
               placeholder="All Diagnostics"
               options={diagnosticOptions}
-              selected={diagnosticFilter}
-              onChange={setDiagnosticFilter}
+              selected={draftFilters.diagnosticFilter}
+              onChange={(val) => updateDraftFilter('diagnosticFilter', val)}
               popoverWidth="w-64"
               searchable={false}
             />
@@ -1527,8 +1513,8 @@ export function MailPlusTerritoryAuditor() {
               label="State"
               placeholder="All States"
               options={stateOptions}
-              selected={stateFilter}
-              onChange={setStateFilter}
+              selected={draftFilters.stateFilter}
+              onChange={(val) => updateDraftFilter('stateFilter', val)}
               popoverWidth="w-48"
               searchable={true}
             />
@@ -1538,79 +1524,78 @@ export function MailPlusTerritoryAuditor() {
               label="Status"
               placeholder="All Statuses"
               options={statusOptions}
-              selected={statusFilter}
-              onChange={setStatusFilter}
+              selected={draftFilters.statusFilter}
+              onChange={(val) => updateDraftFilter('statusFilter', val)}
               popoverWidth="w-56"
               searchable={true}
             />
           </div>
         </div>
 
-        {/* Secondary Filters Row: Bucket, Source, Dialer Assigned, Account Manager Assigned */}
-        <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100">
-          <span className="text-xs font-medium text-slate-500 mr-1 hidden sm:inline">Filters:</span>
+        {/* Secondary Filters Row: Bucket, Source, Dialer Assigned, Account Manager + Apply Filters */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-slate-500 mr-1 hidden sm:inline">Filters:</span>
 
-          {/* Bucket Filter (Multi-Select) */}
-          <CompactMultiSelect
-            label="Bucket"
-            placeholder="All Buckets"
-            options={bucketOptions}
-            selected={bucketFilter}
-            onChange={setBucketFilter}
-            popoverWidth="w-60"
-            searchable={true}
+            {/* Bucket Filter (Multi-Select) */}
+            <CompactMultiSelect
+              label="Bucket"
+              placeholder="All Buckets"
+              options={bucketOptions}
+              selected={draftFilters.bucketFilter}
+              onChange={(val) => updateDraftFilter('bucketFilter', val)}
+              popoverWidth="w-60"
+              searchable={true}
+            />
+
+            {/* Source Filter (Multi-Select) */}
+            <CompactMultiSelect
+              label="Source"
+              placeholder="All Sources"
+              options={sourceOptions}
+              selected={draftFilters.sourceFilter}
+              onChange={(val) => updateDraftFilter('sourceFilter', val)}
+              popoverWidth="w-64"
+              searchable={true}
+            />
+
+            {/* Dialer Assigned Filter (Multi-Select) */}
+            <CompactMultiSelect
+              label="Dialer"
+              placeholder="All Dialers"
+              options={dialerOptions}
+              selected={draftFilters.dialerFilter}
+              onChange={(val) => updateDraftFilter('dialerFilter', val)}
+              popoverWidth="w-64"
+              searchable={true}
+            />
+
+            {/* Account Manager Filter (Multi-Select) */}
+            <CompactMultiSelect
+              label="Account Manager"
+              placeholder="All Account Managers"
+              options={accountManagerOptions}
+              selected={draftFilters.accountManagerFilter}
+              onChange={(val) => updateDraftFilter('accountManagerFilter', val)}
+              popoverWidth="w-64"
+              searchable={true}
+            />
+
+            {hasActiveFilters && (
+              <span className="text-[11px] text-slate-500 hidden md:inline ml-1">
+                Showing {sortedLeads.length} of {scopedLeads.length} leads
+              </span>
+            )}
+          </div>
+
+          <ApplyFiltersButton
+            onApply={() => applyFilters()}
+            onReset={handleClearFilters}
+            hasUnappliedFilters={hasUnappliedFilters}
+            hasActiveFilters={hasActiveFilters}
+            isLoading={loading || isAnalyzing}
+            showPendingHint
           />
-
-          {/* Source Filter (Multi-Select) */}
-          <CompactMultiSelect
-            label="Source"
-            placeholder="All Sources"
-            options={sourceOptions}
-            selected={sourceFilter}
-            onChange={setSourceFilter}
-            popoverWidth="w-64"
-            searchable={true}
-          />
-
-          {/* Dialer Assigned Filter (Multi-Select) */}
-          <CompactMultiSelect
-            label="Dialer"
-            placeholder="All Dialers"
-            options={dialerOptions}
-            selected={dialerFilter}
-            onChange={setDialerFilter}
-            popoverWidth="w-64"
-            searchable={true}
-          />
-
-          {/* Account Manager Filter (Multi-Select) */}
-          <CompactMultiSelect
-            label="Account Manager"
-            placeholder="All Account Managers"
-            options={accountManagerOptions}
-            selected={accountManagerFilter}
-            onChange={setAccountManagerFilter}
-            popoverWidth="w-64"
-            searchable={true}
-          />
-
-          {/* Clear Filters Button */}
-          {hasActiveFilters && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleClearFilters}
-              className="h-8 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2"
-            >
-              Clear Filters
-            </Button>
-          )}
-
-          {hasActiveFilters && (
-            <span className="text-[11px] text-slate-500 ml-auto hidden md:inline">
-              Showing {sortedLeads.length} of {scopedLeads.length} leads
-            </span>
-          )}
         </div>
 
         {/* 4. Action Toolbar & Bulk Controls */}

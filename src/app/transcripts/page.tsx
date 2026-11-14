@@ -46,6 +46,8 @@ import {
 import { getLeadsTool } from '@/ai/flows/get-leads-tool'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Badge } from '@/components/ui/badge'
+import { useStagedFilters } from '@/hooks/use-staged-filters'
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button'
 
 export default function TranscriptsPage() {
   const [allTranscripts, setAllTranscripts] = useState<Transcript[]>([]);
@@ -54,12 +56,22 @@ export default function TranscriptsPage() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [selectedTranscript, setSelectedTranscript] = useState<Transcript | null>(null);
   const [isViewerOpen, setIsViewerOpen] = useState(false);
-  const [filters, setFilters] = useState({
+  const initialFilterState = useMemo(() => ({
     leadName: '',
     phoneNumber: '',
     callId: '',
     date: getQuickDateRange('This Month') as DateRange | undefined,
-  });
+  }), []);
+
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters(initialFilterState);
 
   const router = useRouter();
   const { user, userProfile, loading: authLoading } = useAuth();
@@ -109,12 +121,12 @@ export default function TranscriptsPage() {
 
   }, [user, userProfile, authLoading, router, toast, hasAccess]);
 
-  const handleFilterChange = (filterName: keyof typeof filters, value: string | DateRange | undefined) => {
-    setFilters(prev => ({ ...prev, [filterName]: value }));
+  const handleFilterChange = (filterName: keyof typeof draftFilters, value: string | DateRange | undefined) => {
+    updateDraftFilter(filterName, value);
   };
 
   const clearFilters = () => {
-    setFilters({ leadName: '', phoneNumber: '', callId: '', date: undefined });
+    resetFilters();
   };
 
   const getLeadByPhoneNumber = (phoneNumber: string) => {
@@ -134,15 +146,15 @@ export default function TranscriptsPage() {
             if (!isAuthor && !isAmLead) return false;
         }
 
-        const phoneMatch = filters.phoneNumber ? (transcript.phoneNumber || '').includes(filters.phoneNumber) : true;
-        const callIdMatch = filters.callId ? (transcript.callId || '').includes(filters.callId) : true;
+        const phoneMatch = appliedFilters.phoneNumber ? (transcript.phoneNumber || '').includes(appliedFilters.phoneNumber) : true;
+        const callIdMatch = appliedFilters.callId ? (transcript.callId || '').includes(appliedFilters.callId) : true;
         const transcriptDate = new Date(transcript.date);
-        const dateMatch = filters.date?.from ? (transcriptDate >= filters.date.from && transcriptDate <= (filters.date.to || filters.date.from)) : true;
-        const leadNameMatch = filters.leadName ? lead?.companyName.toLowerCase().includes(filters.leadName.toLowerCase()) : true;
+        const dateMatch = appliedFilters.date?.from ? (transcriptDate >= appliedFilters.date.from && transcriptDate <= (appliedFilters.date.to || appliedFilters.date.from)) : true;
+        const leadNameMatch = appliedFilters.leadName ? lead?.companyName.toLowerCase().includes(appliedFilters.leadName.toLowerCase()) : true;
 
         return phoneMatch && callIdMatch && dateMatch && leadNameMatch;
     });
-  }, [allTranscripts, filters, allLeads, userProfile, user]);
+  }, [allTranscripts, appliedFilters, allLeads, userProfile, user]);
 
   const handleSyncTranscripts = async () => {
     if (!user?.displayName || !userProfile?.aircallUserId) {
@@ -232,7 +244,6 @@ export default function TranscriptsPage() {
     );
   }
 
-  const hasActiveFilters = Object.values(filters).some(val => val);
 
   return (
     <>
@@ -263,68 +274,87 @@ export default function TranscriptsPage() {
               </CollapsibleTrigger>
             </CardHeader>
             <CollapsibleContent>
-                <CardContent className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 items-end">
-                    <div className="space-y-2">
-                        <Label htmlFor="leadName">Lead Name</Label>
-                        <Input id="leadName" value={filters.leadName} onChange={(e) => handleFilterChange('leadName', e.target.value)} />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="phoneNumber">Phone Number</Label>
-                        <Input id="phoneNumber" value={filters.phoneNumber} onChange={(e) => handleFilterChange('phoneNumber', e.target.value)} />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="callId">Call ID</Label>
-                        <Input id="callId" value={filters.callId} onChange={(e) => handleFilterChange('callId', e.target.value)} />
-                    </div>
-                    <div className="space-y-2">
-                        <Label htmlFor="date">Date</Label>
-                         <Popover>
-                            <PopoverTrigger asChild>
-                              <Button
-                                id="date"
-                                variant={"outline"}
-                                className="w-full justify-start text-left font-normal"
-                              >
-                                <CalendarIcon className="mr-2 h-4 w-4" />
-                                {filters.date?.from ? (
-                                  filters.date.to ? (
-                                    <>
-                                      {format(filters.date.from, "LLL dd, y")} -{" "}
-                                      {format(filters.date.to, "LLL dd, y")}
-                                    </>
-                                  ) : (
-                                    format(filters.date.from, "LLL dd, y")
-                                  )
-                                ) : (
-                                  <span>Pick a date</span>
-                                )}
-                              </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0 flex" align="start">
-                                <div className="flex flex-col space-y-2 border-r p-2">
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Today'))}>Today</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Yesterday'))}>Yesterday</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('This Week'))}>This Week</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Last Week'))}>Last Week</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('This Month'))}>This Month</Button>
-                                  <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Last Month'))}>Last Month</Button>
-                                </div>
-                                <CalendarPicker
-                                  mode="range"
-                                  selected={filters.date}
-                                  onSelect={(date) => handleFilterChange('date', date)}
-                                  initialFocus
-                                />
-                            </PopoverContent>
-                        </Popover>
-                    </div>
-                     {hasActiveFilters && (
+                <CardContent className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 items-end">
                         <div className="space-y-2">
-                            <Button variant="ghost" onClick={clearFilters}>
-                                <X className="mr-2 h-4 w-4" /> Clear Filters
-                            </Button>
+                            <Label htmlFor="leadName">Lead Name</Label>
+                            <Input
+                                id="leadName"
+                                value={draftFilters.leadName}
+                                onChange={(e) => handleFilterChange('leadName', e.target.value)}
+                                onKeyDown={(e) => onFilterKeyDown(e, applyFilters)}
+                            />
                         </div>
-                    )}
+                        <div className="space-y-2">
+                            <Label htmlFor="phoneNumber">Phone Number</Label>
+                            <Input
+                                id="phoneNumber"
+                                value={draftFilters.phoneNumber}
+                                onChange={(e) => handleFilterChange('phoneNumber', e.target.value)}
+                                onKeyDown={(e) => onFilterKeyDown(e, applyFilters)}
+                            />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="callId">Call ID</Label>
+                            <Input
+                                id="callId"
+                                value={draftFilters.callId}
+                                onChange={(e) => handleFilterChange('callId', e.target.value)}
+                                onKeyDown={(e) => onFilterKeyDown(e, applyFilters)}
+                            />
+                        </div>
+                        <div className="space-y-2">
+                            <Label htmlFor="date">Date</Label>
+                             <Popover>
+                                <PopoverTrigger asChild>
+                                  <Button
+                                    id="date"
+                                    variant={"outline"}
+                                    className="w-full justify-start text-left font-normal"
+                                  >
+                                    <CalendarIcon className="mr-2 h-4 w-4" />
+                                    {draftFilters.date?.from ? (
+                                      draftFilters.date.to ? (
+                                        <>
+                                          {format(draftFilters.date.from, "LLL dd, y")} -{" "}
+                                          {format(draftFilters.date.to, "LLL dd, y")}
+                                        </>
+                                      ) : (
+                                        format(draftFilters.date.from, "LLL dd, y")
+                                      )
+                                    ) : (
+                                      <span>Pick a date</span>
+                                    )}
+                                  </Button>
+                                </PopoverTrigger>
+                                <PopoverContent className="w-auto p-0 flex" align="start">
+                                    <div className="flex flex-col space-y-2 border-r p-2">
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Today'))}>Today</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Yesterday'))}>Yesterday</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('This Week'))}>This Week</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Last Week'))}>Last Week</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('This Month'))}>This Month</Button>
+                                      <Button variant="ghost" className="justify-start" onClick={() => handleFilterChange('date', getQuickDateRange('Last Month'))}>Last Month</Button>
+                                    </div>
+                                    <CalendarPicker
+                                      mode="range"
+                                      selected={draftFilters.date}
+                                      onSelect={(date) => handleFilterChange('date', date)}
+                                      initialFocus
+                                    />
+                                </PopoverContent>
+                            </Popover>
+                        </div>
+                    </div>
+                    <div className="flex items-center justify-end pt-2 border-t border-slate-100">
+                        <ApplyFiltersButton
+                            onApply={() => applyFilters()}
+                            hasUnappliedFilters={hasUnappliedFilters}
+                            hasActiveFilters={hasActiveFilters}
+                            onReset={clearFilters}
+                            showPendingHint
+                        />
+                    </div>
                 </CardContent>
             </CollapsibleContent>
           </Card>

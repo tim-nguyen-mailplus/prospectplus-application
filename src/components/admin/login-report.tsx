@@ -11,6 +11,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { 
   Clock, 
   Search, 
@@ -91,12 +93,22 @@ const getRoleBadgeStyle = (role: string) => {
 export default function LoginActivityReport() {
   const { toast } = useToast();
   
-  const [selectedDate, setSelectedDate] = useState<string>(getSydneyTodayStr());
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    selectedDate: getSydneyTodayStr(),
+    searchQuery: '',
+    selectedRole: 'ALL',
+    sortOption: 'lastActive_desc' as SortOption,
+  });
   const [loginRecords, setLoginRecords] = useState<LoginRecord[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedRole, setSelectedRole] = useState<string>('ALL');
-  const [sortOption, setSortOption] = useState<SortOption>('lastActive_desc');
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
 
   const fetchLogins = useCallback(async () => {
@@ -120,7 +132,7 @@ export default function LoginActivityReport() {
       }
 
       const loginsRef = collection(firestore, 'logins');
-      const q = query(loginsRef, where('dateStr', '==', selectedDate));
+      const q = query(loginsRef, where('dateStr', '==', appliedFilters.selectedDate));
       const querySnapshot = await getDocs(q);
       
       const records: LoginRecord[] = [];
@@ -163,7 +175,7 @@ export default function LoginActivityReport() {
     } finally {
       setIsLoading(false);
     }
-  }, [selectedDate, toast]);
+  }, [appliedFilters.selectedDate, toast]);
 
   useEffect(() => {
     fetchLogins();
@@ -178,17 +190,17 @@ export default function LoginActivityReport() {
     return Array.from(rolesSet).sort();
   }, [loginRecords]);
 
-  // Filtering based on search query and selected role
+  // Filtering based on applied search query and selected role
   const filteredRecords = useMemo(() => {
     return loginRecords.filter(record => {
       // Role dropdown filter
-      if (selectedRole !== 'ALL' && record.userRole !== selectedRole) {
+      if (appliedFilters.selectedRole !== 'ALL' && record.userRole !== appliedFilters.selectedRole) {
         return false;
       }
       
       // Text search query filter (name, email, role, timezone)
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
+      if (appliedFilters.searchQuery.trim()) {
+        const q = appliedFilters.searchQuery.toLowerCase().trim();
         const matchName = (record.userDisplayName || '').toLowerCase().includes(q);
         const matchEmail = (record.userEmail || '').toLowerCase().includes(q);
         const matchRole = (record.userRole || '').toLowerCase().includes(q);
@@ -199,7 +211,7 @@ export default function LoginActivityReport() {
       }
       return true;
     });
-  }, [loginRecords, searchQuery, selectedRole]);
+  }, [loginRecords, appliedFilters.searchQuery, appliedFilters.selectedRole]);
 
   // Total Unique Active Users count
   const totalUniqueUsersCount = useMemo(() => {
@@ -252,7 +264,7 @@ export default function LoginActivityReport() {
       const timeFirstA = a.firstLogin?.seconds || 0;
       const timeFirstB = b.firstLogin?.seconds || 0;
 
-      switch (sortOption) {
+      switch (appliedFilters.sortOption) {
         case 'lastActive_desc':
           return timeLastB - timeLastA;
         case 'lastActive_asc':
@@ -275,7 +287,7 @@ export default function LoginActivityReport() {
           return timeLastB - timeLastA;
       }
     });
-  }, [filteredRecords, sortOption]);
+  }, [filteredRecords, appliedFilters.sortOption]);
 
   const toggleGroup = (userName: string) => {
     setExpandedGroups(prev => ({
@@ -297,9 +309,7 @@ export default function LoginActivityReport() {
   };
 
   const clearFilters = () => {
-    setSearchQuery('');
-    setSelectedRole('ALL');
-    setSortOption('lastActive_desc');
+    resetFilters();
   };
 
   const formatSydneyTime = (timestamp: any) => {
@@ -350,13 +360,13 @@ export default function LoginActivityReport() {
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.setAttribute('download', `logins_${selectedDate}.csv`);
+    link.setAttribute('download', `logins_${appliedFilters.selectedDate}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
-  const isFilterActive = searchQuery !== '' || selectedRole !== 'ALL' || sortOption !== 'lastActive_desc';
+  const isFilterActive = appliedFilters.searchQuery !== '' || appliedFilters.selectedRole !== 'ALL' || appliedFilters.sortOption !== 'lastActive_desc';
 
   if (isLoading) {
     return <FullScreenLoader message="Loading Daily Login Activity Report..." />;
@@ -397,8 +407,8 @@ export default function LoginActivityReport() {
           <CardContent className="pb-4 px-4">
             <Input 
               type="date" 
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
+              value={draftFilters.selectedDate}
+              onChange={(e) => updateDraftFilter('selectedDate', e.target.value)}
               className="bg-slate-50 border-[#095c7b]/20 focus:border-[#095c7b] text-sm"
             />
           </CardContent>
@@ -452,22 +462,23 @@ export default function LoginActivityReport() {
               <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
               <Input 
                 placeholder="Search name, email, role..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
+                value={draftFilters.searchQuery}
+                onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                 className="pl-8 bg-slate-50 border-[#095c7b]/20 focus:border-[#095c7b] text-xs h-9"
               />
-              {searchQuery && (
+              {draftFilters.searchQuery && (
                 <Button 
                   variant="ghost" 
                   size="sm" 
-                  onClick={() => setSearchQuery('')}
+                  onClick={() => updateDraftFilter('searchQuery', '')}
                   className="absolute right-1 top-1 h-7 w-7 p-0 text-slate-400 hover:text-slate-600"
                 >
                   <X className="h-3.5 w-3.5" />
                 </Button>
               )}
             </div>
-            <Select value={selectedRole} onValueChange={setSelectedRole}>
+            <Select value={draftFilters.selectedRole} onValueChange={(val) => updateDraftFilter('selectedRole', val)}>
               <SelectTrigger className="bg-slate-50 border-[#095c7b]/20 text-xs h-8">
                 <SelectValue placeholder="All Roles" />
               </SelectTrigger>
@@ -491,8 +502,8 @@ export default function LoginActivityReport() {
               Sort Activity Times
             </CardTitle>
           </CardHeader>
-          <CardContent className="pb-4 px-4">
-            <Select value={sortOption} onValueChange={(val) => setSortOption(val as SortOption)}>
+          <CardContent className="pb-4 px-4 flex flex-col gap-2">
+            <Select value={draftFilters.sortOption} onValueChange={(val) => updateDraftFilter('sortOption', val as SortOption)}>
               <SelectTrigger className="bg-slate-50 border-[#095c7b]/20 text-xs h-9">
                 <SelectValue placeholder="Sort order..." />
               </SelectTrigger>
@@ -507,6 +518,14 @@ export default function LoginActivityReport() {
                 <SelectItem value="sessions_desc">Total Sessions (Most Active)</SelectItem>
               </SelectContent>
             </Select>
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              onReset={() => resetFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters}
+              isLoading={isLoading}
+              className="w-full justify-end"
+            />
           </CardContent>
         </Card>
       </div>
@@ -520,7 +539,7 @@ export default function LoginActivityReport() {
               Login Session Log
             </CardTitle>
             <CardDescription>
-              Showing active logins grouped by user for Sydney Calendar Day: <span className="font-semibold text-slate-800">{selectedDate}</span>.
+              Showing active logins grouped by user for Sydney Calendar Day: <span className="font-semibold text-slate-800">{appliedFilters.selectedDate}</span>.
             </CardDescription>
           </div>
           {groupedRecords.length > 0 && (
@@ -543,38 +562,38 @@ export default function LoginActivityReport() {
                 <TableRow>
                   <TableHead 
                     className="font-semibold cursor-pointer select-none hover:text-[#095c7b]"
-                    onClick={() => setSortOption(prev => prev === 'userName_asc' ? 'userName_desc' : 'userName_asc')}
+                    onClick={() => applyFilters((prev) => ({ ...prev, sortOption: prev.sortOption === 'userName_asc' ? 'userName_desc' : 'userName_asc' }))}
                   >
                     <div className="flex items-center gap-1">
                       <span>User Name</span>
-                      {sortOption === 'userName_asc' && <ArrowUp className="h-3.5 w-3.5 text-[#095c7b]" />}
-                      {sortOption === 'userName_desc' && <ArrowDown className="h-3.5 w-3.5 text-[#095c7b]" />}
-                      {sortOption !== 'userName_asc' && sortOption !== 'userName_desc' && <ArrowUpDown className="h-3 w-3 text-slate-400 opacity-60" />}
+                      {appliedFilters.sortOption === 'userName_asc' && <ArrowUp className="h-3.5 w-3.5 text-[#095c7b]" />}
+                      {appliedFilters.sortOption === 'userName_desc' && <ArrowDown className="h-3.5 w-3.5 text-[#095c7b]" />}
+                      {appliedFilters.sortOption !== 'userName_asc' && appliedFilters.sortOption !== 'userName_desc' && <ArrowUpDown className="h-3 w-3 text-slate-400 opacity-60" />}
                     </div>
                   </TableHead>
                   <TableHead 
                     className="font-semibold cursor-pointer select-none hover:text-[#095c7b]"
-                    onClick={() => setSortOption(prev => prev === 'role_asc' ? 'role_desc' : 'role_asc')}
+                    onClick={() => applyFilters((prev) => ({ ...prev, sortOption: prev.sortOption === 'role_asc' ? 'role_desc' : 'role_asc' }))}
                   >
                     <div className="flex items-center gap-1">
                       <span>Role</span>
-                      {sortOption === 'role_asc' && <ArrowUp className="h-3.5 w-3.5 text-[#095c7b]" />}
-                      {sortOption === 'role_desc' && <ArrowDown className="h-3.5 w-3.5 text-[#095c7b]" />}
-                      {sortOption !== 'role_asc' && sortOption !== 'role_desc' && <ArrowUpDown className="h-3 w-3 text-slate-400 opacity-60" />}
+                      {appliedFilters.sortOption === 'role_asc' && <ArrowUp className="h-3.5 w-3.5 text-[#095c7b]" />}
+                      {appliedFilters.sortOption === 'role_desc' && <ArrowDown className="h-3.5 w-3.5 text-[#095c7b]" />}
+                      {appliedFilters.sortOption !== 'role_asc' && appliedFilters.sortOption !== 'role_desc' && <ArrowUpDown className="h-3 w-3 text-slate-400 opacity-60" />}
                     </div>
                   </TableHead>
                   <TableHead className="font-semibold">Email</TableHead>
                   <TableHead 
                     className="font-semibold cursor-pointer select-none hover:text-[#095c7b]"
-                    onClick={() => setSortOption(prev => prev === 'lastActive_desc' ? 'firstLogin_desc' : prev === 'firstLogin_desc' ? 'lastActive_asc' : 'lastActive_desc')}
+                    onClick={() => applyFilters((prev) => ({ ...prev, sortOption: prev.sortOption === 'lastActive_desc' ? 'firstLogin_desc' : prev.sortOption === 'firstLogin_desc' ? 'lastActive_asc' : 'lastActive_desc' }))}
                   >
                     <div className="flex items-center gap-1">
                       <span>Daily Activity Times (Sydney)</span>
-                      {sortOption === 'lastActive_desc' && <ArrowDown className="h-3.5 w-3.5 text-[#095c7b]" />}
-                      {sortOption === 'lastActive_asc' && <ArrowUp className="h-3.5 w-3.5 text-[#095c7b]" />}
-                      {sortOption === 'firstLogin_desc' && <ArrowDown className="h-3.5 w-3.5 text-emerald-600" />}
-                      {sortOption === 'firstLogin_asc' && <ArrowUp className="h-3.5 w-3.5 text-emerald-600" />}
-                      {!['lastActive_desc', 'lastActive_asc', 'firstLogin_desc', 'firstLogin_asc'].includes(sortOption) && <ArrowUpDown className="h-3 w-3 text-slate-400 opacity-60" />}
+                      {appliedFilters.sortOption === 'lastActive_desc' && <ArrowDown className="h-3.5 w-3.5 text-[#095c7b]" />}
+                      {appliedFilters.sortOption === 'lastActive_asc' && <ArrowUp className="h-3.5 w-3.5 text-[#095c7b]" />}
+                      {appliedFilters.sortOption === 'firstLogin_desc' && <ArrowDown className="h-3.5 w-3.5 text-emerald-600" />}
+                      {appliedFilters.sortOption === 'firstLogin_asc' && <ArrowUp className="h-3.5 w-3.5 text-emerald-600" />}
+                      {!['lastActive_desc', 'lastActive_asc', 'firstLogin_desc', 'firstLogin_asc'].includes(appliedFilters.sortOption) && <ArrowUpDown className="h-3 w-3 text-slate-400 opacity-60" />}
                     </div>
                   </TableHead>
                   <TableHead className="font-semibold">Client Timezone</TableHead>

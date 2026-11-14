@@ -60,6 +60,8 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { DebtActionDrawer } from './debt-action-drawer';
 import { DebtActionWorkbench } from './debt-action-workbench';
 import { SplitWorkloadDialog } from './split-workload-dialog';
@@ -82,10 +84,25 @@ export default function DebtManagementDashboard() {
 
   // Workflow Tabs & Filters
   const [activeTab, setActiveTab] = useState<WorkflowTab>('all');
-  const [search, setSearch] = useState('');
-  const [assigneeFilter, setAssigneeFilter] = useState('all');
-  const [agingFilter, setAgingFilter] = useState<DebtAgingBucket | 'all'>('all');
-  const [statusFilter, setStatusFilter] = useState<DebtStatus | 'all'>('all');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters<{
+    search: string;
+    assigneeFilter: string;
+    agingFilter: DebtAgingBucket | 'all';
+    statusFilter: DebtStatus | 'all';
+  }>({
+    search: '',
+    assigneeFilter: 'all',
+    agingFilter: 'all',
+    statusFilter: 'all',
+  });
 
   // Sorting
   const [sortField, setSortField] = useState<SortField>('balance');
@@ -220,8 +237,8 @@ export default function DebtManagementDashboard() {
       }
 
       // Search Query
-      if (search.trim()) {
-        const q = search.trim().toLowerCase();
+      if (appliedFilters.search.trim()) {
+        const q = appliedFilters.search.trim().toLowerCase();
         const matchesName = acc.companyName.toLowerCase().includes(q);
         const matchesAccNo = acc.accountNumber.toLowerCase().includes(q);
         const matchesPhone = acc.phone.toLowerCase().includes(q);
@@ -232,21 +249,21 @@ export default function DebtManagementDashboard() {
       }
 
       // Assignee Dropdown
-      if (assigneeFilter === 'my_accounts') {
+      if (appliedFilters.assigneeFilter === 'my_accounts') {
         if (!acc.assignedTo || acc.assignedTo.uid !== user?.uid) return false;
-      } else if (assigneeFilter === 'unassigned') {
+      } else if (appliedFilters.assigneeFilter === 'unassigned') {
         if (acc.assignedTo) return false;
-      } else if (assigneeFilter !== 'all') {
-        if (acc.assignedTo?.uid !== assigneeFilter) return false;
+      } else if (appliedFilters.assigneeFilter !== 'all') {
+        if (acc.assignedTo?.uid !== appliedFilters.assigneeFilter) return false;
       }
 
       // Aging Bucket Dropdown
-      if (agingFilter !== 'all' && acc.agingBucket !== agingFilter) {
+      if (appliedFilters.agingFilter !== 'all' && acc.agingBucket !== appliedFilters.agingFilter) {
         return false;
       }
 
       // Status Dropdown
-      if (statusFilter !== 'all' && acc.debtStatus !== statusFilter) {
+      if (appliedFilters.statusFilter !== 'all' && acc.debtStatus !== appliedFilters.statusFilter) {
         return false;
       }
 
@@ -280,10 +297,7 @@ export default function DebtManagementDashboard() {
   }, [
     visibleAccounts,
     activeTab,
-    search,
-    assigneeFilter,
-    agingFilter,
-    statusFilter,
+    appliedFilters,
     sortField,
     sortDirection,
     todayStr,
@@ -313,7 +327,7 @@ export default function DebtManagementDashboard() {
   // Reset to page 1 whenever any filter changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, search, assigneeFilter, agingFilter, statusFilter, pageSize]);
+  }, [activeTab, appliedFilters, pageSize]);
 
   const totalPages = Math.max(1, Math.ceil(processedAccounts.length / pageSize));
 
@@ -829,11 +843,10 @@ export default function DebtManagementDashboard() {
         <div
           onClick={() => {
             setActiveTab('all');
-            setAgingFilter('all');
-            setStatusFilter('all');
+            applyFilters((prev) => ({ ...prev, agingFilter: 'all', statusFilter: 'all' }));
           }}
           className={`p-5 rounded-2xl bg-white shadow-xs border transition-all cursor-pointer hover:shadow-md hover:border-[#095c7b]/40 flex flex-col justify-between ${
-            activeTab === 'all' && agingFilter === 'all' ? 'ring-2 ring-[#095c7b]/30 border-[#095c7b]' : 'border-slate-200'
+            activeTab === 'all' && appliedFilters.agingFilter === 'all' ? 'ring-2 ring-[#095c7b]/30 border-[#095c7b]' : 'border-slate-200'
           }`}
         >
           <div className="flex items-center justify-between">
@@ -863,7 +876,7 @@ export default function DebtManagementDashboard() {
         <div
           onClick={() => {
             setActiveTab('action_today');
-            setAgingFilter('all');
+            applyFilters((prev) => ({ ...prev, agingFilter: 'all' }));
           }}
           className={`p-5 rounded-2xl bg-white shadow-xs border transition-all cursor-pointer hover:shadow-md hover:border-sky-400 flex flex-col justify-between ${
             activeTab === 'action_today' ? 'ring-2 ring-sky-500/30 border-sky-500' : 'border-slate-200'
@@ -890,11 +903,11 @@ export default function DebtManagementDashboard() {
         {/* Card 3: Promised Payments */}
         <div
           onClick={() => {
-            setStatusFilter('Promise to Pay');
+            applyFilters((prev) => ({ ...prev, statusFilter: 'Promise to Pay' }));
             setActiveTab('all');
           }}
           className={`p-5 rounded-2xl bg-white shadow-xs border transition-all cursor-pointer hover:shadow-md hover:border-emerald-400 flex flex-col justify-between ${
-            statusFilter === 'Promise to Pay' ? 'ring-2 ring-emerald-500/30 border-emerald-500' : 'border-slate-200'
+            appliedFilters.statusFilter === 'Promise to Pay' ? 'ring-2 ring-emerald-500/30 border-emerald-500' : 'border-slate-200'
           }`}
         >
           <div className="flex items-center justify-between">
@@ -929,11 +942,11 @@ export default function DebtManagementDashboard() {
           <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
             <div
               onClick={() => {
-                setAgingFilter(agingFilter === '1-15' ? 'all' : '1-15');
+                applyFilters((prev) => ({ ...prev, agingFilter: prev.agingFilter === '1-15' ? 'all' : '1-15' }));
                 setActiveTab('all');
               }}
               className={`p-2 rounded-xl border cursor-pointer transition-all active:scale-[0.98] ${
-                agingFilter === '1-15'
+                appliedFilters.agingFilter === '1-15'
                   ? 'bg-amber-100/90 border-amber-400 font-bold ring-2 ring-amber-400/40 shadow-xs'
                   : 'bg-amber-50/50 border-amber-200/80 hover:bg-amber-100/60'
               }`}
@@ -949,11 +962,11 @@ export default function DebtManagementDashboard() {
 
             <div
               onClick={() => {
-                setAgingFilter(agingFilter === '16-30' ? 'all' : '16-30');
+                applyFilters((prev) => ({ ...prev, agingFilter: prev.agingFilter === '16-30' ? 'all' : '16-30' }));
                 setActiveTab('all');
               }}
               className={`p-2 rounded-xl border cursor-pointer transition-all active:scale-[0.98] ${
-                agingFilter === '16-30'
+                appliedFilters.agingFilter === '16-30'
                   ? 'bg-orange-100/90 border-orange-400 font-bold ring-2 ring-orange-400/40 shadow-xs'
                   : 'bg-orange-50/50 border-orange-200/80 hover:bg-orange-100/60'
               }`}
@@ -969,11 +982,11 @@ export default function DebtManagementDashboard() {
 
             <div
               onClick={() => {
-                setAgingFilter(agingFilter === '31-60' ? 'all' : '31-60');
+                applyFilters((prev) => ({ ...prev, agingFilter: prev.agingFilter === '31-60' ? 'all' : '31-60' }));
                 setActiveTab('all');
               }}
               className={`p-2 rounded-xl border cursor-pointer transition-all active:scale-[0.98] ${
-                agingFilter === '31-60'
+                appliedFilters.agingFilter === '31-60'
                   ? 'bg-rose-100/90 border-rose-400 font-bold ring-2 ring-rose-400/40 shadow-xs'
                   : 'bg-rose-50/50 border-rose-200/80 hover:bg-rose-100/60'
               }`}
@@ -989,24 +1002,24 @@ export default function DebtManagementDashboard() {
 
             <div
               onClick={() => {
-                setAgingFilter(agingFilter === '60+' ? 'all' : '60+');
+                applyFilters((prev) => ({ ...prev, agingFilter: prev.agingFilter === '60+' ? 'all' : '60+' }));
                 setActiveTab('all');
               }}
               className={`p-2 rounded-xl border cursor-pointer transition-all active:scale-[0.98] ${
-                agingFilter === '60+'
+                appliedFilters.agingFilter === '60+'
                   ? 'bg-red-600 text-white border-red-700 font-bold ring-2 ring-red-400 shadow-xs'
                   : 'bg-red-50/60 border-red-200 hover:bg-red-100/70'
               }`}
             >
               <div className="flex items-center justify-between text-[10px] font-semibold">
-                <span className={agingFilter === '60+' ? 'text-white/90' : 'text-red-900'}>60+ Days</span>
-                <span className={`text-[9px] font-mono ${agingFilter === '60+' ? 'text-white/80' : 'text-red-700/80'}`}>
+                <span className={appliedFilters.agingFilter === '60+' ? 'text-white/90' : 'text-red-900'}>60+ Days</span>
+                <span className={`text-[9px] font-mono ${appliedFilters.agingFilter === '60+' ? 'text-white/80' : 'text-red-700/80'}`}>
                   {summary?.bucket60Plus.count ?? 0} accs
                 </span>
               </div>
               <div
                 className={`font-extrabold font-mono text-sm mt-0.5 tracking-tight ${
-                  agingFilter === '60+' ? 'text-white' : 'text-red-950'
+                  appliedFilters.agingFilter === '60+' ? 'text-white' : 'text-red-950'
                 }`}
               >
                 {formatCurrencyRounded(summary?.bucket60Plus.amount ?? 0)}
@@ -1114,8 +1127,9 @@ export default function DebtManagementDashboard() {
               <Input
                 type="text"
                 placeholder="Search by customer, account #, phone, or invoice..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                value={draftFilters.search}
+                onChange={(e) => updateDraftFilter('search', e.target.value)}
+                onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                 className="pl-9 text-xs bg-slate-50 border-slate-200 focus-visible:ring-[#095c7b]"
               />
             </div>
@@ -1125,8 +1139,8 @@ export default function DebtManagementDashboard() {
             {/* Assignee Filter (Only Managers can filter by other collectors / unassigned) */}
             {canDistribute && (
               <SearchableSelect
-                value={assigneeFilter}
-                onValueChange={setAssigneeFilter}
+                value={draftFilters.assigneeFilter}
+                onValueChange={(val) => updateDraftFilter('assigneeFilter', val)}
                 placeholder="All Accounts"
                 searchPlaceholder="Search collectors..."
                 options={[
@@ -1141,8 +1155,8 @@ export default function DebtManagementDashboard() {
 
             {/* Aging Filter */}
             <SearchableSelect
-              value={agingFilter}
-              onValueChange={(val: any) => setAgingFilter(val)}
+              value={draftFilters.agingFilter}
+              onValueChange={(val: any) => updateDraftFilter('agingFilter', val)}
               placeholder="Aging Bucket"
               searchPlaceholder="Search aging..."
               options={[
@@ -1157,8 +1171,8 @@ export default function DebtManagementDashboard() {
 
             {/* Status Filter */}
             <SearchableSelect
-              value={statusFilter}
-              onValueChange={(val: any) => setStatusFilter(val)}
+              value={draftFilters.statusFilter}
+              onValueChange={(val: any) => updateDraftFilter('statusFilter', val)}
               placeholder="Status"
               searchPlaceholder="Search statuses..."
               options={[
@@ -1172,24 +1186,16 @@ export default function DebtManagementDashboard() {
               triggerClassName="h-8 text-xs bg-slate-50 border-slate-200 w-36"
             />
 
-            {/* Reset Filters button if any active */}
-            {(search || assigneeFilter !== 'all' || agingFilter !== 'all' || statusFilter !== 'all' || activeTab !== 'all') && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setSearch('');
-                  setActiveTab('all');
-                  setAssigneeFilter('all');
-                  setAgingFilter('all');
-                  setStatusFilter('all');
-                }}
-                className="text-xs text-slate-500 hover:text-slate-800"
-              >
-                Clear
-              </Button>
-            )}
+            <ApplyFiltersButton
+              onApply={() => applyFilters()}
+              hasUnappliedFilters={hasUnappliedFilters}
+              hasActiveFilters={hasActiveFilters || activeTab !== 'all'}
+              onReset={() => {
+                setActiveTab('all');
+                resetFilters();
+              }}
+              resetLabel="Clear"
+            />
           </div>
         </div>
 
@@ -1367,17 +1373,14 @@ export default function DebtManagementDashboard() {
                       <span className="text-xs text-slate-500 leading-relaxed">
                         All invoices are current or paid up. Switch tabs or clear your search filters to explore other overdue records.
                       </span>
-                      {(search || assigneeFilter !== 'all' || agingFilter !== 'all' || statusFilter !== 'all' || activeTab !== 'all') && (
+                      {(hasActiveFilters || activeTab !== 'all') && (
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
                           onClick={() => {
-                            setSearch('');
                             setActiveTab('all');
-                            setAssigneeFilter('all');
-                            setAgingFilter('all');
-                            setStatusFilter('all');
+                            resetFilters();
                           }}
                           className="mt-2 text-xs text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/10 font-bold"
                         >

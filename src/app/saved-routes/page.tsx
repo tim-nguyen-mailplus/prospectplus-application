@@ -43,6 +43,8 @@ import {
 } from '@/components/ui/table';
 import { LeadStatusBadge } from '@/components/lead-status-badge';
 import Link from 'next/link';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 
 const containerStyle = {
   width: '100%',
@@ -79,12 +81,32 @@ export default function SavedRoutesPage() {
     const [findingNearbyFor, setFindingNearbyFor] = useState<any | null>(null);
     const [selectedGroup, setSelectedGroup] = useState<any[] | null>(null);
 
-    const [routeNameFilter, setRouteNameFilter] = useState('');
-    const [routeDateFilter, setRouteDateFilter] = useState<Date | undefined>();
-    const [routeUserFilter, setRouteUserFilter] = useState<string[]>([]);
-    
-    const [stopNameFilter, setStopNameFilter] = useState('');
-    const [stopAddressFilter, setStopAddressFilter] = useState('');
+    const {
+        draftFilters: draftRouteFilters,
+        appliedFilters: appliedRouteFilters,
+        updateDraftFilter: updateDraftRouteFilter,
+        applyFilters: applyRouteFilters,
+        resetFilters: resetRouteFilters,
+        hasUnappliedFilters: hasUnappliedRouteFilters,
+        hasActiveFilters: hasActiveRouteFilters,
+    } = useStagedFilters({
+        routeNameFilter: '',
+        routeDateFilter: undefined as Date | undefined,
+        routeUserFilter: [] as string[],
+    });
+
+    const {
+        draftFilters: draftStopFilters,
+        appliedFilters: appliedStopFilters,
+        updateDraftFilter: updateDraftStopFilter,
+        applyFilters: applyStopFilters,
+        resetFilters: resetStopFilters,
+        hasUnappliedFilters: hasUnappliedStopFilters,
+        hasActiveFilters: hasActiveStopFilters,
+    } = useStagedFilters({
+        stopNameFilter: '',
+        stopAddressFilter: '',
+    });
 
 
     const { userProfile, loading: authLoading } = useAuth();
@@ -195,13 +217,14 @@ export default function SavedRoutesPage() {
     
     const filteredSortedRouteLegs = useMemo(() => {
         if (!sortedRouteLegs.length) return [];
+        const { stopNameFilter, stopAddressFilter } = appliedStopFilters;
         return sortedRouteLegs.filter(({ lead }) => {
             if (!lead) return false;
             const nameMatch = stopNameFilter ? lead.companyName.toLowerCase().includes(stopNameFilter.toLowerCase()) : true;
             const addressMatch = stopAddressFilter ? formatAddress(lead.address as Address).toLowerCase().includes(stopAddressFilter.toLowerCase()) : true;
             return nameMatch && addressMatch;
         });
-    }, [sortedRouteLegs, stopNameFilter, stopAddressFilter]);
+    }, [sortedRouteLegs, appliedStopFilters]);
     
     const handleStartRoute = () => {
         if (!directions || !directions.routes || directions.routes.length === 0 || !loadedRoute) {
@@ -295,6 +318,7 @@ export default function SavedRoutesPage() {
     }, [allRoutes, userProfile]);
 
     const filteredAllRoutes = useMemo(() => {
+        const { routeNameFilter, routeDateFilter, routeUserFilter } = appliedRouteFilters;
         return allRoutes.filter(route => {
             const nameMatch = routeNameFilter ? route.name.toLowerCase().includes(routeNameFilter.toLowerCase()) : true;
             
@@ -315,7 +339,7 @@ export default function SavedRoutesPage() {
 
             return nameMatch && dateMatch && userMatch;
         });
-    }, [allRoutes, routeNameFilter, routeDateFilter, routeUserFilter]);
+    }, [allRoutes, appliedRouteFilters]);
 
     if (loadingData || pageDataLoading) {
         return <FullScreenLoader />;
@@ -363,15 +387,28 @@ export default function SavedRoutesPage() {
                                 <div className="flex-shrink-0 p-1 space-y-2 border-b mb-2">
                                     <h4 className="font-semibold flex items-center gap-2"><Filter className="h-4 w-4" /> Filter Stops</h4>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                        <Input placeholder="Filter by name..." value={stopNameFilter} onChange={e => setStopNameFilter(e.target.value)} />
-                                        <Input placeholder="Filter by address..." value={stopAddressFilter} onChange={e => setStopAddressFilter(e.target.value)} />
+                                        <Input
+                                            placeholder="Filter by name..."
+                                            value={draftStopFilters.stopNameFilter}
+                                            onChange={e => updateDraftStopFilter('stopNameFilter', e.target.value)}
+                                            onKeyDown={e => onFilterKeyDown(e, applyStopFilters)}
+                                        />
+                                        <Input
+                                            placeholder="Filter by address..."
+                                            value={draftStopFilters.stopAddressFilter}
+                                            onChange={e => updateDraftStopFilter('stopAddressFilter', e.target.value)}
+                                            onKeyDown={e => onFilterKeyDown(e, applyStopFilters)}
+                                        />
                                     </div>
-                                    {(stopNameFilter || stopAddressFilter) && (
-                                        <Button variant="ghost" size="sm" onClick={() => {
-                                            setStopNameFilter('');
-                                            setStopAddressFilter('');
-                                        }}><X className="mr-2 h-4 w-4" /> Clear Filters</Button>
-                                    )}
+                                    <div className="flex items-center justify-end pt-1">
+                                        <ApplyFiltersButton
+                                            onApply={() => applyStopFilters()}
+                                            hasUnappliedFilters={hasUnappliedStopFilters}
+                                            hasActiveFilters={hasActiveStopFilters}
+                                            onReset={() => resetStopFilters()}
+                                            showPendingHint
+                                        />
+                                    </div>
                                 </div>
                                 <ScrollArea className="flex-grow">
                                     <div className="space-y-2">
@@ -458,16 +495,21 @@ export default function SavedRoutesPage() {
                                 <div className="flex-shrink-0 p-1 space-y-2 border-b mb-2">
                                     <h4 className="font-semibold flex items-center gap-2"><Filter className="h-4 w-4" /> Filters</h4>
                                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                        <Input placeholder="Filter by route name..." value={routeNameFilter} onChange={e => setRouteNameFilter(e.target.value)} />
+                                        <Input
+                                            placeholder="Filter by route name..."
+                                            value={draftRouteFilters.routeNameFilter}
+                                            onChange={e => updateDraftRouteFilter('routeNameFilter', e.target.value)}
+                                            onKeyDown={e => onFilterKeyDown(e, applyRouteFilters)}
+                                        />
                                         <Popover>
                                             <PopoverTrigger asChild>
                                                 <Button variant="outline" className="w-full justify-start text-left font-normal">
                                                     <CalendarIcon className="mr-2 h-4 w-4" />
-                                                    {routeDateFilter ? format(routeDateFilter, "PPP") : <span>Filter by date</span>}
+                                                    {draftRouteFilters.routeDateFilter ? format(draftRouteFilters.routeDateFilter, "PPP") : <span>Filter by date</span>}
                                                 </Button>
                                             </PopoverTrigger>
                                             <PopoverContent className="w-auto p-0 z-[51]">
-                                                <Calendar mode="single" selected={routeDateFilter} onSelect={setRouteDateFilter} initialFocus />
+                                                <Calendar mode="single" selected={draftRouteFilters.routeDateFilter} onSelect={(date) => updateDraftRouteFilter('routeDateFilter', date)} initialFocus />
                                             </PopoverContent>
                                         </Popover>
                                     </div>
@@ -475,19 +517,21 @@ export default function SavedRoutesPage() {
                                         <div className="pt-2">
                                             <MultiSelectCombobox
                                                 options={userOptionsForFilter}
-                                                selected={routeUserFilter}
-                                                onSelectedChange={setRouteUserFilter}
+                                                selected={draftRouteFilters.routeUserFilter}
+                                                onSelectedChange={(val) => updateDraftRouteFilter('routeUserFilter', val)}
                                                 placeholder="Filter by user..."
                                             />
                                         </div>
                                     )}
-                                    {(routeNameFilter || routeDateFilter || routeUserFilter.length > 0) && (
-                                        <Button variant="ghost" size="sm" onClick={() => {
-                                            setRouteNameFilter('');
-                                            setRouteDateFilter(undefined);
-                                            setRouteUserFilter([]);
-                                        }}><X className="mr-2 h-4 w-4" /> Clear Filters</Button>
-                                    )}
+                                    <div className="flex items-center justify-end pt-1">
+                                        <ApplyFiltersButton
+                                            onApply={() => applyRouteFilters()}
+                                            hasUnappliedFilters={hasUnappliedRouteFilters}
+                                            hasActiveFilters={hasActiveRouteFilters}
+                                            onReset={() => resetRouteFilters()}
+                                            showPendingHint
+                                        />
+                                    </div>
                                 </div>
                                 <ScrollArea className="flex-grow">
                                 {filteredAllRoutes.length > 0 ? (

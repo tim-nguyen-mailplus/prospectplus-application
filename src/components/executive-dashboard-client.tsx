@@ -23,6 +23,8 @@ import { getStatusColor } from '@/lib/status-colors';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PercentageLoader } from '@/components/ui/percentage-loader';
 import { AnimatedMetric } from '@/components/ui/animated-number';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton } from '@/components/ui/apply-filters-button';
 
 const COLORS = ['#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#6366f1'];
 
@@ -70,10 +72,22 @@ export default function ExecutiveDashboardClient() {
   const [allFieldData, setAllFieldData] = useState<any[]>([]);
   const [allInboundData, setAllInboundData] = useState<any[]>([]);
 
-  const [dateRange, setDateRange] = useState<DateRange | undefined>({
-    from: startOfMonth(new Date()),
-    to: endOfMonth(new Date())
-  });
+  const initialFilterState = useMemo(() => ({
+    dateRange: {
+      from: startOfMonth(new Date()),
+      to: endOfMonth(new Date()),
+    } as DateRange | undefined,
+  }), []);
+
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters(initialFilterState);
 
   useEffect(() => {
     async function fetchData() {
@@ -146,8 +160,9 @@ export default function ExecutiveDashboardClient() {
     }
   }, [userProfile, authLoading]);
 
-  // Apply Date Filtering
+  // Apply Date Filtering (reads appliedFilters)
   const { outboundData, fieldData, inboundData } = useMemo(() => {
+    const { dateRange } = appliedFilters;
     if (!dateRange?.from) {
       return { outboundData: allOutboundData, fieldData: allFieldData, inboundData: allInboundData };
     }
@@ -165,7 +180,7 @@ export default function ExecutiveDashboardClient() {
       fieldData: allFieldData.filter(v => isWithin(v.createdAt ? parseISO(v.createdAt) : null)),
       inboundData: allInboundData.filter(l => isWithin(parseDateString(l.dateLeadEntered)))
     };
-  }, [allOutboundData, allFieldData, allInboundData, dateRange]);
+  }, [allOutboundData, allFieldData, allInboundData, appliedFilters]);
 
 
   // Outbound Metrics
@@ -250,27 +265,33 @@ export default function ExecutiveDashboardClient() {
           <h1 className="text-3xl font-bold tracking-tight text-primary">Executive Dashboard</h1>
           <p className="text-muted-foreground">High-level overview of Outbound, Field, and Inbound performance.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Popover>
             <PopoverTrigger asChild>
-                <Button id="step-primary-action" variant="outline" className="w-[280px] justify-start text-left font-normal">
+                <Button id="step-primary-action" variant="outline" className="w-[280px] justify-start text-left font-normal bg-white">
                     <CalendarIconLucide className="mr-2 h-4 w-4" />
-                    {dateRange?.from ? (
-                        dateRange.to ? (
-                            <>{format(dateRange.from, "LLL dd, y")} - {format(dateRange.to, "LLL dd, y")}</>
-                        ) : format(dateRange.from, "LLL dd, y")
+                    {draftFilters.dateRange?.from ? (
+                        draftFilters.dateRange.to ? (
+                            <>{format(draftFilters.dateRange.from, "LLL dd, y")} - {format(draftFilters.dateRange.to, "LLL dd, y")}</>
+                        ) : format(draftFilters.dateRange.from, "LLL dd, y")
                     ) : (
                         <span>All Time</span>
                     )}
                 </Button>
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0 flex" align="end">
-                <Calendar mode="range" selected={dateRange} onSelect={setDateRange} initialFocus />
+                <Calendar mode="range" selected={draftFilters.dateRange} onSelect={(range) => updateDraftFilter('dateRange', range)} initialFocus />
             </PopoverContent>
           </Popover>
-          {dateRange?.from && (
-            <Button variant="ghost" size="sm" onClick={() => setDateRange(undefined)}>Clear</Button>
+          {draftFilters.dateRange?.from && (
+            <Button variant="ghost" size="sm" onClick={() => updateDraftFilter('dateRange', undefined)}>All Time</Button>
           )}
+          <ApplyFiltersButton
+            onApply={() => applyFilters()}
+            hasUnappliedFilters={hasUnappliedFilters}
+            hasActiveFilters={hasActiveFilters}
+            onReset={() => resetFilters()}
+          />
         </div>
       </header>
 
@@ -292,7 +313,7 @@ export default function ExecutiveDashboardClient() {
             </Button>
           </Link>
         </div>
-        <ScansReportingClient hideFilters={true} hideExtraCharts={true} externalDateRange={dateRange} />
+        <ScansReportingClient hideFilters={true} hideExtraCharts={true} externalDateRange={appliedFilters.dateRange} />
       </section>
 
       {/* Section 1: Outbound Performance */}
@@ -315,7 +336,7 @@ export default function ExecutiveDashboardClient() {
         </div>
         
         <ReportsClientPage 
-          externalDateRange={dateRange}
+          externalDateRange={appliedFilters.dateRange}
           hideHeaderAndFilters={true}
           visibleSections={['daily-dialer', 'team-performance']}
         />
@@ -341,7 +362,7 @@ export default function ExecutiveDashboardClient() {
         </div>
 
         <InboundReportsClientPage 
-          externalDateRange={dateRange}
+          externalDateRange={appliedFilters.dateRange}
           hideHeaderAndFilters={true}
           visibleSections={['leads-volume', 'am-activity', 'team-performance']}
         />

@@ -40,6 +40,8 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { isFranchiseeIdString, resolveFranchiseeDisplayName, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver';
+import { useStagedFilters } from '@/hooks/use-staged-filters';
+import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import {
   Dialog,
   DialogContent,
@@ -228,9 +230,19 @@ export default function LpoLeadsListPage() {
   const [activeTab, setActiveTab] = useState<'wip' | 'scf_sent' | 'scf_accepted' | 'signed' | 'access_sent' | 'logged_in' | 'not_using_lpo_plus' | 'active' | 'lost'>('wip');
 
   // Filter States
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [franchiseeFilter, setFranchiseeFilter] = useState<string>('all');
+  const {
+    draftFilters,
+    appliedFilters,
+    updateDraftFilter,
+    applyFilters,
+    resetFilters,
+    hasUnappliedFilters,
+    hasActiveFilters,
+  } = useStagedFilters({
+    searchTerm: '',
+    statusFilter: 'all',
+    franchiseeFilter: 'all',
+  });
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -594,6 +606,7 @@ export default function LpoLeadsListPage() {
   };
 
   const filterLeadsList = (leadList: LpoLead[]) => {
+    const { searchTerm, statusFilter, franchiseeFilter } = appliedFilters;
     return leadList
       .filter((lead) => {
         // 1. Status Filter
@@ -684,12 +697,8 @@ export default function LpoLeadsListPage() {
   const filteredActiveLeads = filterLeadsList(activeLeadsRaw);
   const filteredLostLeads = filterLeadsList(lostLeadsRaw);
 
-  const hasActiveFilters = Boolean(searchTerm || statusFilter !== 'all' || franchiseeFilter !== 'all');
-
   const handleClearFilters = () => {
-    setSearchTerm('');
-    setStatusFilter('all');
-    setFranchiseeFilter('all');
+    resetFilters();
   };
 
   // Google Places Autocomplete & Partner selection states
@@ -1238,17 +1247,14 @@ export default function LpoLeadsListPage() {
                 <SlidersHorizontal className="h-4 w-4 text-[#095c7b]" />
                 Filter & Search Controls
               </CardTitle>
-              {hasActiveFilters && (
-                <Button
-                  onClick={handleClearFilters}
-                  variant="ghost"
-                  size="sm"
-                  className="h-7 text-xs text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 font-semibold px-2"
-                >
-                  <RotateCcw className="h-3 w-3 mr-1" />
-                  Clear Filters
-                </Button>
-              )}
+              <ApplyFiltersButton
+                onApply={() => applyFilters()}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasActiveFilters}
+                onReset={handleClearFilters}
+                resetLabel="Clear Filters"
+                showPendingHint
+              />
             </div>
           </CardHeader>
           <CardContent className="p-4">
@@ -1262,8 +1268,9 @@ export default function LpoLeadsListPage() {
                     type="search"
                     placeholder="Search name, owner, email, ID..."
                     className="pl-9 bg-white h-9 text-xs"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
+                    value={draftFilters.searchTerm}
+                    onChange={(e) => updateDraftFilter('searchTerm', e.target.value)}
+                    onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                   />
                 </div>
               </div>
@@ -1272,8 +1279,8 @@ export default function LpoLeadsListPage() {
               <div className="space-y-1">
                 <Label className="text-xs font-semibold text-slate-700">Pipeline Status</Label>
                 <SearchableSelect
-                  value={statusFilter}
-                  onValueChange={setStatusFilter}
+                  value={draftFilters.statusFilter}
+                  onValueChange={(val) => updateDraftFilter('statusFilter', val)}
                   placeholder="All Statuses"
                   searchPlaceholder="Search statuses..."
                   options={[
@@ -1300,8 +1307,8 @@ export default function LpoLeadsListPage() {
                 <div className="space-y-1">
                   <Label className="text-xs font-semibold text-slate-700">Linked Franchisee</Label>
                   <SearchableSelect
-                    value={franchiseeFilter}
-                    onValueChange={setFranchiseeFilter}
+                    value={draftFilters.franchiseeFilter}
+                    onValueChange={(val) => updateDraftFilter('franchiseeFilter', val)}
                     placeholder="All Franchisees"
                     searchPlaceholder="Search franchisees..."
                     sortAlphabetically={true}
