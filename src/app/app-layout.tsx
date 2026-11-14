@@ -3346,22 +3346,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
                         <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={isActive('/admin/franchisee-commission')}>
-                            <Link href="/admin/franchisee-commission" title="Franchisee Commission">
-                              <Receipt className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Franchisee Commission</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={isActive('/financial-reporting')}>
-                            <Link href="/financial-reporting" title="Financial Management Report">
-                              <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Financial Reporting</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                        <SidebarMenuSubItem>
                           <SidebarMenuSubButton asChild isActive={isActive('/admin/services')}>
                             <Link href="/admin/services" title="Customer Invoicing Services">
                               <Package className="h-3.5 w-3.5" aria-hidden="true" />
@@ -3374,14 +3358,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             <Link href="/admin/products" title="Customer Invoicing Products">
                               <Box className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Invoicing Products</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={isActive('/admin/customer-invoicing')}>
-                            <Link href="/admin/customer-invoicing" title="Customer Invoicing">
-                              <FileText className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Customer Invoicing</span>
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
