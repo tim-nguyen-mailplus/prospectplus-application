@@ -203,6 +203,58 @@ export function BulkImportPayments() {
     setUnmatchedRows([]);
   };
 
+  const postPaymentImportBatch = async (
+    batchRows: PaymentImportRow[],
+    dryRun: boolean
+  ) => {
+    const currentUser = getAuth(app).currentUser;
+    if (!currentUser) {
+      throw new Error('Please sign in again before running payment import.');
+    }
+    const token = await currentUser.getIdToken();
+    const res = await fetch('/api/admin/payments/bulk-import', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        rows: batchRows,
+        dryRun,
+      }),
+    });
+
+    const rawText = await res.text();
+    let json: any = null;
+    try {
+      json = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      if (res.status === 404) {
+        throw new Error(
+          'API route /api/admin/payments/bulk-import returned 404. Please redeploy or restart the server.'
+        );
+      }
+      throw new Error(
+        `Server returned HTTP ${res.status} (${res.statusText || 'non-JSON response'}). Check server logs for details.`
+      );
+    }
+
+    if (!res.ok) {
+      throw new Error(json?.error || `Request failed with HTTP ${res.status}`);
+    }
+    return json;
+  };
+
+  const runInBatches = async (dryRun: boolean) => {
+    const BATCH_SIZE = 250;
+    const results: any[] = [];
+    for (let i = 0; i < normalizedPayments.length; i += BATCH_SIZE) {
+      const slice = normalizedPayments.slice(i, i + BATCH_SIZE);
+      results.push(await postPaymentImportBatch(slice, dryRun));
+    }
+    return results;
+  };
+
   const runDryRunPreview = async () => {
     if (normalizedPayments.length === 0) {
       toast({
@@ -213,40 +265,47 @@ export function BulkImportPayments() {
       });
       return;
     }
-    const currentUser = getAuth(app).currentUser;
-    if (!currentUser) {
-      toast({
-        title: 'Authentication required',
-        description: 'Please sign in again before running preview.',
-        variant: 'destructive',
-      });
-      return;
-    }
 
     setIsDryRunning(true);
     try {
-      const token = await currentUser.getIdToken();
-      const res = await fetch('/api/admin/payments/bulk-import', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          rows: normalizedPayments,
-          dryRun: true,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || 'Dry run failed');
+      const batchResults = await runInBatches(true);
+      const aggSummary: DryRunSummary = {
+        totalRows: 0,
+        matchedRows: 0,
+        unmatchedRows: 0,
+        uniqueInvoices: 0,
+        willMarkPaidCount: 0,
+        willMarkPartialCount: 0,
+        totalAmountMatched: 0,
+      };
+      const allPreview: DryRunPreviewRow[] = [];
+      const allUnmatched: UnmatchedRow[] = [];
+
+      for (const json of batchResults) {
+        const s = json.summary || {};
+        aggSummary.totalRows += Number(s.totalRows || 0);
+        aggSummary.matchedRows += Number(s.matchedRows || 0);
+        aggSummary.unmatchedRows += Number(s.unmatchedRows || 0);
+        aggSummary.uniqueInvoices += Number(s.uniqueInvoices || 0);
+        aggSummary.willMarkPaidCount += Number(s.willMarkPaidCount || 0);
+        aggSummary.willMarkPartialCount += Number(s.willMarkPartialCount || 0);
+        aggSummary.totalAmountMatched = Number(
+          (aggSummary.totalAmountMatched + Number(s.totalAmountMatched || 0)).toFixed(2)
+        );
+        if (Array.isArray(json.preview) && allPreview.length < 100) {
+          allPreview.push(...json.preview.slice(0, 100 - allPreview.length));
+        }
+        if (Array.isArray(json.unmatched)) {
+          allUnmatched.push(...json.unmatched);
+        }
       }
-      setDryRunSummary(json.summary);
-      setDryRunPreview(json.preview || []);
-      setUnmatchedRows(json.unmatched || []);
+
+      setDryRunSummary(aggSummary);
+      setDryRunPreview(allPreview);
+      setUnmatchedRows(allUnmatched);
       toast({
         title: 'Dry Run Complete',
-        description: `Matched ${json.summary.matchedRows} of ${json.summary.totalRows} payment rows across ${json.summary.uniqueInvoices} invoices.`,
+        description: `Matched ${aggSummary.matchedRows} of ${aggSummary.totalRows} payment rows across ${aggSummary.uniqueInvoices} invoices.`,
       });
     } catch (err: any) {
       toast({
@@ -260,32 +319,49 @@ export function BulkImportPayments() {
   };
 
   const handleCommitImport = async () => {
-    const currentUser = getAuth(app).currentUser;
-    if (!currentUser || normalizedPayments.length === 0) return;
+    if (normalizedPayments.length === 0) return;
     setStep('importing');
     try {
-      const token = await currentUser.getIdToken();
-      const res = await fetch('/api/admin/payments/bulk-import', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          rows: normalizedPayments,
-          dryRun: false,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error || 'Import failed');
+      const batchResults = await runInBatches(false);
+      const aggSummary: ImportCommitSummary = {
+        totalRows: 0,
+        matchedRows: 0,
+        unmatchedRows: 0,
+        uniqueInvoices: 0,
+        markedPaidCount: 0,
+        markedPartialCount: 0,
+        totalAmountMatched: 0,
+        billsSyncedCount: 0,
+        billsSkippedCompanyOwnedCount: 0,
+      };
+      const allUnmatched: UnmatchedRow[] = [];
+
+      for (const json of batchResults) {
+        const s = json.summary || {};
+        aggSummary.totalRows += Number(s.totalRows || 0);
+        aggSummary.matchedRows += Number(s.matchedRows || 0);
+        aggSummary.unmatchedRows += Number(s.unmatchedRows || 0);
+        aggSummary.uniqueInvoices += Number(s.uniqueInvoices || 0);
+        aggSummary.markedPaidCount += Number(s.markedPaidCount || 0);
+        aggSummary.markedPartialCount += Number(s.markedPartialCount || 0);
+        aggSummary.totalAmountMatched = Number(
+          (aggSummary.totalAmountMatched + Number(s.totalAmountMatched || 0)).toFixed(2)
+        );
+        aggSummary.billsSyncedCount += Number(s.billsSyncedCount || 0);
+        aggSummary.billsSkippedCompanyOwnedCount += Number(
+          s.billsSkippedCompanyOwnedCount || 0
+        );
+        if (Array.isArray(json.unmatched)) {
+          allUnmatched.push(...json.unmatched);
+        }
       }
-      setCommitSummary(json.summary);
-      setUnmatchedRows(json.unmatched || []);
+
+      setCommitSummary(aggSummary);
+      setUnmatchedRows(allUnmatched);
       setStep('complete');
       toast({
         title: 'Customer Payments Imported',
-        description: `Linked ${json.summary.matchedRows} payments across ${json.summary.uniqueInvoices} invoices.`,
+        description: `Linked ${aggSummary.matchedRows} payments across ${aggSummary.uniqueInvoices} invoices.`,
       });
     } catch (err: any) {
       setStep('map-preview');

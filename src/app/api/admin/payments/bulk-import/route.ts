@@ -113,13 +113,15 @@ export async function POST(req: NextRequest) {
 
     const db = adminApp.firestore();
 
-    // Load all non-lead invoices to build lookup indices
-    const invoicesSnap = await db.collectionGroup('invoices').get();
     const byInternalId = new Map<string, InvoiceDocEntry>();
     const byDocNumber = new Map<string, InvoiceDocEntry>();
+    const seenPaths = new Set<string>();
 
-    invoicesSnap.docs.forEach((doc) => {
-      if (doc.ref.path.startsWith('leads/')) return;
+    const indexInvoiceDoc = (doc: FirebaseFirestore.QueryDocumentSnapshot) => {
+      if (doc.ref.path.startsWith('leads/') || seenPaths.has(doc.ref.path)) {
+        return;
+      }
+      seenPaths.add(doc.ref.path);
       const data = doc.data() || {};
       const companyDocRef = doc.ref.parent.parent ?? null;
       const entry: InvoiceDocEntry = {
@@ -155,7 +157,82 @@ export async function POST(req: NextRequest) {
           byDocNumber.set(key, entry);
         }
       }
-    });
+    };
+
+    const chunkValues = <T,>(arr: T[], size: number): T[][] => {
+      const out: T[][] = [];
+      for (let i = 0; i < arr.length; i += size) {
+        out.push(arr.slice(i, i + size));
+      }
+      return out;
+    };
+
+    const runInQueries = async (field: string, values: string[]) => {
+      const chunks = chunkValues(values, 30);
+      const CONCURRENCY = 6;
+      for (let i = 0; i < chunks.length; i += CONCURRENCY) {
+        const batchChunks = chunks.slice(i, i + CONCURRENCY);
+        const snaps = await Promise.all(
+          batchChunks.map((chunk) =>
+            db.collectionGroup('invoices').where(field, 'in', chunk).get()
+          )
+        );
+        snaps.forEach((snap) => snap.docs.forEach(indexInvoiceDoc));
+      }
+    };
+
+    // 1. Targeted lookup by Invoice Internal ID
+    const internalIdKeys = Array.from(
+      new Set(
+        rows
+          .map((r) => String(r.invoiceInternalId || '').trim())
+          .filter(Boolean)
+      )
+    );
+    if (internalIdKeys.length > 0) {
+      await runInQueries('invoiceInternalId', internalIdKeys);
+    }
+
+    // 2. Targeted fallback lookup by Document Number for any unresolved rows
+    const docNumVariants = new Set<string>();
+    for (const r of rows) {
+      const internalKey = String(r.invoiceInternalId || '').trim();
+      if (internalKey && byInternalId.has(internalKey)) continue;
+      const rawDoc = String(r.invoiceDocumentNumber || '').trim();
+      const cleanDoc = cleanInvoiceDocNumber(r.cleanInvoiceId || rawDoc);
+      if (rawDoc) docNumVariants.add(rawDoc);
+      if (cleanDoc) {
+        docNumVariants.add(cleanDoc);
+        docNumVariants.add(`INV${cleanDoc}`);
+      }
+    }
+    if (docNumVariants.size > 0) {
+      const docList = Array.from(docNumVariants);
+      await runInQueries('documentNumber', docList);
+      // Only query invoiceDocumentID for keys still not found in byDocNumber
+      const remainingDocs = Array.from(
+        new Set(
+          rows
+            .filter((r) => {
+              const ik = String(r.invoiceInternalId || '').trim();
+              const ck = cleanInvoiceDocNumber(
+                r.cleanInvoiceId || r.invoiceDocumentNumber
+              );
+              return !(ik && byInternalId.has(ik)) && !(ck && byDocNumber.has(ck));
+            })
+            .flatMap((r) => {
+              const rawDoc = String(r.invoiceDocumentNumber || '').trim();
+              const cleanDoc = cleanInvoiceDocNumber(r.cleanInvoiceId || rawDoc);
+              return [rawDoc, cleanDoc, cleanDoc ? `INV${cleanDoc}` : ''].filter(
+                Boolean
+              );
+            })
+        )
+      );
+      if (remainingDocs.length > 0) {
+        await runInQueries('invoiceDocumentID', remainingDocs);
+      }
+    }
 
     const matchedByInvoicePath = new Map<
       string,
