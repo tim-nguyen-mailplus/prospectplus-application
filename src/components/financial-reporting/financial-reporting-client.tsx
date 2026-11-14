@@ -94,6 +94,11 @@ import type { FinancialReportPayload } from '@/lib/financial-reporting-helper';
 import { formatMonthLabel } from '@/lib/financial-reporting-helper';
 import { resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import { CompactMultiSelect, type MultiSelectOption } from '@/components/ui/compact-multi-select';
+import {
+  canAccessAccountingAndFinance,
+  getActiveFranchiseeForUser,
+  isFranchiseeRole,
+} from '@/lib/lead-permissions';
 
 const FIN_REPORT_CACHE_PREFIX = 'prospectplus_fin_report_v1:';
 const FIN_REPORT_CACHE_MAX_AGE_MS = 10 * 60 * 1000; // 10 minutes
@@ -126,7 +131,38 @@ function writeCachedFinancialReport(cacheKey: string, payload: FinancialReportPa
 
 export default function FinancialReportingClient() {
   const { toast } = useToast();
-  const { user } = useAuth();
+  const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth();
+
+  const isFinanceStaff = useMemo(
+    () => canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid),
+    [userProfile, isSuperAdmin, user?.uid]
+  );
+  const isFranchisee = useMemo(
+    () =>
+      isFranchiseeRole(userProfile) ||
+      String(userProfile?.activeRole || userProfile?.role || '').toLowerCase() === 'franchisee' ||
+      Boolean(userProfile?.franchiseeId),
+    [userProfile]
+  );
+  const isFranchiseeView = isFranchisee && !isFinanceStaff;
+  const activeFranchisee = useMemo(
+    () => getActiveFranchiseeForUser(userProfile),
+    [userProfile]
+  );
+  const franchiseeScopeValues = useMemo(() => {
+    if (!isFranchiseeView) return [];
+    const vals = [activeFranchisee.id, activeFranchisee.name]
+      .map((v) => String(v || '').trim())
+      .filter(Boolean);
+    return Array.from(new Set(vals));
+  }, [isFranchiseeView, activeFranchisee.id, activeFranchisee.name]);
+  const franchiseeScopeKey = franchiseeScopeValues.join(',');
+  const franchiseeScopeLabel =
+    activeFranchisee.name ||
+    (userProfile as any)?.franchiseeName ||
+    (userProfile as any)?.territoryName ||
+    activeFranchisee.id ||
+    'Your Territory';
 
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -229,10 +265,15 @@ export default function FinancialReportingClient() {
   // Fetch Report Data (depends exclusively on appliedFilters)
   const fetchReport = useCallback(
     async (options?: { silent?: boolean; forceRefresh?: boolean }) => {
+      if (authLoading) return;
+      if (isFranchiseeView && franchiseeScopeValues.length === 0) return;
+
       const m = appliedFilters.selectedMonth;
       const c = appliedFilters.selectedCustomer;
-      const states = appliedFilters.selectedStates;
-      const frans = appliedFilters.selectedFranchisees;
+      const states = isFranchiseeView ? [] : appliedFilters.selectedStates;
+      const frans = isFranchiseeView
+        ? franchiseeScopeValues
+        : appliedFilters.selectedFranchisees;
       const fuel = appliedFilters.fuelSurchargeMode;
 
       const queryParams = new URLSearchParams();
@@ -304,14 +345,18 @@ export default function FinancialReportingClient() {
         }
       }
     },
-    [appliedFilters, user?.uid, toast]
+    [appliedFilters, user?.uid, toast, authLoading, isFranchiseeView, franchiseeScopeValues]
   );
 
   useEffect(() => {
+    if (authLoading) return;
+    if (isFranchiseeView && franchiseeScopeValues.length === 0) return;
+
     if (!hasAttemptedInitialHydrationRef.current) {
       hasAttemptedInitialHydrationRef.current = true;
       const initialParams = new URLSearchParams();
       if (appliedFilters.selectedMonth && appliedFilters.selectedMonth !== 'all') initialParams.set('month', appliedFilters.selectedMonth);
+      if (isFranchiseeView && franchiseeScopeKey) initialParams.set('franchiseeId', franchiseeScopeKey);
       if (appliedFilters.comparisonMode) initialParams.set('compare', appliedFilters.comparisonMode);
       if (user?.uid) initialParams.set('uid', user.uid);
       initialParams.set('fuel', appliedFilters.fuelSurchargeMode);
@@ -325,7 +370,13 @@ export default function FinancialReportingClient() {
     }
     fetchReport();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appliedFilters]);
+  }, [appliedFilters, authLoading, isFranchiseeView, franchiseeScopeKey]);
+
+  useEffect(() => {
+    if (isFranchiseeView && (activeTab === 'franchisee' || activeTab === 'state')) {
+      setActiveTab('executive');
+    }
+  }, [isFranchiseeView, activeTab]);
 
   // CSV Export
   const handleExportCsv = useCallback(() => {
@@ -820,11 +871,13 @@ export default function FinancialReportingClient() {
               Financial Management Report
             </h1>
             <Badge variant="outline" className="ml-2 font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
-              Overview
+              {isFranchiseeView ? franchiseeScopeLabel : 'Overview'}
             </Badge>
           </div>
           <p className="text-sm text-slate-600">
-            A comprehensive monthly breakdown of customer invoicing, franchisee earnings, state activity, and service line margins.
+            {isFranchiseeView
+              ? `Monthly breakdown of customer invoicing, earnings, and service line margins for ${franchiseeScopeLabel}.`
+              : 'A comprehensive monthly breakdown of customer invoicing, franchisee earnings, state activity, and service line margins.'}
           </p>
         </div>
 
@@ -943,41 +996,45 @@ export default function FinancialReportingClient() {
             </SearchableSelect>
           </div>
 
-          {/* State / Territory (Multi-Select) */}
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-              <MapPin className="w-3.5 h-3.5 text-slate-400" />
-              State / Territory
-            </label>
-            <CompactMultiSelect
-              label="State"
-              placeholder="All States & Territories"
-              options={stateOptions}
-              selected={draftFilters.selectedStates}
-              onChange={(val) => updateDraftFilter('selectedStates', val)}
-              searchable={false}
-              className="w-full bg-white h-9"
-              popoverWidth="w-64"
-            />
-          </div>
+          {!isFranchiseeView && (
+            <>
+              {/* State / Territory (Multi-Select) */}
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                  State / Territory
+                </label>
+                <CompactMultiSelect
+                  label="State"
+                  placeholder="All States & Territories"
+                  options={stateOptions}
+                  selected={draftFilters.selectedStates}
+                  onChange={(val) => updateDraftFilter('selectedStates', val)}
+                  searchable={false}
+                  className="w-full bg-white h-9"
+                  popoverWidth="w-64"
+                />
+              </div>
 
-          {/* Franchisee (Alphabetical, Multi-Select, Searchable) */}
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-              <Store className="w-3.5 h-3.5 text-slate-400" />
-              Franchisee
-            </label>
-            <CompactMultiSelect
-              label="Franchisee"
-              placeholder="All Franchisees"
-              options={franchiseeOptions}
-              selected={draftFilters.selectedFranchisees}
-              onChange={(val) => updateDraftFilter('selectedFranchisees', val)}
-              searchable={true}
-              className="w-full bg-white h-9"
-              popoverWidth="w-80"
-            />
-          </div>
+              {/* Franchisee (Alphabetical, Multi-Select, Searchable) */}
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                  <Store className="w-3.5 h-3.5 text-slate-400" />
+                  Franchisee
+                </label>
+                <CompactMultiSelect
+                  label="Franchisee"
+                  placeholder="All Franchisees"
+                  options={franchiseeOptions}
+                  selected={draftFilters.selectedFranchisees}
+                  onChange={(val) => updateDraftFilter('selectedFranchisees', val)}
+                  searchable={true}
+                  className="w-full bg-white h-9"
+                  popoverWidth="w-80"
+                />
+              </div>
+            </>
+          )}
 
           {/* Invoice Type */}
           <div className="space-y-1">
@@ -1343,18 +1400,22 @@ export default function FinancialReportingClient() {
                 <BarChart3 className="w-3.5 h-3.5 mr-1.5" />
                 Financial Overview
               </TabsTrigger>
-              <TabsTrigger value="franchisee" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
-                <Store className="w-3.5 h-3.5 mr-1.5" />
-                By Franchisee ({data.byFranchisee.length})
-              </TabsTrigger>
+              {!isFranchiseeView && (
+                <TabsTrigger value="franchisee" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
+                  <Store className="w-3.5 h-3.5 mr-1.5" />
+                  By Franchisee ({data.byFranchisee.length})
+                </TabsTrigger>
+              )}
               <TabsTrigger value="daily" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
                 <CalendarDays className="w-3.5 h-3.5 mr-1.5" />
                 Daily Averages ({data.dailyRevenueSummary?.stateWorkingDays?.length || 8} States)
               </TabsTrigger>
-              <TabsTrigger value="state" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
-                <MapPin className="w-3.5 h-3.5 mr-1.5" />
-                By State / Territory ({data.byState.length})
-              </TabsTrigger>
+              {!isFranchiseeView && (
+                <TabsTrigger value="state" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
+                  <MapPin className="w-3.5 h-3.5 mr-1.5" />
+                  By State / Territory ({data.byState.length})
+                </TabsTrigger>
+              )}
               <TabsTrigger value="service" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
                 <Package className="w-3.5 h-3.5 mr-1.5" />
                 By Service Line Item ({data.byService.length})

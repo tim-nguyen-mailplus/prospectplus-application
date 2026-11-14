@@ -47,6 +47,8 @@ import {
   Receipt,
   Bell,
   BellRing,
+  BarChart3,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -64,6 +66,7 @@ import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filte
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { DebtActionDrawer } from './debt-action-drawer';
 import { DebtActionWorkbench } from './debt-action-workbench';
+import { DebtAnalyticsSection } from './debt-analytics-section';
 import { SplitWorkloadDialog } from './split-workload-dialog';
 import { canManageDebtAllocations } from '@/lib/lead-permissions';
 import { useToast } from '@/hooks/use-toast';
@@ -119,6 +122,7 @@ export default function DebtManagementDashboard() {
 
   // Copied indicator
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [showCharts, setShowCharts] = useState<boolean>(true);
 
   // Permissions (Finance Manager / Admin / SuperAdmin)
   const canDistribute = canManageDebtAllocations(userProfile, isSuperAdmin, user?.uid);
@@ -468,10 +472,10 @@ export default function DebtManagementDashboard() {
           companyId,
           assignedTo: selectedMember
             ? {
-                uid: selectedMember.uid,
-                name: selectedMember.name,
-                email: selectedMember.email,
-              }
+              uid: selectedMember.uid,
+              name: selectedMember.name,
+              email: selectedMember.email,
+            }
             : null,
         }),
       });
@@ -527,14 +531,14 @@ export default function DebtManagementDashboard() {
             const watchers = inv.paymentWatchers || [];
             const nextWatchers = willBeTagged
               ? [
-                  ...watchers.filter((w) => w.uid !== user.uid),
-                  {
-                    uid: user.uid,
-                    name: userProfile?.displayName || user.displayName || 'Me',
-                    email: userProfile?.email || user.email || '',
-                    taggedAt: new Date().toISOString(),
-                  },
-                ]
+                ...watchers.filter((w) => w.uid !== user.uid),
+                {
+                  uid: user.uid,
+                  name: userProfile?.displayName || user.displayName || 'Me',
+                  email: userProfile?.email || user.email || '',
+                  taggedAt: new Date().toISOString(),
+                },
+              ]
               : watchers.filter((w) => w.uid !== user.uid);
 
             return {
@@ -556,14 +560,14 @@ export default function DebtManagementDashboard() {
           const watchers = inv.paymentWatchers || [];
           const nextWatchers = willBeTagged
             ? [
-                ...watchers.filter((w) => w.uid !== user.uid),
-                {
-                  uid: user.uid,
-                  name: userProfile?.displayName || user.displayName || 'Me',
-                  email: userProfile?.email || user.email || '',
-                  taggedAt: new Date().toISOString(),
-                },
-              ]
+              ...watchers.filter((w) => w.uid !== user.uid),
+              {
+                uid: user.uid,
+                name: userProfile?.displayName || user.displayName || 'Me',
+                email: userProfile?.email || user.email || '',
+                taggedAt: new Date().toISOString(),
+              },
+            ]
             : watchers.filter((w) => w.uid !== user.uid);
 
           return {
@@ -776,25 +780,36 @@ export default function DebtManagementDashboard() {
       {/* Header Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-md text-[11px] font-black uppercase tracking-wider bg-[#095c7b] text-white shadow-xs">
-              Finance &amp; Collections
-            </span>
-            <span className="text-xs text-slate-800 font-bold flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl lg:text-3xl font-black text-slate-900 tracking-tight">
+              Debt Management &amp; Call Down Workbench
+            </h1>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-white/80 text-slate-800 border border-slate-300/70 shadow-2xs">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-              Live Queue (Past-Due Invoices Only)
+              Live Queue · Past-Due Invoices
             </span>
           </div>
-          <h1 className="text-2xl lg:text-3xl font-black text-slate-900 tracking-tight mt-1.5">
-            Debt Management &amp; Call Down Workbench
-          </h1>
-          <p className="text-xs lg:text-sm text-slate-700 font-medium mt-0.5">
-            Systematic calling queue for overdue accounts, promise-to-pay commitments, and concessions
+          <p className="text-xs lg:text-sm text-slate-700 font-medium mt-1">
+            Visual aging exposure, collection pipeline, and systematic call-down queue for overdue accounts
           </p>
         </div>
 
         {/* Global Actions */}
         <div className="flex flex-wrap items-center gap-2.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setShowCharts((prev) => !prev)}
+            className={`text-xs gap-1.5 shadow-xs active:scale-95 transition-all ${showCharts
+                ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/15 font-semibold'
+                : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-300'
+              }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            {showCharts ? 'Hide Charts' : 'Show Charts'}
+          </Button>
+
           <Button
             type="button"
             variant="outline"
@@ -830,318 +845,90 @@ export default function DebtManagementDashboard() {
               {selectedCompanyIds.length > 0
                 ? ` (${selectedCompanyIds.length} Selected)`
                 : unassignedAccounts.length > 0
-                ? ` (${unassignedAccounts.length} Unassigned)`
-                : ''}
+                  ? ` (${unassignedAccounts.length} Unassigned)`
+                  : ''}
             </Button>
           )}
         </div>
       </div>
 
-      {/* Interactive KPI Cards (Click to filter) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Total Overdue Debt */}
-        <div
-          onClick={() => {
-            setActiveTab('all');
-            applyFilters((prev) => ({ ...prev, agingFilter: 'all', statusFilter: 'all' }));
-          }}
-          className={`p-5 rounded-2xl bg-white shadow-xs border transition-all cursor-pointer hover:shadow-md hover:border-[#095c7b]/40 flex flex-col justify-between ${
-            activeTab === 'all' && appliedFilters.agingFilter === 'all' ? 'ring-2 ring-[#095c7b]/30 border-[#095c7b]' : 'border-slate-200'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Total Overdue Debt
-            </span>
-            <div className="p-2 rounded-xl bg-rose-50 text-rose-600 border border-rose-100">
-              <DollarSign className="w-4 h-4" />
-            </div>
+      {/* Executive Summary & Visual Analytics */}
+      <DebtAnalyticsSection
+        accounts={visibleAccounts}
+        summary={summary}
+        canDistribute={canDistribute}
+        activeTab={activeTab}
+        agingFilter={appliedFilters.agingFilter}
+        statusFilter={appliedFilters.statusFilter}
+        assigneeFilter={appliedFilters.assigneeFilter}
+        showCharts={showCharts}
+        onSelectAgingBucket={(bucket) => {
+          applyFilters((prev) => ({ ...prev, agingFilter: bucket }));
+          setActiveTab('all');
+        }}
+        onSelectStatus={(status) => {
+          applyFilters((prev) => ({ ...prev, statusFilter: status }));
+          setActiveTab('all');
+        }}
+        onSelectAssignee={(assigneeUid) => {
+          applyFilters((prev) => ({ ...prev, assigneeFilter: assigneeUid }));
+          setActiveTab('all');
+        }}
+        onSelectTab={(tab) => setActiveTab(tab)}
+        onOpenAccount={openActionDrawer}
+      />
+
+      {/* Dedicated Filter Region Card */}
+      <div className="rounded-2xl bg-white/95 backdrop-blur-sm shadow-sm border border-slate-200 p-4 sm:p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <Filter className="w-3.5 h-3.5 text-[#095c7b]" />
+            Queue Filters &amp; Search
           </div>
-          <div className="mt-3">
-            <div className="text-2xl lg:text-3xl font-black text-rose-600 font-mono tracking-tight">
-              ${(summary?.totalOverdueAmount ?? 0).toLocaleString('en-AU', {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-            </div>
-            <div className="text-xs text-slate-500 font-medium mt-1 flex items-center gap-1.5">
-              <span>{summary?.totalOverdueAccounts ?? 0} overdue accounts</span>
-              <span>•</span>
-              <span>{summary?.totalOverdueInvoices ?? 0} invoices</span>
-            </div>
-          </div>
+          <ApplyFiltersButton
+            onApply={() => applyFilters()}
+            hasUnappliedFilters={hasUnappliedFilters}
+            hasActiveFilters={hasActiveFilters || activeTab !== 'all'}
+            onReset={() => {
+              setActiveTab('all');
+              resetFilters();
+            }}
+            resetLabel="Clear"
+            showPendingHint
+          />
         </div>
 
-        {/* Card 2: Due for Callback Today */}
-        <div
-          onClick={() => {
-            setActiveTab('action_today');
-            applyFilters((prev) => ({ ...prev, agingFilter: 'all' }));
-          }}
-          className={`p-5 rounded-2xl bg-white shadow-xs border transition-all cursor-pointer hover:shadow-md hover:border-sky-400 flex flex-col justify-between ${
-            activeTab === 'action_today' ? 'ring-2 ring-sky-500/30 border-sky-500' : 'border-slate-200'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Action Due Today
-            </span>
-            <div className="p-2 rounded-xl bg-sky-50 text-sky-600 border border-sky-100">
-              <Clock className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl lg:text-3xl font-black text-sky-700 font-mono tracking-tight">
-              {summary?.callbacksDueToday ?? 0}
-            </div>
-            <div className="text-xs text-slate-500 font-medium mt-1 flex items-center gap-1">
-              <span>Scheduled callback reminders for today</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Card 3: Promised Payments */}
-        <div
-          onClick={() => {
-            applyFilters((prev) => ({ ...prev, statusFilter: 'Promise to Pay' }));
-            setActiveTab('all');
-          }}
-          className={`p-5 rounded-2xl bg-white shadow-xs border transition-all cursor-pointer hover:shadow-md hover:border-emerald-400 flex flex-col justify-between ${
-            appliedFilters.statusFilter === 'Promise to Pay' ? 'ring-2 ring-emerald-500/30 border-emerald-500' : 'border-slate-200'
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Payment Commitments
-            </span>
-            <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-100">
-              <CheckCircle2 className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-3">
-            <div className="text-2xl lg:text-3xl font-black text-emerald-700 font-mono tracking-tight">
-              {summary?.promisesDueToday ?? 0}
-              <span className="text-xs text-slate-400 font-medium ml-1.5 font-sans">Due Today</span>
-            </div>
-            <div className="text-xs text-slate-500 font-medium mt-1">
-              {summary?.brokenPromises ?? 0} broken promises past commitment date
-            </div>
-          </div>
-        </div>
-
-        {/* Card 4: Aging Breakdown Tiers */}
-        <div className="p-5 rounded-2xl bg-white shadow-xs border border-slate-200 flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Aging Tiers Filter
-            </span>
-            <div className="p-2 rounded-xl bg-amber-50 text-amber-600 border border-amber-100">
-              <AlertTriangle className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs">
-            <div
-              onClick={() => {
-                applyFilters((prev) => ({ ...prev, agingFilter: prev.agingFilter === '1-15' ? 'all' : '1-15' }));
-                setActiveTab('all');
-              }}
-              className={`p-2 rounded-xl border cursor-pointer transition-all active:scale-[0.98] ${
-                appliedFilters.agingFilter === '1-15'
-                  ? 'bg-amber-100/90 border-amber-400 font-bold ring-2 ring-amber-400/40 shadow-xs'
-                  : 'bg-amber-50/50 border-amber-200/80 hover:bg-amber-100/60'
-              }`}
-            >
-              <div className="flex items-center justify-between text-[10px] text-amber-800 font-semibold">
-                <span>1-15 Days</span>
-                <span className="text-[9px] text-amber-700/80 font-mono">{summary?.bucket1to15.count ?? 0} accs</span>
-              </div>
-              <div className="font-extrabold text-amber-950 font-mono text-sm mt-0.5 tracking-tight">
-                {formatCurrencyRounded(summary?.bucket1to15.amount ?? 0)}
-              </div>
-            </div>
-
-            <div
-              onClick={() => {
-                applyFilters((prev) => ({ ...prev, agingFilter: prev.agingFilter === '16-30' ? 'all' : '16-30' }));
-                setActiveTab('all');
-              }}
-              className={`p-2 rounded-xl border cursor-pointer transition-all active:scale-[0.98] ${
-                appliedFilters.agingFilter === '16-30'
-                  ? 'bg-orange-100/90 border-orange-400 font-bold ring-2 ring-orange-400/40 shadow-xs'
-                  : 'bg-orange-50/50 border-orange-200/80 hover:bg-orange-100/60'
-              }`}
-            >
-              <div className="flex items-center justify-between text-[10px] text-orange-800 font-semibold">
-                <span>16-30 Days</span>
-                <span className="text-[9px] text-orange-700/80 font-mono">{summary?.bucket16to30.count ?? 0} accs</span>
-              </div>
-              <div className="font-extrabold text-orange-950 font-mono text-sm mt-0.5 tracking-tight">
-                {formatCurrencyRounded(summary?.bucket16to30.amount ?? 0)}
-              </div>
-            </div>
-
-            <div
-              onClick={() => {
-                applyFilters((prev) => ({ ...prev, agingFilter: prev.agingFilter === '31-60' ? 'all' : '31-60' }));
-                setActiveTab('all');
-              }}
-              className={`p-2 rounded-xl border cursor-pointer transition-all active:scale-[0.98] ${
-                appliedFilters.agingFilter === '31-60'
-                  ? 'bg-rose-100/90 border-rose-400 font-bold ring-2 ring-rose-400/40 shadow-xs'
-                  : 'bg-rose-50/50 border-rose-200/80 hover:bg-rose-100/60'
-              }`}
-            >
-              <div className="flex items-center justify-between text-[10px] text-rose-800 font-semibold">
-                <span>31-60 Days</span>
-                <span className="text-[9px] text-rose-700/80 font-mono">{summary?.bucket31to60.count ?? 0} accs</span>
-              </div>
-              <div className="font-extrabold text-rose-950 font-mono text-sm mt-0.5 tracking-tight">
-                {formatCurrencyRounded(summary?.bucket31to60.amount ?? 0)}
-              </div>
-            </div>
-
-            <div
-              onClick={() => {
-                applyFilters((prev) => ({ ...prev, agingFilter: prev.agingFilter === '60+' ? 'all' : '60+' }));
-                setActiveTab('all');
-              }}
-              className={`p-2 rounded-xl border cursor-pointer transition-all active:scale-[0.98] ${
-                appliedFilters.agingFilter === '60+'
-                  ? 'bg-red-600 text-white border-red-700 font-bold ring-2 ring-red-400 shadow-xs'
-                  : 'bg-red-50/60 border-red-200 hover:bg-red-100/70'
-              }`}
-            >
-              <div className="flex items-center justify-between text-[10px] font-semibold">
-                <span className={appliedFilters.agingFilter === '60+' ? 'text-white/90' : 'text-red-900'}>60+ Days</span>
-                <span className={`text-[9px] font-mono ${appliedFilters.agingFilter === '60+' ? 'text-white/80' : 'text-red-700/80'}`}>
-                  {summary?.bucket60Plus.count ?? 0} accs
-                </span>
-              </div>
-              <div
-                className={`font-extrabold font-mono text-sm mt-0.5 tracking-tight ${
-                  appliedFilters.agingFilter === '60+' ? 'text-white' : 'text-red-950'
-                }`}
-              >
-                {formatCurrencyRounded(summary?.bucket60Plus.amount ?? 0)}
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Main Table Card */}
-      <div className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
-        {/* Workflow Action Tabs */}
-        <div className="border-b border-slate-200 bg-slate-50/60 px-5 pt-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab('all')}
-              className={`px-3.5 py-2 rounded-t-lg text-xs font-bold transition-all border-b-2 cursor-pointer flex items-center gap-1.5 ${
-                activeTab === 'all'
-                  ? 'border-[#095c7b] text-[#095c7b] bg-white shadow-2xs'
-                  : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/50'
-              }`}
-            >
-              {canDistribute ? 'All Overdue Queue' : 'My Assigned Queue'}
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-slate-200 text-slate-700">
-                {tabCounts.all}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('action_today')}
-              className={`px-3.5 py-2 rounded-t-lg text-xs font-bold transition-all border-b-2 cursor-pointer flex items-center gap-1.5 ${
-                activeTab === 'action_today'
-                  ? 'border-sky-600 text-sky-700 bg-white shadow-2xs'
-                  : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/50'
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5 text-sky-600" />
-              Action Today
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-sky-100 text-sky-800">
-                {tabCounts.action_today}
-              </span>
-            </button>
-
-            {canDistribute && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('my_accounts')}
-                className={`px-3.5 py-2 rounded-t-lg text-xs font-bold transition-all border-b-2 cursor-pointer flex items-center gap-1.5 ${
-                  activeTab === 'my_accounts'
-                    ? 'border-[#095c7b] text-[#095c7b] bg-white shadow-2xs'
-                    : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/50'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5 text-[#095c7b]" />
-                My Accounts
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-[#095c7b]/10 text-[#095c7b]">
-                  {tabCounts.my_accounts}
-                </span>
-              </button>
-            )}
-
-            {canDistribute && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('unassigned')}
-                className={`px-3.5 py-2 rounded-t-lg text-xs font-bold transition-all border-b-2 cursor-pointer flex items-center gap-1.5 ${
-                  activeTab === 'unassigned'
-                    ? 'border-amber-600 text-amber-800 bg-white shadow-2xs'
-                    : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/50'
-                }`}
-              >
-                <AlertCircle className="w-3.5 h-3.5 text-amber-600" />
-                Unallocated Pool
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800">
-                  {tabCounts.unassigned}
-                </span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('critical_60')}
-              className={`px-3.5 py-2 rounded-t-lg text-xs font-bold transition-all border-b-2 cursor-pointer flex items-center gap-1.5 ${
-                activeTab === 'critical_60'
-                  ? 'border-red-600 text-red-700 bg-white shadow-2xs'
-                  : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/50'
-              }`}
-            >
-              <Flame className="w-3.5 h-3.5 text-red-600" />
-              Critical (60+ Days)
-              <span className="px-1.5 py-0.2 rounded-full text-[10px] font-extrabold bg-red-100 text-red-800">
-                {tabCounts.critical_60}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {/* Toolbar & Filters */}
-        <div className="p-4 sm:p-5 border-b border-slate-100 bg-white flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-          <div className="flex flex-1 items-center gap-2.5">
-            <div className="relative flex-1 max-w-md">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 ${canDistribute ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-3.5 items-end`}>
+          {/* Search Input */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+              <Search className="w-3.5 h-3.5 text-slate-400" />
+              Search Accounts
+            </label>
+            <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <Input
                 type="text"
-                placeholder="Search by customer, account #, phone, or invoice..."
+                placeholder="Customer, account #, phone, invoice..."
                 value={draftFilters.search}
                 onChange={(e) => updateDraftFilter('search', e.target.value)}
                 onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
-                className="pl-9 text-xs bg-slate-50 border-slate-200 focus-visible:ring-[#095c7b]"
+                className="pl-9 h-9 text-xs bg-white border-slate-200 focus-visible:ring-[#095c7b]"
               />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Assignee Filter (Only Managers can filter by other collectors / unassigned) */}
-            {canDistribute && (
+          {/* Assignee Filter (Only Managers can filter by other collectors / unassigned) */}
+          {canDistribute && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5 text-slate-400" />
+                Assigned Collector
+              </label>
               <SearchableSelect
                 value={draftFilters.assigneeFilter}
                 onValueChange={(val) => updateDraftFilter('assigneeFilter', val)}
-                placeholder="All Accounts"
+                placeholder="All Collectors"
                 searchPlaceholder="Search collectors..."
                 options={[
                   { value: "all", label: "All Collectors" },
@@ -1149,15 +936,21 @@ export default function DebtManagementDashboard() {
                   { value: "unassigned", label: `Unassigned (${unassignedAccounts.length})` },
                   ...teamMembers.map((m) => ({ value: m.uid, label: m.name }))
                 ]}
-                triggerClassName="h-8 text-xs bg-slate-50 border-slate-200 w-36"
+                triggerClassName="w-full h-9 text-xs bg-white border-slate-200"
               />
-            )}
+            </div>
+          )}
 
-            {/* Aging Filter */}
+          {/* Aging Filter */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-slate-400" />
+              Aging Tier
+            </label>
             <SearchableSelect
               value={draftFilters.agingFilter}
               onValueChange={(val: any) => updateDraftFilter('agingFilter', val)}
-              placeholder="Aging Bucket"
+              placeholder="All Aging"
               searchPlaceholder="Search aging..."
               options={[
                 { value: "all", label: "All Aging" },
@@ -1166,14 +959,20 @@ export default function DebtManagementDashboard() {
                 { value: "31-60", label: "31-60 Days" },
                 { value: "60+", label: "60+ Days" },
               ]}
-              triggerClassName="h-8 text-xs bg-slate-50 border-slate-200 w-32"
+              triggerClassName="w-full h-9 text-xs bg-white border-slate-200"
             />
+          </div>
 
-            {/* Status Filter */}
+          {/* Status Filter */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+              <AlertCircle className="w-3.5 h-3.5 text-slate-400" />
+              Collection Status
+            </label>
             <SearchableSelect
               value={draftFilters.statusFilter}
               onValueChange={(val: any) => updateDraftFilter('statusFilter', val)}
-              placeholder="Status"
+              placeholder="All Statuses"
               searchPlaceholder="Search statuses..."
               options={[
                 { value: "all", label: "All Statuses" },
@@ -1183,21 +982,163 @@ export default function DebtManagementDashboard() {
                 { value: "Disputed", label: "Disputed" },
                 { value: "Escalated to CS", label: "Escalated to CS" },
               ]}
-              triggerClassName="h-8 text-xs bg-slate-50 border-slate-200 w-36"
-            />
-
-            <ApplyFiltersButton
-              onApply={() => applyFilters()}
-              hasUnappliedFilters={hasUnappliedFilters}
-              hasActiveFilters={hasActiveFilters || activeTab !== 'all'}
-              onReset={() => {
-                setActiveTab('all');
-                resetFilters();
-              }}
-              resetLabel="Clear"
+              triggerClassName="w-full h-9 text-xs bg-white border-slate-200"
             />
           </div>
         </div>
+      </div>
+
+      {/* Main Table Card */}
+      <div className="rounded-2xl bg-white shadow-sm border border-slate-200 overflow-hidden">
+        {/* Workflow Action Tabs */}
+        <div className="border-b border-slate-200 bg-slate-50/60 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('all')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'all'
+                  ? 'bg-[#095c7b] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                }`}
+            >
+              {canDistribute ? 'All Overdue Queue' : 'My Assigned Queue'}
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${activeTab === 'all' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+                  }`}
+              >
+                {tabCounts.all}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('action_today')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'action_today'
+                  ? 'bg-sky-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                }`}
+            >
+              <Clock className={`w-3.5 h-3.5 ${activeTab === 'action_today' ? 'text-white' : 'text-sky-600'}`} />
+              Action Today
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${activeTab === 'action_today' ? 'bg-white/20 text-white' : 'bg-sky-100 text-sky-800'
+                  }`}
+              >
+                {tabCounts.action_today}
+              </span>
+            </button>
+
+            {canDistribute && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('my_accounts')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'my_accounts'
+                    ? 'bg-[#095c7b] text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                  }`}
+              >
+                <Users className={`w-3.5 h-3.5 ${activeTab === 'my_accounts' ? 'text-white' : 'text-[#095c7b]'}`} />
+                My Accounts
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${activeTab === 'my_accounts' ? 'bg-white/20 text-white' : 'bg-[#095c7b]/10 text-[#095c7b]'
+                    }`}
+                >
+                  {tabCounts.my_accounts}
+                </span>
+              </button>
+            )}
+
+            {canDistribute && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('unassigned')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'unassigned'
+                    ? 'bg-amber-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                  }`}
+              >
+                <AlertCircle className={`w-3.5 h-3.5 ${activeTab === 'unassigned' ? 'text-white' : 'text-amber-600'}`} />
+                Unallocated Pool
+                <span
+                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${activeTab === 'unassigned' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
+                    }`}
+                >
+                  {tabCounts.unassigned}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('critical_60')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'critical_60'
+                  ? 'bg-red-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                }`}
+            >
+              <Flame className={`w-3.5 h-3.5 ${activeTab === 'critical_60' ? 'text-white' : 'text-red-600'}`} />
+              Critical (60+ Days)
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${activeTab === 'critical_60' ? 'bg-white/20 text-white' : 'bg-red-100 text-red-800'
+                  }`}
+              >
+                {tabCounts.critical_60}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Active Chart / Quick Filter Pills */}
+        {(appliedFilters.agingFilter !== 'all' ||
+          appliedFilters.statusFilter !== 'all' ||
+          appliedFilters.assigneeFilter !== 'all') && (
+            <div className="px-5 py-2 bg-slate-50/80 border-b border-slate-100 flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                Active Filters:
+              </span>
+              {appliedFilters.agingFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => applyFilters((prev) => ({ ...prev, agingFilter: 'all' }))}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-300 text-slate-800 font-semibold hover:bg-slate-100 cursor-pointer"
+                >
+                  <span>Aging: {appliedFilters.agingFilter} Days</span>
+                  <X className="w-3 h-3 text-slate-500" />
+                </button>
+              )}
+              {appliedFilters.statusFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => applyFilters((prev) => ({ ...prev, statusFilter: 'all' }))}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-300 text-slate-800 font-semibold hover:bg-slate-100 cursor-pointer"
+                >
+                  <span>Status: {appliedFilters.statusFilter}</span>
+                  <X className="w-3 h-3 text-slate-500" />
+                </button>
+              )}
+              {appliedFilters.assigneeFilter !== 'all' && (
+                <button
+                  type="button"
+                  onClick={() => applyFilters((prev) => ({ ...prev, assigneeFilter: 'all' }))}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-slate-300 text-slate-800 font-semibold hover:bg-slate-100 cursor-pointer"
+                >
+                  <span>
+                    Collector:{' '}
+                    {appliedFilters.assigneeFilter === 'unassigned'
+                      ? 'Unassigned'
+                      : appliedFilters.assigneeFilter === 'my_accounts'
+                        ? 'My Accounts'
+                        : teamMembers.find((m) => m.uid === appliedFilters.assigneeFilter)?.name ||
+                        'Selected'}
+                  </span>
+                  <X className="w-3 h-3 text-slate-500" />
+                </button>
+              )}
+              <span className="ml-auto text-[11px] font-bold text-slate-600 tabular-nums">
+                Showing {processedAccounts.length} accounts ({formatCurrencyRounded(filteredTotalBalance)})
+              </span>
+            </div>
+          )}
 
         {/* Selected Rows Banner */}
         {selectedCompanyIds.length > 0 && (
@@ -1248,11 +1189,10 @@ export default function DebtManagementDashboard() {
                 )}
                 <th
                   onClick={() => toggleSort('name')}
-                  className={`py-3 px-4 cursor-pointer select-none transition-colors duration-150 ${
-                    sortField === 'name'
+                  className={`py-3 px-4 cursor-pointer select-none transition-colors duration-150 ${sortField === 'name'
                       ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
                       : 'hover:bg-slate-100/80 text-slate-700'
-                  }`}
+                    }`}
                   title="Sort by Customer Name"
                 >
                   <div className="flex items-center gap-1.5">
@@ -1264,11 +1204,10 @@ export default function DebtManagementDashboard() {
                 </th>
                 <th
                   onClick={() => toggleSort('balance')}
-                  className={`py-3 px-4 text-right cursor-pointer select-none transition-colors duration-150 ${
-                    sortField === 'balance'
+                  className={`py-3 px-4 text-right cursor-pointer select-none transition-colors duration-150 ${sortField === 'balance'
                       ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
                       : 'hover:bg-slate-100/80 text-slate-700'
-                  }`}
+                    }`}
                   title="Sort by Overdue Balance"
                 >
                   <div className="flex items-center justify-end gap-1.5">
@@ -1280,11 +1219,10 @@ export default function DebtManagementDashboard() {
                 </th>
                 <th
                   onClick={() => toggleSort('invoice_id')}
-                  className={`py-3 px-4 cursor-pointer select-none transition-colors duration-150 ${
-                    sortField === 'invoice_id'
+                  className={`py-3 px-4 cursor-pointer select-none transition-colors duration-150 ${sortField === 'invoice_id'
                       ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
                       : 'hover:bg-slate-100/80 text-slate-700'
-                  }`}
+                    }`}
                   title="Sort by Invoice ID"
                 >
                   <div className="flex items-center gap-1.5">
@@ -1297,11 +1235,10 @@ export default function DebtManagementDashboard() {
                 </th>
                 <th
                   onClick={() => toggleSort('days_overdue')}
-                  className={`py-3 px-4 cursor-pointer select-none transition-colors duration-150 ${
-                    sortField === 'days_overdue'
+                  className={`py-3 px-4 cursor-pointer select-none transition-colors duration-150 ${sortField === 'days_overdue'
                       ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
                       : 'hover:bg-slate-100/80 text-slate-700'
-                  }`}
+                    }`}
                   title="Sort by Days Overdue"
                 >
                   <div className="flex items-center gap-1.5">
@@ -1396,9 +1333,8 @@ export default function DebtManagementDashboard() {
                   return (
                     <tr
                       key={acc.companyId}
-                      className={`hover:bg-slate-50/90 transition-colors duration-150 ${
-                        isSelected ? 'bg-[#095c7b]/[0.06] ring-1 ring-inset ring-[#095c7b]/20' : ''
-                      }`}
+                      className={`hover:bg-slate-50/90 transition-colors duration-150 ${isSelected ? 'bg-[#095c7b]/[0.06] ring-1 ring-inset ring-[#095c7b]/20' : ''
+                        }`}
                     >
                       {canDistribute && (
                         <td className="py-3 px-4 w-10">
@@ -1530,11 +1466,10 @@ export default function DebtManagementDashboard() {
                                       e.stopPropagation();
                                       handleToggleWatch(acc.companyId, inv.id, inv.invoiceDocumentID);
                                     }}
-                                    className={`inline-flex items-center justify-center px-1.5 py-0.5 border-l cursor-pointer transition-colors active:scale-95 ${
-                                      inv.isTaggedByCurrentUser
+                                    className={`inline-flex items-center justify-center px-1.5 py-0.5 border-l cursor-pointer transition-colors active:scale-95 ${inv.isTaggedByCurrentUser
                                         ? 'bg-emerald-100 border-emerald-300 text-emerald-800 hover:bg-emerald-200'
                                         : 'bg-slate-100/90 border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-200'
-                                    }`}
+                                      }`}
                                     title={
                                       inv.isTaggedByCurrentUser
                                         ? `🔔 Alert active! You will be emailed and notified when #${inv.invoiceDocumentID} is paid. Click to untag.`
@@ -1596,15 +1531,14 @@ export default function DebtManagementDashboard() {
                           )}`}
                         >
                           <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              acc.agingBucket === '60+'
+                            className={`w-1.5 h-1.5 rounded-full ${acc.agingBucket === '60+'
                                 ? 'bg-white animate-pulse'
                                 : acc.agingBucket === '31-60'
-                                ? 'bg-rose-500'
-                                : acc.agingBucket === '16-30'
-                                ? 'bg-orange-500'
-                                : 'bg-amber-500'
-                            }`}
+                                  ? 'bg-rose-500'
+                                  : acc.agingBucket === '16-30'
+                                    ? 'bg-orange-500'
+                                    : 'bg-amber-500'
+                              }`}
                           />
                           <span>{acc.maxDaysOverdue}d overdue</span>
                         </span>
@@ -1652,19 +1586,17 @@ export default function DebtManagementDashboard() {
                       <td className="py-3 px-4 min-w-[130px]">
                         {acc.promiseToPayDate ? (
                           <div
-                            className={`p-1.5 rounded-lg border text-xs ${
-                              acc.promiseToPayDate < todayStr
+                            className={`p-1.5 rounded-lg border text-xs ${acc.promiseToPayDate < todayStr
                                 ? 'bg-rose-50/90 border-rose-200 text-rose-950'
                                 : acc.promiseToPayDate === todayStr
-                                ? 'bg-amber-50/90 border-amber-200 text-amber-950 font-bold'
-                                : 'bg-emerald-50/90 border-emerald-200 text-emerald-950'
-                            }`}
+                                  ? 'bg-amber-50/90 border-amber-200 text-amber-950 font-bold'
+                                  : 'bg-emerald-50/90 border-emerald-200 text-emerald-950'
+                              }`}
                           >
                             <div className="font-bold flex items-center gap-1 text-[11px]">
                               <CheckCircle2
-                                className={`w-3 h-3 shrink-0 ${
-                                  acc.promiseToPayDate < todayStr ? 'text-rose-600' : 'text-emerald-600'
-                                }`}
+                                className={`w-3 h-3 shrink-0 ${acc.promiseToPayDate < todayStr ? 'text-rose-600' : 'text-emerald-600'
+                                  }`}
                               />
                               <span>Pay: {acc.promiseToPayDate}</span>
                             </div>
@@ -1674,13 +1606,12 @@ export default function DebtManagementDashboard() {
                           </div>
                         ) : acc.nextCallbackDate ? (
                           <div
-                            className={`p-1.5 rounded-lg border text-xs ${
-                              acc.nextCallbackDate < todayStr
+                            className={`p-1.5 rounded-lg border text-xs ${acc.nextCallbackDate < todayStr
                                 ? 'bg-rose-50/90 border-rose-200 text-rose-950'
                                 : acc.nextCallbackDate === todayStr
-                                ? 'bg-sky-50/90 border-sky-300 text-sky-950 font-bold'
-                                : 'bg-slate-50 border-slate-200 text-slate-800'
-                            }`}
+                                  ? 'bg-sky-50/90 border-sky-300 text-sky-950 font-bold'
+                                  : 'bg-slate-50 border-slate-200 text-slate-800'
+                              }`}
                           >
                             <div className="font-bold flex items-center gap-1 text-[11px]">
                               <Clock className="w-3 h-3 text-sky-600 shrink-0" />
@@ -1822,11 +1753,10 @@ export default function DebtManagementDashboard() {
                   size="sm"
                   variant={currentPage === pageNum ? 'default' : 'outline'}
                   onClick={() => setCurrentPage(pageNum)}
-                  className={`h-7 w-7 p-0 text-xs font-bold ${
-                    currentPage === pageNum
+                  className={`h-7 w-7 p-0 text-xs font-bold ${currentPage === pageNum
                       ? 'bg-[#095c7b] hover:bg-[#074760] text-white shadow-2xs'
                       : 'bg-white hover:bg-slate-100 text-slate-700'
-                  }`}
+                    }`}
                 >
                   {pageNum}
                 </Button>

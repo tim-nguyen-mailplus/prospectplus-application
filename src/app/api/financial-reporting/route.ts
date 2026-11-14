@@ -11,6 +11,13 @@ import {
   getCachedInvoicesForMonths,
   getOffsetMonth,
 } from '@/lib/financial-reporting-server';
+import {
+  canAccessAccountingAndFinance,
+  getActiveFranchiseeForUser,
+  hasFranchiseeCustomerInvoicingAccess,
+  isFranchiseeRole,
+} from '@/lib/lead-permissions';
+import type { UserProfile } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,11 +54,102 @@ export async function GET(req: NextRequest) {
     const fuelSurchargeMode: 'with_fuel' | 'without_fuel' =
       searchParams.get('fuel') === 'without_fuel' ? 'without_fuel' : 'with_fuel';
     const forceRefresh = searchParams.get('refresh') === '1';
+    const uid = (searchParams.get('uid') || '').trim();
+
+    let effectiveState: string | string[] = rawState;
+    let effectiveFranchisee: string | string[] = rawFranchisee;
+
+    if (uid) {
+      const userSnap = await db.collection('users').doc(uid).get().catch(() => null);
+      if (userSnap && userSnap.exists) {
+        const uData = userSnap.data() || {};
+        const userProfile: Partial<UserProfile> = { uid, ...uData };
+        const isFinance = canAccessAccountingAndFinance(userProfile, false, uid);
+        const roleLower = String(
+          userProfile.activeRole || userProfile.defaultRole || userProfile.role || ''
+        )
+          .toLowerCase()
+          .trim();
+        const isFranchisee =
+          isFranchiseeRole(userProfile) ||
+          roleLower === 'franchisee' ||
+          Boolean(userProfile.franchiseeId || (userProfile as any).franchiseeInternalId);
+
+        if (isFranchisee && !isFinance) {
+          if (!hasFranchiseeCustomerInvoicingAccess(userProfile)) {
+            return NextResponse.json(
+              {
+                success: false,
+                error: 'Financial Reporting is not enabled for this franchisee.',
+              },
+              { status: 403 }
+            );
+          }
+
+          const authorizedValues: string[] = [];
+          const pushVal = (v: unknown) => {
+            const s = String(v || '').trim();
+            if (s) authorizedValues.push(s);
+          };
+
+          const activeFran = getActiveFranchiseeForUser(userProfile);
+          pushVal(activeFran.id);
+          pushVal(activeFran.name);
+          pushVal(userProfile.franchiseeId);
+          pushVal((userProfile as any).franchiseeInternalId);
+          pushVal(userProfile.franchisee);
+          if (Array.isArray(userProfile.linkedFranchisees)) {
+            for (const item of userProfile.linkedFranchisees as any[]) {
+              if (typeof item === 'string') {
+                pushVal(item);
+              } else if (item && typeof item === 'object') {
+                pushVal(item.franchiseeId || item.franchiseeInternalId);
+                pushVal(item.franchiseeName || item.name);
+              }
+            }
+          }
+
+          const authorizedSet = new Set(authorizedValues.map((v) => v.toLowerCase()));
+          if (authorizedSet.size === 0) {
+            return NextResponse.json(
+              {
+                success: false,
+                error: 'No franchisee territory is linked to this account.',
+              },
+              { status: 403 }
+            );
+          }
+
+          const requestedTokens = (Array.isArray(rawFranchisee)
+            ? rawFranchisee
+            : rawFranchisee.split(',')
+          )
+            .map((t) => t.trim())
+            .filter((t) => t && t.toLowerCase() !== 'all');
+
+          const validRequested = requestedTokens.filter((t) =>
+            authorizedSet.has(t.toLowerCase())
+          );
+
+          const activeDefaults = [activeFran.id, activeFran.name]
+            .map((v) => String(v || '').trim())
+            .filter(Boolean);
+
+          effectiveFranchisee =
+            validRequested.length > 0
+              ? validRequested
+              : activeDefaults.length > 0
+                ? Array.from(new Set(activeDefaults))
+                : Array.from(new Set(authorizedValues));
+          effectiveState = 'all';
+        }
+      }
+    }
 
     const filters: FilterOptions = {
       month,
-      state: rawState,
-      franchiseeId: rawFranchisee,
+      state: effectiveState,
+      franchiseeId: effectiveFranchisee,
       customerId,
       invoiceType,
       status,

@@ -8,6 +8,7 @@ import { FinancialReportingComingSoon } from '@/components/financial-reporting/f
 import {
   canAccessAccountingAndFinance,
   canAccessFinancialReporting,
+  hasFranchiseeCustomerInvoicingAccess,
   isFranchiseeRole,
 } from '@/lib/lead-permissions';
 import { ShieldAlert, Eye } from 'lucide-react';
@@ -50,9 +51,10 @@ export default function FinancialReportingPage() {
     isFranchiseeRole(userProfile) ||
     String(userProfile?.activeRole || userProfile?.role || '').toLowerCase() === 'franchisee' ||
     Boolean(userProfile?.franchiseeId);
+  const isInvoicingActive = hasFranchiseeCustomerInvoicingAccess(userProfile);
 
-  // Franchisee users see the Coming Soon view and must not see live financial data
-  const shouldShowComingSoon = (isFranchisee && !isFinance) || adminPreviewComingSoon;
+  // Franchisees without active Customer Invoicing see the Coming Soon view
+  const shouldShowComingSoon = (isFranchisee && !isFinance && !isInvoicingActive) || adminPreviewComingSoon;
 
   if (shouldShowComingSoon) {
     return (
