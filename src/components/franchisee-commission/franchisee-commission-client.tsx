@@ -43,14 +43,15 @@ import {
   FranchiseeLeagueRow,
 } from './commission-utils';
 import { CommissionFilters } from './commission-filters';
+import { AllTimeOutstandingCard } from './all-time-outstanding-card';
 import { CommissionKpiCards } from './commission-kpi-cards';
 import { CommissionWaterfall } from './commission-waterfall';
 import { TopCustomerAccounts } from './top-customer-accounts';
 import { MonthOnMonthTrend } from './month-on-month-trend';
 import { FranchiseeLeagueTable } from './franchisee-league-table';
 import { ItemizedBillsTable } from './itemized-bills-table';
-import { RemittanceStatementTab } from './remittance-statement-tab';
 import { exportItemizedBillsCsv, exportFranchiseeLeagueCsv } from './commission-export';
+import type { AllTimeOutstandingSummary } from '@/lib/commission-server';
 
 export default function FranchiseeCommissionClient() {
   const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth();
@@ -78,7 +79,7 @@ export default function FranchiseeCommissionClient() {
   const [stagedStatus, setStagedStatus] = useState<'all' | 'paid' | 'awaiting' | 'overdue'>('all');
   const [stagedSearchQuery, setStagedSearchQuery] = useState<string>('');
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'bills' | 'league' | 'remittance'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'bills' | 'league'>('overview');
   const [isCapped, setIsCapped] = useState<boolean>(false);
   const [totalMatchingBills, setTotalMatchingBills] = useState<number>(0);
   const [loadingBills, setLoadingBills] = useState<boolean>(false);
@@ -87,6 +88,7 @@ export default function FranchiseeCommissionClient() {
   const [serverHistoricalSeries, setServerHistoricalSeries] = useState<MonthlyCommissionSummary[]>([]);
   const [serverLeagueRows, setServerLeagueRows] = useState<FranchiseeLeagueRow[]>([]);
   const [serverCommissionSummary, setServerCommissionSummary] = useState<MonthlyCommissionSummary | null>(null);
+  const [allTimeOutstanding, setAllTimeOutstanding] = useState<AllTimeOutstandingSummary | null>(null);
 
   // Simulation state for Finance Managers
   const [isSimulatingFranchisee, setIsSimulatingFranchisee] = useState(false);
@@ -99,7 +101,14 @@ export default function FranchiseeCommissionClient() {
 
   // Determine whether real user is a Franchisee role
   const isFranchisee = useMemo(() => {
-    return isFranchiseeRole(userProfile) || Boolean(userProfile?.franchiseeId);
+    return (
+      isFranchiseeRole(userProfile) ||
+      Boolean(
+        userProfile?.franchiseeId ||
+          (userProfile as any)?.franchiseeInternalId ||
+          (userProfile as any)?.linkedFranchiseeId
+      )
+    );
   }, [userProfile]);
 
   const userFranchiseeId = useMemo(() => {
@@ -119,7 +128,7 @@ export default function FranchiseeCommissionClient() {
     );
   }, [userProfile]);
 
-  // Franchisee view mode is true if real user is a Franchisee OR Finance staff is simulating a franchisee
+  // Franchisee view mode is true if real user is a Franchisee, lacks Finance/SuperAdmin access, or Finance staff is simulating a franchisee
   const isFranchiseeView = useMemo(() => {
     if (isFinanceStaff && isSimulatingFranchisee && simulatedFranchiseeId) {
       return true;
@@ -127,7 +136,7 @@ export default function FranchiseeCommissionClient() {
     if (isSuperAdmin && !isFranchiseeRole(userProfile) && !isSimulatingFranchisee) {
       return false;
     }
-    return isFranchisee;
+    return isFranchisee || !isFinanceStaff;
   }, [isFinanceStaff, isSimulatingFranchisee, simulatedFranchiseeId, isSuperAdmin, userProfile, isFranchisee]);
 
   // Effective franchisee ID filter
@@ -197,7 +206,7 @@ export default function FranchiseeCommissionClient() {
       const shouldFetchBills =
         withBills !== undefined
           ? withBills
-          : activeTabRef.current === 'bills' || activeTabRef.current === 'remittance' || isFranchiseeViewRef.current || activeFran !== 'all';
+          : activeTabRef.current === 'bills' || isFranchiseeViewRef.current || activeFran !== 'all';
 
       try {
         if (shouldFetchBills) {
@@ -249,6 +258,9 @@ export default function FranchiseeCommissionClient() {
           const summaryData = json.currentSummary || json.commissionSummary;
           if (summaryData) {
             setServerCommissionSummary(summaryData);
+          }
+          if (json.allTimeOutstanding) {
+            setAllTimeOutstanding(json.allTimeOutstanding);
           }
 
           if (Array.isArray(json.availableMonths) && json.availableMonths.length > 0) {
@@ -306,32 +318,72 @@ export default function FranchiseeCommissionClient() {
     }
   }, [isFranchisee, userFranchiseeId, isSimulatingFranchisee, loadCommissionData]);
 
+  // Shared bill filter predicate so KPIs, charts, ledger, league, and itemized bills stay in sync
+  const matchesBillFilters = useCallback(
+    (
+      b: FranchiseeBill,
+      opts: {
+        month: string;
+        franchiseeFilter: string;
+        state: string;
+        status: 'all' | 'paid' | 'awaiting' | 'overdue';
+        query: string;
+      }
+    ) => {
+      if (isBillVoided(b)) return false;
+      if (opts.month !== 'all' && b.billingMonth !== opts.month) return false;
+
+      if (opts.franchiseeFilter !== 'all') {
+        const match =
+          String(b.franchiseeId || '').trim() === opts.franchiseeFilter ||
+          String(b.franchiseeName || '').trim().toLowerCase() === opts.franchiseeFilter.toLowerCase();
+        if (!match) return false;
+      }
+
+      if (opts.state !== 'ALL') {
+        const bState = inferFranchiseeState(b.franchiseeName);
+        if (bState !== opts.state) return false;
+      }
+
+      const paid = isBillPaid(b);
+      if (opts.status === 'paid' && !paid) return false;
+      if (opts.status === 'awaiting' && paid) return false;
+
+      if (opts.query.trim()) {
+        const q = opts.query.toLowerCase();
+        const custName = (b.customerName || '').toLowerCase();
+        const custId = String(b.customerId || '').toLowerCase();
+        const invId = String(b.linkedInvoiceId || (b as any).linkedInvoiceDocumentId || '').toLowerCase();
+        const billNum = String(b.billNumber || b.billDocumentNumber || b.id || '').toLowerCase();
+        const franName = (b.franchiseeName || '').toLowerCase();
+
+        return (
+          custName.includes(q) ||
+          custId.includes(q) ||
+          invId.includes(q) ||
+          billNum.includes(q) ||
+          franName.includes(q)
+        );
+      }
+
+      return true;
+    },
+    []
+  );
+
   // Compute metrics for the active month and filter instantly in memory (0ms)
   const currentSummary = useMemo(() => {
-    // 1. If bills are loaded and specific state or status filter is active, compute dynamically
+    // 1. If bills are loaded and specific state, status, or search filter is active, compute dynamically
     if (allBills.length > 0 && (selectedState !== 'ALL' || selectedStatus !== 'all' || searchQuery.trim())) {
-      const matchingBills = allBills.filter((b) => {
-        if (isBillVoided(b)) return false;
-        if (selectedMonth !== 'all' && b.billingMonth !== selectedMonth) return false;
-        if (effectiveFranchiseeFilter !== 'all') {
-          const match =
-            String(b.franchiseeId || '').trim() === effectiveFranchiseeFilter ||
-            String(b.franchiseeName || '').trim().toLowerCase() === effectiveFranchiseeFilter.toLowerCase();
-          if (!match) return false;
-        }
-        if (selectedState !== 'ALL') {
-          const bState = inferFranchiseeState(b.franchiseeName);
-          if (bState !== selectedState) return false;
-        }
-        if (selectedStatus === 'paid') {
-          const isPaid = isBillPaid(b);
-          if (!isPaid) return false;
-        } else if (selectedStatus === 'awaiting') {
-          const isPaid = isBillPaid(b);
-          if (isPaid) return false;
-        }
-        return true;
-      });
+      const matchingBills = allBills.filter((b) =>
+        matchesBillFilters(b, {
+          month: selectedMonth,
+          franchiseeFilter: effectiveFranchiseeFilter,
+          state: selectedState,
+          status: selectedStatus,
+          query: searchQuery,
+        })
+      );
       return computeMonthlyCommissionSummary(matchingBills, selectedMonth, effectiveFranchiseeFilter);
     }
 
@@ -376,74 +428,86 @@ export default function FranchiseeCommissionClient() {
     );
   }, [serverCommissionSummary, serverHistoricalSeries, allBills, selectedMonth, effectiveFranchiseeFilter, selectedState, selectedStatus, searchQuery]);
 
-  // Historical Series
+  // Historical Series (respects state, status, and search filters when active)
   const historicalSeries = useMemo(() => {
+    const hasClientFilter =
+      selectedState !== 'ALL' || selectedStatus !== 'all' || Boolean(searchQuery.trim());
+    if (hasClientFilter && allBills.length > 0) {
+      const matchingAllMonths = allBills.filter((b) =>
+        matchesBillFilters(b, {
+          month: 'all',
+          franchiseeFilter: effectiveFranchiseeFilter,
+          state: selectedState,
+          status: selectedStatus,
+          query: searchQuery,
+        })
+      );
+      return buildHistoricalMoMSeries(matchingAllMonths, effectiveFranchiseeFilter);
+    }
     if (serverHistoricalSeries.length > 0) {
       return serverHistoricalSeries;
     }
     return buildHistoricalMoMSeries(allBills, effectiveFranchiseeFilter);
-  }, [serverHistoricalSeries, allBills, effectiveFranchiseeFilter]);
+  }, [
+    serverHistoricalSeries,
+    allBills,
+    effectiveFranchiseeFilter,
+    selectedState,
+    selectedStatus,
+    searchQuery,
+    matchesBillFilters,
+  ]);
 
   // Filter bills for itemized view and customer analysis
   const filteredBills = useMemo(() => {
-    return allBills.filter((b) => {
-      if (isBillVoided(b)) return false;
-      if (selectedMonth !== 'all' && b.billingMonth !== selectedMonth) return false;
-
-      // Franchisee filter
-      if (effectiveFranchiseeFilter !== 'all') {
-        const match =
-          String(b.franchiseeId || '').trim() === effectiveFranchiseeFilter ||
-          String(b.franchiseeName || '').trim().toLowerCase() === effectiveFranchiseeFilter.toLowerCase();
-        if (!match) return false;
-      }
-
-      // State filter
-      if (selectedState !== 'ALL') {
-        const bState = inferFranchiseeState(b.franchiseeName);
-        if (bState !== selectedState) return false;
-      }
-
-      // Status filter
-      const isPaid = isBillPaid(b);
-      if (selectedStatus === 'paid' && !isPaid) return false;
-      if (selectedStatus === 'awaiting' && isPaid) return false;
-
-      // Search query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const custName = (b.customerName || '').toLowerCase();
-        const custId = String(b.customerId || '').toLowerCase();
-        const invId = String(b.linkedInvoiceId || (b as any).linkedInvoiceDocumentId || '').toLowerCase();
-        const billNum = String(b.billNumber || b.billDocumentNumber || b.id || '').toLowerCase();
-        const franName = (b.franchiseeName || '').toLowerCase();
-
-        return (
-          custName.includes(q) ||
-          custId.includes(q) ||
-          invId.includes(q) ||
-          billNum.includes(q) ||
-          franName.includes(q)
-        );
-      }
-
-      return true;
-    });
-  }, [allBills, selectedMonth, effectiveFranchiseeFilter, selectedState, selectedStatus, searchQuery]);
+    return allBills.filter((b) =>
+      matchesBillFilters(b, {
+        month: selectedMonth,
+        franchiseeFilter: effectiveFranchiseeFilter,
+        state: selectedState,
+        status: selectedStatus,
+        query: searchQuery,
+      })
+    );
+  }, [allBills, selectedMonth, effectiveFranchiseeFilter, selectedState, selectedStatus, searchQuery, matchesBillFilters]);
 
   // Top Customer Accounts (Extracted from filtered bills)
   const topCustomerAccounts = useMemo(() => {
     return extractTopCustomerAccounts(filteredBills, 10);
   }, [filteredBills]);
 
-  // Franchisee League rows (with state filter)
+  // Franchisee League rows (respects active franchisee, state, status, and search filters)
   const leagueRows = useMemo(() => {
+    const hasClientFilter =
+      selectedState !== 'ALL' || selectedStatus !== 'all' || Boolean(searchQuery.trim());
+    if (hasClientFilter && allBills.length > 0) {
+      return buildFranchiseeLeagueRows(filteredBills, selectedMonth);
+    }
     let rows = serverLeagueRows;
     if (rows.length === 0 && allBills.length > 0) {
-      rows = buildFranchiseeLeagueRows(allBills, selectedMonth);
+      rows = buildFranchiseeLeagueRows(filteredBills, selectedMonth);
+    }
+    if (effectiveFranchiseeFilter !== 'all') {
+      rows = rows.filter(
+        (r) =>
+          String(r.franchiseeId) === effectiveFranchiseeFilter ||
+          String(r.franchiseeName || '').toLowerCase() === effectiveFranchiseeFilter.toLowerCase()
+      );
+    }
+    if (selectedState !== 'ALL') {
+      rows = rows.filter((r) => (r.state || '').toUpperCase() === selectedState.toUpperCase());
     }
     return rows;
-  }, [serverLeagueRows, allBills, selectedMonth]);
+  }, [
+    serverLeagueRows,
+    allBills,
+    filteredBills,
+    selectedMonth,
+    effectiveFranchiseeFilter,
+    selectedState,
+    selectedStatus,
+    searchQuery,
+  ]);
 
   // Active filter count
   const latestMonth = availableMonths[0] || '';
@@ -477,7 +541,9 @@ export default function FranchiseeCommissionClient() {
   // Apply staged filters and reload dashboard data
   const handleApplyFilters = useCallback(() => {
     const targetMonth = stagedMonth || selectedMonth || latestMonth || 'latest';
-    const targetFran = stagedFranchisee;
+    const targetFran = isFranchisee && userFranchiseeId && !isSimulatingFranchisee
+      ? String(userFranchiseeId)
+      : stagedFranchisee;
 
     setSelectedMonth(targetMonth);
     setSelectedFranchisee(targetFran);
@@ -485,13 +551,35 @@ export default function FranchiseeCommissionClient() {
     setSelectedStatus(stagedStatus);
     setSearchQuery(stagedSearchQuery);
 
+    const needsBills =
+      activeTab === 'bills' ||
+      isFranchiseeView ||
+      targetFran !== 'all' ||
+      stagedState !== 'ALL' ||
+      stagedStatus !== 'all' ||
+      Boolean(stagedSearchQuery.trim());
+
     loadCommissionData(
       true, // force reload from server with fresh ledger data
       targetMonth,
       targetFran,
-      activeTab === 'bills' || activeTab === 'remittance'
+      needsBills
     );
-  }, [stagedMonth, selectedMonth, latestMonth, stagedFranchisee, stagedState, stagedStatus, stagedSearchQuery, activeTab, loadCommissionData]);
+  }, [
+    stagedMonth,
+    selectedMonth,
+    latestMonth,
+    stagedFranchisee,
+    stagedState,
+    stagedStatus,
+    stagedSearchQuery,
+    activeTab,
+    isFranchisee,
+    userFranchiseeId,
+    isSimulatingFranchisee,
+    isFranchiseeView,
+    loadCommissionData,
+  ]);
 
   // Reset filters to default and reload
   const handleResetFilters = useCallback(() => {
@@ -514,9 +602,9 @@ export default function FranchiseeCommissionClient() {
       true,
       defMonth,
       defFran,
-      activeTab === 'bills' || activeTab === 'remittance'
+      activeTab === 'bills' || isFranchiseeView || defFran !== 'all'
     );
-  }, [latestMonth, isFranchisee, userFranchiseeId, activeTab, loadCommissionData]);
+  }, [latestMonth, isFranchisee, userFranchiseeId, activeTab, isFranchiseeView, loadCommissionData]);
 
   // Quick period shortcut
   const handleQuickPeriodSelect = useCallback((m: string) => {
@@ -526,7 +614,7 @@ export default function FranchiseeCommissionClient() {
       true,
       m,
       stagedFranchisee,
-      activeTab === 'bills' || activeTab === 'remittance'
+      activeTab === 'bills'
     );
   }, [stagedFranchisee, activeTab, loadCommissionData]);
 
@@ -704,7 +792,7 @@ export default function FranchiseeCommissionClient() {
             variant="outline"
             size="sm"
             onClick={() =>
-              loadCommissionData(true, selectedMonth, effectiveFranchiseeFilter, activeTab === 'bills' || activeTab === 'remittance')
+              loadCommissionData(true, selectedMonth, effectiveFranchiseeFilter, activeTab === 'bills')
             }
             disabled={isRefreshing || loading}
             className="h-9 bg-white border-slate-200 text-slate-700 hover:bg-slate-50 text-xs gap-1.5 shadow-xs cursor-pointer"
@@ -727,7 +815,7 @@ export default function FranchiseeCommissionClient() {
         onSelectMonth={(m) => {
           setSelectedMonth(m);
           setStagedMonth(m);
-          loadCommissionData(true, m, effectiveFranchiseeFilter, activeTab === 'bills' || activeTab === 'remittance');
+          loadCommissionData(true, m, effectiveFranchiseeFilter, activeTab === 'bills');
         }}
         onStagedMonthChange={setStagedMonth}
         isFranchiseeView={isFranchiseeView}
@@ -738,7 +826,7 @@ export default function FranchiseeCommissionClient() {
         onSelectFranchisee={(f) => {
           setSelectedFranchisee(f);
           setStagedFranchisee(f);
-          loadCommissionData(true, selectedMonth, f, activeTab === 'bills' || activeTab === 'remittance');
+          loadCommissionData(true, selectedMonth, f, activeTab === 'bills');
         }}
         onStagedFranchiseeChange={setStagedFranchisee}
         selectedState={selectedState}
@@ -761,10 +849,27 @@ export default function FranchiseeCommissionClient() {
         activeFilterCount={activeFilterCount}
       />
 
+      {/* All-Time Remaining To Be Paid (Irrespective of Selected Period) */}
+      <AllTimeOutstandingCard
+        outstanding={allTimeOutstanding}
+        gstMode={gstMode}
+        isFranchiseeView={isFranchiseeView}
+        isLoading={isFiltering || isRefreshing}
+        onViewUnpaidBills={() => {
+          setStagedMonth('all');
+          setSelectedMonth('all');
+          setStagedStatus('awaiting');
+          setSelectedStatus('awaiting');
+          setActiveTab('bills');
+          loadCommissionData(false, 'all', effectiveFranchiseeFilter, true);
+        }}
+      />
+
       {/* KPI Cards Section */}
       <CommissionKpiCards
         summary={currentSummary}
         isFranchiseeView={isFranchiseeView}
+        canViewRetainedMargin={!isFranchiseeView && (isFinanceStaff || isSuperAdmin)}
         selectedMonth={selectedMonth}
         franchiseeName={effectiveFranchiseeLabel}
         isFiltering={isFiltering}
@@ -838,25 +943,6 @@ export default function FranchiseeCommissionClient() {
               </span>
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab('remittance');
-              const key = `${selectedMonth}-${effectiveFranchiseeFilter}`;
-              if (billsLoadedKey !== key) {
-                loadCommissionData(false, selectedMonth, effectiveFranchiseeFilter, true);
-              }
-            }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
-              activeTab === 'remittance'
-                ? 'bg-[#095c7b] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
-          >
-            <Receipt className="h-3.5 w-3.5" />
-            <span>Remittance Statement (RCTI)</span>
-          </button>
         </div>
 
         <div className="flex items-center gap-3 text-xs pr-2">
@@ -940,17 +1026,6 @@ export default function FranchiseeCommissionClient() {
           gstMode={gstMode}
           selectedState={selectedState}
           onSelectState={setSelectedState}
-        />
-      )}
-
-      {activeTab === 'remittance' && (
-        <RemittanceStatementTab
-          summary={currentSummary}
-          bills={filteredBills}
-          selectedMonth={selectedMonth}
-          franchiseeName={effectiveFranchiseeLabel}
-          franchiseeId={effectiveFranchiseeFilter}
-          isFranchiseeView={isFranchiseeView}
         />
       )}
     </div>

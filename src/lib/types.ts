@@ -1357,6 +1357,7 @@ export interface Franchisee {
   campaignPriorities?: { campaign: string; priority: 'High' | 'Medium' | 'Low' }[];
   nominatedPostOffice?: string;
   nominatedPostOfficeText?: string;
+  paymentCycle?: string | number | null;
   starTrackLodgementPoints?: any[] | string;
   mpExpressLodgementPoints?: any[] | string;
   currentOwnerUserId?: string;

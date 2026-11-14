@@ -813,6 +813,57 @@ export function MonthOnMonthTrend({
                   );
                 })}
               </tbody>
+              {series.length > 0 && (
+                <tfoot>
+                  <tr className="border-t-2 border-slate-200 bg-slate-50/90 font-bold text-slate-900">
+                    <td className="py-3.5 px-4">
+                      <div>Total ({series.length} {series.length === 1 ? 'Month' : 'Months'})</div>
+                    </td>
+                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-slate-900">
+                      {formatCurrency(aggregatePeriodStats.totalInvoiced)}
+                    </td>
+                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-[#095c7b] bg-[#095c7b]/5">
+                      {formatCurrency(aggregatePeriodStats.totalCommissionEx)}
+                    </td>
+                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-slate-900">
+                      {formatCurrency(aggregatePeriodStats.totalCommissionInc)}
+                    </td>
+                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-emerald-700">
+                      {formatCurrency(aggregatePeriodStats.totalPaidInc)}
+                    </td>
+                    <td className="py-3.5 px-3 text-right font-mono tabular-nums text-amber-700">
+                      {formatCurrency(aggregatePeriodStats.totalAwaitingInc)}
+                    </td>
+                    {!isFranchiseeView && (
+                      <td className="py-3.5 px-3 text-right font-mono tabular-nums text-slate-900">
+                        <div>{formatCurrency(aggregatePeriodStats.totalRetainedEx)}</div>
+                        <div className="text-[10px] font-normal text-slate-500">
+                          {aggregatePeriodStats.overallMarginPercent}%
+                        </div>
+                      </td>
+                    )}
+                    <td className="py-3.5 px-3 text-center font-mono tabular-nums">
+                      <span
+                        className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                          aggregatePeriodStats.overallSettlementRate >= 90
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : aggregatePeriodStats.overallSettlementRate >= 50
+                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                            : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {aggregatePeriodStats.overallSettlementRate}%
+                      </span>
+                    </td>
+                    <td className="py-3.5 px-3 text-center font-mono tabular-nums text-slate-900">
+                      {aggregatePeriodStats.totalBills}
+                    </td>
+                    <td className="py-3.5 px-4 text-right text-slate-400 font-mono text-[11px]">
+                      —
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         </CardContent>

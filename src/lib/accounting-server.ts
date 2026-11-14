@@ -7,6 +7,7 @@ import {
   FranchiseeBillSource,
   GLJournalEntry,
   hasValidLinkedFranchiseeBill,
+  isCompanyOwnedFranchisee,
   isValidApplicationInvoiceForBill,
 } from './accounting-types';
 
@@ -228,14 +229,37 @@ export async function syncFranchiseeBillAndLedgerForInvoice(
   } catch { }
 
   // 3b. Strictly prevent automated-cascade bill creation for historical NetSuite invoices
+  //     and for company-owned franchisees (e.g. Byron Bay)
   const isExistingCsvBill =
     existingBill?.source === 'csv_bulk_import' ||
     existingBill?.source === 'csv_import' ||
     (existingBill as any)?.importedFromCsv === true;
 
+  const isCompanyOwned =
+    enrichedInvoiceData.isCompanyOwned === true ||
+    isCompanyOwnedFranchisee(
+      franchiseeData,
+      franchiseeData?.name ||
+        franchiseeData?.franchiseeName ||
+        enrichedInvoiceData.franchiseeName ||
+        enrichedInvoiceData.franchisee
+    );
+
+  if (isCompanyOwned) {
+    if (existingBill && !isExistingCsvBill) {
+      await deleteLinkedBillAndLedgerForInvoice(db, cleanInvoiceId);
+    }
+    return {
+      bill: null as any,
+      accrualJournalEntry: null as any,
+      paymentJournalEntry: null,
+    };
+  }
+
   const isAllowedAppInvoice = isValidApplicationInvoiceForBill(
     enrichedInvoiceData,
-    franchiseeData?.franchiseeName || enrichedInvoiceData.franchiseeName
+    franchiseeData?.franchiseeName || enrichedInvoiceData.franchiseeName,
+    franchiseeData
   );
 
   if (!isExistingCsvBill && !isAllowedAppInvoice) {
@@ -355,7 +379,7 @@ export async function rebuildAllFranchiseeBillsFromInvoices(
   paidBillsCount: number;
   awaitingBillsCount: number;
 }> {
-  const TARGET_FRANCHISEE_KEYWORDS = ['waterloo', 'alexandria', 'byron bay'];
+  const TARGET_FRANCHISEE_KEYWORDS = ['waterloo', 'alexandria'];
 
   const [franList, servicesList, allCompaniesSnap, existingBillsSnap, existingJeSnap] =
     await Promise.all([
@@ -583,24 +607,6 @@ export async function rebuildAllFranchiseeBillsFromInvoices(
       ''
     ).trim();
 
-    // Strictly filter to invoices created from the application (including Waterloo, Alexandria, Byron Bay) with real service line items
-    if (!isValidApplicationInvoiceForBill(invData, resolvedFranName)) {
-      continue;
-    }
-
-    seenInvoiceIds.add(cleanId);
-
-    const resolvedCustomerName = String(
-      compData.companyName ||
-      compData.company ||
-      compData.name ||
-      compData.customerName ||
-      (invData.companyName && invData.companyName !== 'Customer' ? invData.companyName : '') ||
-      (invData.customerName && invData.customerName !== 'Customer' ? invData.customerName : '') ||
-      invData.billingAddress?.companyName ||
-      (parentCompanyId ? `Customer #${parentCompanyId}` : 'Customer')
-    ).trim();
-
     const resolvedFranId = String(
       compData.franchisee_id ||
       compData.franchiseeInternalId ||
@@ -617,6 +623,28 @@ export async function rebuildAllFranchiseeBillsFromInvoices(
       resolvedFranName,
       franList
     );
+
+    if (isCompanyOwnedFranchisee(matchedFran, resolvedFranName)) {
+      continue;
+    }
+
+    // Strictly filter to invoices created from the application with real service line items
+    if (!isValidApplicationInvoiceForBill(invData, resolvedFranName, matchedFran)) {
+      continue;
+    }
+
+    seenInvoiceIds.add(cleanId);
+
+    const resolvedCustomerName = String(
+      compData.companyName ||
+      compData.company ||
+      compData.name ||
+      compData.customerName ||
+      (invData.companyName && invData.companyName !== 'Customer' ? invData.companyName : '') ||
+      (invData.customerName && invData.customerName !== 'Customer' ? invData.customerName : '') ||
+      invData.billingAddress?.companyName ||
+      (parentCompanyId ? `Customer #${parentCompanyId}` : 'Customer')
+    ).trim();
 
     const existingBill = options?.existingBillsMap?.get(`BILL-${cleanId}`) || null;
 

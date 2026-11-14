@@ -1,0 +1,538 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { adminApp } from '@/lib/firebase-admin';
+import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import {
+  invalidateAccountingOverviewCache,
+  syncFranchiseeBillAndLedgerForInvoice,
+} from '@/lib/accounting-server';
+import {
+  cleanInvoiceDocNumber,
+  PaymentImportRow,
+} from '@/lib/payment-import-utils';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
+const ALLOWED_ROLES = new Set([
+  'admin',
+  'owner',
+  'finance',
+  'finance_manager',
+  'manager',
+]);
+
+async function isAuthorizedRequest(req: NextRequest): Promise<{
+  authorized: boolean;
+  uid?: string;
+  email?: string;
+}> {
+  const authHeader = req.headers.get('Authorization');
+  if (!authHeader?.startsWith('Bearer ')) {
+    return { authorized: false };
+  }
+  const token = authHeader.slice(7).trim();
+  if (!token) return { authorized: false };
+
+  try {
+    const decoded = await adminApp.auth().verifyIdToken(token);
+    const uid = decoded.uid;
+    if (SUPER_ADMIN_UIDS.includes(uid)) {
+      return { authorized: true, uid, email: decoded.email };
+    }
+    const userDoc = await adminApp.firestore().collection('users').doc(uid).get();
+    const role = String(userDoc.data()?.role || '').toLowerCase();
+    if (ALLOWED_ROLES.has(role)) {
+      return { authorized: true, uid, email: decoded.email };
+    }
+    return { authorized: false };
+  } catch {
+    return { authorized: false };
+  }
+}
+
+function round2(n: number): number {
+  return Number((Number.isFinite(n) ? n : 0).toFixed(2));
+}
+
+function getInvoiceTotalIncGst(inv: Record<string, any>): number {
+  const candidates = [
+    inv.totalAmountIncGst,
+    inv.amountIncGst,
+    inv.totalIncGst,
+    inv.total,
+    inv.amount,
+  ];
+  for (const val of candidates) {
+    const num = Number(val);
+    if (Number.isFinite(num) && num > 0) {
+      return round2(num);
+    }
+  }
+  return 0;
+}
+
+interface InvoiceDocEntry {
+  docId: string;
+  path: string;
+  ref: FirebaseFirestore.DocumentReference;
+  companyDocRef: FirebaseFirestore.DocumentReference | null;
+  companyId: string;
+  data: Record<string, any>;
+}
+
+interface StoredInvoicePayment {
+  paymentId: string;
+  internalId: string;
+  paymentInternalId: string;
+  paymentNumber: string;
+  paymentDate: string;
+  paymentMonth: string;
+  paymentMethod: string;
+  amountPaid: number;
+  source: string;
+  importedAt: string;
+}
+
+export async function POST(req: NextRequest) {
+  const auth = await isAuthorizedRequest(req);
+  if (!auth.authorized) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  try {
+    const body = await req.json();
+    const rows: PaymentImportRow[] = Array.isArray(body?.rows) ? body.rows : [];
+    const dryRun = Boolean(body?.dryRun);
+
+    if (rows.length === 0) {
+      return NextResponse.json(
+        { error: 'No valid payment rows provided.' },
+        { status: 400 }
+      );
+    }
+
+    const db = adminApp.firestore();
+
+    // Load all non-lead invoices to build lookup indices
+    const invoicesSnap = await db.collectionGroup('invoices').get();
+    const byInternalId = new Map<string, InvoiceDocEntry>();
+    const byDocNumber = new Map<string, InvoiceDocEntry>();
+
+    invoicesSnap.docs.forEach((doc) => {
+      if (doc.ref.path.startsWith('leads/')) return;
+      const data = doc.data() || {};
+      const companyDocRef = doc.ref.parent.parent ?? null;
+      const entry: InvoiceDocEntry = {
+        docId: doc.id,
+        path: doc.ref.path,
+        ref: doc.ref,
+        companyDocRef,
+        companyId: companyDocRef?.id || String(data.companyId || ''),
+        data,
+      };
+
+      const internalCandidates = [
+        data.invoiceInternalId,
+        data.internalId,
+        data.netsuiteInternalId,
+      ];
+      for (const c of internalCandidates) {
+        const key = String(c || '').trim();
+        if (key && !byInternalId.has(key)) {
+          byInternalId.set(key, entry);
+        }
+      }
+
+      const docCandidates = [
+        data.documentNumber,
+        data.invoiceDocumentID,
+        data.invoiceNumber,
+        doc.id,
+      ];
+      for (const c of docCandidates) {
+        const key = cleanInvoiceDocNumber(c);
+        if (key && !byDocNumber.has(key)) {
+          byDocNumber.set(key, entry);
+        }
+      }
+    });
+
+    const matchedByInvoicePath = new Map<
+      string,
+      {
+        invoice: InvoiceDocEntry;
+        items: Array<{ row: PaymentImportRow; matchedBy: string }>;
+      }
+    >();
+    const unmatched: Array<{
+      rowIndex: number;
+      paymentInternalId: string;
+      paymentNumber: string;
+      invoiceInternalId: string;
+      invoiceDocumentNumber: string;
+      companyName: string;
+      amountPaid: number;
+      reason: string;
+    }> = [];
+
+    let matchedRows = 0;
+    let totalAmountMatched = 0;
+
+    for (const row of rows) {
+      const invInternalKey = String(row.invoiceInternalId || '').trim();
+      const docNumKey = cleanInvoiceDocNumber(
+        row.cleanInvoiceId || row.invoiceDocumentNumber
+      );
+
+      let target: InvoiceDocEntry | undefined;
+      let matchedBy = '';
+
+      if (invInternalKey && byInternalId.has(invInternalKey)) {
+        target = byInternalId.get(invInternalKey);
+        matchedBy = 'invoiceInternalId';
+      } else if (docNumKey && byDocNumber.has(docNumKey)) {
+        target = byDocNumber.get(docNumKey);
+        matchedBy = 'documentNumber';
+      }
+
+      if (!target) {
+        unmatched.push({
+          rowIndex: row.rowIndex,
+          paymentInternalId: row.paymentInternalId,
+          paymentNumber: row.paymentNumber,
+          invoiceInternalId: row.invoiceInternalId,
+          invoiceDocumentNumber: row.invoiceDocumentNumber,
+          companyName: row.companyName,
+          amountPaid: row.amountPaid,
+          reason: 'No matching invoice found by Invoice Internal ID or Document Number',
+        });
+        continue;
+      }
+
+      matchedRows += 1;
+      totalAmountMatched = round2(totalAmountMatched + Number(row.amountPaid || 0));
+
+      const existingGroup = matchedByInvoicePath.get(target.path);
+      if (existingGroup) {
+        existingGroup.items.push({ row, matchedBy });
+      } else {
+        matchedByInvoicePath.set(target.path, {
+          invoice: target,
+          items: [{ row, matchedBy }],
+        });
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    let willMarkPaidCount = 0;
+    let willMarkPartialCount = 0;
+
+    const invoiceComputations = Array.from(matchedByInvoicePath.values()).map(
+      ({ invoice, items }) => {
+        const existingPayments: StoredInvoicePayment[] = Array.isArray(
+          invoice.data.payments
+        )
+          ? invoice.data.payments.map((p: any) => ({
+              paymentId: String(p.paymentId || ''),
+              internalId: String(p.internalId || ''),
+              paymentInternalId: String(p.paymentInternalId || ''),
+              paymentNumber: String(p.paymentNumber || ''),
+              paymentDate: String(p.paymentDate || ''),
+              paymentMonth: String(p.paymentMonth || ''),
+              paymentMethod: String(p.paymentMethod || ''),
+              amountPaid: round2(Number(p.amountPaid || 0)),
+              source: String(p.source || 'csv-import'),
+              importedAt: String(p.importedAt || nowIso),
+            }))
+          : [];
+
+        const paymentMap = new Map<string, StoredInvoicePayment>();
+        existingPayments.forEach((p) => {
+          if (p.paymentId) paymentMap.set(p.paymentId, p);
+        });
+
+        items.forEach(({ row }) => {
+          paymentMap.set(row.deterministicPaymentId, {
+            paymentId: row.deterministicPaymentId,
+            internalId: row.internalId,
+            paymentInternalId: row.paymentInternalId,
+            paymentNumber: row.paymentNumber,
+            paymentDate: row.paymentDate,
+            paymentMonth: row.paymentMonth,
+            paymentMethod: row.paymentMethod,
+            amountPaid: round2(row.amountPaid),
+            source: 'csv-import',
+            importedAt: nowIso,
+          });
+        });
+
+        const mergedPayments = Array.from(paymentMap.values()).sort((a, b) =>
+          a.paymentDate.localeCompare(b.paymentDate)
+        );
+        const amountPaidTotal = round2(
+          mergedPayments.reduce((acc, p) => acc + p.amountPaid, 0)
+        );
+        const invoiceTotal = getInvoiceTotalIncGst(invoice.data);
+        const amountRemaining = round2(Math.max(0, invoiceTotal - amountPaidTotal));
+        const willMarkPaid =
+          invoiceTotal > 0
+            ? amountPaidTotal >= invoiceTotal - 0.01
+            : amountPaidTotal > 0;
+
+        if (willMarkPaid) {
+          willMarkPaidCount += 1;
+        } else {
+          willMarkPartialCount += 1;
+        }
+
+        const latestPayment = mergedPayments[mergedPayments.length - 1];
+        const newStatus = willMarkPaid ? 'Paid' : 'Partially Paid';
+
+        return {
+          invoice,
+          items,
+          mergedPayments,
+          invoiceTotal,
+          amountPaidTotal,
+          amountRemaining,
+          willMarkPaid,
+          newStatus,
+          latestPayment,
+        };
+      }
+    );
+
+    if (dryRun) {
+      const preview = invoiceComputations.slice(0, 100).map((c) => ({
+        invoiceDocId: c.invoice.docId,
+        documentNumber:
+          c.invoice.data.documentNumber ||
+          c.invoice.data.invoiceDocumentID ||
+          c.invoice.docId,
+        companyName:
+          c.invoice.data.companyName || c.items[0]?.row.companyName || '',
+        franchiseeName:
+          c.invoice.data.franchiseeName ||
+          c.items[0]?.row.franchiseeName ||
+          '',
+        matchedBy: c.items[0]?.matchedBy || '',
+        paymentCount: c.items.length,
+        incomingAmount: round2(
+          c.items.reduce((acc, i) => acc + i.row.amountPaid, 0)
+        ),
+        invoiceTotal: c.invoiceTotal,
+        amountPaidTotal: c.amountPaidTotal,
+        amountRemaining: c.amountRemaining,
+        newStatus: c.newStatus,
+        paidAt: c.latestPayment?.paymentDate || '',
+      }));
+
+      return NextResponse.json({
+        dryRun: true,
+        summary: {
+          totalRows: rows.length,
+          matchedRows,
+          unmatchedRows: unmatched.length,
+          uniqueInvoices: invoiceComputations.length,
+          willMarkPaidCount,
+          willMarkPartialCount,
+          totalAmountMatched,
+        },
+        preview,
+        unmatched,
+      });
+    }
+
+    // Live commit: check matching leads/{companyId}/invoices/{invoiceDocId} mirrors
+    const leadMirrorExists = new Map<string, FirebaseFirestore.DocumentReference>();
+    await Promise.all(
+      invoiceComputations.map(async ({ invoice }) => {
+        if (!invoice.companyId) return;
+        const leadInvRef = db
+          .collection('leads')
+          .doc(invoice.companyId)
+          .collection('invoices')
+          .doc(invoice.docId);
+        const snap = await leadInvRef.get();
+        if (snap.exists) {
+          leadMirrorExists.set(invoice.path, leadInvRef);
+        }
+      })
+    );
+
+    const CHUNK_SIZE = 380;
+    let batch = db.batch();
+    let opCount = 0;
+
+    const commitIfFull = async () => {
+      if (opCount >= CHUNK_SIZE) {
+        await batch.commit();
+        batch = db.batch();
+        opCount = 0;
+      }
+    };
+
+    for (const comp of invoiceComputations) {
+      const {
+        invoice,
+        items,
+        mergedPayments,
+        amountPaidTotal,
+        amountRemaining,
+        willMarkPaid,
+        newStatus,
+        latestPayment,
+      } = comp;
+
+      for (const { row, matchedBy } of items) {
+        const payRef = db
+          .collection('customer_payments')
+          .doc(row.deterministicPaymentId);
+        batch.set(
+          payRef,
+          {
+            paymentId: row.deterministicPaymentId,
+            internalId: row.internalId,
+            paymentInternalId: row.paymentInternalId,
+            paymentNumber: row.paymentNumber,
+            paymentDate: row.paymentDate,
+            paymentMonth: row.paymentMonth,
+            paymentMethod: row.paymentMethod,
+            amountPaid: round2(row.amountPaid),
+            customerInternalId: row.customerInternalId,
+            companyName: row.companyName || invoice.data.companyName || '',
+            franchiseeName:
+              row.franchiseeName || invoice.data.franchiseeName || '',
+            invoiceInternalId: row.invoiceInternalId,
+            invoiceDocumentNumber: row.invoiceDocumentNumber,
+            cleanInvoiceId: row.cleanInvoiceId,
+            companyId: invoice.companyId,
+            invoiceDocId: invoice.docId,
+            invoicePath: invoice.path,
+            matchedBy,
+            status: 'linked',
+            source: 'csv-import',
+            importedAt: nowIso,
+            importedBy: auth.email || auth.uid || 'system',
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+        opCount += 1;
+        await commitIfFull();
+      }
+
+      const invoiceUpdatePayload: Record<string, any> = {
+        payments: mergedPayments,
+        amountPaidTotal,
+        amountRemaining,
+        paidAt: latestPayment?.paymentDate || nowIso.slice(0, 10),
+        paymentMethod:
+          latestPayment?.paymentMethod || invoice.data.paymentMethod || 'EFT',
+        paymentReference:
+          latestPayment?.paymentNumber ||
+          latestPayment?.paymentInternalId ||
+          invoice.data.paymentReference ||
+          '',
+        invoiceStatus: newStatus,
+        accountingPaid: willMarkPaid,
+        updatedAt: nowIso,
+      };
+
+      batch.update(invoice.ref, invoiceUpdatePayload);
+      opCount += 1;
+      await commitIfFull();
+
+      const leadRef = leadMirrorExists.get(invoice.path);
+      if (leadRef) {
+        batch.update(leadRef, invoiceUpdatePayload);
+        opCount += 1;
+        await commitIfFull();
+      }
+    }
+
+    if (opCount > 0) {
+      await batch.commit();
+    }
+
+    // Cascade paid invoices to franchisee bill & ledger sync
+    const paidComputations = invoiceComputations.filter((c) => c.willMarkPaid);
+    let billsSyncedCount = 0;
+    let billsSkippedCompanyOwnedCount = 0;
+
+    if (paidComputations.length > 0) {
+      const [servicesSnap, franchiseesSnap] = await Promise.all([
+        db.collection('services').get(),
+        db.collection('franchisees').get(),
+      ]);
+      const firestoreServices = servicesSnap.docs.map((d) => ({
+        id: d.id,
+        ...d.data(),
+      }));
+      const cachedFranchisees = franchiseesSnap.docs.map((d) => ({
+        id: d.id,
+        ...d.data(),
+      }));
+
+      for (const comp of paidComputations) {
+        const updatedInvoiceData = {
+          ...comp.invoice.data,
+          payments: comp.mergedPayments,
+          amountPaidTotal: comp.amountPaidTotal,
+          amountRemaining: comp.amountRemaining,
+          paidAt: comp.latestPayment?.paymentDate || nowIso.slice(0, 10),
+          paymentMethod:
+            comp.latestPayment?.paymentMethod ||
+            comp.invoice.data.paymentMethod ||
+            'EFT',
+          paymentReference:
+            comp.latestPayment?.paymentNumber ||
+            comp.latestPayment?.paymentInternalId ||
+            comp.invoice.data.paymentReference ||
+            '',
+          invoiceStatus: comp.newStatus,
+          accountingPaid: true,
+        };
+
+        const syncRes = await syncFranchiseeBillAndLedgerForInvoice(db, {
+          invoiceId: comp.invoice.docId,
+          invoiceData: updatedInvoiceData,
+          companyDocRef: comp.invoice.companyDocRef,
+          firestoreServices,
+          cachedFranchisees,
+          source: 'csv_import',
+        });
+
+        if (syncRes?.bill) {
+          billsSyncedCount += 1;
+        } else {
+          billsSkippedCompanyOwnedCount += 1;
+        }
+      }
+    }
+
+    invalidateAccountingOverviewCache();
+
+    return NextResponse.json({
+      dryRun: false,
+      summary: {
+        totalRows: rows.length,
+        matchedRows,
+        unmatchedRows: unmatched.length,
+        uniqueInvoices: invoiceComputations.length,
+        markedPaidCount: willMarkPaidCount,
+        markedPartialCount: willMarkPartialCount,
+        totalAmountMatched,
+        billsSyncedCount,
+        billsSkippedCompanyOwnedCount,
+      },
+      unmatched,
+    });
+  } catch (error: any) {
+    console.error('[payments/bulk-import] Error:', error);
+    return NextResponse.json(
+      { error: error?.message || 'Failed to bulk import customer payments.' },
+      { status: 500 }
+    );
+  }
+}

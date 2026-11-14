@@ -15,6 +15,7 @@ import {
   Building2,
   CalendarClock,
   ChevronDown,
+  CreditCard,
   Database,
   Download,
   FileSpreadsheet,
@@ -60,6 +61,7 @@ const BulkImportProducts = dynamic(() => import('@/components/admin/bulk-import-
 const BulkImportServices = dynamic(() => import('@/components/admin/bulk-import-services').then(m => m.BulkImportServices));
 const BulkImportInvoices = dynamic(() => import('@/components/admin/bulk-import-invoices').then(m => m.BulkImportInvoices));
 const BulkImportBills = dynamic(() => import('@/components/admin/bulk-import-bills').then(m => m.BulkImportBills));
+const BulkImportPayments = dynamic(() => import('@/components/admin/bulk-import-payments').then(m => m.BulkImportPayments));
 const BulkImportInvoiceTemplates = dynamic(() => import('@/components/admin/bulk-import-invoice-templates').then(m => m.BulkImportInvoiceTemplates));
 const LeadTagManager = dynamic(() => import('@/components/admin/lead-tag-manager').then(m => m.LeadTagManager));
 const LeadStatusUpdater = dynamic(() => import('@/components/admin/lead-status-updater').then(m => m.LeadStatusUpdater));
@@ -427,6 +429,17 @@ export default function AdminDataPage() {
         keywords: ['import', 'bills', 'franchisee bills', 'vendor bills', 'csv', 'invoice linking', 'commissions'],
         icon: Receipt,
         render: () => <BulkImportBills />,
+      },
+      {
+        id: 'bulk-import-payments',
+        title: 'Bulk Import Customer Payments (CSV)',
+        description:
+          'Upload NetSuite customer payments CSV to store records in customer_payments and automatically link them to customer invoices.',
+        category: 'import-export',
+        badge: 'CSV Import',
+        keywords: ['import', 'payments', 'customer payments', 'csv', 'invoice linking', 'netsuite', 'paid'],
+        icon: CreditCard,
+        render: () => <BulkImportPayments />,
       },
     ];
 

@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { hasValidLinkedFranchiseeBill, FranchiseeBill } from './accounting-types';
+import {
+  hasValidLinkedFranchiseeBill,
+  isCompanyOwnedFranchisee,
+  isValidApplicationInvoiceForBill,
+  FranchiseeBill,
+} from './accounting-types';
 
 async function runValidatorTests() {
   let passed = 0;
@@ -189,6 +194,78 @@ async function runValidatorTests() {
     lines: [],
   };
   assert.equal(hasValidLinkedFranchiseeBill(csvBillUnassignedName), false);
+  passed++;
+
+  // 14. Company-owned franchisee detection via isCompanyOwned flag
+  assert.equal(isCompanyOwnedFranchisee({ isCompanyOwned: true, name: 'Test Corp Territory' }), true);
+  assert.equal(isCompanyOwnedFranchisee({ isCompanyOwned: false, name: 'Waterloo' }), false);
+  passed++;
+
+  // 15. Company-owned franchisee detection via Byron Bay name fallback
+  assert.equal(isCompanyOwnedFranchisee(null, 'Byron Bay'), true);
+  assert.equal(isCompanyOwnedFranchisee({ isCompanyOwned: false, name: 'MailPlus Byron Bay' }), true);
+  passed++;
+
+  // 16. App invoice for franchisee-owned territory (Waterloo) -> Allowed for bill creation
+  const waterlooAppInvoice = {
+    source: 'prospectplus_app',
+    franchiseeName: 'Waterloo',
+    items: [
+      { itemCode: 'MAIL-LODGEMENT', itemName: 'Outgoing Mail Lodgement', qty: 5, rate: 10 },
+    ],
+  };
+  assert.equal(
+    isValidApplicationInvoiceForBill(waterlooAppInvoice, 'Waterloo', { isCompanyOwned: false, name: 'Waterloo' }),
+    true
+  );
+  passed++;
+
+  // 17. App invoice for any company-owned franchisee (isCompanyOwned: true) -> Blocked from bill creation
+  const genericCompanyOwnedInvoice = {
+    source: 'prospectplus_app',
+    franchiseeName: 'Corporate Territory',
+    items: [
+      { itemCode: 'MAIL-LODGEMENT', itemName: 'Outgoing Mail Lodgement', qty: 5, rate: 10 },
+    ],
+  };
+  assert.equal(
+    isValidApplicationInvoiceForBill(genericCompanyOwnedInvoice, 'Corporate Territory', {
+      isCompanyOwned: true,
+      name: 'Corporate Territory',
+    }),
+    false
+  );
+  passed++;
+
+  // 18. App invoice for Byron Bay -> Blocked from bill creation even without franchisee doc
+  const byronBayAppInvoice = {
+    source: 'prospectplus_app',
+    franchiseeName: 'MailPlus Byron Bay',
+    items: [
+      { itemCode: 'MAIL-LODGEMENT', itemName: 'Outgoing Mail Lodgement', qty: 5, rate: 10 },
+    ],
+  };
+  assert.equal(isValidApplicationInvoiceForBill(byronBayAppInvoice, 'MailPlus Byron Bay'), false);
+  passed++;
+
+  // 19. App-created bill for Byron Bay -> Invalid in hasValidLinkedFranchiseeBill
+  const byronBayAppBill: Partial<FranchiseeBill> = {
+    id: 'BILL-5599001',
+    source: 'prospectplus_app',
+    franchiseeId: '794958',
+    franchiseeName: 'Byron Bay',
+    billSubtotalExGst: 70.0,
+    lines: [
+      {
+        lineNumber: 1,
+        itemCode: 'MAIL-LODGEMENT',
+        itemName: 'Outgoing Mail Lodgement',
+        qty: 10,
+        billLineTotalExGst: 70.0,
+      } as any,
+    ],
+  };
+  assert.equal(hasValidLinkedFranchiseeBill(byronBayAppBill), false);
   passed++;
 
   console.log(`✓ All ${passed} CSV and App Franchisee Bill Validator tests passed successfully!`);

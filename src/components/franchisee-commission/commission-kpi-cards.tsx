@@ -17,6 +17,7 @@ import { MonthlyCommissionSummary, formatCurrency } from './commission-utils';
 interface CommissionKpiCardsProps {
   summary: MonthlyCommissionSummary;
   isFranchiseeView: boolean;
+  canViewRetainedMargin?: boolean;
   franchiseeName?: string;
   selectedMonth: string;
   isFiltering?: boolean;
@@ -26,6 +27,7 @@ interface CommissionKpiCardsProps {
 export function CommissionKpiCards({
   summary,
   isFranchiseeView,
+  canViewRetainedMargin = !isFranchiseeView,
   selectedMonth,
   isFiltering = false,
   gstMode = 'ex',
@@ -174,9 +176,11 @@ export function CommissionKpiCards({
   const mainLiability =
     gstMode === 'inc' ? summary.totalCommissionIncGst : summary.totalCommissionExGst;
 
+  const showRetainedMargin = !isFranchiseeView && canViewRetainedMargin;
+
   return (
     <div
-      className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 relative transition-all duration-200 ${
+      className={`grid grid-cols-1 sm:grid-cols-2 ${showRetainedMargin ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4 relative transition-all duration-200 ${
         isFiltering ? 'opacity-60 scale-[0.995]' : 'opacity-100 scale-100'
       }`}
       aria-busy={isFiltering}
@@ -283,34 +287,36 @@ export function CommissionKpiCards({
         </div>
       </div>
 
-      {/* KPI 3: MailPlus Retained Gross Margin */}
-      <div className="rounded-2xl p-5 bg-white border border-slate-200/80 shadow-xs flex flex-col justify-between">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-bold text-slate-700">
-            MailPlus Retained Gross Margin
-          </span>
-          <div className="h-9 w-9 rounded-xl bg-[#095c7b]/10 border border-[#095c7b]/20 flex items-center justify-center">
-            <TrendingUp className="h-4 w-4 text-[#095c7b]" />
+      {/* KPI 3: MailPlus Retained Gross Margin (Admin / Finance Staff only) */}
+      {showRetainedMargin && (
+        <div className="rounded-2xl p-5 bg-white border border-slate-200/80 shadow-xs flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-slate-700">
+              MailPlus Retained Gross Margin
+            </span>
+            <div className="h-9 w-9 rounded-xl bg-[#095c7b]/10 border border-[#095c7b]/20 flex items-center justify-center">
+              <TrendingUp className="h-4 w-4 text-[#095c7b]" />
+            </div>
           </div>
-        </div>
 
-        <div className="mt-3">
-          <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums tracking-tight text-[#095c7b]">
-            {formatCurrency(summary.franchisorRetainedExGst)}{' '}
-            <span className="text-xs font-semibold text-slate-500">ex GST</span>
+          <div className="mt-3">
+            <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums tracking-tight text-[#095c7b]">
+              {formatCurrency(summary.franchisorRetainedExGst)}{' '}
+              <span className="text-xs font-semibold text-slate-500">ex GST</span>
+            </div>
+            <div className="text-xs text-slate-500 mt-1">
+              Customer Billings minus Franchisee Commissions
+            </div>
           </div>
-          <div className="text-xs text-slate-500 mt-1">
-            Customer Billings minus Franchisee Commissions
-          </div>
-        </div>
 
-        <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-          <span className="text-[11px] text-slate-500">Retained Margin Share:</span>
-          <span className="font-mono font-bold text-[#095c7b] bg-[#095c7b]/10 px-2 py-0.5 rounded-full text-[11px]">
-            {summary.retainedMarginPercent}%
-          </span>
+          <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span className="text-[11px] text-slate-500">Retained Margin Share:</span>
+            <span className="font-mono font-bold text-[#095c7b] bg-[#095c7b]/10 px-2 py-0.5 rounded-full text-[11px]">
+              {summary.retainedMarginPercent}%
+            </span>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* KPI 4: Remittance Clearance Velocity */}
       <div className="rounded-2xl p-5 bg-white border border-slate-200/80 shadow-xs flex flex-col justify-between">

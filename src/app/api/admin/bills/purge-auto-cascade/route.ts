@@ -2,8 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
-import { invalidateAccountingOverviewCache } from '@/lib/accounting-server';
-import { FranchiseeBill } from '@/lib/accounting-types';
+import {
+  invalidateAccountingOverviewCache,
+  resolveFranchiseeData,
+} from '@/lib/accounting-server';
+import {
+  FranchiseeBill,
+  isCompanyOwnedFranchisee,
+} from '@/lib/accounting-types';
 
 export const dynamic = 'force-dynamic';
 
@@ -75,9 +81,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 1. Fetch all bills currently in `franchisee_bills`
-    const billsSnap = await db.collection('franchisee_bills').get();
+    // 1. Fetch all bills currently in `franchisee_bills` and franchisees for company-owned check
+    const [billsSnap, franSnap] = await Promise.all([
+      db.collection('franchisee_bills').get(),
+      db.collection('franchisees').get().catch(() => null),
+    ]);
     const allBillDocs = billsSnap.docs;
+    const franchiseesList = franSnap
+      ? franSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      : [];
 
     const keepCsvBills: Array<{ id: string; billNumber: string; franchiseeName?: string }> = [];
     const keepAppBills: Array<{ id: string; billNumber: string; franchiseeName?: string }> = [];
@@ -104,10 +116,29 @@ export async function POST(req: NextRequest) {
         data.source === 'prospectplus_app' ||
         (data as any).appCreated === true;
 
+      const matchedFran = await resolveFranchiseeData(
+        db,
+        data.franchiseeId,
+        data.franchiseeName,
+        franchiseesList
+      );
+      const isCompanyOwned =
+        (data as any).isCompanyOwned === true ||
+        isCompanyOwnedFranchisee(matchedFran, data.franchiseeName);
+
       if (isCsv) {
         keepCsvBills.push({
           id: doc.id,
           billNumber: data.billNumber || doc.id,
+          franchiseeName: data.franchiseeName,
+        });
+      } else if (isCompanyOwned) {
+        purgeBills.push({
+          id: doc.id,
+          billNumber: data.billNumber || doc.id,
+          linkedInvoiceId: data.linkedInvoiceId,
+          linkedCompanyId: data.linkedCompanyId,
+          linkedInvoiceDocId: (data as any).linkedInvoiceDocId,
           franchiseeName: data.franchiseeName,
         });
       } else if (isApp) {

@@ -473,16 +473,77 @@ const EXCLUDED_PLACEHOLDER_LINE_NAMES = new Set([
   'mailplus postal & logistics services',
 ]);
 
+const COMPANY_OWNED_FRANCHISEE_KEYWORDS = ['byron bay', 'byronbay'];
+
+/**
+ * Determines whether a franchisee is company-owned (corporate) and therefore
+ * excluded from franchisee commission bill generation.
+ */
+export function isCompanyOwnedFranchisee(
+  franchiseeData?: Record<string, any> | null,
+  franchiseeName?: string | null
+): boolean {
+  if (franchiseeData && typeof franchiseeData === 'object') {
+    if (franchiseeData.isCompanyOwned === true) return true;
+    const ownership = String(
+      franchiseeData.ownershipType || franchiseeData.ownership || ''
+    )
+      .trim()
+      .toLowerCase();
+    if (
+      ownership === 'company owned' ||
+      ownership === 'company_owned' ||
+      ownership === 'corporate'
+    ) {
+      return true;
+    }
+  }
+
+  const normalizedName = String(
+    franchiseeName ||
+      franchiseeData?.name ||
+      franchiseeData?.franchiseeName ||
+      ''
+  )
+    .trim()
+    .toLowerCase();
+
+  if (
+    normalizedName &&
+    COMPANY_OWNED_FRANCHISEE_KEYWORDS.some((kw) => normalizedName.includes(kw))
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 /**
  * Checks whether an invoice document was created from the ProspectPlus application
- * (or belongs to the active application invoicing franchisees such as Waterloo, Alexandria, Byron Bay)
+ * (or belongs to the active application invoicing franchisees such as Waterloo, Alexandria)
  * and has real service line items that generate a linked Franchisee Commission Bill.
+ * Company-owned franchisees (e.g. Byron Bay) never generate franchisee bills.
  */
 export function isValidApplicationInvoiceForBill(
   invData: any,
-  resolvedFranchiseeName?: string
+  resolvedFranchiseeName?: string,
+  franchiseeData?: Record<string, any> | null
 ): boolean {
   if (!invData || typeof invData !== 'object') return false;
+
+  const effectiveFranchiseeName =
+    resolvedFranchiseeName ||
+    invData.franchiseeName ||
+    invData.franchisee ||
+    franchiseeData?.name ||
+    franchiseeData?.franchiseeName;
+
+  if (
+    invData.isCompanyOwned === true ||
+    isCompanyOwnedFranchisee(franchiseeData, effectiveFranchiseeName)
+  ) {
+    return false;
+  }
 
   const rawType = String(invData.invoiceType || invData.type || invData.invoice_type || '')
     .trim()
@@ -540,6 +601,11 @@ export function hasValidLinkedFranchiseeBill(
 
   // Only CSV-imported bills or ProspectPlus app-generated bills are valid!
   if (!isCsvBill && !isAppBill) return false;
+
+  // Company-owned franchisees (e.g. Byron Bay) must not have app-generated commission bills
+  if (!isCsvBill && (isCompanyOwnedFranchisee(null, bill.franchiseeName) || (bill as any).isCompanyOwned === true)) {
+    return false;
+  }
 
   // Franchisee check: must have a designated franchisee (not empty or UNASSIGNED)
   const effectiveFranchisee = String(bill.franchiseeId || bill.franchiseeName || '').trim();

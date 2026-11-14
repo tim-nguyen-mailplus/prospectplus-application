@@ -6,10 +6,26 @@ import {
   computeMoMDelta,
   formatBillingMonth,
   buildFranchiseeLeagueRows,
+  buildHistoricalMoMSeries,
+  aggregateAllHistoricalSummaries,
   computeMonthlyCommissionSummary,
   isBillPaid,
   isBillVoided,
 } from '@/components/franchisee-commission/commission-utils';
+
+export interface AllTimeOutstandingSummary {
+  totalRemainingIncGst: number;
+  totalRemainingExGst: number;
+  unpaidBillsCount: number;
+  totalPaidIncGst: number;
+  totalPaidExGst: number;
+  paidBillsCount: number;
+  totalBillsCount: number;
+  unpaidMonthsCount: number;
+  oldestUnpaidMonth: string | null;
+  latestUnpaidMonth: string | null;
+  isLiveFromBills: boolean;
+}
 
 export interface CommissionOverviewResponse {
   success: boolean;
@@ -17,6 +33,7 @@ export interface CommissionOverviewResponse {
   selectedMonth: string;
   currentSummary: MonthlyCommissionSummary;
   historicalSeries: MonthlyCommissionSummary[];
+  allTimeOutstanding: AllTimeOutstandingSummary;
   leagueRows: FranchiseeLeagueRow[];
   totalMatchingBills: number;
   isCapped: boolean;
@@ -238,6 +255,125 @@ export async function getCommissionOverview(
     forceRefresh = false,
   } = options;
 
+  const effectiveFranFilter = (franchiseeId || 'all').trim();
+  const effectiveStatusFilter = (status || 'all').trim();
+  const MAX_BILLS_LIMIT = 6000;
+
+  // When scoped to a specific franchisee (e.g. Franchisee user or Finance simulating/filtering a franchisee),
+  // compute all metrics, historical series, available months, and all-time outstanding directly from live `franchisee_bills`.
+  if (effectiveFranFilter !== 'all') {
+    const franSnap = await db
+      .collection('franchisee_bills')
+      .where('franchiseeId', '==', effectiveFranFilter)
+      .get();
+
+    const allFranBills: FranchiseeBillSummary[] = [];
+    const monthSet = new Set<string>();
+    const unpaidMonths = new Set<string>();
+
+    let totalRemainingIncGst = 0;
+    let totalRemainingExGst = 0;
+    let unpaidBillsCount = 0;
+    let totalPaidIncGst = 0;
+    let totalPaidExGst = 0;
+    let paidBillsCount = 0;
+
+    franSnap.docs.forEach((d) => {
+      const raw = d.data();
+      if (isBillVoided(raw)) return;
+      const bill = sanitizeBillSummary({ id: d.id, ...raw });
+      allFranBills.push(bill);
+
+      const m = String(bill.billingMonth || '').trim();
+      if (/^\d{4}-\d{2}$/.test(m)) {
+        monthSet.add(m);
+      }
+
+      const incGst = Number(bill.billTotalIncGst || 0);
+      const exGst = Number(bill.billSubtotalExGst || 0);
+      if (isBillPaid(bill)) {
+        totalPaidIncGst += incGst;
+        totalPaidExGst += exGst;
+        paidBillsCount += 1;
+      } else {
+        totalRemainingIncGst += incGst;
+        totalRemainingExGst += exGst;
+        unpaidBillsCount += 1;
+        if (/^\d{4}-\d{2}$/.test(m)) {
+          unpaidMonths.add(m);
+        }
+      }
+    });
+
+    const availableMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+    let resolvedMonth = month.trim();
+    if (resolvedMonth === 'latest' || resolvedMonth === '') {
+      resolvedMonth = availableMonths[0] || 'all';
+    }
+
+    const historicalSeries = buildHistoricalMoMSeries(allFranBills as any, effectiveFranFilter);
+
+    let currentSummary: MonthlyCommissionSummary;
+    if (resolvedMonth === 'all') {
+      currentSummary = aggregateAllHistoricalSummaries(historicalSeries);
+    } else {
+      currentSummary =
+        historicalSeries.find((s) => s.month === resolvedMonth) ||
+        computeMonthlyCommissionSummary(
+          allFranBills.filter((b) => b.billingMonth === resolvedMonth) as any,
+          resolvedMonth,
+          effectiveFranFilter
+        );
+    }
+
+    const sortedUnpaidMonths = Array.from(unpaidMonths).sort((a, b) => a.localeCompare(b));
+    const allTimeOutstanding: AllTimeOutstandingSummary = {
+      totalRemainingIncGst: Number(totalRemainingIncGst.toFixed(2)),
+      totalRemainingExGst: Number(totalRemainingExGst.toFixed(2)),
+      unpaidBillsCount,
+      totalPaidIncGst: Number(totalPaidIncGst.toFixed(2)),
+      totalPaidExGst: Number(totalPaidExGst.toFixed(2)),
+      paidBillsCount,
+      totalBillsCount: allFranBills.length,
+      unpaidMonthsCount: sortedUnpaidMonths.length,
+      oldestUnpaidMonth: sortedUnpaidMonths[0] || null,
+      latestUnpaidMonth: sortedUnpaidMonths[sortedUnpaidMonths.length - 1] || null,
+      isLiveFromBills: true,
+    };
+
+    let returnedBills: FranchiseeBillSummary[] = [];
+    let totalMatchingBills = 0;
+    let isCapped = false;
+
+    if (includeBills) {
+      const matching = allFranBills.filter((b) => {
+        if (resolvedMonth !== 'all' && b.billingMonth !== resolvedMonth) return false;
+        if (effectiveStatusFilter !== 'all') {
+          const paid = isBillPaid(b);
+          if (effectiveStatusFilter === 'paid' && !paid) return false;
+          if (effectiveStatusFilter === 'awaiting' && paid) return false;
+        }
+        return true;
+      });
+      totalMatchingBills = matching.length;
+      isCapped = matching.length > MAX_BILLS_LIMIT;
+      returnedBills = isCapped ? matching.slice(0, MAX_BILLS_LIMIT) : matching;
+    }
+
+    return {
+      success: true,
+      availableMonths,
+      selectedMonth: resolvedMonth,
+      currentSummary,
+      historicalSeries,
+      allTimeOutstanding,
+      leagueRows: [],
+      totalMatchingBills,
+      isCapped,
+      bills: returnedBills,
+    };
+  }
+
   const { availableMonths, summaries } = await getOrFetchMonthlySummaries(db, forceRefresh);
 
   // Resolve target month ('latest' -> latest available month)
@@ -246,15 +382,56 @@ export async function getCommissionOverview(
     resolvedMonth = availableMonths[0] || 'all';
   }
 
-  const effectiveFranFilter = (franchiseeId || 'all').trim();
-  const effectiveStatusFilter = (status || 'all').trim();
-
   // 1. Build Historical Series across all months
   const historicalSeries = buildHistoricalSeriesFromSummaries(
     availableMonths,
     summaries,
     effectiveFranFilter
   );
+
+  // 1b. Compute All-Time Outstanding across all months in summaries
+  let netRemainingInc = 0;
+  let netRemainingEx = 0;
+  let netUnpaidBills = 0;
+  let netPaidInc = 0;
+  let netPaidEx = 0;
+  let netPaidBills = 0;
+  let netTotalBills = 0;
+  const netUnpaidMonths: string[] = [];
+
+  for (const s of historicalSeries) {
+    const awaitingInc = Number(s.awaitingCommissionIncGst || 0);
+    const paidInc = Number(s.paidCommissionIncGst || 0);
+    const totalInc = Number(s.totalCommissionIncGst || 0);
+    const totalEx = Number(s.totalCommissionExGst || 0);
+    const exRatio = totalInc > 0 ? totalEx / totalInc : 1 / 1.1;
+
+    netRemainingInc += awaitingInc;
+    netRemainingEx += awaitingInc * exRatio;
+    netUnpaidBills += Number(s.awaitingBillsCount || 0);
+    netPaidInc += paidInc;
+    netPaidEx += paidInc * exRatio;
+    netPaidBills += Number(s.paidBillsCount || 0);
+    netTotalBills += Number(s.billsCount || 0);
+    if (awaitingInc > 0 || Number(s.awaitingBillsCount || 0) > 0) {
+      netUnpaidMonths.push(s.month);
+    }
+  }
+  netUnpaidMonths.sort((a, b) => a.localeCompare(b));
+
+  const allTimeOutstanding: AllTimeOutstandingSummary = {
+    totalRemainingIncGst: Number(netRemainingInc.toFixed(2)),
+    totalRemainingExGst: Number(netRemainingEx.toFixed(2)),
+    unpaidBillsCount: netUnpaidBills,
+    totalPaidIncGst: Number(netPaidInc.toFixed(2)),
+    totalPaidExGst: Number(netPaidEx.toFixed(2)),
+    paidBillsCount: netPaidBills,
+    totalBillsCount: netTotalBills,
+    unpaidMonthsCount: netUnpaidMonths.length,
+    oldestUnpaidMonth: netUnpaidMonths[0] || null,
+    latestUnpaidMonth: netUnpaidMonths[netUnpaidMonths.length - 1] || null,
+    isLiveFromBills: false,
+  };
 
   // 2. Build League Rows for resolvedMonth
   const targetDoc = summaries.get(resolvedMonth) || summaries.get(availableMonths[0]);
@@ -265,37 +442,34 @@ export async function getCommissionOverview(
 
   // 3. Current Summary
   const currentSummary =
-    historicalSeries.find((s) => s.month === resolvedMonth) ||
-    historicalSeries[historicalSeries.length - 1] || {
-      month: resolvedMonth,
-      formattedMonth: formatBillingMonth(resolvedMonth),
-      customerInvoicedExGst: 0,
-      totalCommissionExGst: 0,
-      totalCommissionIncGst: 0,
-      paidCommissionIncGst: 0,
-      awaitingCommissionIncGst: 0,
-      franchisorRetainedExGst: 0,
-      retainedMarginPercent: 0,
-      billsCount: 0,
-      paidBillsCount: 0,
-      awaitingBillsCount: 0,
-      averageCommissionRate: 0,
-    };
+    resolvedMonth === 'all'
+      ? aggregateAllHistoricalSummaries(historicalSeries)
+      : historicalSeries.find((s) => s.month === resolvedMonth) ||
+        historicalSeries[historicalSeries.length - 1] || {
+          month: resolvedMonth,
+          formattedMonth: formatBillingMonth(resolvedMonth),
+          customerInvoicedExGst: 0,
+          totalCommissionExGst: 0,
+          totalCommissionIncGst: 0,
+          paidCommissionIncGst: 0,
+          awaitingCommissionIncGst: 0,
+          franchisorRetainedExGst: 0,
+          retainedMarginPercent: 0,
+          billsCount: 0,
+          paidBillsCount: 0,
+          awaitingBillsCount: 0,
+          averageCommissionRate: 0,
+        };
 
   // 4. Bills (Only fetched when includeBills=true)
   let returnedBills: FranchiseeBillSummary[] = [];
   let totalMatchingBills = 0;
   let isCapped = false;
-  const MAX_BILLS_LIMIT = 6000;
 
   if (includeBills) {
     let query: FirebaseFirestore.Query = db.collection('franchisee_bills');
 
-    // Scope query by franchiseeId if specified (Franchisee persona or filter)
-    if (effectiveFranFilter !== 'all') {
-      query = query.where('franchiseeId', '==', effectiveFranFilter);
-    } else if (resolvedMonth !== 'all') {
-      // Scope query by billingMonth if specified
+    if (resolvedMonth !== 'all') {
       query = query.where('billingMonth', '==', resolvedMonth);
     }
 
@@ -305,16 +479,7 @@ export async function getCommissionOverview(
     snap.docs.forEach((d) => {
       const b = d.data();
       if (isBillVoided(b)) return;
-
-      // In-memory post-filter in case month and franchiseeId were both specified
       if (resolvedMonth !== 'all' && b.billingMonth !== resolvedMonth) return;
-      if (
-        effectiveFranFilter !== 'all' &&
-        String(b.franchiseeId) !== effectiveFranFilter &&
-        String(b.franchiseeName || '').toLowerCase() !== effectiveFranFilter.toLowerCase()
-      ) {
-        return;
-      }
 
       if (effectiveStatusFilter !== 'all') {
         const isPaid = isBillPaid(b);
@@ -336,6 +501,7 @@ export async function getCommissionOverview(
     selectedMonth: resolvedMonth,
     currentSummary,
     historicalSeries,
+    allTimeOutstanding,
     leagueRows,
     totalMatchingBills,
     isCapped,

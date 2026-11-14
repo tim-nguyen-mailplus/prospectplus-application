@@ -478,11 +478,23 @@ export async function POST(req: NextRequest) {
     // 3. Log activity entry on the company
     if (companyDocRef) {
       try {
+        const linkedBillNote = syncResult.bill
+          ? ` Linked Franchisee Bill #${syncResult.bill.billNumber} ($${syncResult.bill.billTotalIncGst.toFixed(2)} inc GST to ${syncResult.bill.franchiseeName}) automatically paid.`
+          : '';
+        const revertedBillNote = syncResult.bill
+          ? ` and linked Franchisee Bill #${syncResult.bill.billNumber}`
+          : '';
+        const invoiceTotalInc = Number(
+          existingInvoiceData.invoiceTotal ||
+            existingInvoiceData.totalIncGst ||
+            syncResult.bill?.customerInvoiceTotalIncGst ||
+            0
+        );
         await companyDocRef.collection('activity').add({
           type: 'Update',
           notes: isMarkingPaid
-            ? `Customer Invoice #${cleanInvoiceId} marked as PAID ($${syncResult.bill.customerInvoiceTotalIncGst.toFixed(2)} inc GST). Linked Franchisee Bill #${syncResult.bill.billNumber} ($${syncResult.bill.billTotalIncGst.toFixed(2)} inc GST to ${syncResult.bill.franchiseeName}) automatically paid.`
-            : `Customer Invoice #${cleanInvoiceId} and linked Franchisee Bill #${syncResult.bill.billNumber} reverted to Open / Awaiting Customer Payment.`,
+            ? `Customer Invoice #${cleanInvoiceId} marked as PAID ($${invoiceTotalInc.toFixed(2)} inc GST).${linkedBillNote}`
+            : `Customer Invoice #${cleanInvoiceId}${revertedBillNote} reverted to Open / Awaiting Customer Payment.`,
           author: recordedBy || 'Finance Team',
           date: nowIso,
           isAutomated: false,
@@ -506,7 +518,7 @@ export async function POST(req: NextRequest) {
           amountPaid: Number(
             existingInvoiceData.invoiceTotal ||
             existingInvoiceData.totalIncGst ||
-            syncResult.bill.customerInvoiceTotalIncGst ||
+            syncResult.bill?.customerInvoiceTotalIncGst ||
             0
           ),
           paymentDate: effectivePaidAt,
@@ -521,8 +533,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       message: isMarkingPaid
-        ? `Customer Invoice #${cleanInvoiceId} marked Paid and linked Franchisee Bill #${syncResult.bill.billNumber} ($${syncResult.bill.billSubtotalExGst.toFixed(2)} ex GST) automatically paid.`
-        : `Invoice #${cleanInvoiceId} and Bill #${syncResult.bill.billNumber} reverted to Open.`,
+        ? syncResult.bill
+          ? `Customer Invoice #${cleanInvoiceId} marked Paid and linked Franchisee Bill #${syncResult.bill.billNumber} ($${syncResult.bill.billSubtotalExGst.toFixed(2)} ex GST) automatically paid.`
+          : `Customer Invoice #${cleanInvoiceId} marked Paid (no franchisee bill applicable).`
+        : syncResult.bill
+          ? `Invoice #${cleanInvoiceId} and Bill #${syncResult.bill.billNumber} reverted to Open.`
+          : `Invoice #${cleanInvoiceId} reverted to Open.`,
       invoiceStatus: newInvoiceStatus,
       bill: syncResult.bill,
       accrualJournalEntry: syncResult.accrualJournalEntry,
