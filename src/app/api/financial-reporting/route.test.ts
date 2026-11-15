@@ -941,6 +941,108 @@ async function runTests() {
   assert.equal(zeroFilled12.monthlyTrends[11].invoicedExGst, 2000);
   passed++;
 
+  // 30. Customer Breakdown rows propagate companyStatus from invoice metadata
+  const statusInvoices: RawInvoiceData[] = [
+    {
+      id: 'INV-ST-1',
+      invoiceDate: '2026-10-05',
+      invoiceTotal: 1100,
+      invoiceType: 'Service',
+      customerId: 'C-STATUS-1',
+      customerName: 'Active Customer Pty Ltd',
+      companyStatus: 'Won',
+      hasScheduledCancellation: true,
+      scheduledCancellationDate: '2026-11-30',
+    },
+    {
+      id: 'INV-ST-2',
+      invoiceDate: '2026-10-08',
+      invoiceTotal: 550,
+      invoiceType: 'Service',
+      customerId: 'C-STATUS-2',
+      customerName: 'Churned Customer Pty Ltd',
+      companyStatus: 'Lost Customer',
+      hasScheduledCancellation: false,
+    },
+  ];
+  const statusReport = computeFinancialReport(statusInvoices, [], stateMap, { month: '2026-10' });
+  const activeRow = statusReport.byCustomer.find((c) => c.customerId === 'C-STATUS-1');
+  const lostRow = statusReport.byCustomer.find((c) => c.customerId === 'C-STATUS-2');
+  assert.equal(activeRow?.companyStatus, 'Won');
+  assert.equal(activeRow?.hasScheduledCancellation, true);
+  assert.equal(activeRow?.scheduledCancellationDate, '2026-11-30');
+  assert.equal(lostRow?.companyStatus, 'Lost Customer');
+  assert.equal(lostRow?.hasScheduledCancellation, false);
+
+  const wonOnlyReport = computeFinancialReport(statusInvoices, [], stateMap, {
+    month: '2026-10',
+    companyStatus: 'Won',
+  });
+  assert.equal(wonOnlyReport.byCustomer.length, 1);
+  assert.equal(wonOnlyReport.byCustomer[0].customerId, 'C-STATUS-1');
+
+  const scheduledCancelReport = computeFinancialReport(statusInvoices, [], stateMap, {
+    month: '2026-10',
+    scheduledCancellation: 'scheduled',
+  });
+  assert.equal(scheduledCancelReport.byCustomer.length, 1);
+  assert.equal(scheduledCancelReport.byCustomer[0].customerId, 'C-STATUS-1');
+
+  const noCancelReport = computeFinancialReport(statusInvoices, [], stateMap, {
+    month: '2026-10',
+    scheduledCancellation: 'none',
+  });
+  assert.equal(noCancelReport.byCustomer.length, 1);
+  assert.equal(noCancelReport.byCustomer[0].customerId, 'C-STATUS-2');
+  passed++;
+
+  // 31. Franchisee leaderboard tracks uniqueCompaniesCount per franchisee
+  const franCompanyInvoices: RawInvoiceData[] = [
+    {
+      id: 'INV-FC-1',
+      invoiceDate: '2026-10-02',
+      invoiceTotal: 1100,
+      invoiceType: 'Service',
+      franchiseeId: 'FRAN-BNE',
+      franchiseeName: 'Brisbane',
+      state: 'QLD',
+      customerId: 'CUST-A',
+      companyStatus: 'Won',
+    },
+    {
+      id: 'INV-FC-2',
+      invoiceDate: '2026-10-09',
+      invoiceTotal: 550,
+      invoiceType: 'Service',
+      franchiseeId: 'FRAN-BNE',
+      franchiseeName: 'Brisbane',
+      state: 'QLD',
+      customerId: 'CUST-A', // same company, second invoice
+      companyStatus: 'Won',
+    },
+    {
+      id: 'INV-FC-3',
+      invoiceDate: '2026-10-12',
+      invoiceTotal: 880,
+      invoiceType: 'Service',
+      franchiseeId: 'FRAN-BNE',
+      franchiseeName: 'Brisbane',
+      state: 'QLD',
+      customerId: 'CUST-B', // second unique company (even if Lost Customer)
+      companyStatus: 'Lost Customer',
+    },
+  ];
+  const franCompanyReport = computeFinancialReport(franCompanyInvoices, [], stateMap, { month: '2026-10' });
+  const bneRow = franCompanyReport.byFranchisee.find((f) => f.franchiseeId === 'FRAN-BNE');
+  assert.equal(bneRow?.invoicesCount, 3);
+  assert.equal(bneRow?.uniqueCompaniesCount, 2);
+  const qldRow = franCompanyReport.byState.find((s) => s.state === 'QLD');
+  assert.equal(qldRow?.invoicesCount, 3);
+  assert.equal(qldRow?.uniqueCompaniesCount, 2);
+  const coreSvcRow = franCompanyReport.byService.find((s) => s.serviceName === 'Core Logistics Services');
+  assert.equal(coreSvcRow?.uniqueCompaniesCount, 2);
+  passed++;
+
   console.log(`✓ All ${passed} financial reporting helper and aggregation tests passed!`);
 }
 

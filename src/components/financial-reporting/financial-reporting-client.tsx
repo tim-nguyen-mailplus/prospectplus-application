@@ -94,6 +94,8 @@ import type { FinancialReportPayload } from '@/lib/financial-reporting-helper';
 import { formatMonthLabel } from '@/lib/financial-reporting-helper';
 import { resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import { CompactMultiSelect, type MultiSelectOption } from '@/components/ui/compact-multi-select';
+import { LeadStatusBadge } from '@/components/lead-status-badge';
+import type { LeadStatus } from '@/lib/types';
 import {
   canAccessAccountingAndFinance,
   getActiveFranchiseeForUser,
@@ -191,6 +193,8 @@ export default function FinancialReportingClient() {
     selectedInvoiceType: 'all',
     selectedStatus: 'all',
     selectedPartnerChannel: 'all',
+    selectedCompanyStatus: 'all',
+    selectedScheduledCancellation: 'all' as 'all' | 'scheduled' | 'none',
     fuelSurchargeMode: 'with_fuel' as 'with_fuel' | 'without_fuel',
     comparisonMode: 'mom' as 'none' | 'mom' | 'qoq' | 'yoy',
   });
@@ -253,7 +257,17 @@ export default function FinancialReportingClient() {
   const [customerPage, setCustomerPage] = useState<number>(1);
   const [customerPageSize, setCustomerPageSize] = useState<number>(25);
   const [customerSortField, setCustomerSortField] = useState<
-    'totalInvoicedExGst' | 'totalCommissionExGst' | 'franchisorRetainedExGst' | 'marginPercent' | 'invoicesCount' | 'customerName'
+    | 'totalInvoicedExGst'
+    | 'totalCommissionExGst'
+    | 'franchisorRetainedExGst'
+    | 'marginPercent'
+    | 'invoicesCount'
+    | 'customerName'
+    | 'companyStatus'
+    | 'hasScheduledCancellation'
+    | 'state'
+    | 'franchiseeName'
+    | 'shareOfTotalPercent'
   >('totalInvoicedExGst');
   const [customerSortAsc, setCustomerSortAsc] = useState<boolean>(false);
 
@@ -284,6 +298,8 @@ export default function FinancialReportingClient() {
       if (appliedFilters.selectedInvoiceType && appliedFilters.selectedInvoiceType !== 'all') queryParams.set('invoiceType', appliedFilters.selectedInvoiceType);
       if (appliedFilters.selectedStatus && appliedFilters.selectedStatus !== 'all') queryParams.set('status', appliedFilters.selectedStatus);
       if (appliedFilters.selectedPartnerChannel && appliedFilters.selectedPartnerChannel !== 'all') queryParams.set('partnerChannel', appliedFilters.selectedPartnerChannel);
+      if (appliedFilters.selectedCompanyStatus && appliedFilters.selectedCompanyStatus !== 'all') queryParams.set('companyStatus', appliedFilters.selectedCompanyStatus);
+      if (appliedFilters.selectedScheduledCancellation && appliedFilters.selectedScheduledCancellation !== 'all') queryParams.set('scheduledCancellation', appliedFilters.selectedScheduledCancellation);
       if (appliedFilters.comparisonMode) queryParams.set('compare', appliedFilters.comparisonMode);
       if (user?.uid) queryParams.set('uid', user.uid);
       queryParams.set('fuel', fuel);
@@ -350,7 +366,10 @@ export default function FinancialReportingClient() {
 
   useEffect(() => {
     if (authLoading) return;
-    if (isFranchiseeView && franchiseeScopeValues.length === 0) return;
+    if (isFranchiseeView && franchiseeScopeValues.length === 0) {
+      setLoading(false);
+      return;
+    }
 
     if (!hasAttemptedInitialHydrationRef.current) {
       hasAttemptedInitialHydrationRef.current = true;
@@ -417,30 +436,30 @@ export default function FinancialReportingClient() {
 
     // Franchisee Breakdown
     rows.push('--- FRANCHISEE PERFORMANCE LEADERBOARD ---');
-    rows.push('Franchisee Name,State,Invoices Count,Customer Invoiced (Ex GST),Commission Earned (Ex GST),Retained Margin (Ex GST),Effective Margin %,National Share %');
+    rows.push('Franchisee Name,State,Invoices Count,Unique Companies,Customer Invoiced (Ex GST),Commission Earned (Ex GST),Retained Margin (Ex GST),Effective Margin %,National Share %');
     data.byFranchisee.forEach((f) => {
       rows.push(
-        `"${f.franchiseeName}",${f.state},${f.invoicesCount},$${f.customerInvoicedExGst.toFixed(2)},$${f.commissionExGst.toFixed(2)},$${f.franchisorRetainedExGst.toFixed(2)},${f.effectiveMarginPercent}%,${f.shareOfTotalPercent}%`
+        `"${f.franchiseeName}",${f.state},${f.invoicesCount},${f.uniqueCompaniesCount ?? 0},$${f.customerInvoicedExGst.toFixed(2)},$${f.commissionExGst.toFixed(2)},$${f.franchisorRetainedExGst.toFixed(2)},${f.effectiveMarginPercent}%,${f.shareOfTotalPercent}%`
       );
     });
     rows.push('');
 
     // State Breakdown
     rows.push('--- STATE & TERRITORY BREAKDOWN ---');
-    rows.push('State,Invoices Count,Customer Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %');
+    rows.push('State,Invoices Count,Unique Companies,Customer Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %');
     data.byState.forEach((s) => {
       rows.push(
-        `${s.state},${s.invoicesCount},$${s.customerInvoicedExGst.toFixed(2)},$${s.commissionExGst.toFixed(2)},$${s.franchisorRetainedExGst.toFixed(2)},${s.effectiveMarginPercent}%,${s.shareOfTotalPercent}%`
+        `${s.state},${s.invoicesCount},${s.uniqueCompaniesCount ?? 0},$${s.customerInvoicedExGst.toFixed(2)},$${s.commissionExGst.toFixed(2)},$${s.franchisorRetainedExGst.toFixed(2)},${s.effectiveMarginPercent}%,${s.shareOfTotalPercent}%`
       );
     });
     rows.push('');
 
     // Service Breakdown
     rows.push('--- SERVICE LINE ITEMS BREAKDOWN ---');
-    rows.push('Service Line Item,Category,Units Sold,Average Rate (Ex GST),Total Billed (Ex GST),Commission Cost (Ex GST),Retained Margin (Ex GST),Margin %,Share %');
+    rows.push('Service Line Item,Category,Units Sold,Unique Companies,Average Rate (Ex GST),Total Billed (Ex GST),Commission Cost (Ex GST),Retained Margin (Ex GST),Margin %,Share %');
     data.byService.forEach((s) => {
       rows.push(
-        `"${s.serviceName}",${s.category},${s.quantity},$${s.averageUnitRate.toFixed(2)},$${s.totalBilledExGst.toFixed(2)},$${s.totalCommissionExGst.toFixed(2)},$${s.franchisorRetainedExGst.toFixed(2)},${s.marginPercent}%,${s.shareOfTotalPercent}%`
+        `"${s.serviceName}",${s.category},${s.quantity},${s.uniqueCompaniesCount ?? 0},$${s.averageUnitRate.toFixed(2)},$${s.totalBilledExGst.toFixed(2)},$${s.totalCommissionExGst.toFixed(2)},$${s.franchisorRetainedExGst.toFixed(2)},${s.marginPercent}%,${s.shareOfTotalPercent}%`
       );
     });
     rows.push('');
@@ -487,10 +506,15 @@ export default function FinancialReportingClient() {
 
     // Complete Customer Ledger (Full un-truncated dataset)
     rows.push('--- COMPLETE CUSTOMER ACCOUNTS LEDGER ---');
-    rows.push('Customer ID,Customer Name,Program Channel,State,Franchisee,Invoices Count,Total Billed (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %');
+    rows.push('Customer ID,Customer Name,Status,Scheduled Cancellation,State,Franchisee,Invoices Count,Total Billed (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %');
     data.byCustomer.forEach((c) => {
+      const cancelCol = c.hasScheduledCancellation
+        ? c.scheduledCancellationDate
+          ? `Yes (${c.scheduledCancellationDate})`
+          : 'Yes'
+        : 'No';
       rows.push(
-        `"${c.customerId}","${c.customerName.replace(/"/g, '""')}","${c.partnerChannel || 'Standard (BAU)'}",${c.state},"${c.franchiseeName.replace(/"/g, '""')}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
+        `"${c.customerId}","${c.customerName.replace(/"/g, '""')}","${(c.companyStatus || '').replace(/"/g, '""')}","${cancelCol}",${c.state},"${c.franchiseeName.replace(/"/g, '""')}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
       );
     });
 
@@ -514,11 +538,16 @@ export default function FinancialReportingClient() {
     rows.push(`MailPlus Customer Accounts Ledger - Period: ${formatMonthLabel(data.selectedMonth || 'all')}`);
     rows.push(`Exported: ${new Date().toLocaleString('en-AU')} | Total Records: ${data.byCustomer.length}`);
     rows.push('');
-    rows.push('Customer ID,Customer Name,Program Channel,State,Servicing Franchisee,Invoices Count,Total Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,National Share %');
+    rows.push('Customer ID,Customer Name,Status,Scheduled Cancellation,State,Servicing Franchisee,Invoices Count,Total Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,National Share %');
 
     data.byCustomer.forEach((c) => {
+      const cancelCol = c.hasScheduledCancellation
+        ? c.scheduledCancellationDate
+          ? `Yes (${c.scheduledCancellationDate})`
+          : 'Yes'
+        : 'No';
       rows.push(
-        `"${c.customerId}","${c.customerName.replace(/"/g, '""')}","${c.partnerChannel || 'Standard (BAU)'}",${c.state},"${c.franchiseeName.replace(/"/g, '""')}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
+        `"${c.customerId}","${c.customerName.replace(/"/g, '""')}","${(c.companyStatus || '').replace(/"/g, '""')}","${cancelCol}",${c.state},"${c.franchiseeName.replace(/"/g, '""')}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
       );
     });
 
@@ -559,6 +588,39 @@ export default function FinancialReportingClient() {
     );
   }, [data?.byService, serviceSearch]);
 
+  const availableCustomerStatuses = useMemo(() => {
+    if (data?.availableCompanyStatuses && data.availableCompanyStatuses.length > 0) {
+      return {
+        statuses: data.availableCompanyStatuses,
+        hasUnknown: Boolean(data.hasUnknownCompanyStatus),
+      };
+    }
+    if (!data?.byCustomer) return { statuses: [] as string[], hasUnknown: false };
+    const set = new Set<string>();
+    let hasUnknown = false;
+    data.byCustomer.forEach((c) => {
+      if (c.companyStatus && c.companyStatus.trim()) {
+        set.add(c.companyStatus.trim());
+      } else {
+        hasUnknown = true;
+      }
+    });
+    return {
+      statuses: Array.from(set).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+      hasUnknown,
+    };
+  }, [data?.availableCompanyStatuses, data?.hasUnknownCompanyStatus, data?.byCustomer]);
+
+  const availableCustomerCompanies = useMemo(() => {
+    if (data?.availableCustomers && data.availableCustomers.length > 0) {
+      return data.availableCustomers.map((c) => ({ id: c.customerId, name: c.customerName }));
+    }
+    if (!data?.byCustomer) return [];
+    return [...data.byCustomer]
+      .map((c) => ({ id: c.customerId, name: c.customerName }))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  }, [data?.availableCustomers, data?.byCustomer]);
+
   // Filtered, Sorted, and Paginated Customer Ledger
   const sortedAndFilteredCustomers = useMemo(() => {
     if (!data?.byCustomer) return [];
@@ -571,19 +633,38 @@ export default function FinancialReportingClient() {
           c.customerName.toLowerCase().includes(q) ||
           c.franchiseeName.toLowerCase().includes(q) ||
           c.state.toLowerCase().includes(q) ||
+          (c.companyStatus && c.companyStatus.toLowerCase().includes(q)) ||
+          (c.scheduledCancellationDate && c.scheduledCancellationDate.toLowerCase().includes(q)) ||
           (c.partnerChannel && c.partnerChannel.toLowerCase().includes(q))
       );
     }
 
     return [...list].sort((a, b) => {
-      let aVal: any = a[customerSortField];
-      let bVal: any = b[customerSortField];
-      if (typeof aVal === 'string') {
-        aVal = aVal.toLowerCase();
-        bVal = (bVal || '').toLowerCase();
-        return customerSortAsc ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal);
+      if (customerSortField === 'hasScheduledCancellation') {
+        const aBool = a.hasScheduledCancellation ? 1 : 0;
+        const bBool = b.hasScheduledCancellation ? 1 : 0;
+        if (aBool !== bBool) {
+          return customerSortAsc ? aBool - bBool : bBool - aBool;
+        }
+        const aDate = String(a.scheduledCancellationDate || '');
+        const bDate = String(b.scheduledCancellationDate || '');
+        return customerSortAsc ? aDate.localeCompare(bDate) : bDate.localeCompare(aDate);
       }
-      return customerSortAsc ? (aVal - bVal) : (bVal - aVal);
+
+      if (
+        customerSortField === 'customerName' ||
+        customerSortField === 'companyStatus' ||
+        customerSortField === 'state' ||
+        customerSortField === 'franchiseeName'
+      ) {
+        const aStr = String(a[customerSortField] || '').toLowerCase();
+        const bStr = String(b[customerSortField] || '').toLowerCase();
+        return customerSortAsc ? aStr.localeCompare(bStr) : bStr.localeCompare(aStr);
+      }
+
+      const aNum = Number(a[customerSortField] || 0);
+      const bNum = Number(b[customerSortField] || 0);
+      return customerSortAsc ? aNum - bNum : bNum - aNum;
     });
   }, [data?.byCustomer, customerSearch, customerSortField, customerSortAsc]);
 
@@ -610,10 +691,36 @@ export default function FinancialReportingClient() {
       setCustomerSortAsc(!customerSortAsc);
     } else {
       setCustomerSortField(field);
-      setCustomerSortAsc(field === 'customerName');
+      const defaultAscFields = ['customerName', 'companyStatus', 'state', 'franchiseeName'];
+      setCustomerSortAsc(defaultAscFields.includes(field));
     }
     setCustomerPage(1);
   };
+
+  const renderCustomerSortHead = (
+    label: string,
+    field: typeof customerSortField,
+    align: 'left' | 'right' = 'left'
+  ) => (
+    <TableHead
+      key={field}
+      className={`${align === 'right' ? 'text-right ' : ''}text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none`}
+      onClick={() => handleSortCustomer(field)}
+    >
+      <div className={`flex items-center ${align === 'right' ? 'justify-end ' : ''}gap-1`}>
+        <span>{label}</span>
+        {customerSortField === field ? (
+          customerSortAsc ? (
+            <ArrowUp className="w-3 h-3 text-[#095c7b]" />
+          ) : (
+            <ArrowDown className="w-3 h-3 text-[#095c7b]" />
+          )
+        ) : (
+          <ArrowUpDown className="w-3 h-3 text-slate-400" />
+        )}
+      </div>
+    </TableHead>
+  );
 
   // Standalone Daily Average Revenue CSV Export
   const handleExportDailyCsv = useCallback(() => {
@@ -967,7 +1074,7 @@ export default function FinancialReportingClient() {
               onReset={() => resetFilters()}
               hasUnappliedFilters={hasUnappliedFilters}
               hasActiveFilters={hasActiveFilters}
-              isLoading={loading || isRefreshing}
+              isLoading={loading}
               showPendingHint
             />
           </div>
@@ -1133,6 +1240,77 @@ export default function FinancialReportingClient() {
             >
               <SearchableSelectItem value="with_fuel">With Fuel Surcharge (Total)</SearchableSelectItem>
               <SearchableSelectItem value="without_fuel">Without Fuel (Base Only)</SearchableSelectItem>
+            </SearchableSelect>
+          </div>
+
+          {/* Company Name Filter */}
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+              <Building2 className="w-3.5 h-3.5 text-slate-400" />
+              Company Name
+            </label>
+            <SearchableSelect
+              value={draftFilters.selectedCustomer}
+              onValueChange={(val) => {
+                const matched = availableCustomerCompanies.find((c) => c.id === val);
+                updateDraftFilter('selectedCustomer', val);
+                updateDraftFilter('selectedCustomerName', matched?.name || '');
+              }}
+              placeholder="All Companies"
+              searchPlaceholder="Search company..."
+              triggerClassName="bg-white border-slate-200 h-9 text-sm"
+            >
+              <SearchableSelectItem value="all">All Companies</SearchableSelectItem>
+              {availableCustomerCompanies.map((comp) => (
+                <SearchableSelectItem key={comp.id} value={comp.id}>
+                  {comp.name}
+                </SearchableSelectItem>
+              ))}
+            </SearchableSelect>
+          </div>
+
+          {/* Company Status Filter */}
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+              <Activity className="w-3.5 h-3.5 text-slate-400" />
+              Company Status
+            </label>
+            <SearchableSelect
+              value={draftFilters.selectedCompanyStatus}
+              onValueChange={(val) => updateDraftFilter('selectedCompanyStatus', val)}
+              placeholder="All Statuses"
+              searchPlaceholder="Search status..."
+              triggerClassName="bg-white border-slate-200 h-9 text-sm"
+            >
+              <SearchableSelectItem value="all">All Statuses</SearchableSelectItem>
+              {availableCustomerStatuses.statuses.map((st) => (
+                <SearchableSelectItem key={st} value={st}>
+                  {st}
+                </SearchableSelectItem>
+              ))}
+              {availableCustomerStatuses.hasUnknown && (
+                <SearchableSelectItem value="__unknown__">No Status</SearchableSelectItem>
+              )}
+            </SearchableSelect>
+          </div>
+
+          {/* Scheduled Cancellation Filter */}
+          <div className="space-y-1">
+            <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
+              Scheduled Cancellation
+            </label>
+            <SearchableSelect
+              value={draftFilters.selectedScheduledCancellation}
+              onValueChange={(val) => updateDraftFilter('selectedScheduledCancellation', val as 'all' | 'scheduled' | 'none')}
+              placeholder="All Cancellations"
+              searchPlaceholder="Filter cancellation..."
+              sortAlphabetically={false}
+              triggerClassName="bg-white border-slate-200 h-9 text-sm"
+            >
+              <SearchableSelectItem value="all">All Cancellations</SearchableSelectItem>
+              <SearchableSelectItem value="scheduled">Scheduled Cancellation (Yes)</SearchableSelectItem>
+              <SearchableSelectItem value="none">No Cancellation (No)</SearchableSelectItem>
             </SearchableSelect>
           </div>
         </div>
@@ -2237,6 +2415,7 @@ export default function FinancialReportingClient() {
                           <TableHead className="text-xs font-semibold">Franchisee</TableHead>
                           <TableHead className="text-xs font-semibold">State</TableHead>
                           <TableHead className="text-right text-xs font-semibold">Invoices</TableHead>
+                          <TableHead className="text-right text-xs font-semibold">Unique Companies</TableHead>
                           <TableHead className="text-right text-xs font-semibold">Total Invoiced (Ex GST)</TableHead>
                           <TableHead className="text-right text-xs font-semibold">Commission Bill (Ex GST)</TableHead>
                           <TableHead className="text-right text-xs font-semibold">Retained Margin</TableHead>
@@ -2247,7 +2426,7 @@ export default function FinancialReportingClient() {
                       <TableBody>
                         {filteredFranchisees.length === 0 ? (
                           <TableRow>
-                            <TableCell colSpan={9} className="text-center py-8 text-sm text-slate-500">
+                            <TableCell colSpan={10} className="text-center py-8 text-sm text-slate-500">
                               No franchisees match the filter criteria.
                             </TableCell>
                           </TableRow>
@@ -2281,6 +2460,9 @@ export default function FinancialReportingClient() {
                               </TableCell>
                               <TableCell className="text-right text-sm text-slate-600">
                                 {f.invoicesCount}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-slate-600">
+                                {f.uniqueCompaniesCount ?? 0}
                               </TableCell>
                               <TableCell className="text-right font-bold text-slate-900 text-sm">
                                 ${(useGstInc ? f.customerInvoicedIncGst : f.customerInvoicedExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -2338,6 +2520,7 @@ export default function FinancialReportingClient() {
                         <TableRow>
                           <TableHead className="text-xs font-semibold">State</TableHead>
                           <TableHead className="text-right text-xs font-semibold">Invoices</TableHead>
+                          <TableHead className="text-right text-xs font-semibold">Unique Companies</TableHead>
                           <TableHead className="text-right text-xs font-semibold">
                             Total Invoiced ({useGstInc ? 'Inc GST' : 'Ex GST'})
                           </TableHead>
@@ -2358,6 +2541,7 @@ export default function FinancialReportingClient() {
                               {s.state}
                             </TableCell>
                             <TableCell className="text-right text-sm text-slate-600">{s.invoicesCount}</TableCell>
+                            <TableCell className="text-right text-sm text-slate-600">{s.uniqueCompaniesCount ?? 0}</TableCell>
                             <TableCell className="text-right font-bold text-slate-900 text-sm">
                               ${(useGstInc ? Math.round(s.customerInvoicedExGst * 1.1 * 100) / 100 : s.customerInvoicedExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </TableCell>
@@ -3142,6 +3326,7 @@ export default function FinancialReportingClient() {
                           <TableHead className="text-xs font-semibold">Service Name</TableHead>
                           <TableHead className="text-xs font-semibold">Category</TableHead>
                           <TableHead className="text-right text-xs font-semibold">Units Sold</TableHead>
+                          <TableHead className="text-right text-xs font-semibold">Unique Companies</TableHead>
                           <TableHead className="text-right text-xs font-semibold">Avg Rate</TableHead>
                           <TableHead className="text-right text-xs font-semibold">
                             Total Billed ({useGstInc ? 'Inc GST' : 'Ex GST'})
@@ -3159,7 +3344,7 @@ export default function FinancialReportingClient() {
                       <TableBody>
                         {filteredServices.length === 0 ? (
                           <TableRow>
-                            <TableCell colSpan={9} className="text-center py-8 text-sm text-slate-500">
+                            <TableCell colSpan={10} className="text-center py-8 text-sm text-slate-500">
                               No service line items found.
                             </TableCell>
                           </TableRow>
@@ -3194,6 +3379,9 @@ export default function FinancialReportingClient() {
                                 </TableCell>
                                 <TableCell className="text-right text-sm font-medium text-slate-700">
                                   {s.quantity.toLocaleString()}
+                                </TableCell>
+                                <TableCell className="text-right text-sm text-slate-600">
+                                  {s.uniqueCompaniesCount ?? 0}
                                 </TableCell>
                                 <TableCell className="text-right text-sm text-slate-600">
                                   ${s.averageUnitRate.toFixed(2)}
@@ -3439,82 +3627,23 @@ export default function FinancialReportingClient() {
                       <TableHeader className="bg-slate-50/80">
                         <TableRow>
                           <TableHead className="w-12 text-center text-xs font-semibold">#</TableHead>
-                          <TableHead
-                            className="text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
-                            onClick={() => handleSortCustomer('customerName')}
-                          >
-                            <div className="flex items-center gap-1">
-                              <span>Customer / Company</span>
-                              {customerSortField === 'customerName' ? (
-                                customerSortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
-                              ) : (
-                                <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                              )}
-                            </div>
-                          </TableHead>
-                          <TableHead className="text-xs font-semibold">Program / Channel</TableHead>
-                          <TableHead className="text-xs font-semibold">State</TableHead>
-                          <TableHead className="text-xs font-semibold">Servicing Franchisee</TableHead>
-                          <TableHead
-                            className="text-right text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
-                            onClick={() => handleSortCustomer('invoicesCount')}
-                          >
-                            <div className="flex items-center justify-end gap-1">
-                              <span>Invoices</span>
-                              {customerSortField === 'invoicesCount' ? (
-                                customerSortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
-                              ) : (
-                                <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                              )}
-                            </div>
-                          </TableHead>
-                          <TableHead
-                            className="text-right text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
-                            onClick={() => handleSortCustomer('totalInvoicedExGst')}
-                          >
-                            <div className="flex items-center justify-end gap-1">
-                              <span>Total Invoiced (Ex GST)</span>
-                              {customerSortField === 'totalInvoicedExGst' ? (
-                                customerSortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
-                              ) : (
-                                <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                              )}
-                            </div>
-                          </TableHead>
-                          <TableHead
-                            className="text-right text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
-                            onClick={() => handleSortCustomer('totalCommissionExGst')}
-                          >
-                            <div className="flex items-center justify-end gap-1">
-                              <span>Commission Bills</span>
-                              {customerSortField === 'totalCommissionExGst' ? (
-                                customerSortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
-                              ) : (
-                                <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                              )}
-                            </div>
-                          </TableHead>
-                          <TableHead
-                            className="text-right text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none"
-                            onClick={() => handleSortCustomer('franchisorRetainedExGst')}
-                          >
-                            <div className="flex items-center justify-end gap-1">
-                              <span>Retained Margin</span>
-                              {customerSortField === 'franchisorRetainedExGst' ? (
-                                customerSortAsc ? <ArrowUp className="w-3 h-3 text-[#095c7b]" /> : <ArrowDown className="w-3 h-3 text-[#095c7b]" />
-                              ) : (
-                                <ArrowUpDown className="w-3 h-3 text-slate-400" />
-                              )}
-                            </div>
-                          </TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Spend Share</TableHead>
+                          {renderCustomerSortHead('Customer / Company', 'customerName', 'left')}
+                          {renderCustomerSortHead('Status', 'companyStatus', 'left')}
+                          {renderCustomerSortHead('Scheduled Cancellation', 'hasScheduledCancellation', 'left')}
+                          {renderCustomerSortHead('State', 'state', 'left')}
+                          {renderCustomerSortHead('Servicing Franchisee', 'franchiseeName', 'left')}
+                          {renderCustomerSortHead('Invoices', 'invoicesCount', 'right')}
+                          {renderCustomerSortHead('Total Invoiced (Ex GST)', 'totalInvoicedExGst', 'right')}
+                          {renderCustomerSortHead('Commission Bills', 'totalCommissionExGst', 'right')}
+                          {renderCustomerSortHead('Retained Margin', 'franchisorRetainedExGst', 'right')}
+                          {renderCustomerSortHead('Spend Share', 'shareOfTotalPercent', 'right')}
                           <TableHead className="text-center text-xs font-semibold w-24">Action</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {paginatedCustomers.length === 0 ? (
                           <TableRow>
-                            <TableCell colSpan={11} className="text-center py-8 text-sm text-slate-500">
+                            <TableCell colSpan={12} className="text-center py-8 text-sm text-slate-500">
                               No customer accounts match search or filter criteria.
                             </TableCell>
                           </TableRow>
@@ -3533,24 +3662,21 @@ export default function FinancialReportingClient() {
                                   </div>
                                 </TableCell>
                                 <TableCell>
-                                  {c.partnerChannel === 'Secure Cash' ? (
-                                    <Badge className="bg-emerald-50 text-emerald-800 border-emerald-200 text-[11px] font-semibold flex items-center gap-1 w-fit">
-                                      <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                                      Secure Cash
-                                    </Badge>
-                                  ) : c.partnerChannel === 'NeoPost' ? (
-                                    <Badge className="bg-blue-50 text-blue-800 border-blue-200 text-[11px] font-semibold flex items-center gap-1 w-fit">
-                                      <Package className="w-3 h-3 text-blue-600" />
-                                      NeoPost
-                                    </Badge>
-                                  ) : c.partnerChannel === 'Iron Mountain' ? (
-                                    <Badge className="bg-amber-50 text-amber-800 border-amber-200 text-[11px] font-semibold flex items-center gap-1 w-fit">
-                                      <Mountain className="w-3 h-3 text-amber-600" />
-                                      Iron Mountain
+                                  {c.companyStatus ? (
+                                    <LeadStatusBadge status={c.companyStatus as LeadStatus} />
+                                  ) : (
+                                    <span className="text-xs text-slate-400">—</span>
+                                  )}
+                                </TableCell>
+                                <TableCell>
+                                  {c.hasScheduledCancellation ? (
+                                    <Badge className="bg-rose-50 text-rose-800 border-rose-200 text-[11px] font-semibold flex items-center gap-1 w-fit">
+                                      <AlertTriangle className="w-3 h-3 text-rose-600" />
+                                      Yes{c.scheduledCancellationDate ? ` (${c.scheduledCancellationDate})` : ''}
                                     </Badge>
                                   ) : (
-                                    <Badge variant="outline" className="text-slate-600 text-[11px] font-normal border-slate-200">
-                                      Standard (BAU)
+                                    <Badge variant="outline" className="text-slate-500 text-[11px] font-normal border-slate-200">
+                                      No
                                     </Badge>
                                   )}
                                 </TableCell>

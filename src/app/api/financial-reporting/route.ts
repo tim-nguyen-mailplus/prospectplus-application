@@ -50,6 +50,12 @@ export async function GET(req: NextRequest) {
     const status = (searchParams.get('status') || 'all').trim();
     const partnerChannel = (searchParams.get('partnerChannel') || 'all').trim();
     const customerId = (searchParams.get('customerId') || 'all').trim();
+    const companyStatus = (searchParams.get('companyStatus') || 'all').trim();
+    const rawScheduledCancellation = (searchParams.get('scheduledCancellation') || 'all').trim();
+    const scheduledCancellation: 'all' | 'scheduled' | 'none' =
+      rawScheduledCancellation === 'scheduled' || rawScheduledCancellation === 'none'
+        ? rawScheduledCancellation
+        : 'all';
     const comparisonMode = (
       searchParams.get('comparisonMode') ||
       searchParams.get('compare') ||
@@ -181,6 +187,8 @@ export async function GET(req: NextRequest) {
       invoiceType,
       status,
       partnerChannel,
+      companyStatus,
+      scheduledCancellation,
       comparisonMode,
       fuelSurchargeMode,
       trendMonths: rolling12Months,

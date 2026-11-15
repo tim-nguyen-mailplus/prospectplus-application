@@ -35,7 +35,12 @@ const COMPANY_FIELDS = [
   'name',
   'company',
   'status',
+  'customerStatus',
   'stage',
+  'cancellationRequested',
+  'cancellationDate',
+  'cancellationdate',
+  'trueServiceCancellationDate',
   'franchiseeId',
   'franchisee_id',
   'franchiseeInternalId',
@@ -395,6 +400,27 @@ function mapInvoiceDoc(
 
   const commRate = matchedFran?.commissionRate || comp.commissionRate || 70;
   const partnerChannel = resolveCustomerPartnerChannel(comp, data);
+  const companyStatus =
+    String(comp.status || comp.customerStatus || comp.stage || '').trim() || undefined;
+  const rawCompStatus = String(comp.status || comp.customerStatus || '').trim();
+  const isAlreadyLost =
+    rawCompStatus.toLowerCase() === 'lost' ||
+    rawCompStatus.toLowerCase() === 'lost customer';
+  const hasScheduledCancellation =
+    !isAlreadyLost &&
+    Boolean(
+      comp.cancellationRequested === true ||
+        rawCompStatus === 'Cancellation Requested' ||
+        rawCompStatus === 'Cancellation Pending'
+    );
+  const scheduledCancellationDate = hasScheduledCancellation
+    ? String(
+        comp.trueServiceCancellationDate ||
+          comp.cancellationDate ||
+          comp.cancellationdate ||
+          ''
+      ).trim() || undefined
+    : undefined;
 
   return {
     id: doc.id,
@@ -419,6 +445,9 @@ function mapInvoiceDoc(
     franchisorRetainedExGst: data.franchisorRetainedExGst,
     commissionRate: commRate,
     partnerChannel,
+    companyStatus,
+    hasScheduledCancellation,
+    scheduledCancellationDate,
     items: data.items,
   };
 }

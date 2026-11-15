@@ -28,6 +28,9 @@ export interface RawInvoiceData {
   franchisorRetainedExGst?: number;
   commissionRate?: number;
   partnerChannel?: CustomerPartnerChannel;
+  companyStatus?: string;
+  hasScheduledCancellation?: boolean;
+  scheduledCancellationDate?: string;
   includeFuelSurcharge?: boolean;
   fuelSurchargePercent?: number;
   fuelSurchargeAmount?: number;
@@ -125,6 +128,7 @@ export interface FranchiseeBreakdownRow {
   franchiseeName: string;
   state: string;
   invoicesCount: number;
+  uniqueCompaniesCount: number;
   customerInvoicedExGst: number;
   customerInvoicedIncGst: number;
   commissionExGst: number;
@@ -138,6 +142,7 @@ export interface FranchiseeBreakdownRow {
 export interface StateBreakdownRow {
   state: string;
   invoicesCount: number;
+  uniqueCompaniesCount: number;
   customerInvoicedExGst: number;
   commissionExGst: number;
   franchisorRetainedExGst: number;
@@ -149,6 +154,7 @@ export interface ServiceLineBreakdownRow {
   serviceName: string;
   category: string;
   quantity: number;
+  uniqueCompaniesCount: number;
   averageUnitRate: number;
   totalBilledExGst: number;
   totalCommissionExGst: number;
@@ -185,6 +191,9 @@ export interface CustomerBreakdownRow {
   customerId: string;
   customerName: string;
   partnerChannel: CustomerPartnerChannel;
+  companyStatus?: string;
+  hasScheduledCancellation?: boolean;
+  scheduledCancellationDate?: string;
   state: string;
   franchiseeName: string;
   invoicesCount: number;
@@ -382,6 +391,9 @@ export interface FinancialReportPayload {
   selectedMonth: string;
   availableMonths: string[];
   availableFranchisees: FranchiseeOption[];
+  availableCompanyStatuses?: string[];
+  hasUnknownCompanyStatus?: boolean;
+  availableCustomers?: Array<{ customerId: string; customerName: string }>;
   kpis: FinancialSummaryKPIs;
   periodComparison?: PeriodComparisonReport | null;
   fuelSurchargeMetrics: FuelSurchargeMetrics;
@@ -410,6 +422,8 @@ export interface FilterOptions {
   invoiceType?: string; // 'all' or 'Service', 'MP Products'
   status?: string; // 'all', 'paid', 'awaiting'
   partnerChannel?: string; // 'all' or 'Secure Cash', 'NeoPost', 'Iron Mountain', 'Standard (BAU)'
+  companyStatus?: string; // 'all', '__unknown__', or specific company status
+  scheduledCancellation?: 'all' | 'scheduled' | 'none';
   comparisonMode?: 'none' | 'mom' | 'qoq' | 'yoy'; // comparison mode for variance analysis
   fuelSurchargeMode?: 'with_fuel' | 'without_fuel';
   trendMonths?: string[]; // optional explicit list of YYYY-MM months to zero-fill in monthlyTrends
@@ -842,6 +856,28 @@ export function computeYearlyTrends(monthlyTrends: MonthlyTrendRow[]): YearlyTre
   });
 }
 
+function matchesCompanyAndCancellationFilters(
+  inv: RawInvoiceData,
+  companyStatus?: string,
+  scheduledCancellation?: string
+): boolean {
+  if (companyStatus && companyStatus !== 'all') {
+    const invStatus = String(inv.companyStatus || '').trim();
+    if (companyStatus === '__unknown__') {
+      if (invStatus) return false;
+    } else if (invStatus.toLowerCase() !== companyStatus.trim().toLowerCase()) {
+      return false;
+    }
+  }
+  if (scheduledCancellation === 'scheduled' && !inv.hasScheduledCancellation) {
+    return false;
+  }
+  if (scheduledCancellation === 'none' && inv.hasScheduledCancellation) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * Computes period movement and variance analysis (MoM, QoQ, YoY).
  */
@@ -972,6 +1008,10 @@ export function computePeriodComparison(
         const target = options.partnerChannel.toLowerCase().replace(/[^a-z]/g, '');
         const current = channel.toLowerCase().replace(/[^a-z]/g, '');
         if (target !== current) continue;
+      }
+
+      if (!matchesCompanyAndCancellationFilters(inv, options.companyStatus, options.scheduledCancellation)) {
+        continue;
       }
 
       const linkedBill = inv.id ? billsByInvoiceId.get(inv.id) : undefined;
@@ -1669,6 +1709,9 @@ export function computeFinancialReport(
   // 1. Determine all available months & unique franchisees across dataset before filters
   const availableMonthsSet = new Set<string>();
   const availableFranchiseesMap = new Map<string, FranchiseeOption>();
+  const availableCompanyStatusesSet = new Set<string>();
+  let hasUnknownCompanyStatus = false;
+  const availableCustomersMap = new Map<string, { customerId: string; customerName: string }>();
 
   for (const b of bills) {
     const rawPeriod = (b as any).period || (b as any).date;
@@ -1696,6 +1739,19 @@ export function computeFinancialReport(
     const m = extractBillingMonth(inv.invoiceDate);
     if (m && /^\d{4}-\d{2}$/.test(m)) availableMonthsSet.add(m);
 
+    const compStatus = String(inv.companyStatus || '').trim();
+    if (compStatus) {
+      availableCompanyStatusesSet.add(compStatus);
+    } else {
+      hasUnknownCompanyStatus = true;
+    }
+
+    const cidRaw = String(inv.customerId || inv.companyId || '').trim();
+    const cnameRaw = String(inv.customerName || inv.companyName || '').trim();
+    if (cidRaw && cnameRaw && !availableCustomersMap.has(cidRaw)) {
+      availableCustomersMap.set(cidRaw, { customerId: cidRaw, customerName: cnameRaw });
+    }
+
     const fid = String(inv.franchiseeId || '').trim();
     const fname = String(inv.franchiseeName || '').trim();
     if (fid || fname) {
@@ -1722,6 +1778,10 @@ export function computeFinancialReport(
   const availableMonths = Array.from(availableMonthsSet).sort((a, b) => b.localeCompare(a));
   const availableFranchisees: FranchiseeOption[] = Array.from(availableFranchiseesMap.values())
     .sort((a, b) => a.franchiseeName.localeCompare(b.franchiseeName, undefined, { sensitivity: 'base' }));
+  const availableCompanyStatuses = Array.from(availableCompanyStatusesSet)
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const availableCustomers = Array.from(availableCustomersMap.values())
+    .sort((a, b) => a.customerName.localeCompare(b.customerName, undefined, { numeric: true }));
 
   // If selectedMonth is 'all', activeMonth is 'all' (all available periods).
   // If selectedMonth is a specific 'YYYY-MM', filter to that month.
@@ -1813,6 +1873,10 @@ export function computeFinancialReport(
       if (cid !== selectedCustomerId && cname !== selectedCustomerId && !cname.includes(selectedCustomerId)) {
         continue;
       }
+    }
+
+    if (!matchesCompanyAndCancellationFilters(inv, options.companyStatus, options.scheduledCancellation)) {
+      continue;
     }
 
     const linkedBill = inv.id ? billsByInvoiceId.get(inv.id) : undefined;
@@ -1965,6 +2029,7 @@ export function computeFinancialReport(
     franchiseeName: string;
     state: string;
     invoicesCount: number;
+    customerIds: Set<string>;
     invoicedEx: number;
     invoicedInc: number;
     commissionEx: number;
@@ -1975,11 +2040,17 @@ export function computeFinancialReport(
   for (const item of filteredInvoices) {
     const fid = String(item.inv.franchiseeId || 'unassigned');
     const fname = String(item.inv.franchiseeName || item.bill?.franchiseeName || 'MailPlus National').trim();
+    const cid = String(
+      item.inv.customerId || item.inv.companyId || item.inv.customerName || item.inv.companyName || ''
+    )
+      .trim()
+      .toLowerCase();
     const curr = franchiseeMap.get(fid) || {
       franchiseeId: fid,
       franchiseeName: fname,
       state: item.state,
       invoicesCount: 0,
+      customerIds: new Set<string>(),
       invoicedEx: 0,
       invoicedInc: 0,
       commissionEx: 0,
@@ -1987,6 +2058,7 @@ export function computeFinancialReport(
       retainedEx: 0,
     };
     curr.invoicesCount++;
+    if (cid) curr.customerIds.add(cid);
     curr.invoicedEx += item.subtotalExGst;
     curr.invoicedInc += item.totalIncGst;
     curr.commissionEx += item.commissionExGst;
@@ -2005,6 +2077,7 @@ export function computeFinancialReport(
         franchiseeName: f.franchiseeName,
         state: f.state,
         invoicesCount: f.invoicesCount,
+        uniqueCompaniesCount: f.customerIds.size,
         customerInvoicedExGst: Math.round(f.invoicedEx * 100) / 100,
         customerInvoicedIncGst: Math.round(f.invoicedInc * 100) / 100,
         commissionExGst: Math.round(f.commissionEx * 100) / 100,
@@ -2030,6 +2103,7 @@ export function computeFinancialReport(
   // 6. Group by State
   const stateMap = new Map<string, {
     invoicesCount: number;
+    customerIds: Set<string>;
     invoicedEx: number;
     commissionEx: number;
     retainedEx: number;
@@ -2037,8 +2111,20 @@ export function computeFinancialReport(
 
   for (const item of filteredInvoices) {
     const s = item.state;
-    const curr = stateMap.get(s) || { invoicesCount: 0, invoicedEx: 0, commissionEx: 0, retainedEx: 0 };
+    const cid = String(
+      item.inv.customerId || item.inv.companyId || item.inv.customerName || item.inv.companyName || ''
+    )
+      .trim()
+      .toLowerCase();
+    const curr = stateMap.get(s) || {
+      invoicesCount: 0,
+      customerIds: new Set<string>(),
+      invoicedEx: 0,
+      commissionEx: 0,
+      retainedEx: 0,
+    };
     curr.invoicesCount++;
+    if (cid) curr.customerIds.add(cid);
     curr.invoicedEx += item.subtotalExGst;
     curr.commissionEx += item.commissionExGst;
     curr.retainedEx += item.retainedExGst;
@@ -2052,6 +2138,7 @@ export function computeFinancialReport(
       return {
         state,
         invoicesCount: data.invoicesCount,
+        uniqueCompaniesCount: data.customerIds.size,
         customerInvoicedExGst: Math.round(data.invoicedEx * 100) / 100,
         commissionExGst: Math.round(data.commissionEx * 100) / 100,
         franchisorRetainedExGst: Math.round(data.retainedEx * 100) / 100,
@@ -2066,13 +2153,42 @@ export function computeFinancialReport(
     serviceName: string;
     category: string;
     quantity: number;
+    customerIds: Set<string>;
     totalAmount: number;
     commissionAmount: number;
   }>();
 
+  const recordServiceLine = (
+    sName: string,
+    cat: string,
+    qty: number,
+    amountEx: number,
+    commEx: number,
+    cid: string
+  ) => {
+    const curr = serviceMap.get(sName) || {
+      serviceName: sName,
+      category: cat,
+      quantity: 0,
+      customerIds: new Set<string>(),
+      totalAmount: 0,
+      commissionAmount: 0,
+    };
+    curr.quantity += qty;
+    if (cid) curr.customerIds.add(cid);
+    curr.totalAmount += amountEx;
+    curr.commissionAmount += commEx;
+    serviceMap.set(sName, curr);
+  };
+
   for (const item of filteredInvoices) {
     const invItems = item.inv.items || [];
     const billLines = item.bill?.lines || [];
+    const cid = String(
+      item.inv.customerId || item.inv.companyId || item.inv.customerName || item.inv.companyName || ''
+    )
+      .trim()
+      .toLowerCase();
 
     if (billLines.length > 0) {
       for (const bl of billLines) {
@@ -2084,18 +2200,7 @@ export function computeFinancialReport(
         const qty = Number(bl.qty || 1);
         const lineTotalEx = Number(bl.customerLineTotalExGst || 0);
         const commLineEx = Number(bl.billLineTotalExGst || 0);
-
-        const curr = serviceMap.get(sName) || {
-          serviceName: sName,
-          category: cat,
-          quantity: 0,
-          totalAmount: 0,
-          commissionAmount: 0,
-        };
-        curr.quantity += qty;
-        curr.totalAmount += lineTotalEx;
-        curr.commissionAmount += commLineEx;
-        serviceMap.set(sName, curr);
+        recordServiceLine(sName, cat, qty, lineTotalEx, commLineEx, cid);
       }
     } else if (invItems.length > 0) {
       const itemsAreEx = areInvoiceItemsExGst(item.inv);
@@ -2110,18 +2215,7 @@ export function computeFinancialReport(
         const amountEx = itemsAreEx ? amount : (amount > 0 ? amount / 1.1 : 0);
         // Estimate commission at typical 70% if unlinked
         const comm = amountEx * 0.70;
-
-        const curr = serviceMap.get(sName) || {
-          serviceName: sName,
-          category: cat,
-          quantity: 0,
-          totalAmount: 0,
-          commissionAmount: 0,
-        };
-        curr.quantity += qty;
-        curr.totalAmount += amountEx;
-        curr.commissionAmount += comm;
-        serviceMap.set(sName, curr);
+        recordServiceLine(sName, cat, qty, amountEx, comm, cid);
       }
 
       // If fuel surcharge was defined at header level on invoice and not in items array,
@@ -2131,19 +2225,7 @@ export function computeFinancialReport(
         if (!hasFuelInItems && (item.inv.includeFuelSurcharge || Number(item.inv.fuelSurchargeAmount || 0) > 0)) {
           const fuelAmt = Number(item.inv.fuelSurchargeAmount || 0);
           if (fuelAmt > 0) {
-            const sName = 'Fuel Surcharge';
-            const cat = 'Fuel Surcharge';
-            const curr = serviceMap.get(sName) || {
-              serviceName: sName,
-              category: cat,
-              quantity: 0,
-              totalAmount: 0,
-              commissionAmount: 0,
-            };
-            curr.quantity += 1;
-            curr.totalAmount += fuelAmt;
-            curr.commissionAmount += (fuelAmt * 0.70);
-            serviceMap.set(sName, curr);
+            recordServiceLine('Fuel Surcharge', 'Fuel Surcharge', 1, fuelAmt, fuelAmt * 0.70, cid);
           }
         }
       }
@@ -2151,17 +2233,7 @@ export function computeFinancialReport(
       // Single line fallback
       const sName = item.normalizedType === 'MP Products' ? 'MailPlus Consumables' : 'Core Logistics Services';
       const cat = categorizeServiceLine(sName);
-      const curr = serviceMap.get(sName) || {
-        serviceName: sName,
-        category: cat,
-        quantity: 0,
-        totalAmount: 0,
-        commissionAmount: 0,
-      };
-      curr.quantity += 1;
-      curr.totalAmount += item.subtotalExGst;
-      curr.commissionAmount += item.commissionExGst;
-      serviceMap.set(sName, curr);
+      recordServiceLine(sName, cat, 1, item.subtotalExGst, item.commissionExGst, cid);
     }
   }
 
@@ -2175,6 +2247,7 @@ export function computeFinancialReport(
         serviceName: s.serviceName,
         category: s.category,
         quantity: s.quantity,
+        uniqueCompaniesCount: s.customerIds.size,
         averageUnitRate: avgRate,
         totalBilledExGst: Math.round(s.totalAmount * 100) / 100,
         totalCommissionExGst: Math.round(s.commissionAmount * 100) / 100,
@@ -2225,6 +2298,9 @@ export function computeFinancialReport(
     customerId: string;
     customerName: string;
     partnerChannel: CustomerPartnerChannel;
+    companyStatus?: string;
+    hasScheduledCancellation?: boolean;
+    scheduledCancellationDate?: string;
     state: string;
     franchiseeName: string;
     invoicesCount: number;
@@ -2238,11 +2314,17 @@ export function computeFinancialReport(
     const cname = String(item.inv.customerName || item.inv.companyName || 'Corporate Client').trim();
     const fname = String(item.inv.franchiseeName || item.bill?.franchiseeName || 'MailPlus').trim();
     const ch = (item.inv.partnerChannel as CustomerPartnerChannel) || 'Standard (BAU)';
+    const cstatus = String(item.inv.companyStatus || '').trim() || undefined;
+    const hasSchedCancel = Boolean(item.inv.hasScheduledCancellation);
+    const schedCancelDate = String(item.inv.scheduledCancellationDate || '').trim() || undefined;
 
     const curr = customerMap.get(cid) || {
       customerId: cid,
       customerName: cname,
       partnerChannel: ch,
+      companyStatus: cstatus,
+      hasScheduledCancellation: hasSchedCancel,
+      scheduledCancellationDate: schedCancelDate,
       state: item.state,
       franchiseeName: fname,
       invoicesCount: 0,
@@ -2250,6 +2332,15 @@ export function computeFinancialReport(
       commissionEx: 0,
       retainedEx: 0,
     };
+    if (!curr.companyStatus && cstatus) {
+      curr.companyStatus = cstatus;
+    }
+    if (!curr.hasScheduledCancellation && hasSchedCancel) {
+      curr.hasScheduledCancellation = true;
+    }
+    if (!curr.scheduledCancellationDate && schedCancelDate) {
+      curr.scheduledCancellationDate = schedCancelDate;
+    }
     curr.invoicesCount++;
     curr.invoicedEx += item.subtotalExGst;
     curr.commissionEx += item.commissionExGst;
@@ -2265,6 +2356,9 @@ export function computeFinancialReport(
         customerId: c.customerId,
         customerName: c.customerName,
         partnerChannel: c.partnerChannel,
+        companyStatus: c.companyStatus,
+        hasScheduledCancellation: c.hasScheduledCancellation,
+        scheduledCancellationDate: c.scheduledCancellationDate,
         state: c.state,
         franchiseeName: c.franchiseeName,
         invoicesCount: c.invoicesCount,
@@ -2521,6 +2615,9 @@ export function computeFinancialReport(
     selectedMonth: activeMonth,
     availableMonths,
     availableFranchisees,
+    availableCompanyStatuses,
+    hasUnknownCompanyStatus,
+    availableCustomers,
     kpis,
     periodComparison,
     fuelSurchargeMetrics,
