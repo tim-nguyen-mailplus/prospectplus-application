@@ -102,6 +102,7 @@ export function normalizeIsoTimestamp(raw: any): string {
 function isInvoiceMarkedPaid(inv: any): boolean {
   if (!inv) return false;
   const rawStatus = String(inv.status || inv.invoiceStatus || '').trim().toLowerCase();
+  if (rawStatus === 'credited') return false;
   const isExplicitlyUnpaid = rawStatus === 'unpaid' || rawStatus.includes('unpaid');
   const isPaidStatus =
     !isExplicitlyUnpaid &&

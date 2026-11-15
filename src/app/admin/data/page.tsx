@@ -62,6 +62,8 @@ const BulkImportServices = dynamic(() => import('@/components/admin/bulk-import-
 const BulkImportInvoices = dynamic(() => import('@/components/admin/bulk-import-invoices').then(m => m.BulkImportInvoices));
 const BulkImportBills = dynamic(() => import('@/components/admin/bulk-import-bills').then(m => m.BulkImportBills));
 const BulkImportPayments = dynamic(() => import('@/components/admin/bulk-import-payments').then(m => m.BulkImportPayments));
+const BulkImportCreditMemos = dynamic(() => import('@/components/admin/bulk-import-credit-memos').then(m => m.BulkImportCreditMemos));
+const BulkImportBillCredits = dynamic(() => import('@/components/admin/bulk-import-bill-credits').then(m => m.BulkImportBillCredits));
 const BulkImportInvoiceTemplates = dynamic(() => import('@/components/admin/bulk-import-invoice-templates').then(m => m.BulkImportInvoiceTemplates));
 const LeadTagManager = dynamic(() => import('@/components/admin/lead-tag-manager').then(m => m.LeadTagManager));
 const LeadStatusUpdater = dynamic(() => import('@/components/admin/lead-status-updater').then(m => m.LeadStatusUpdater));
@@ -440,6 +442,28 @@ export default function AdminDataPage() {
         keywords: ['import', 'payments', 'customer payments', 'csv', 'invoice linking', 'netsuite', 'paid'],
         icon: CreditCard,
         render: () => <BulkImportPayments />,
+      },
+      {
+        id: 'bulk-import-credit-memos',
+        title: 'Bulk Import Credit Memos (CSV)',
+        description:
+          'Upload NetSuite Credit Memo CSVs to create customer_credit_memos documents, reduce invoice AR balances (full/partial), and post GL entries.',
+        category: 'import-export',
+        badge: 'CSV Import',
+        keywords: ['import', 'credit memo', 'credit memos', 'ar', 'csv', 'netsuite', 'refund', 'credit'],
+        icon: FileText,
+        render: () => <BulkImportCreditMemos />,
+      },
+      {
+        id: 'bulk-import-bill-credits',
+        title: 'Bulk Import Bill Credits (CSV)',
+        description:
+          'Upload NetSuite Bill Credit CSVs to create franchisee_bill_credits documents, link to Credit Memos, reduce franchisee bill payables, and detect post-transfer clawbacks.',
+        category: 'import-export',
+        badge: 'CSV Import',
+        keywords: ['import', 'bill credit', 'bill credits', 'ap', 'franchisee', 'clawback', 'csv', 'netsuite'],
+        icon: Receipt,
+        render: () => <BulkImportBillCredits />,
       },
     ];
 

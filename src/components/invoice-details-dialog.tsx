@@ -666,7 +666,11 @@ export function InvoiceDetailsDialog({
   const lowerStatus = statusStr.toLowerCase();
 
   let statusBadgeClass = 'bg-slate-50 text-slate-700 border-slate-200';
-  if (lowerStatus.includes('paid')) {
+  if (lowerStatus === 'credited') {
+    statusBadgeClass = 'bg-teal-50 text-teal-700 border-teal-200';
+  } else if (lowerStatus === 'partially credited') {
+    statusBadgeClass = 'bg-sky-50 text-sky-700 border-sky-200';
+  } else if (lowerStatus.includes('paid')) {
     statusBadgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
   } else if (lowerStatus.includes('overdue')) {
     statusBadgeClass = 'bg-rose-50 text-rose-700 border-rose-200';
@@ -1436,7 +1440,7 @@ export function InvoiceDetailsDialog({
 
           {/* Financial Totals (Right Aligned) */}
           <div className="flex justify-end pt-1">
-            <div className="w-64 space-y-1.5 text-xs">
+            <div className="w-72 space-y-1.5 text-xs">
               <div className="flex justify-between py-1 text-slate-700">
                 <span className="font-semibold">Subtotal</span>
                 <span className="font-mono font-medium">${subtotal.toFixed(2)}</span>
@@ -1449,8 +1453,90 @@ export function InvoiceDetailsDialog({
                 <span>Total</span>
                 <span className="font-mono">${invoiceTotal.toFixed(2)}</span>
               </div>
+
+              {(Number((activeInvoice as any).creditAmountTotalIncGst || 0) > 0 ||
+                Number((activeInvoice as any).amountPaidTotal || 0) > 0) && (
+                <div className="mt-2 pt-2 border-t border-slate-200 space-y-1">
+                  {Number((activeInvoice as any).creditAmountTotalIncGst || 0) > 0 && (
+                    <div className="flex justify-between py-0.5 text-teal-700">
+                      <span className="font-semibold">Less: Credit Memos</span>
+                      <span className="font-mono font-semibold">
+                        -${Number((activeInvoice as any).creditAmountTotalIncGst || 0).toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+                  {Number((activeInvoice as any).amountPaidTotal || 0) > 0 && (
+                    <div className="flex justify-between py-0.5 text-emerald-700">
+                      <span className="font-semibold">Less: Payments</span>
+                      <span className="font-mono font-semibold">
+                        -${Number((activeInvoice as any).amountPaidTotal || 0).toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between py-1.5 px-2.5 bg-slate-900 text-white rounded font-bold text-xs">
+                    <span>Net Balance Due</span>
+                    <span className="font-mono">
+                      $
+                      {Math.max(
+                        0,
+                        Number(
+                          (activeInvoice as any).amountRemaining ??
+                            invoiceTotal -
+                              Number((activeInvoice as any).creditAmountTotalIncGst || 0) -
+                              Number((activeInvoice as any).amountPaidTotal || 0)
+                        )
+                      ).toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
+
+          {/* Applied Credit Memos Breakdown (Visible to Finance/Admin & Franchisees) */}
+          {Array.isArray((activeInvoice as any).creditMemos) &&
+            (activeInvoice as any).creditMemos.length > 0 && (
+              <div className="border border-teal-200 bg-teal-50/40 rounded-lg p-3 space-y-2 text-xs">
+                <div className="font-bold text-teal-900 flex items-center justify-between">
+                  <span>Applied Credit Memos ({(activeInvoice as any).creditMemos.length})</span>
+                  <span className="font-mono">
+                    Total Credited: -$
+                    {Number((activeInvoice as any).creditAmountTotalIncGst || 0).toFixed(2)}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {(activeInvoice as any).creditMemos.map((cm: any, idx: number) => (
+                    <div
+                      key={cm.creditMemoId || idx}
+                      className="bg-white border border-teal-100 rounded p-2 space-y-1"
+                    >
+                      <div className="flex items-center justify-between font-semibold text-slate-800">
+                        <span>
+                          {cm.creditMemoNumber} ({cm.creditType || 'Credit'}) • {cm.creditDate}
+                        </span>
+                        <span className="font-mono text-teal-700">
+                          -${Number(cm.amountIncGst || 0).toFixed(2)}
+                        </span>
+                      </div>
+                      {Array.isArray(cm.lines) && cm.lines.length > 0 && (
+                        <div className="text-[11px] text-slate-600 pl-2 border-l-2 border-teal-200 space-y-0.5">
+                          {cm.lines.map((line: any, li: number) => (
+                            <div key={li} className="flex justify-between">
+                              <span>
+                                {line.quantity} × {line.itemName} @ ${Number(line.itemRate || 0).toFixed(2)}
+                              </span>
+                              <span className="font-mono">
+                                -${Number(line.amountExGst || 0).toFixed(2)} ex GST
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
           {/* Franchisee & Direct Deposit Information */}
           <div className="border-t border-slate-200 pt-6 text-[11px] text-slate-800 leading-relaxed space-y-4">

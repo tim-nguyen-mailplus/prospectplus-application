@@ -27,6 +27,25 @@ export interface AllTimeOutstandingSummary {
   isLiveFromBills: boolean;
 }
 
+export interface CreditAdjustmentItem {
+  id: string;
+  recordType: 'Credit Memo' | 'Bill Credit';
+  documentNumber: string;
+  creditDate: string;
+  creditMonth: string;
+  invoiceDocumentNumber: string;
+  linkedCreditMemoNumber?: string;
+  customerName?: string;
+  franchiseeId: string;
+  franchiseeName: string;
+  creditType: 'Full' | 'Partial';
+  amountExGst: number;
+  gstAmount: number;
+  amountIncGst: number;
+  linkedJournalEntryId?: string;
+  lines?: any[];
+}
+
 export interface CommissionOverviewResponse {
   success: boolean;
   availableMonths: string[];
@@ -38,6 +57,7 @@ export interface CommissionOverviewResponse {
   totalMatchingBills: number;
   isCapped: boolean;
   bills: FranchiseeBillSummary[];
+  creditAdjustments?: CreditAdjustmentItem[];
   error?: string;
 }
 
@@ -78,7 +98,88 @@ export function sanitizeBillSummary(b: any): FranchiseeBillSummary {
     paidAt: b.paidAt ? String(b.paidAt) : null,
     paymentDate: b.paymentDate ? String(b.paymentDate) : null,
     paymentReference: b.paymentReference ? String(b.paymentReference) : null,
+    billCredits: Array.isArray(b.billCredits) ? b.billCredits : undefined,
+    billCreditTotalExGst: Number(b.billCreditTotalExGst || 0),
+    billCreditGstTotal: Number(b.billCreditGstTotal || 0),
+    billCreditTotalIncGst: Number(b.billCreditTotalIncGst || 0),
+    netBillPayableExGst:
+      typeof b.netBillPayableExGst === 'number'
+        ? b.netBillPayableExGst
+        : Number(Math.max(0, Number(b.billSubtotalExGst || 0) - Number(b.billCreditTotalExGst || 0)).toFixed(2)),
+    netBillPayableIncGst:
+      typeof b.netBillPayableIncGst === 'number'
+        ? b.netBillPayableIncGst
+        : Number(Math.max(0, Number(b.billTotalIncGst || 0) - Number(b.billCreditTotalIncGst || 0)).toFixed(2)),
+    hasPartialBillCredit: Boolean(b.hasPartialBillCredit),
+    postTransferClawbackIncGst: Number(b.postTransferClawbackIncGst || 0),
+    clawbackStatus: b.clawbackStatus || null,
   };
+}
+
+async function fetchCreditAdjustments(
+  db: Firestore,
+  franchiseeFilter: string
+): Promise<CreditAdjustmentItem[]> {
+  const isFiltered = Boolean(franchiseeFilter && franchiseeFilter !== 'all');
+  const cmQuery: FirebaseFirestore.Query = isFiltered
+    ? db.collection('customer_credit_memos').where('franchiseeId', '==', franchiseeFilter).limit(200)
+    : db.collection('customer_credit_memos').limit(200);
+  const bcQuery: FirebaseFirestore.Query = isFiltered
+    ? db.collection('franchisee_bill_credits').where('franchiseeId', '==', franchiseeFilter).limit(200)
+    : db.collection('franchisee_bill_credits').limit(200);
+
+  const [cmSnap, bcSnap] = await Promise.all([
+    cmQuery.get().catch(() => null),
+    bcQuery.get().catch(() => null),
+  ]);
+
+  const items: CreditAdjustmentItem[] = [];
+  if (cmSnap) {
+    cmSnap.docs.forEach((doc) => {
+      const d = doc.data() || {};
+      items.push({
+        id: doc.id,
+        recordType: 'Credit Memo',
+        documentNumber: String(d.creditMemoNumber || doc.id),
+        creditDate: String(d.creditDate || ''),
+        creditMonth: String(d.creditMonth || ''),
+        invoiceDocumentNumber: String(d.invoiceDocumentNumber || d.linkedInvoiceId || ''),
+        customerName: String(d.companyName || ''),
+        franchiseeId: String(d.franchiseeId || ''),
+        franchiseeName: String(d.franchiseeName || ''),
+        creditType: d.creditType === 'Full' ? 'Full' : 'Partial',
+        amountExGst: Number(d.amountExGst || 0),
+        gstAmount: Number(d.gstAmount || 0),
+        amountIncGst: Number(d.amountIncGst || 0),
+        linkedJournalEntryId: d.linkedJournalEntryId ? String(d.linkedJournalEntryId) : undefined,
+        lines: Array.isArray(d.lines) ? d.lines : [],
+      });
+    });
+  }
+  if (bcSnap) {
+    bcSnap.docs.forEach((doc) => {
+      const d = doc.data() || {};
+      items.push({
+        id: doc.id,
+        recordType: 'Bill Credit',
+        documentNumber: String(d.billCreditNumber || doc.id),
+        creditDate: String(d.creditDate || ''),
+        creditMonth: String(d.creditMonth || ''),
+        invoiceDocumentNumber: String(d.invoiceDocumentNumber || d.linkedBillId || ''),
+        linkedCreditMemoNumber: d.linkedCreditMemoNumber ? String(d.linkedCreditMemoNumber) : undefined,
+        franchiseeId: String(d.franchiseeId || ''),
+        franchiseeName: String(d.franchiseeName || ''),
+        creditType: d.creditType === 'Full' ? 'Full' : 'Partial',
+        amountExGst: Number(d.amountExGst || 0),
+        gstAmount: Number(d.gstAmount || 0),
+        amountIncGst: Number(d.amountIncGst || 0),
+        linkedJournalEntryId: d.linkedJournalEntryId ? String(d.linkedJournalEntryId) : undefined,
+        lines: Array.isArray(d.lines) ? d.lines : [],
+      });
+    });
+  }
+
+  return items.sort((a, b) => b.creditDate.localeCompare(a.creditDate));
 }
 
 // In-memory cache for Commission rollups (10 minute TTL)
@@ -360,6 +461,8 @@ export async function getCommissionOverview(
       returnedBills = isCapped ? matching.slice(0, MAX_BILLS_LIMIT) : matching;
     }
 
+    const creditAdjustments = await fetchCreditAdjustments(db, effectiveFranFilter);
+
     return {
       success: true,
       availableMonths,
@@ -371,6 +474,7 @@ export async function getCommissionOverview(
       totalMatchingBills,
       isCapped,
       bills: returnedBills,
+      creditAdjustments,
     };
   }
 
@@ -495,6 +599,8 @@ export async function getCommissionOverview(
     returnedBills = isCapped ? matching.slice(0, MAX_BILLS_LIMIT) : matching;
   }
 
+  const creditAdjustments = await fetchCreditAdjustments(db, effectiveFranFilter);
+
   return {
     success: true,
     availableMonths,
@@ -506,5 +612,6 @@ export async function getCommissionOverview(
     totalMatchingBills,
     isCapped,
     bills: returnedBills,
+    creditAdjustments,
   };
 }

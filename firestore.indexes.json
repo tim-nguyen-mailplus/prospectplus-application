@@ -111,6 +111,34 @@
           "order": "DESCENDING"
         }
       ]
+    },
+    {
+      "collectionGroup": "customer_credit_memos",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "franchiseeId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "creditDate",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "franchisee_bill_credits",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "franchiseeId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "creditDate",
+          "order": "DESCENDING"
+        }
+      ]
     }
   ],
   "fieldOverrides": [

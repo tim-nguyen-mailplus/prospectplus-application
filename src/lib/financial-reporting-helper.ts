@@ -102,9 +102,15 @@ export interface FinancialSummaryKPIs {
   totalInvoicedExGst: number;
   totalInvoicedGst: number;
   totalInvoicedIncGst: number;
+  grossInvoicedExGst?: number;
+  totalCreditMemosExGst?: number;
+  totalCreditMemosIncGst?: number;
   totalCommissionExGst: number;
   totalCommissionGst: number;
   totalCommissionIncGst: number;
+  grossCommissionExGst?: number;
+  totalBillCreditsExGst?: number;
+  totalBillCreditsIncGst?: number;
   franchisorRetainedExGst: number;
   franchisorEffectiveMarginPercent: number;
   averageInvoiceValueExGst: number;
@@ -1034,16 +1040,20 @@ export function computePeriodComparison(
         commEx = Math.round(subtotalEx * rate * 100) / 100;
       }
 
-      let effectiveSubtotalEx = subtotalEx;
-      let effectiveTotalInc = totalInc;
-      let effectiveCommEx = commEx;
+      const creditMemoEx = Number((inv as any).creditAmountTotalExGst || 0);
+      const creditMemoInc = Number((inv as any).creditAmountTotalIncGst || 0);
+      const billCreditEx = Number((linkedBill as any)?.billCreditTotalExGst || 0);
+
+      let effectiveSubtotalEx = Math.max(0, subtotalEx - creditMemoEx);
+      let effectiveTotalInc = Math.max(0, totalInc - creditMemoInc);
+      let effectiveCommEx = Math.max(0, commEx - billCreditEx);
 
       if (options.fuelSurchargeMode === 'without_fuel') {
         const fuel = extractInvoiceFuelSurcharge(inv);
         if (fuel.hasFuelSurcharge) {
-          effectiveSubtotalEx = Math.max(0, subtotalEx - fuel.fuelSurchargeExGst);
-          effectiveTotalInc = Math.max(0, totalInc - fuel.fuelSurchargeIncGst);
-          effectiveCommEx = subtotalEx > 0 ? Math.round(commEx * (effectiveSubtotalEx / subtotalEx) * 100) / 100 : commEx;
+          effectiveSubtotalEx = Math.max(0, effectiveSubtotalEx - fuel.fuelSurchargeExGst);
+          effectiveTotalInc = Math.max(0, effectiveTotalInc - fuel.fuelSurchargeIncGst);
+          effectiveCommEx = subtotalEx > 0 ? Math.round(effectiveCommEx * (effectiveSubtotalEx / subtotalEx) * 100) / 100 : effectiveCommEx;
         }
       }
 
@@ -1906,18 +1916,23 @@ export function computeFinancialReport(
 
     const fuel = extractInvoiceFuelSurcharge(inv);
 
-    let effectiveSubtotalEx = subtotalEx;
-    let effectiveTotalInc = totalInc;
-    let effectiveGstAmt = gstAmt;
-    let effectiveCommEx = commEx;
-    let effectiveCommInc = commInc;
-    let effectiveRetainedEx = retainedEx;
+    const creditMemoEx = Number((inv as any).creditAmountTotalExGst || 0);
+    const creditMemoInc = Number((inv as any).creditAmountTotalIncGst || 0);
+    const billCreditEx = Number((linkedBill as any)?.billCreditTotalExGst || 0);
+    const billCreditInc = Number((linkedBill as any)?.billCreditTotalIncGst || 0);
+
+    let effectiveSubtotalEx = Math.max(0, subtotalEx - creditMemoEx);
+    let effectiveTotalInc = Math.max(0, totalInc - creditMemoInc);
+    let effectiveGstAmt = Math.max(0, effectiveTotalInc - effectiveSubtotalEx);
+    let effectiveCommEx = Math.max(0, commEx - billCreditEx);
+    let effectiveCommInc = Math.max(0, commInc - billCreditInc);
+    let effectiveRetainedEx = Math.max(0, effectiveSubtotalEx - effectiveCommEx);
 
     if (fuelSurchargeMode === 'without_fuel' && fuel.hasFuelSurcharge) {
-      effectiveSubtotalEx = Math.max(0, subtotalEx - fuel.fuelSurchargeExGst);
-      effectiveTotalInc = Math.max(0, totalInc - fuel.fuelSurchargeIncGst);
+      effectiveSubtotalEx = Math.max(0, effectiveSubtotalEx - fuel.fuelSurchargeExGst);
+      effectiveTotalInc = Math.max(0, effectiveTotalInc - fuel.fuelSurchargeIncGst);
       effectiveGstAmt = Math.max(0, effectiveTotalInc - effectiveSubtotalEx);
-      effectiveCommEx = subtotalEx > 0 ? Math.round(commEx * (effectiveSubtotalEx / subtotalEx) * 100) / 100 : commEx;
+      effectiveCommEx = subtotalEx > 0 ? Math.round(effectiveCommEx * (effectiveSubtotalEx / subtotalEx) * 100) / 100 : effectiveCommEx;
       effectiveCommInc = Math.round(effectiveCommEx * 1.1 * 100) / 100;
       effectiveRetainedEx = Math.max(0, effectiveSubtotalEx - effectiveCommEx);
     }
@@ -1994,6 +2009,10 @@ export function computeFinancialReport(
   let totalCommissionGst = 0;
   let totalCommissionIncGst = 0;
   let franchisorRetainedExGst = 0;
+  let totalCreditMemosExGst = 0;
+  let totalCreditMemosIncGst = 0;
+  let totalBillCreditsExGst = 0;
+  let totalBillCreditsIncGst = 0;
   let paidCount = 0;
   let awaitingCount = 0;
 
@@ -2001,6 +2020,11 @@ export function computeFinancialReport(
     totalInvoicedExGst += item.subtotalExGst;
     totalInvoicedGst += item.gstAmount;
     totalInvoicedIncGst += item.totalIncGst;
+
+    totalCreditMemosExGst += Number((item.inv as any).creditAmountTotalExGst || 0);
+    totalCreditMemosIncGst += Number((item.inv as any).creditAmountTotalIncGst || 0);
+    totalBillCreditsExGst += Number((item.bill as any)?.billCreditTotalExGst || 0);
+    totalBillCreditsIncGst += Number((item.bill as any)?.billCreditTotalIncGst || 0);
 
     totalCommissionExGst += item.commissionExGst;
     totalCommissionGst += (item.commissionIncGst - item.commissionExGst);
@@ -2597,9 +2621,15 @@ export function computeFinancialReport(
     totalInvoicedExGst: Math.round(totalInvoicedExGst * 100) / 100,
     totalInvoicedGst: Math.round(totalInvoicedGst * 100) / 100,
     totalInvoicedIncGst: Math.round(totalInvoicedIncGst * 100) / 100,
+    grossInvoicedExGst: Math.round((totalInvoicedExGst + totalCreditMemosExGst) * 100) / 100,
+    totalCreditMemosExGst: Math.round(totalCreditMemosExGst * 100) / 100,
+    totalCreditMemosIncGst: Math.round(totalCreditMemosIncGst * 100) / 100,
     totalCommissionExGst: Math.round(totalCommissionExGst * 100) / 100,
     totalCommissionGst: Math.round(totalCommissionGst * 100) / 100,
     totalCommissionIncGst: Math.round(totalCommissionIncGst * 100) / 100,
+    grossCommissionExGst: Math.round((totalCommissionExGst + totalBillCreditsExGst) * 100) / 100,
+    totalBillCreditsExGst: Math.round(totalBillCreditsExGst * 100) / 100,
+    totalBillCreditsIncGst: Math.round(totalBillCreditsIncGst * 100) / 100,
     franchisorRetainedExGst: Math.round(franchisorRetainedExGst * 100) / 100,
     franchisorEffectiveMarginPercent: effectiveMarginPercent,
     averageInvoiceValueExGst,

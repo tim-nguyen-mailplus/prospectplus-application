@@ -8,7 +8,6 @@ import { FranchiseeCommissionComingSoon } from '@/components/franchisee-commissi
 import {
   canAccessFranchiseeCommission,
   canAccessAccountingAndFinance,
-  hasFranchiseeCustomerInvoicingAccess,
   isFranchiseeRole,
 } from '@/lib/lead-permissions';
 import { ShieldAlert, Eye } from 'lucide-react';
@@ -52,10 +51,8 @@ export default function FranchiseeCommissionPage() {
     isFranchiseeRole(userProfile) ||
     String(userProfile?.activeRole || userProfile?.role || '').toLowerCase() === 'franchisee' ||
     Boolean(userProfile?.franchiseeId);
-  const isInvoicingActive = hasFranchiseeCustomerInvoicingAccess(userProfile);
-
-  // Franchisees without active Customer Invoicing see the Coming Soon view
-  const shouldShowComingSoon = (isFranchisee && !isFinance && !isInvoicingActive) || adminPreviewComingSoon;
+  // All Franchisees see the Coming Soon view (even when Customer Invoicing is enabled)
+  const shouldShowComingSoon = (isFranchisee && !isFinance) || adminPreviewComingSoon;
 
   if (shouldShowComingSoon) {
     return (

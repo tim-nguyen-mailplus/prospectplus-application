@@ -20,6 +20,12 @@ export interface MonthlyCommissionSummary {
   billsCount: number;
   paidBillsCount: number;
   awaitingBillsCount: number;
+  creditedBillsCount?: number;
+  totalBillCreditsExGst?: number;
+  totalBillCreditsIncGst?: number;
+  netCommissionPayableExGst?: number;
+  netCommissionPayableIncGst?: number;
+  pendingClawbackIncGst?: number;
   averageCommissionRate: number;
   momDeltaCommissionExGst?: MoMDeltaResult;
   momDeltaRevenueExGst?: MoMDeltaResult;
@@ -73,6 +79,50 @@ export const AUSTRALIAN_STATES: { code: string; name: string }[] = [
   { code: 'ACT', name: 'Australian Capital Territory (ACT)' },
   { code: 'NT', name: 'Northern Territory (NT)' },
 ];
+
+/**
+ * Determines whether a bill is fully credited (net payable <= 0.01)
+ */
+export function isBillCredited(b: Partial<FranchiseeBill> | any): boolean {
+  if (!b) return false;
+  const billStatus = String(b.status || '').trim().toLowerCase();
+  if (billStatus === 'credited') return true;
+  if (
+    typeof b.billCreditTotalIncGst === 'number' &&
+    b.billCreditTotalIncGst > 0 &&
+    typeof b.netBillPayableIncGst === 'number' &&
+    b.netBillPayableIncGst <= 0.01
+  ) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Returns the effective net payable Inc-GST for a bill after deducting applied Bill Credits.
+ */
+export function getEffectiveBillPayableIncGst(b: Partial<FranchiseeBill> | any): number {
+  if (!b) return 0;
+  if (typeof b.netBillPayableIncGst === 'number') {
+    return Number(Math.max(0, b.netBillPayableIncGst).toFixed(2));
+  }
+  const gross = Number(b.billTotalIncGst || 0);
+  const credited = Number(b.billCreditTotalIncGst || 0);
+  return Number(Math.max(0, gross - credited).toFixed(2));
+}
+
+/**
+ * Returns the effective net payable Ex-GST for a bill after deducting applied Bill Credits.
+ */
+export function getEffectiveBillPayableExGst(b: Partial<FranchiseeBill> | any): number {
+  if (!b) return 0;
+  if (typeof b.netBillPayableExGst === 'number') {
+    return Number(Math.max(0, b.netBillPayableExGst).toFixed(2));
+  }
+  const gross = Number(b.billSubtotalExGst || 0);
+  const credited = Number(b.billCreditTotalExGst || 0);
+  return Number(Math.max(0, gross - credited).toFixed(2));
+}
 
 /**
  * Determines whether a bill is marked as voided or cancelled
@@ -430,6 +480,10 @@ export function computeMonthlyCommissionSummary(
   let currTotalBills = 0;
   let currPaidBills = 0;
   let currAwaitingBills = 0;
+  let currCreditedBills = 0;
+  let currBillCreditsEx = 0;
+  let currBillCreditsInc = 0;
+  let currPendingClawbackInc = 0;
   let sumCommissionRate = 0;
 
   let priorInvoiced = 0;
@@ -450,24 +504,34 @@ export function computeMonthlyCommissionSummary(
     const custSub = Number(b.customerInvoiceSubtotalExGst || 0);
     const commSub = Number(b.billSubtotalExGst || 0);
     const commTot = Number(b.billTotalIncGst || 0);
+    const bcEx = Number(b.billCreditTotalExGst || 0);
+    const bcInc = Number(b.billCreditTotalIncGst || 0);
+    const netPayableInc = getEffectiveBillPayableIncGst(b);
+    const clawbackInc = Number(b.postTransferClawbackIncGst || 0);
     const margin = Number(b.franchisorRetainedExGst || 0);
     const rate = Number(b.commissionRatePercent || 0);
-    const isPaid = isBillPaid(b);
+    const isCredited = isBillCredited(b);
+    const isPaid = !isCredited && isBillPaid(b);
 
     if (isAllMonths || bMonth === targetMonth) {
       currInvoiced += custSub;
       currCommEx += commSub;
       currCommInc += commTot;
+      currBillCreditsEx += bcEx;
+      currBillCreditsInc += bcInc;
+      currPendingClawbackInc += clawbackInc;
       currRetained += margin;
       currTotalBills += 1;
       sumCommissionRate += rate;
 
-      if (isPaid) {
+      if (isCredited) {
+        currCreditedBills += 1;
+      } else if (isPaid) {
         currPaidBills += 1;
-        currPaidInc += commTot;
+        currPaidInc += netPayableInc;
       } else {
         currAwaitingBills += 1;
-        currAwaitingInc += commTot;
+        currAwaitingInc += netPayableInc;
       }
     } else if (priorMonth && bMonth === priorMonth) {
       priorInvoiced += custSub;
@@ -492,6 +556,12 @@ export function computeMonthlyCommissionSummary(
     billsCount: currTotalBills,
     paidBillsCount: currPaidBills,
     awaitingBillsCount: currAwaitingBills,
+    creditedBillsCount: currCreditedBills,
+    totalBillCreditsExGst: Number(currBillCreditsEx.toFixed(2)),
+    totalBillCreditsIncGst: Number(currBillCreditsInc.toFixed(2)),
+    netCommissionPayableExGst: Number(Math.max(0, currCommEx - currBillCreditsEx).toFixed(2)),
+    netCommissionPayableIncGst: Number(Math.max(0, currCommInc - currBillCreditsInc).toFixed(2)),
+    pendingClawbackIncGst: Number(currPendingClawbackInc.toFixed(2)),
     averageCommissionRate: avgRate,
     momDeltaCommissionExGst: priorMonth ? computeMoMDelta(currCommEx, priorCommEx) : undefined,
     momDeltaRevenueExGst: priorMonth ? computeMoMDelta(currInvoiced, priorInvoiced) : undefined,

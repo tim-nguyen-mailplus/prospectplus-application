@@ -1391,6 +1391,14 @@ export default function FinancialReportingClient() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 space-y-1.5">
+                {Number(useGstInc ? data.kpis.totalCreditMemosIncGst || 0 : data.kpis.totalCreditMemosExGst || 0) > 0 && (
+                  <div className="flex justify-between items-center px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-[11px]">
+                    <span className="font-semibold text-rose-800">Less: Credit Memos</span>
+                    <span className="font-mono font-bold text-rose-600 tabular-nums">
+                      -${Number(useGstInc ? data.kpis.totalCreditMemosIncGst || 0 : data.kpis.totalCreditMemosExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500 font-medium">Daily Working Run-Rate:</span>
                   <span className="font-bold text-slate-900 tabular-nums">
@@ -1436,6 +1444,14 @@ export default function FinancialReportingClient() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 space-y-1.5">
+                {Number(useGstInc ? data.kpis.totalBillCreditsIncGst || 0 : data.kpis.totalBillCreditsExGst || 0) > 0 && (
+                  <div className="flex justify-between items-center px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-[11px]">
+                    <span className="font-semibold text-rose-800">Less: Bill Credits</span>
+                    <span className="font-mono font-bold text-rose-600 tabular-nums">
+                      -${Number(useGstInc ? data.kpis.totalBillCreditsIncGst || 0 : data.kpis.totalBillCreditsExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500 font-medium">Commission Share:</span>
                   <span className="font-bold text-amber-800 tabular-nums">

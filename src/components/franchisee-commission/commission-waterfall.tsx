@@ -77,8 +77,14 @@ export function CommissionWaterfall({
         </div>
       </div>
 
-      {/* 3 Metric Pills */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+      {/* Metric Pills */}
+      <div
+        className={`grid grid-cols-1 gap-3 pt-1 ${
+          Number(summary.totalBillCreditsIncGst || 0) > 0
+            ? 'sm:grid-cols-2 lg:grid-cols-4'
+            : 'sm:grid-cols-3'
+        }`}
+      >
         {/* Step 1: Cleared Cash */}
         <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200/80 flex items-start justify-between">
           <div>
@@ -116,6 +122,36 @@ export function CommissionWaterfall({
             {awaitingPct}%
           </span>
         </div>
+
+        {/* Step 2b: Bill Credits (Red Negative Deduction) */}
+        {Number(summary.totalBillCreditsIncGst || 0) > 0 && (
+          <div className="p-3 rounded-xl bg-rose-50/80 border border-rose-200 flex items-start justify-between">
+            <div>
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-900">
+                <span>Bill Credits Deducted</span>
+              </div>
+              <div className="text-lg font-bold font-mono tabular-nums text-rose-600 mt-1">
+                -
+                {formatCurrency(
+                  gstMode === 'inc'
+                    ? Number(summary.totalBillCreditsIncGst || 0)
+                    : Number(summary.totalBillCreditsExGst || 0)
+                )}
+              </div>
+              <div className="text-[11px] text-rose-700/90 mt-0.5">
+                {Number(summary.creditedBillsCount || 0)} fully credited &bull; Net{' '}
+                {formatCurrency(
+                  gstMode === 'inc'
+                    ? Number(summary.netCommissionPayableIncGst ?? summary.totalCommissionIncGst)
+                    : Number(summary.netCommissionPayableExGst ?? summary.totalCommissionExGst)
+                )}
+              </div>
+            </div>
+            <span className="text-xs font-mono font-bold text-rose-700 bg-rose-100 px-2 py-0.5 rounded-md">
+              -Credit
+            </span>
+          </div>
+        )}
 
         {/* Step 3: Retained Franchisor Margin / Total Invoiced */}
         <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-start justify-between">

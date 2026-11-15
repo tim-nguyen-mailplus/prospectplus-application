@@ -224,15 +224,25 @@ export function isInvoiceOverdue(invoice: any, asOfDateStr?: string): boolean {
     return false;
   }
 
-  // If status is voided or cancelled, exclude
-  if (rawStatus === 'void' || rawStatus === 'voided' || rawStatus === 'cancelled') {
+  // If status is voided, cancelled, or fully credited, exclude
+  if (
+    rawStatus === 'void' ||
+    rawStatus === 'voided' ||
+    rawStatus === 'cancelled' ||
+    rawStatus === 'credited'
+  ) {
     return false;
   }
 
   // Check if invoice has positive balance or total (exclude $0 drafts or credit notes)
-  const total = Number(invoice.invoiceTotal ?? invoice.totalIncGst ?? invoice.amount ?? invoice.total ?? 0);
-  const balance = Number(invoice.balanceDue ?? invoice.balance ?? invoice.amountDue ?? total);
-  if (total <= 0 && balance <= 0) {
+  const total = Number(invoice.invoiceTotal ?? invoice.totalIncGst ?? invoice.totalAmountIncGst ?? invoice.amount ?? invoice.total ?? 0);
+  const credited = Number(invoice.creditAmountTotalIncGst || 0);
+  const paid = Number(invoice.amountPaidTotal || 0);
+  const fallbackBalance = Math.max(0, total - paid - credited);
+  const balance = Number(
+    invoice.amountRemaining ?? invoice.balanceDue ?? invoice.balance ?? invoice.amountDue ?? fallbackBalance
+  );
+  if (total <= 0 || balance <= 0.01) {
     return false;
   }
 

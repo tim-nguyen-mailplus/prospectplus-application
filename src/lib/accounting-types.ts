@@ -164,6 +164,7 @@ export type FranchiseeBillStatus =
   | 'Awaiting Customer Payment'
   | 'Partially Paid'
   | 'Paid'
+  | 'Credited'
   | 'Voided';
 
 export type FranchiseeBillSource =
@@ -234,7 +235,7 @@ export interface FranchiseeBill {
   franchisorEffectiveMarginPercent: number;
   // Status & Payment Cascade
   status: FranchiseeBillStatus;
-  customerInvoiceStatus: 'Open' | 'Partially Paid' | 'Paid' | 'Voided';
+  customerInvoiceStatus: 'Open' | 'Partially Paid' | 'Paid' | 'Credited' | 'Partially Credited' | 'Voided';
   amountPaidExGst: number;
   amountPaidIncGst: number;
   amountOutstandingIncGst: number;
@@ -242,6 +243,27 @@ export interface FranchiseeBill {
   paymentDate?: string | null;
   paymentReference?: string | null;
   paymentNotes?: string | null;
+  // Bill Credits & Net Payable
+  billCredits?: FranchiseeBillCreditSummary[];
+  billCreditTotalExGst?: number;
+  billCreditGstTotal?: number;
+  billCreditTotalIncGst?: number;
+  netBillPayableExGst?: number;
+  netBillPayableIncGst?: number;
+  hasPartialBillCredit?: boolean;
+  // Post-Transfer Clawback Tracking
+  postTransferClawbackIncGst?: number;
+  clawbackStatus?: 'Pending Offset' | 'Offset Settled' | null;
+  // Thursday Bank Transfer Tracking
+  bankTransferStatus?: 'Pending Customer Pay' | 'Ready for Transfer' | 'Transferred';
+  bankTransferDate?: string | null;
+  bankTransferWeekKey?: string | null;
+  bankTransferMonth?: string | null;
+  bankTransferBatchId?: string | null;
+  bankTransferReference?: string | null;
+  bankTransferredAmountIncGst?: number;
+  bankTransferredBy?: string | null;
+  bankTransferredAt?: string | null;
   // Accounting Codes
   arAccountCode: string; // '1200'
   apAccountCode: string; // '2100'
@@ -257,7 +279,125 @@ export interface FranchiseeBill {
 
 export type GLEventType =
   | 'INVOICE_AND_BILL_RAISED'
-  | 'CUSTOMER_PAYMENT_AND_BILL_SETTLED';
+  | 'CUSTOMER_PAYMENT_AND_BILL_SETTLED'
+  | 'CREDIT_MEMO_APPLIED'
+  | 'BILL_CREDIT_APPLIED';
+
+export interface CustomerCreditMemoLine {
+  lineNumber: number;
+  itemName: string;
+  itemRate: number;
+  quantity: number;
+  amountExGst: number;
+  taxItem: string;
+  gstAmount: number;
+  amountIncGst: number;
+  revenueAccountCode?: string;
+  revenueAccountName?: string;
+}
+
+export interface InvoiceCreditMemoSummary {
+  creditMemoId: string;
+  creditMemoInternalId: string;
+  creditMemoNumber: string;
+  creditDate: string;
+  creditMonth: string;
+  memo?: string;
+  amountExGst: number;
+  gstAmount: number;
+  amountIncGst: number;
+  creditType: 'Full' | 'Partial';
+  lines?: CustomerCreditMemoLine[];
+}
+
+export interface CustomerCreditMemo {
+  id: string; // Deterministic: "CM-{creditMemoInternalId}-{invoiceInternalId || cleanInvoiceId}"
+  internalId: string;
+  creditMemoInternalId: string;
+  creditMemoNumber: string; // e.g. "CM20104"
+  creditDate: string; // YYYY-MM-DD
+  creditMonth: string; // YYYY-MM
+  invoiceInternalId: string;
+  invoiceDocumentNumber: string; // e.g. "INV1321256"
+  linkedInvoiceId: string;
+  linkedCompanyId: string;
+  linkedInvoicePath: string;
+  customerInternalId: string;
+  companyName: string;
+  franchiseeId: string;
+  franchiseeName: string;
+  amountExGst: number;
+  gstAmount: number;
+  amountIncGst: number;
+  creditType: 'Full' | 'Partial';
+  lines: CustomerCreditMemoLine[];
+  linkedBillCreditIds: string[];
+  linkedJournalEntryId?: string;
+  source: 'csv_credit_memo_import' | 'prospectplus_app';
+  importedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FranchiseeBillCreditLine {
+  lineNumber: number;
+  rawMemo: string;
+  itemName: string;
+  quantity: number;
+  customerUnitRateExGst: number;
+  customerLineCreditExGst: number;
+  billLineCreditExGst: number;
+  effectiveCommissionPercent: number;
+  taxItem: string;
+  gstAmount: number;
+  billLineCreditIncGst: number;
+}
+
+export interface FranchiseeBillCreditSummary {
+  billCreditId: string;
+  billCreditInternalId: string;
+  billCreditNumber: string;
+  creditDate: string;
+  creditMonth: string;
+  linkedCreditMemoInternalId?: string;
+  linkedCreditMemoNumber?: string;
+  linkedCreditMemoDocId?: string | null;
+  memo?: string;
+  amountExGst: number;
+  gstAmount: number;
+  amountIncGst: number;
+  creditType: 'Full' | 'Partial';
+  lines?: FranchiseeBillCreditLine[];
+}
+
+export interface FranchiseeBillCredit {
+  id: string; // Deterministic: "BC-{billCreditInternalId}-{cleanBillId}"
+  internalId: string;
+  billCreditInternalId: string;
+  billCreditNumber: string;
+  creditDate: string; // YYYY-MM-DD
+  creditMonth: string; // YYYY-MM
+  linkedBillId: string;
+  linkedBillPath: string;
+  invoiceInternalId: string;
+  invoiceDocumentNumber: string;
+  linkedCreditMemoInternalId: string;
+  linkedCreditMemoNumber: string;
+  linkedCreditMemoDocId: string | null;
+  linkedCreditMemoPath: string | null;
+  franchiseeId: string;
+  franchiseeName: string;
+  amountExGst: number;
+  gstAmount: number;
+  amountIncGst: number;
+  creditType: 'Full' | 'Partial';
+  lines: FranchiseeBillCreditLine[];
+  linkedJournalEntryId?: string;
+  source: 'csv_bill_credit_import' | 'prospectplus_app';
+  importedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface GLJournalLine {
   lineNumber: number;

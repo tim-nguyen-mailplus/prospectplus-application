@@ -6,6 +6,7 @@ import {
   FranchiseeBill,
   FranchiseeBillSource,
   GLJournalEntry,
+  GLJournalLine,
   hasValidLinkedFranchiseeBill,
   isCompanyOwnedFranchisee,
   isValidApplicationInvoiceForBill,
@@ -1616,4 +1617,254 @@ export async function getCachedOrFreshAccountingOverview(
 
   return cachedAccountingOverview as any;
 }
+
+/**
+ * Computes net invoice balance and canonical status when combining Customer Payments and Credit Memos.
+ */
+export function resolveInvoiceCreditAndPaymentStatus(params: {
+  invoiceTotalIncGst: number;
+  amountPaidTotal: number;
+  creditAmountTotalIncGst: number;
+  isVoided?: boolean;
+}): {
+  netInvoiceTotalIncGst: number;
+  amountRemaining: number;
+  status: 'Open' | 'Partially Paid' | 'Paid' | 'Credited' | 'Partially Credited' | 'Voided';
+  accountingPaid: boolean;
+} {
+  const total = Number((params.invoiceTotalIncGst || 0).toFixed(2));
+  const paid = Number((params.amountPaidTotal || 0).toFixed(2));
+  const credited = Number((params.creditAmountTotalIncGst || 0).toFixed(2));
+
+  const netInvoiceTotalIncGst = Number(Math.max(0, total - credited).toFixed(2));
+  const amountRemaining = Number(Math.max(0, total - paid - credited).toFixed(2));
+
+  if (params.isVoided) {
+    return {
+      netInvoiceTotalIncGst,
+      amountRemaining: 0,
+      status: 'Voided',
+      accountingPaid: false,
+    };
+  }
+
+  if (credited > 0 && credited >= total - 0.01 && paid <= 0.01) {
+    return {
+      netInvoiceTotalIncGst: 0,
+      amountRemaining: 0,
+      status: 'Credited',
+      accountingPaid: false,
+    };
+  }
+
+  if (amountRemaining <= 0.01 && total > 0) {
+    return {
+      netInvoiceTotalIncGst,
+      amountRemaining: 0,
+      status: 'Paid',
+      accountingPaid: true,
+    };
+  }
+
+  if (paid > 0.01) {
+    return {
+      netInvoiceTotalIncGst,
+      amountRemaining,
+      status: 'Partially Paid',
+      accountingPaid: false,
+    };
+  }
+
+  if (credited > 0.01) {
+    return {
+      netInvoiceTotalIncGst,
+      amountRemaining,
+      status: 'Partially Credited',
+      accountingPaid: false,
+    };
+  }
+
+  return {
+    netInvoiceTotalIncGst: total,
+    amountRemaining: total,
+    status: 'Open',
+    accountingPaid: false,
+  };
+}
+
+/**
+ * Builds the double-entry GL Journal Entry for an applied Customer Credit Memo (AR reduction).
+ */
+export function buildCreditMemoJournalEntry(params: {
+  creditMemoDocId: string;
+  creditMemoNumber: string;
+  creditDate: string;
+  creditMonth: string;
+  linkedInvoiceId: string;
+  linkedBillId: string;
+  companyId: string;
+  customerId: string;
+  customerName: string;
+  franchiseeId: string;
+  franchiseeName: string;
+  amountExGst: number;
+  gstAmount: number;
+  amountIncGst: number;
+}): GLJournalEntry {
+  const now = new Date().toISOString();
+  const lines: GLJournalLine[] = [
+    {
+      lineNumber: 1,
+      accountCode: '4100',
+      accountName: 'Postal Services Revenue',
+      accountType: 'Revenue',
+      debit: Number(params.amountExGst.toFixed(2)),
+      credit: 0,
+      memo: `Credit Memo ${params.creditMemoNumber} revenue reversal (Inv #${params.linkedInvoiceId})`,
+      companyId: params.companyId,
+      customerName: params.customerName,
+      franchiseeId: params.franchiseeId,
+      franchiseeName: params.franchiseeName,
+    },
+  ];
+  if (params.gstAmount > 0.005) {
+    lines.push({
+      lineNumber: 2,
+      accountCode: '2200',
+      accountName: 'GST Collected',
+      accountType: 'Liability',
+      debit: Number(params.gstAmount.toFixed(2)),
+      credit: 0,
+      memo: `Credit Memo ${params.creditMemoNumber} GST reversal`,
+      companyId: params.companyId,
+      customerName: params.customerName,
+    });
+  }
+  lines.push({
+    lineNumber: lines.length + 1,
+    accountCode: '1200',
+    accountName: 'Accounts Receivable',
+    accountType: 'Asset',
+    debit: 0,
+    credit: Number(params.amountIncGst.toFixed(2)),
+    memo: `Credit Memo ${params.creditMemoNumber} applied to Inv #${params.linkedInvoiceId}`,
+    companyId: params.companyId,
+    customerName: params.customerName,
+    franchiseeId: params.franchiseeId,
+    franchiseeName: params.franchiseeName,
+  });
+
+  const totDr = Number(lines.reduce((s, l) => s + l.debit, 0).toFixed(2));
+  const totCr = Number(lines.reduce((s, l) => s + l.credit, 0).toFixed(2));
+  const entryId = `JE-${params.creditMemoDocId}`;
+
+  return {
+    id: entryId,
+    entryNumber: entryId,
+    eventType: 'CREDIT_MEMO_APPLIED',
+    entryDate: params.creditDate,
+    billingMonth: params.creditMonth,
+    linkedInvoiceId: params.linkedInvoiceId,
+    linkedBillId: params.linkedBillId,
+    companyId: params.companyId,
+    customerId: params.customerId,
+    customerName: params.customerName,
+    franchiseeId: params.franchiseeId,
+    franchiseeName: params.franchiseeName,
+    description: `Customer Credit Memo ${params.creditMemoNumber} applied to Invoice #${params.linkedInvoiceId}`,
+    status: 'Posted',
+    totalDebit: totDr,
+    totalCredit: totCr,
+    lines,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+/**
+ * Builds the double-entry GL Journal Entry for an applied Franchisee Bill Credit (AP reduction).
+ */
+export function buildBillCreditJournalEntry(params: {
+  billCreditDocId: string;
+  billCreditNumber: string;
+  creditDate: string;
+  creditMonth: string;
+  linkedInvoiceId: string;
+  linkedBillId: string;
+  companyId: string;
+  customerId: string;
+  customerName: string;
+  franchiseeId: string;
+  franchiseeName: string;
+  amountExGst: number;
+  gstAmount: number;
+  amountIncGst: number;
+}): GLJournalEntry {
+  const now = new Date().toISOString();
+  const lines: GLJournalLine[] = [
+    {
+      lineNumber: 1,
+      accountCode: '2100',
+      accountName: 'Accounts Payable - Franchisees',
+      accountType: 'Liability',
+      debit: Number(params.amountIncGst.toFixed(2)),
+      credit: 0,
+      memo: `Bill Credit ${params.billCreditNumber} reducing AP on ${params.linkedBillId}`,
+      franchiseeId: params.franchiseeId,
+      franchiseeName: params.franchiseeName,
+      customerName: params.customerName,
+    },
+    {
+      lineNumber: 2,
+      accountCode: '5100',
+      accountName: 'Franchisee Service Commissions',
+      accountType: 'Expense',
+      debit: 0,
+      credit: Number(params.amountExGst.toFixed(2)),
+      memo: `Bill Credit ${params.billCreditNumber} commission reversal`,
+      franchiseeId: params.franchiseeId,
+      franchiseeName: params.franchiseeName,
+    },
+  ];
+  if (params.gstAmount > 0.005) {
+    lines.push({
+      lineNumber: 3,
+      accountCode: '2210',
+      accountName: 'GST Paid (Input Tax Credit)',
+      accountType: 'Asset',
+      debit: 0,
+      credit: Number(params.gstAmount.toFixed(2)),
+      memo: `Bill Credit ${params.billCreditNumber} GST reversal`,
+      franchiseeId: params.franchiseeId,
+      franchiseeName: params.franchiseeName,
+    });
+  }
+
+  const totDr = Number(lines.reduce((s, l) => s + l.debit, 0).toFixed(2));
+  const totCr = Number(lines.reduce((s, l) => s + l.credit, 0).toFixed(2));
+  const entryId = `JE-${params.billCreditDocId}`;
+
+  return {
+    id: entryId,
+    entryNumber: entryId,
+    eventType: 'BILL_CREDIT_APPLIED',
+    entryDate: params.creditDate,
+    billingMonth: params.creditMonth,
+    linkedInvoiceId: params.linkedInvoiceId,
+    linkedBillId: params.linkedBillId,
+    companyId: params.companyId,
+    customerId: params.customerId,
+    customerName: params.customerName,
+    franchiseeId: params.franchiseeId,
+    franchiseeName: params.franchiseeName,
+    description: `Franchisee Bill Credit ${params.billCreditNumber} applied to ${params.linkedBillId}`,
+    status: 'Posted',
+    totalDebit: totDr,
+    totalCredit: totCr,
+    lines,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 

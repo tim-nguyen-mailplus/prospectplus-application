@@ -18,7 +18,13 @@ import {
   ArrowUpDown,
 } from 'lucide-react';
 import { FranchiseeBill } from '@/lib/accounting-types';
-import { formatCurrency, isBillPaid, isBillVoided } from './commission-utils';
+import {
+  formatCurrency,
+  isBillPaid,
+  isBillVoided,
+  isBillCredited,
+  getEffectiveBillPayableIncGst,
+} from './commission-utils';
 import { exportItemizedBillsCsv } from './commission-export';
 
 interface ItemizedBillsTableProps {
@@ -360,12 +366,16 @@ export function ItemizedBillsTable({
                 </tr>
               ) : (
                 paginatedBills.map((b) => {
-                  const isPaid = isBillPaid(b);
+                  const isCredited = isBillCredited(b);
+                  const isPaid = !isCredited && isBillPaid(b);
                   const billNum = b.billNumber || b.billDocumentNumber || b.id;
                   const custSub = Number(b.customerInvoiceSubtotalExGst || 0);
                   const commSub = Number(b.billSubtotalExGst || 0);
                   const commGst = Number(b.billGstTotal || 0);
                   const commTot = Number(b.billTotalIncGst || 0);
+                  const bcInc = Number((b as any).billCreditTotalIncGst || 0);
+                  const netPayableInc = getEffectiveBillPayableIncGst(b);
+                  const clawbackInc = Number((b as any).postTransferClawbackIncGst || 0);
 
                   return (
                     <tr key={b.id} className="hover:bg-slate-50/80 transition-colors">
@@ -410,19 +420,28 @@ export function ItemizedBillsTable({
                       </td>
 
                       <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-slate-900 bg-slate-50">
-                        {formatCurrency(commTot)}
+                        <div>{formatCurrency(bcInc > 0 ? netPayableInc : commTot)}</div>
+                        {bcInc > 0 && (
+                          <div className="text-[10px] font-semibold text-rose-600">
+                            Credit: -{formatCurrency(bcInc)}
+                          </div>
+                        )}
                       </td>
 
-                      <td className="py-3 px-3 text-center">
+                      <td className="py-3 px-3 text-center space-y-1">
                         <Badge
                           variant="outline"
                           className={`text-[10px] font-semibold uppercase tracking-wider ${
-                            isPaid
+                            isCredited
+                              ? 'bg-teal-50 text-teal-700 border-teal-300'
+                              : isPaid
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                               : 'bg-amber-50 text-amber-700 border-amber-300'
                           }`}
                         >
-                          {isPaid ? (
+                          {isCredited ? (
+                            <span>Credited</span>
+                          ) : isPaid ? (
                             <span className="flex items-center gap-1">
                               <CheckCircle2 className="h-3 w-3" />
                               Cleared
@@ -434,6 +453,20 @@ export function ItemizedBillsTable({
                             </span>
                           )}
                         </Badge>
+                        {!isCredited && bcInc > 0 && (
+                          <div>
+                            <Badge variant="outline" className="text-[9px] bg-sky-50 text-sky-700 border-sky-200">
+                              Partial Credit
+                            </Badge>
+                          </div>
+                        )}
+                        {clawbackInc > 0 && (
+                          <div>
+                            <Badge className="text-[9px] bg-rose-600 text-white">
+                              Offset {formatCurrency(clawbackInc)}
+                            </Badge>
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3 px-4 text-center font-mono text-slate-500 text-[11px]">

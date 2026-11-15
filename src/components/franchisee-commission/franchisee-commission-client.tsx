@@ -22,6 +22,7 @@ import {
   XCircle,
   HelpCircle,
   Sparkles,
+  FileMinus2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -43,6 +44,7 @@ import {
   FranchiseeLeagueRow,
 } from './commission-utils';
 import { CommissionFilters } from './commission-filters';
+import { CreditAdjustmentsTab } from './credit-adjustments-tab';
 import { AllTimeOutstandingCard } from './all-time-outstanding-card';
 import { CommissionKpiCards } from './commission-kpi-cards';
 import { CommissionWaterfall } from './commission-waterfall';
@@ -79,7 +81,8 @@ export default function FranchiseeCommissionClient() {
   const [stagedStatus, setStagedStatus] = useState<'all' | 'paid' | 'awaiting' | 'overdue'>('all');
   const [stagedSearchQuery, setStagedSearchQuery] = useState<string>('');
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'bills' | 'league'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'bills' | 'credits' | 'league'>('overview');
+  const [creditAdjustments, setCreditAdjustments] = useState<any[]>([]);
   const [isCapped, setIsCapped] = useState<boolean>(false);
   const [totalMatchingBills, setTotalMatchingBills] = useState<number>(0);
   const [loadingBills, setLoadingBills] = useState<boolean>(false);
@@ -261,6 +264,9 @@ export default function FranchiseeCommissionClient() {
           }
           if (json.allTimeOutstanding) {
             setAllTimeOutstanding(json.allTimeOutstanding);
+          }
+          if (Array.isArray(json.creditAdjustments)) {
+            setCreditAdjustments(json.creditAdjustments);
           }
 
           if (Array.isArray(json.availableMonths) && json.availableMonths.length > 0) {
@@ -920,6 +926,28 @@ export default function FranchiseeCommissionClient() {
             </span>
           </button>
 
+          <button
+            type="button"
+            onClick={() => setActiveTab('credits')}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
+              activeTab === 'credits'
+                ? 'bg-[#095c7b] text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+          >
+            <FileMinus2 className="h-3.5 w-3.5" />
+            <span>Credit Memos &amp; Bill Credits</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                activeTab === 'credits'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-200 text-slate-700'
+              }`}
+            >
+              {creditAdjustments.length}
+            </span>
+          </button>
+
           {!isFranchiseeView && (
             <button
               type="button"
@@ -1014,6 +1042,14 @@ export default function FranchiseeCommissionClient() {
           onSearchQueryChange={setSearchQuery}
           statusFilter={selectedStatus}
           onStatusFilterChange={setSelectedStatus}
+        />
+      )}
+
+      {activeTab === 'credits' && (
+        <CreditAdjustmentsTab
+          items={creditAdjustments}
+          isFranchiseeView={isFranchiseeView}
+          gstMode={gstMode}
         />
       )}
 

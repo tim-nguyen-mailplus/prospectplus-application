@@ -46,12 +46,19 @@ export function CommissionKpiCards({
 
   // Franchisee Owner Persona
   if (isFranchiseeView) {
-    const mainCommissionVal =
+    const grossCommissionVal =
       gstMode === 'inc' ? summary.totalCommissionIncGst : summary.totalCommissionExGst;
+    const billCreditVal =
+      gstMode === 'inc'
+        ? Number(summary.totalBillCreditsIncGst || 0)
+        : Number(summary.totalBillCreditsExGst || 0);
+    const mainCommissionVal = Number(
+      Math.max(0, grossCommissionVal - billCreditVal).toFixed(2)
+    );
     const mainCommissionSubtext =
       gstMode === 'inc'
-        ? `${formatCurrency(summary.totalCommissionExGst)} ex GST`
-        : `${formatCurrency(summary.totalCommissionIncGst)} inc GST`;
+        ? `${formatCurrency(Math.max(0, summary.totalCommissionExGst - Number(summary.totalBillCreditsExGst || 0)))} ex GST`
+        : `${formatCurrency(Math.max(0, summary.totalCommissionIncGst - Number(summary.totalBillCreditsIncGst || 0)))} inc GST`;
 
     return (
       <div
@@ -60,11 +67,11 @@ export function CommissionKpiCards({
         }`}
         aria-busy={isFiltering}
       >
-        {/* KPI 1: My Commission Earned */}
+        {/* KPI 1: My Net Commission Earned */}
         <div className="rounded-2xl p-5 bg-white border border-slate-200/80 shadow-xs flex flex-col justify-between">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-700">
-              Total Commission Earned
+              {billCreditVal > 0 ? 'Net Commission Earned' : 'Total Commission Earned'}
             </span>
             <div className="h-9 w-9 rounded-xl bg-[#095c7b]/10 border border-[#095c7b]/20 flex items-center justify-center">
               <DollarSign className="h-4 w-4 text-[#095c7b]" />
@@ -81,6 +88,14 @@ export function CommissionKpiCards({
             <div className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
               {mainCommissionSubtext}
             </div>
+            {billCreditVal > 0 && (
+              <div className="mt-2 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-[11px] font-mono">
+                <span className="text-slate-600">Gross {formatCurrency(grossCommissionVal)}</span>
+                <span className="font-bold text-rose-600">
+                  − Bill Credits -{formatCurrency(billCreditVal)}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
@@ -173,8 +188,21 @@ export function CommissionKpiCards({
   }
 
   // Finance Manager View
-  const mainLiability =
+  const grossLiability =
     gstMode === 'inc' ? summary.totalCommissionIncGst : summary.totalCommissionExGst;
+  const financeBillCreditVal =
+    gstMode === 'inc'
+      ? Number(summary.totalBillCreditsIncGst || 0)
+      : Number(summary.totalBillCreditsExGst || 0);
+  const mainLiability = Number(Math.max(0, grossLiability - financeBillCreditVal).toFixed(2));
+  const netLiabilityEx = Math.max(
+    0,
+    summary.totalCommissionExGst - Number(summary.totalBillCreditsExGst || 0)
+  );
+  const netLiabilityInc = Math.max(
+    0,
+    summary.totalCommissionIncGst - Number(summary.totalBillCreditsIncGst || 0)
+  );
 
   const showRetainedMargin = !isFranchiseeView && canViewRetainedMargin;
 
@@ -189,7 +217,9 @@ export function CommissionKpiCards({
       <div className="rounded-2xl p-5 bg-white border border-slate-200/80 shadow-xs flex flex-col justify-between">
         <div className="flex items-center justify-between">
           <span className="text-xs font-bold text-slate-700">
-            Network Commission Liability
+            {financeBillCreditVal > 0
+              ? 'Net Commission Liability'
+              : 'Network Commission Liability'}
           </span>
           <div className="h-9 w-9 rounded-xl bg-[#095c7b]/10 border border-[#095c7b]/20 flex items-center justify-center">
             <Receipt className="h-4 w-4 text-[#095c7b]" />
@@ -205,9 +235,17 @@ export function CommissionKpiCards({
           </div>
           <div className="text-xs text-slate-500 mt-1 font-mono tabular-nums">
             {gstMode === 'inc'
-              ? `${formatCurrency(summary.totalCommissionExGst)} ex GST liability`
-              : `${formatCurrency(summary.totalCommissionIncGst)} inc GST payable`}
+              ? `${formatCurrency(netLiabilityEx)} ex GST liability`
+              : `${formatCurrency(netLiabilityInc)} inc GST payable`}
           </div>
+          {financeBillCreditVal > 0 && (
+            <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-[11px] font-mono">
+              <span className="text-slate-600">Gross {formatCurrency(grossLiability)}</span>
+              <span className="font-bold text-rose-600">
+                − Bill Credits -{formatCurrency(financeBillCreditVal)}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
