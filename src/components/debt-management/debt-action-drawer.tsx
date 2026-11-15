@@ -15,6 +15,8 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { LeadStatusBadge } from '@/components/lead-status-badge';
+import type { LeadStatus } from '@/lib/types';
 import {
   Select,
   SelectContent,
@@ -887,6 +889,11 @@ export function DebtActionDrawer({
                   <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wide shadow-2xs ${risk.color}`}>
                     {risk.label}
                   </span>
+                  {account.companyStatus && (
+                    <span title={`Company Status: ${account.companyStatus}`}>
+                      <LeadStatusBadge status={account.companyStatus as LeadStatus} />
+                    </span>
+                  )}
                   {account.cancellationRequested && (
                     <Badge variant="destructive" className="text-[10px] uppercase font-bold bg-rose-600 text-white border-0 shadow-2xs">
                       Escalated to Sarah

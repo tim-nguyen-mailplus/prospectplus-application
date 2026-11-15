@@ -102,6 +102,7 @@ export interface DebtCallNote {
 export interface DebtAccount {
   companyId: string;
   companyName: string;
+  companyStatus?: string;
   accountNumber: string;
   phone: string;
   customerPhone?: string;

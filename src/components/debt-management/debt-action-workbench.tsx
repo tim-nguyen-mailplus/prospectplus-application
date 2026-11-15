@@ -26,6 +26,8 @@ import {
   formatCurrency,
 } from '@/lib/debt-management-types';
 import { cn } from '@/lib/utils';
+import { LeadStatusBadge } from '@/components/lead-status-badge';
+import type { LeadStatus } from '@/lib/types';
 import {
   Phone,
   Mail,
@@ -936,6 +938,11 @@ export function DebtActionWorkbench({
               <span className={`text-xs px-3 py-1 rounded-lg font-bold uppercase tracking-wide shadow-2xs ${risk.color}`}>
                 {risk.label}
               </span>
+              {account.companyStatus && (
+                <span title={`Company Status: ${account.companyStatus}`}>
+                  <LeadStatusBadge status={account.companyStatus as LeadStatus} />
+                </span>
+              )}
               {account.cancellationRequested && (
                 <Badge variant="destructive" className="text-xs uppercase font-bold bg-rose-600 text-white border-0 shadow-2xs">
                   Escalated to Sarah (Cancel)

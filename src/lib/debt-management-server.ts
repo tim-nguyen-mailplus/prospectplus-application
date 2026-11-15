@@ -940,9 +940,13 @@ export async function loadOverdueDebtAccounts(
       rawInvoices[0]?.companyAbn ||
       '';
 
+    const resolvedCompanyStatus =
+      String(comp.customerStatus || comp.status || '').trim() || undefined;
+
     accounts.push({
       companyId,
       companyName: resolvedCompanyName,
+      companyStatus: resolvedCompanyStatus,
       accountNumber: resolvedAccountNumber,
       phone: resolvedPhone,
       customerPhone: comp.customerPhone || resolvedPhone,

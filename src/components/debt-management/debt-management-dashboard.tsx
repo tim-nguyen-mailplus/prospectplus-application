@@ -54,6 +54,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
+import { LeadStatusBadge } from '@/components/lead-status-badge';
+import type { LeadStatus } from '@/lib/types';
 import {
   Select,
   SelectContent,
@@ -1367,6 +1369,14 @@ export default function DebtManagementDashboard() {
                               <span className="truncate max-w-[260px] group-hover:underline">
                                 {acc.companyName}
                               </span>
+                              {acc.companyStatus && (
+                                <span
+                                  className="shrink-0 inline-flex items-center [&_div>div]:text-[10px] [&_div>div]:px-1.5 [&_div>div]:py-0 [&_div>div]:h-4 [&_div>div]:leading-none"
+                                  title={`Company Status: ${acc.companyStatus}`}
+                                >
+                                  <LeadStatusBadge status={acc.companyStatus as LeadStatus} />
+                                </span>
+                              )}
                               {acc.cancellationRequested && (
                                 <Badge
                                   variant="destructive"
