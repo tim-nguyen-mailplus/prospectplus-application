@@ -110,9 +110,11 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { AccessDenied } from '@/components/access-denied';
 import { cn } from '@/lib/utils';
+import { getAllFranchisees } from '@/services/firebase';
+import type { Franchisee } from '@/lib/types';
 
 type ViewMode = 'table' | 'timeline';
-type TriageFilter = 'ALL' | 'GAPS' | 'COVERED' | 'WORKING_NORMAL' | 'NOT_INFORMED';
+type TriageFilter = 'ALL' | 'GAPS' | 'COVERED' | 'WORKING_NORMAL' | 'NOT_INFORMED' | 'UNACTIONED';
 
 export default function FranchiseeLeaveCoverageClient() {
   const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth();
@@ -123,6 +125,7 @@ export default function FranchiseeLeaveCoverageClient() {
   // Core Data States
   const [entries, setEntries] = useState<FranchiseeLeaveEntry[]>([]);
   const [noLeaveRecords, setNoLeaveRecords] = useState<FranchiseeNoLeaveRecord[]>([]);
+  const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
   const [cycles, setCycles] = useState<FranchiseeLeaveCycle[]>([]);
   const [activeCycle, setActiveCycle] = useState<FranchiseeLeaveCycle | null>(null);
   const [isInternalStaff, setIsInternalStaff] = useState(false);
@@ -312,6 +315,16 @@ export default function FranchiseeLeaveCoverageClient() {
     }
   }, [authLoading, loadCoverageData]);
 
+  // Load franchisee directory for internal staff so we can identify unactioned territories during Christmas cycle
+  useEffect(() => {
+    if (authLoading || isFranchiseeRole) return;
+    getAllFranchisees()
+      .then((list) => {
+        setAllFranchisees(Array.isArray(list) ? list : []);
+      })
+      .catch((err) => console.error('Failed to load franchisees directory:', err));
+  }, [authLoading, isFranchiseeRole]);
+
   // Synchronize initial timeline start date with active cycle if available
   useEffect(() => {
     if (activeCycle?.startDate) {
@@ -432,6 +445,126 @@ export default function FranchiseeLeaveCoverageClient() {
       return true;
     });
   }, [noLeaveRecords, appliedFilters.searchQuery, appliedFilters.stateFilter, getTerritoryState]);
+
+  // Detect whether we are currently scoped to the Christmas / Annual Holiday cycle
+  const isChristmasCycleActive = useMemo(() => {
+    if (!activeCycle || appliedFilters.cycleFilter !== 'ACTIVE') return false;
+    const idLower = (activeCycle.id || '').toLowerCase();
+    const nameLower = (activeCycle.name || '').toLowerCase();
+    return Boolean(
+      activeCycle.isAnnualHoliday ||
+      idLower.startsWith('xmas_') ||
+      nameLower.includes('christmas')
+    );
+  }, [activeCycle, appliedFilters.cycleFilter]);
+
+  // Reset triageFilter if user switches away from Christmas cycle while on UNACTIONED
+  useEffect(() => {
+    if ((!isChristmasCycleActive || isFranchiseeRole) && triageFilter === 'UNACTIONED') {
+      setTriageFilter('ALL');
+    }
+  }, [isChristmasCycleActive, isFranchiseeRole, triageFilter]);
+
+  // Franchisees who have neither logged leave overlapping activeCycle nor declared Working As Normal for activeCycle
+  const unactionedFranchisees = useMemo(() => {
+    if (isFranchiseeRole || !isChristmasCycleActive || !activeCycle || allFranchisees.length === 0) {
+      return [] as Franchisee[];
+    }
+
+    const actionedKeys = new Set<string>();
+
+    // 1. Leave entries overlapping the active Christmas cycle (non-cancelled)
+    entries.forEach((entry) => {
+      if (entry.status === 'Cancelled') return;
+      if (entry.endDate < activeCycle.startDate || entry.startDate > activeCycle.endDate) return;
+      if (entry.franchiseeId) actionedKeys.add(String(entry.franchiseeId).trim().toLowerCase());
+      if (entry.franchiseeName) actionedKeys.add(entry.franchiseeName.trim().toLowerCase());
+    });
+
+    // 2. Working As Normal declarations for the active Christmas cycle
+    noLeaveRecords.forEach((rec) => {
+      if (rec.status !== 'active') return;
+      const matchesCycle =
+        rec.periodKey === activeCycle.id ||
+        (rec.periodName && activeCycle.name && rec.periodName === activeCycle.name);
+      if (!matchesCycle) return;
+      if (rec.franchiseeId) actionedKeys.add(String(rec.franchiseeId).trim().toLowerCase());
+      if (rec.franchiseeName) actionedKeys.add(rec.franchiseeName.trim().toLowerCase());
+    });
+
+    return allFranchisees
+      .filter((fran) => {
+        const statusLower = String((fran as any).status || '').toLowerCase().trim();
+        if (statusLower === 'inactive' || statusLower === 'archived' || (fran as any).isArchived) {
+          return false;
+        }
+        const keys = [
+          fran.id,
+          fran.internalId,
+          fran.prospectPlusId,
+          fran.name,
+        ]
+          .filter(Boolean)
+          .map((v) => String(v).trim().toLowerCase());
+        return !keys.some((k) => actionedKeys.has(k));
+      })
+      .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true }));
+  }, [isFranchiseeRole, isChristmasCycleActive, activeCycle, allFranchisees, entries, noLeaveRecords]);
+
+  // Search & State filtered unactioned franchisees
+  const filteredUnactionedFranchisees = useMemo(() => {
+    return unactionedFranchisees.filter((fran) => {
+      if (appliedFilters.searchQuery.trim()) {
+        const q = appliedFilters.searchQuery.toLowerCase().trim();
+        const matchesName = (fran.name || '').toLowerCase().includes(q);
+        const matchesId = (fran.internalId || fran.id || '').toLowerCase().includes(q);
+        const matchesContact = (fran.mainContact || '').toLowerCase().includes(q);
+        const matchesEmail = (fran.email || '').toLowerCase().includes(q);
+        const matchesMobile = (fran.mobile || '').toLowerCase().includes(q);
+        if (!matchesName && !matchesId && !matchesContact && !matchesEmail && !matchesMobile) {
+          return false;
+        }
+      }
+      if (appliedFilters.stateFilter !== 'ALL') {
+        const franState = getTerritoryState(fran.name, (fran as any).state);
+        if (franState !== appliedFilters.stateFilter) return false;
+      }
+      return true;
+    });
+  }, [unactionedFranchisees, appliedFilters.searchQuery, appliedFilters.stateFilter, getTerritoryState]);
+
+  const handleExportUnactionedCsv = useCallback(() => {
+    const headers = ['Territory', 'State', 'Franchisee ID', 'Main Contact', 'Email', 'Mobile', 'Cycle'];
+    const escapeCell = (val: string) => `"${String(val || '').replace(/"/g, '""')}"`;
+    const rows = filteredUnactionedFranchisees.map((f) => [
+      escapeCell(f.name || ''),
+      escapeCell(getTerritoryState(f.name, (f as any).state)),
+      escapeCell(f.internalId || f.id || ''),
+      escapeCell(f.mainContact || ''),
+      escapeCell(f.email || ''),
+      escapeCell(f.mobile || ''),
+      escapeCell(activeCycle?.name || 'Christmas Cycle'),
+    ].join(','));
+
+    const csvContent = [headers.join(','), ...rows].join('\r\n');
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute(
+      'download',
+      `MailPlus_Unactioned_Christmas_Leave_${new Date().toISOString().slice(0, 10)}.csv`
+    );
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    toast({
+      title: 'Unactioned list exported',
+      description: `Downloaded ${filteredUnactionedFranchisees.length} unactioned franchisees as CSV.`,
+    });
+  }, [filteredUnactionedFranchisees, getTerritoryState, activeCycle, toast]);
 
   // Executive Telemetry Metrics
   const telemetry = useMemo(() => {
@@ -1128,7 +1261,25 @@ export default function FranchiseeLeaveCoverageClient() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!isFranchiseeRole && isChristmasCycleActive && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setViewMode('table');
+                    setTriageFilter('UNACTIONED');
+                  }}
+                  className={cn(
+                    'h-8 text-xs font-semibold border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100 hover:text-violet-900 cursor-pointer gap-1.5',
+                    triageFilter === 'UNACTIONED' && 'ring-2 ring-violet-500 bg-violet-100'
+                  )}
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  {unactionedFranchisees.length} Not Actioned
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -1266,13 +1417,184 @@ export default function FranchiseeLeaveCoverageClient() {
                 >
                   Notice Pending ({telemetry.customersPending})
                 </TabsTrigger>
+                {!isFranchiseeRole && isChristmasCycleActive && (
+                  <TabsTrigger
+                    value="UNACTIONED"
+                    className="text-xs font-semibold px-2.5 py-1 rounded-lg data-[state=active]:bg-violet-600 data-[state=active]:text-white data-[state=active]:shadow-2xs cursor-pointer text-violet-800"
+                  >
+                    ⏳ Not Actioned ({unactionedFranchisees.length})
+                  </TabsTrigger>
+                )}
               </TabsList>
             </Tabs>
           </div>
         </div>
 
         {/* MAIN VIEW CONTAINER: TABLE OR TIMELINE */}
-        {viewMode === 'table' ? (
+        {triageFilter === 'UNACTIONED' && !isFranchiseeRole && isChristmasCycleActive ? (
+          /* ======================== MODE A.3: UNACTIONED CHRISTMAS FRANCHISEES TABLE ======================== */
+          <Card className="bg-white border-slate-200/90 shadow-sm overflow-hidden rounded-2xl">
+            <CardHeader className="bg-slate-50/80 border-b border-slate-200/80 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                  <Clock className="h-4 w-4 text-violet-600" />
+                  Franchisees Not Yet Actioned — {activeCycle?.name} ({filteredUnactionedFranchisees.length})
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500 mt-0.5">
+                  Active territories that have neither submitted a leave entry nor confirmed &ldquo;Working As Normal&rdquo; for the current Christmas &amp; New Year period.
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleExportUnactionedCsv}
+                disabled={filteredUnactionedFranchisees.length === 0}
+                className="h-8 text-xs font-semibold bg-white border-slate-300 text-slate-700 hover:text-[#095c7b] gap-1.5 shrink-0 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5 text-[#095c7b]" />
+                Export Unactioned CSV
+              </Button>
+            </CardHeader>
+            <CardContent className="p-0">
+              {filteredUnactionedFranchisees.length === 0 ? (
+                <div className="p-12 text-center space-y-3">
+                  <div className="mx-auto w-12 h-12 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-600">
+                    <CheckCircle2 className="h-6 w-6" />
+                  </div>
+                  <p className="text-sm font-bold text-slate-800">
+                    {unactionedFranchisees.length === 0
+                      ? 'All Franchisees Have Actioned the Christmas Leave Register!'
+                      : 'No Unactioned Franchisees Matched Your Filters'}
+                  </p>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                    {unactionedFranchisees.length === 0
+                      ? 'Every active franchisee territory has either registered leave or confirmed Working As Normal for this cycle.'
+                      : 'Try clearing or adjusting your search query or state filter.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <Table className="min-w-[920px]">
+                    <TableHeader className="bg-slate-50/90">
+                      <TableRow>
+                        <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[200px]">
+                          Territory &amp; State
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[160px]">
+                          Main Contact
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[220px]">
+                          Contact Details
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[160px]">
+                          Christmas Cycle Status
+                        </TableHead>
+                        <TableHead className="text-xs font-bold text-slate-700 text-right whitespace-nowrap min-w-[200px]">
+                          Actions
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {filteredUnactionedFranchisees.map((fran) => {
+                        const territoryState = getTerritoryState(fran.name, (fran as any).state);
+                        const franId = fran.internalId || fran.id || '';
+                        const mailSubject = encodeURIComponent(
+                          `Action Required: ${activeCycle?.name || 'Christmas & New Year'} Leave Register`
+                        );
+                        return (
+                          <TableRow key={franId || fran.name} className="hover:bg-slate-50/80 transition-colors">
+                            <TableCell className="align-top py-3.5">
+                              <div className="font-bold text-xs text-[#095c7b] flex items-center gap-1.5">
+                                <span>{fran.name}</span>
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] font-bold border-slate-300 bg-slate-100 text-slate-700 px-1 py-0 h-4"
+                                >
+                                  {territoryState}
+                                </Badge>
+                              </div>
+                              {franId && (
+                                <div className="text-[11px] text-slate-500 mt-0.5 font-mono">
+                                  ID: {franId}
+                                </div>
+                              )}
+                            </TableCell>
+                            <TableCell className="align-top py-3.5">
+                              <div className="text-xs font-semibold text-slate-900">
+                                {fran.mainContact || '—'}
+                              </div>
+                            </TableCell>
+                            <TableCell className="align-top py-3.5 space-y-1">
+                              {fran.email ? (
+                                <a
+                                  href={`mailto:${fran.email}?subject=${mailSubject}`}
+                                  className="flex items-center gap-1.5 text-xs text-[#095c7b] hover:underline truncate max-w-[230px]"
+                                >
+                                  <Mail className="h-3 w-3 shrink-0" />
+                                  <span className="truncate">{fran.email}</span>
+                                </a>
+                              ) : (
+                                <span className="text-xs text-slate-400">No email</span>
+                              )}
+                              {fran.mobile && (
+                                <a
+                                  href={`tel:${fran.mobile}`}
+                                  className="flex items-center gap-1.5 text-[11px] text-slate-600 hover:text-slate-900"
+                                >
+                                  <Phone className="h-3 w-3 shrink-0" />
+                                  <span>{fran.mobile}</span>
+                                </a>
+                              )}
+                            </TableCell>
+                            <TableCell className="align-top py-3.5">
+                              <Badge className="bg-violet-100 text-violet-800 hover:bg-violet-100 border border-violet-200 text-[10px] font-semibold">
+                                Not Actioned
+                              </Badge>
+                              <div className="text-[10px] text-slate-500 mt-1">
+                                Awaiting leave or Working Normal
+                              </div>
+                            </TableCell>
+                            <TableCell className="align-top py-3.5 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                {fran.email && (
+                                  <Button
+                                    asChild
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 text-xs font-semibold border-slate-200 text-slate-700 hover:text-[#095c7b] gap-1"
+                                  >
+                                    <a href={`mailto:${fran.email}?subject=${mailSubject}`}>
+                                      <Mail className="h-3 w-3" />
+                                      Email
+                                    </a>
+                                  </Button>
+                                )}
+                                <Button
+                                  asChild
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 text-xs font-semibold border-[#095c7b]/30 text-[#095c7b] hover:bg-sky-50 gap-1"
+                                >
+                                  <Link
+                                    href={`/franchisee/leave-register${franId ? `?franchiseeId=${encodeURIComponent(franId)}` : ''}`}
+                                  >
+                                    <ExternalLink className="h-3 w-3" />
+                                    Leave Register
+                                  </Link>
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        ) : viewMode === 'table' ? (
           triageFilter === 'WORKING_NORMAL' ? (
             /* ======================== MODE A.2: WORKING AS NORMAL TABLE ======================== */
             <Card className="bg-white border-slate-200/90 shadow-sm overflow-hidden rounded-2xl">
@@ -1380,15 +1702,15 @@ export default function FranchiseeLeaveCoverageClient() {
                                     rec.status === 'active'
                                       ? 'bg-emerald-600 hover:bg-emerald-600 text-white'
                                       : rec.status === 'superseded'
-                                      ? 'bg-amber-500 hover:bg-amber-500 text-white'
-                                      : 'bg-slate-500 hover:bg-slate-500 text-white'
+                                        ? 'bg-amber-500 hover:bg-amber-500 text-white'
+                                        : 'bg-slate-500 hover:bg-slate-500 text-white'
                                   )}
                                 >
                                   {rec.status === 'active'
                                     ? 'Operating As Normal'
                                     : rec.status === 'superseded'
-                                    ? 'Superseded (On Leave)'
-                                    : 'Expired'}
+                                      ? 'Superseded (On Leave)'
+                                      : 'Expired'}
                                 </Badge>
                               </TableCell>
 
@@ -1409,10 +1731,10 @@ export default function FranchiseeLeaveCoverageClient() {
                                 <div className="text-xs text-slate-800 font-medium whitespace-nowrap">
                                   {rec.confirmedAt
                                     ? new Date(rec.confirmedAt).toLocaleDateString('en-AU', {
-                                        day: '2-digit',
-                                        month: 'short',
-                                        year: 'numeric',
-                                      })
+                                      day: '2-digit',
+                                      month: 'short',
+                                      year: 'numeric',
+                                    })
                                     : '—'}
                                 </div>
                                 {rec.confirmedAt && (
@@ -1441,8 +1763,8 @@ export default function FranchiseeLeaveCoverageClient() {
                                   {rec.source === 'email_button'
                                     ? 'Email Link'
                                     : rec.source === 'portal_button'
-                                    ? 'Portal Button'
-                                    : 'Staff Manual'}
+                                      ? 'Portal Button'
+                                      : 'Staff Manual'}
                                 </Badge>
                               </TableCell>
 
@@ -1487,353 +1809,353 @@ export default function FranchiseeLeaveCoverageClient() {
                   </CardDescription>
                 </div>
               </CardHeader>
-            <CardContent className="p-0">
-              {filteredEntries.length === 0 ? (
-                <div className="p-12 text-center space-y-3">
-                  <div className="mx-auto w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
-                    <CalendarOff className="h-6 w-6" />
+              <CardContent className="p-0">
+                {filteredEntries.length === 0 ? (
+                  <div className="p-12 text-center space-y-3">
+                    <div className="mx-auto w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+                      <CalendarOff className="h-6 w-6" />
+                    </div>
+                    <p className="text-sm font-bold text-slate-800">
+                      No Matching Leave Records Found
+                    </p>
+                    <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                      No territory leave records matched your current search or triage criteria. Try resetting filters.
+                    </p>
                   </div>
-                  <p className="text-sm font-bold text-slate-800">
-                    No Matching Leave Records Found
-                  </p>
-                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
-                    No territory leave records matched your current search or triage criteria. Try resetting filters.
-                  </p>
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <Table className="min-w-[1080px]">
-                    <TableHeader className="bg-slate-50/90">
-                      <TableRow>
-                        <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[170px] w-[190px]">
-                          Territory &amp; State
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[190px] w-[210px]">
-                          Dates &amp; Working Days
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[95px] w-[105px]">
-                          Status
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[140px] w-[150px]">
-                          Coverage Health
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700 min-w-[260px]">
-                          Relief Driver Contacts
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[140px] w-[155px]">
-                          Customers Informed?
-                        </TableHead>
-                        <TableHead className="text-xs font-bold text-slate-700 text-right whitespace-nowrap w-[150px] min-w-[150px]">
-                          Actions
-                        </TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {filteredEntries.map((entry) => {
-                        const isCancelled = entry.status === 'Cancelled';
-                        const entryOps = normalizeOperatorsOnLeave(
-                          entry.operatorsOnLeave,
-                          entry.coveringOperators,
-                          entry.franchiseeName,
-                          entry.hasOperatorCovering,
-                          entry.noCoveragePlan
-                        );
-                        const allCovered = entryOps.length > 0 && entryOps.every((o) => o.hasReliefDriver);
-                        const anyCovered = entryOps.some((o) => o.hasReliefDriver);
-                        const coveredCount = entryOps.filter((o) => o.hasReliefDriver).length;
-                        const territoryState = getTerritoryState(entry.franchiseeName, entry.franchiseeState);
+                ) : (
+                  <div className="overflow-x-auto">
+                    <Table className="min-w-[1080px]">
+                      <TableHeader className="bg-slate-50/90">
+                        <TableRow>
+                          <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[170px] w-[190px]">
+                            Territory &amp; State
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[190px] w-[210px]">
+                            Dates &amp; Working Days
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[95px] w-[105px]">
+                            Status
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[140px] w-[150px]">
+                            Coverage Health
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 min-w-[260px]">
+                            Relief Driver Contacts
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[140px] w-[155px]">
+                            Customers Informed?
+                          </TableHead>
+                          <TableHead className="text-xs font-bold text-slate-700 text-right whitespace-nowrap w-[150px] min-w-[150px]">
+                            Actions
+                          </TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {filteredEntries.map((entry) => {
+                          const isCancelled = entry.status === 'Cancelled';
+                          const entryOps = normalizeOperatorsOnLeave(
+                            entry.operatorsOnLeave,
+                            entry.coveringOperators,
+                            entry.franchiseeName,
+                            entry.hasOperatorCovering,
+                            entry.noCoveragePlan
+                          );
+                          const allCovered = entryOps.length > 0 && entryOps.every((o) => o.hasReliefDriver);
+                          const anyCovered = entryOps.some((o) => o.hasReliefDriver);
+                          const coveredCount = entryOps.filter((o) => o.hasReliefDriver).length;
+                          const territoryState = getTerritoryState(entry.franchiseeName, entry.franchiseeState);
 
-                        return (
-                          <TableRow
-                            key={entry.id}
-                            className={cn(
-                              'hover:bg-slate-50/80 transition-colors cursor-pointer',
-                              isCancelled && 'opacity-60 bg-slate-50/40',
-                              !allCovered && !isCancelled && 'bg-rose-50/20'
-                            )}
-                            onClick={() => {
-                              setSelectedEntry(entry);
-                              setSelectedNoLeave(null);
-                              setIsDrawerOpen(true);
-                            }}
-                          >
-                            {/* Territory & State */}
-                            <TableCell className="align-top py-3.5 min-w-[170px] w-[190px]">
-                              <div className="font-bold text-xs text-[#095c7b] flex items-center gap-1.5">
-                                <span>{entry.franchiseeName || entry.franchiseeId}</span>
-                                <Badge
-                                  variant="outline"
-                                  className="text-[10px] font-bold border-slate-300 bg-slate-100 text-slate-700 px-1 py-0 h-4"
-                                >
-                                  {territoryState}
-                                </Badge>
-                              </div>
-                              <div className="text-[11px] text-slate-500 mt-0.5">
-                                Logged by {entry.submittedByName}
-                              </div>
-                            </TableCell>
-
-                            {/* Dates & Duration */}
-                            <TableCell className="align-top py-3.5 min-w-[190px] w-[210px]">
-                              <div className="font-bold text-xs text-slate-900 whitespace-nowrap flex items-center gap-1.5">
-                                <CalendarRange className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
-                                <span>
-                                  {formatAusDateDisplay(entry.startDate)} –{' '}
-                                  {formatAusDateDisplay(entry.endDate)}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                                <Badge
-                                  variant="outline"
-                                  className="text-[10px] font-semibold bg-slate-50 text-slate-700 border-slate-200 whitespace-nowrap px-1.5 py-0"
-                                >
-                                  {entry.totalCalendarDays} cal day
-                                  {entry.totalCalendarDays === 1 ? '' : 's'} ({entry.totalBusinessDays} bus)
-                                </Badge>
-                                {entry.leaveType && (
-                                  <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap">
-                                    {entry.leaveType}
-                                  </span>
-                                )}
-                              </div>
-                            </TableCell>
-
-                            {/* Status */}
-                            <TableCell className="align-top py-3.5 min-w-[95px] w-[105px]">
-                              {entry.status === 'Active' && (
-                                <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[11px] font-bold whitespace-nowrap">
-                                  Active Now
-                                </Badge>
+                          return (
+                            <TableRow
+                              key={entry.id}
+                              className={cn(
+                                'hover:bg-slate-50/80 transition-colors cursor-pointer',
+                                isCancelled && 'opacity-60 bg-slate-50/40',
+                                !allCovered && !isCancelled && 'bg-rose-50/20'
                               )}
-                              {entry.status === 'Upcoming' && (
-                                <Badge className="bg-[#095c7b] hover:bg-[#095c7b] text-white text-[11px] font-bold whitespace-nowrap">
-                                  Upcoming
-                                </Badge>
-                              )}
-                              {entry.status === 'Completed' && (
-                                <Badge
-                                  variant="outline"
-                                  className="bg-slate-100 text-slate-700 border-slate-300 text-[11px] font-semibold whitespace-nowrap"
-                                >
-                                  Completed
-                                </Badge>
-                              )}
-                              {entry.status === 'Cancelled' && (
-                                <Badge
-                                  variant="outline"
-                                  className="bg-rose-50 text-rose-700 border-rose-200 text-[11px] font-semibold whitespace-nowrap"
-                                >
-                                  Cancelled
-                                </Badge>
-                              )}
-                            </TableCell>
-
-                            {/* Coverage Health */}
-                            <TableCell className="align-top py-3.5 min-w-[140px] w-[150px]">
-                              {allCovered ? (
-                                <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
-                                  <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                                  All Covered ({coveredCount}/{entryOps.length})
-                                </Badge>
-                              ) : anyCovered ? (
-                                <Badge className="bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
-                                  <CheckCircle2 className="h-3 w-3 text-sky-600" />
-                                  Partial ({coveredCount}/{entryOps.length})
-                                </Badge>
-                              ) : (
-                                <Badge className="bg-rose-50 text-rose-900 border border-rose-300 hover:bg-rose-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
-                                  <AlertTriangle className="h-3 w-3 text-rose-600" />
-                                  🚨 No Relief
-                                </Badge>
-                              )}
-                            </TableCell>
-
-                            {/* Relief Driver Contacts */}
-                            <TableCell className="align-top py-3.5 min-w-[260px]">
-                              {entryOps.length > 0 ? (
-                                <div className="space-y-1.5">
-                                  {entryOps.map((op, opIdx) => (
-                                    <div
-                                      key={op.id || `table-op-${opIdx}`}
-                                      className="rounded-lg border border-slate-200/90 bg-slate-50/70 p-2 text-xs space-y-1"
-                                    >
-                                      <div className="font-bold text-slate-900 flex items-center justify-between gap-1">
-                                        <span className="truncate">{op.operatorName}</span>
-                                        {op.hasReliefDriver ? (
-                                          <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap">
-                                            {op.shiftScope || 'Covered'}
-                                          </span>
-                                        ) : (
-                                          <span className="text-[10px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap">
-                                            No Driver
-                                          </span>
-                                        )}
-                                      </div>
-
-                                      {op.hasReliefDriver && (
-                                        <div className="text-[11px] text-slate-700 flex flex-wrap items-center gap-2 pt-0.5">
-                                          <span className="font-semibold text-[#095c7b] flex items-center gap-1">
-                                            <UserCheck className="h-3 w-3" />
-                                            {op.reliefDriverName || 'Assigned Driver'}
-                                          </span>
-                                          {op.reliefDriverPhone && (
-                                            <a
-                                              href={`tel:${op.reliefDriverPhone}`}
-                                              onClick={(e) => e.stopPropagation()}
-                                              className="flex items-center gap-1 text-slate-600 hover:text-[#095c7b] underline"
-                                            >
-                                              <Phone className="h-3 w-3 text-slate-400" />
-                                              {op.reliefDriverPhone}
-                                            </a>
-                                          )}
-                                        </div>
-                                      )}
-                                    </div>
-                                  ))}
+                              onClick={() => {
+                                setSelectedEntry(entry);
+                                setSelectedNoLeave(null);
+                                setIsDrawerOpen(true);
+                              }}
+                            >
+                              {/* Territory & State */}
+                              <TableCell className="align-top py-3.5 min-w-[170px] w-[190px]">
+                                <div className="font-bold text-xs text-[#095c7b] flex items-center gap-1.5">
+                                  <span>{entry.franchiseeName || entry.franchiseeId}</span>
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] font-bold border-slate-300 bg-slate-100 text-slate-700 px-1 py-0 h-4"
+                                  >
+                                    {territoryState}
+                                  </Badge>
                                 </div>
-                              ) : (
-                                <span className="text-xs text-slate-400 italic">
-                                  {entry.noCoveragePlan || 'Services paused during leave'}
-                                </span>
-                              )}
-                            </TableCell>
+                                <div className="text-[11px] text-slate-500 mt-0.5">
+                                  Logged by {entry.submittedByName}
+                                </div>
+                              </TableCell>
 
-                            {/* Customers Informed */}
-                            <TableCell className="align-top py-3.5 min-w-[140px] w-[155px]">
-                              <div className="space-y-1.5">
-                                {entry.customersInformed ? (
+                              {/* Dates & Duration */}
+                              <TableCell className="align-top py-3.5 min-w-[190px] w-[210px]">
+                                <div className="font-bold text-xs text-slate-900 whitespace-nowrap flex items-center gap-1.5">
+                                  <CalendarRange className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                                  <span>
+                                    {formatAusDateDisplay(entry.startDate)} –{' '}
+                                    {formatAusDateDisplay(entry.endDate)}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[10px] font-semibold bg-slate-50 text-slate-700 border-slate-200 whitespace-nowrap px-1.5 py-0"
+                                  >
+                                    {entry.totalCalendarDays} cal day
+                                    {entry.totalCalendarDays === 1 ? '' : 's'} ({entry.totalBusinessDays} bus)
+                                  </Badge>
+                                  {entry.leaveType && (
+                                    <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap">
+                                      {entry.leaveType}
+                                    </span>
+                                  )}
+                                </div>
+                              </TableCell>
+
+                              {/* Status */}
+                              <TableCell className="align-top py-3.5 min-w-[95px] w-[105px]">
+                                {entry.status === 'Active' && (
+                                  <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[11px] font-bold whitespace-nowrap">
+                                    Active Now
+                                  </Badge>
+                                )}
+                                {entry.status === 'Upcoming' && (
+                                  <Badge className="bg-[#095c7b] hover:bg-[#095c7b] text-white text-[11px] font-bold whitespace-nowrap">
+                                    Upcoming
+                                  </Badge>
+                                )}
+                                {entry.status === 'Completed' && (
+                                  <Badge
+                                    variant="outline"
+                                    className="bg-slate-100 text-slate-700 border-slate-300 text-[11px] font-semibold whitespace-nowrap"
+                                  >
+                                    Completed
+                                  </Badge>
+                                )}
+                                {entry.status === 'Cancelled' && (
+                                  <Badge
+                                    variant="outline"
+                                    className="bg-rose-50 text-rose-700 border-rose-200 text-[11px] font-semibold whitespace-nowrap"
+                                  >
+                                    Cancelled
+                                  </Badge>
+                                )}
+                              </TableCell>
+
+                              {/* Coverage Health */}
+                              <TableCell className="align-top py-3.5 min-w-[140px] w-[150px]">
+                                {allCovered ? (
                                   <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
                                     <CheckCircle2 className="h-3 w-3 text-emerald-600" />
-                                    Yes — Informed
+                                    All Covered ({coveredCount}/{entryOps.length})
+                                  </Badge>
+                                ) : anyCovered ? (
+                                  <Badge className="bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
+                                    <CheckCircle2 className="h-3 w-3 text-sky-600" />
+                                    Partial ({coveredCount}/{entryOps.length})
                                   </Badge>
                                 ) : (
-                                  <Badge className="bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
-                                    <BellRing className="h-3 w-3 text-amber-600" />
-                                    Not Yet Informed
+                                  <Badge className="bg-rose-50 text-rose-900 border border-rose-300 hover:bg-rose-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
+                                    <AlertTriangle className="h-3 w-3 text-rose-600" />
+                                    🚨 No Relief
                                   </Badge>
                                 )}
+                              </TableCell>
 
-                                {!entry.customersInformed && !isCancelled && (
-                                  <div onClick={(e) => e.stopPropagation()}>
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      size="sm"
-                                      disabled={markingInformedId === entry.id}
-                                      onClick={() => handleQuickMarkInformed(entry)}
-                                      className="h-6 px-2 text-[10px] font-semibold border-emerald-300 text-emerald-800 hover:bg-emerald-50 cursor-pointer whitespace-nowrap"
-                                    >
-                                      <Check className="h-3 w-3 mr-1" />
-                                      {markingInformedId === entry.id ? 'Updating...' : 'Mark Informed'}
-                                    </Button>
-                                  </div>
-                                )}
-                              </div>
-                            </TableCell>
-
-                            {/* Actions (Icon-Only with Tooltips) */}
-                            <TableCell
-                              className="align-top py-3.5 text-right whitespace-nowrap w-[150px] min-w-[150px]"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <div className="inline-flex items-center justify-end gap-1">
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      onClick={() => {
-                                        setSelectedEntry(entry);
-                                        setSelectedNoLeave(null);
-                                        setIsDrawerOpen(true);
-                                      }}
-                                      aria-label="Inspect territory dossier"
-                                      className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-sky-50 transition-colors cursor-pointer"
-                                    >
-                                      <Eye className="h-4 w-4" />
-                                    </Button>
-                                  </TooltipTrigger>
-                                  <TooltipContent side="top">
-                                    <p className="text-xs font-medium">Inspect territory dossier</p>
-                                  </TooltipContent>
-                                </Tooltip>
-
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      onClick={() => {
-                                        router.push(`/franchisee/leave-register?franchiseeId=${encodeURIComponent(entry.franchiseeId)}`);
-                                      }}
-                                      aria-label="Edit leave in form"
-                                      className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-amber-50/70 transition-colors cursor-pointer"
-                                    >
-                                      <Edit3 className="h-4 w-4" />
-                                    </Button>
-                                  </TooltipTrigger>
-                                  <TooltipContent side="top">
-                                    <p className="text-xs font-medium">Edit in leave form</p>
-                                  </TooltipContent>
-                                </Tooltip>
-
-                                {(entry.status === 'Upcoming' || entry.status === 'Active') && (
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        disabled={cancellingId === entry.id}
-                                        onClick={() => handleCancelLeave(entry)}
-                                        aria-label="Cancel leave"
-                                        className="h-8 w-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                              {/* Relief Driver Contacts */}
+                              <TableCell className="align-top py-3.5 min-w-[260px]">
+                                {entryOps.length > 0 ? (
+                                  <div className="space-y-1.5">
+                                    {entryOps.map((op, opIdx) => (
+                                      <div
+                                        key={op.id || `table-op-${opIdx}`}
+                                        className="rounded-lg border border-slate-200/90 bg-slate-50/70 p-2 text-xs space-y-1"
                                       >
-                                        {cancellingId === entry.id ? (
-                                          <Loader2 className="h-4 w-4 animate-spin" />
-                                        ) : (
-                                          <XCircle className="h-4 w-4" />
+                                        <div className="font-bold text-slate-900 flex items-center justify-between gap-1">
+                                          <span className="truncate">{op.operatorName}</span>
+                                          {op.hasReliefDriver ? (
+                                            <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap">
+                                              {op.shiftScope || 'Covered'}
+                                            </span>
+                                          ) : (
+                                            <span className="text-[10px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap">
+                                              No Driver
+                                            </span>
+                                          )}
+                                        </div>
+
+                                        {op.hasReliefDriver && (
+                                          <div className="text-[11px] text-slate-700 flex flex-wrap items-center gap-2 pt-0.5">
+                                            <span className="font-semibold text-[#095c7b] flex items-center gap-1">
+                                              <UserCheck className="h-3 w-3" />
+                                              {op.reliefDriverName || 'Assigned Driver'}
+                                            </span>
+                                            {op.reliefDriverPhone && (
+                                              <a
+                                                href={`tel:${op.reliefDriverPhone}`}
+                                                onClick={(e) => e.stopPropagation()}
+                                                className="flex items-center gap-1 text-slate-600 hover:text-[#095c7b] underline"
+                                              >
+                                                <Phone className="h-3 w-3 text-slate-400" />
+                                                {op.reliefDriverPhone}
+                                              </a>
+                                            )}
+                                          </div>
                                         )}
-                                      </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent side="top">
-                                      <p className="text-xs font-medium">Cancel leave</p>
-                                    </TooltipContent>
-                                  </Tooltip>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <span className="text-xs text-slate-400 italic">
+                                    {entry.noCoveragePlan || 'Services paused during leave'}
+                                  </span>
                                 )}
+                              </TableCell>
 
-                                {isAdminOrSuperAdmin && (
+                              {/* Customers Informed */}
+                              <TableCell className="align-top py-3.5 min-w-[140px] w-[155px]">
+                                <div className="space-y-1.5">
+                                  {entry.customersInformed ? (
+                                    <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
+                                      <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                                      Yes — Informed
+                                    </Badge>
+                                  ) : (
+                                    <Badge className="bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
+                                      <BellRing className="h-3 w-3 text-amber-600" />
+                                      Not Yet Informed
+                                    </Badge>
+                                  )}
+
+                                  {!entry.customersInformed && !isCancelled && (
+                                    <div onClick={(e) => e.stopPropagation()}>
+                                      <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        disabled={markingInformedId === entry.id}
+                                        onClick={() => handleQuickMarkInformed(entry)}
+                                        className="h-6 px-2 text-[10px] font-semibold border-emerald-300 text-emerald-800 hover:bg-emerald-50 cursor-pointer whitespace-nowrap"
+                                      >
+                                        <Check className="h-3 w-3 mr-1" />
+                                        {markingInformedId === entry.id ? 'Updating...' : 'Mark Informed'}
+                                      </Button>
+                                    </div>
+                                  )}
+                                </div>
+                              </TableCell>
+
+                              {/* Actions (Icon-Only with Tooltips) */}
+                              <TableCell
+                                className="align-top py-3.5 text-right whitespace-nowrap w-[150px] min-w-[150px]"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <div className="inline-flex items-center justify-end gap-1">
                                   <Tooltip>
                                     <TooltipTrigger asChild>
                                       <Button
                                         type="button"
                                         variant="ghost"
                                         size="icon"
-                                        onClick={() => setDeletingEntry(entry)}
-                                        aria-label="Permanently delete record"
-                                        className="h-8 w-8 text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                                        onClick={() => {
+                                          setSelectedEntry(entry);
+                                          setSelectedNoLeave(null);
+                                          setIsDrawerOpen(true);
+                                        }}
+                                        aria-label="Inspect territory dossier"
+                                        className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-sky-50 transition-colors cursor-pointer"
                                       >
-                                        <Trash2 className="h-4 w-4" />
+                                        <Eye className="h-4 w-4" />
                                       </Button>
                                     </TooltipTrigger>
                                     <TooltipContent side="top">
-                                      <p className="text-xs font-medium">Permanently delete (Admin)</p>
+                                      <p className="text-xs font-medium">Inspect territory dossier</p>
                                     </TooltipContent>
                                   </Tooltip>
-                                )}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+
+                                  <Tooltip>
+                                    <TooltipTrigger asChild>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        onClick={() => {
+                                          router.push(`/franchisee/leave-register?franchiseeId=${encodeURIComponent(entry.franchiseeId)}`);
+                                        }}
+                                        aria-label="Edit leave in form"
+                                        className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-amber-50/70 transition-colors cursor-pointer"
+                                      >
+                                        <Edit3 className="h-4 w-4" />
+                                      </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent side="top">
+                                      <p className="text-xs font-medium">Edit in leave form</p>
+                                    </TooltipContent>
+                                  </Tooltip>
+
+                                  {(entry.status === 'Upcoming' || entry.status === 'Active') && (
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          disabled={cancellingId === entry.id}
+                                          onClick={() => handleCancelLeave(entry)}
+                                          aria-label="Cancel leave"
+                                          className="h-8 w-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                                        >
+                                          {cancellingId === entry.id ? (
+                                            <Loader2 className="h-4 w-4 animate-spin" />
+                                          ) : (
+                                            <XCircle className="h-4 w-4" />
+                                          )}
+                                        </Button>
+                                      </TooltipTrigger>
+                                      <TooltipContent side="top">
+                                        <p className="text-xs font-medium">Cancel leave</p>
+                                      </TooltipContent>
+                                    </Tooltip>
+                                  )}
+
+                                  {isAdminOrSuperAdmin && (
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          onClick={() => setDeletingEntry(entry)}
+                                          aria-label="Permanently delete record"
+                                          className="h-8 w-8 text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                                        >
+                                          <Trash2 className="h-4 w-4" />
+                                        </Button>
+                                      </TooltipTrigger>
+                                      <TooltipContent side="top">
+                                        <p className="text-xs font-medium">Permanently delete (Admin)</p>
+                                      </TooltipContent>
+                                    </Tooltip>
+                                  )}
+                                </div>
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
           )
         ) : (
           /* ======================== MODE B: TIMELINE GANTT MATRIX ======================== */
@@ -2087,8 +2409,8 @@ export default function FranchiseeLeaveCoverageClient() {
                       selectedEntry.status === 'Active'
                         ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
                         : selectedEntry.status === 'Upcoming'
-                        ? 'border-sky-300 bg-sky-50 text-[#095c7b]'
-                        : 'border-slate-300 bg-slate-50 text-slate-600'
+                          ? 'border-sky-300 bg-sky-50 text-[#095c7b]'
+                          : 'border-slate-300 bg-slate-50 text-slate-600'
                     )}
                   >
                     {selectedEntry.status}
