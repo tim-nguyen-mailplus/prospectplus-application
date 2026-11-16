@@ -264,8 +264,45 @@ export function formatFlexibleDateDisplay(value: unknown): string {
   });
 }
 
+export function isInboundLeadRecord(lead: Record<string, any>): boolean {
+  const currentBucket = String(lead.bucket || '').toLowerCase().trim();
+  if (currentBucket === 'inbound') return true;
+  if (String(lead.leadType || '').toLowerCase().trim() === 'inbound') return true;
+  if (
+    String(lead.originalBucket || '').toLowerCase().trim() === 'inbound' ||
+    lead.wasInbound === true ||
+    lead.wasInboundBucket === true
+  ) {
+    return true;
+  }
+  if (
+    Array.isArray(lead.bucketHistory) &&
+    lead.bucketHistory.some(
+      (bh: any) =>
+        String(bh?.oldBucket || '').toLowerCase().trim() === 'inbound' ||
+        String(bh?.newBucket || '').toLowerCase().trim() === 'inbound'
+    )
+  ) {
+    return true;
+  }
+
+  const sourceStr = String(lead.customerSource || lead.source || lead.leadSource || '')
+    .toLowerCase()
+    .trim();
+  if (
+    sourceStr === 'website' ||
+    Boolean(lead.inboundDetails) ||
+    Boolean(lead.inboundPageUrl) ||
+    Boolean(lead.pageURL)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function resolveLeadChannel(lead: Record<string, any>): 'outbound' | 'inbound' | 'field' {
-  if (lead.bucket === 'inbound' || lead.leadType === 'inbound') return 'inbound';
+  if (isInboundLeadRecord(lead)) return 'inbound';
   if (lead.fieldSales === true) return 'field';
   return 'outbound';
 }
@@ -312,6 +349,7 @@ export function summarizeCurrentMonthLeads(
   let totalLeads = 0;
 
   for (const lead of leads) {
+    if (lead.isDuplicate) continue;
     const entryMonth =
       parseFlexibleDateToMonthKey(lead.dateLeadEntered) ||
       parseFlexibleDateToMonthKey(lead.dateCreated) ||
@@ -388,6 +426,7 @@ export function summarizeCurrentMonthSigned(
   let signedCount = 0;
 
   for (const lead of leads) {
+    if (lead.isDuplicate) continue;
     if (!isSignedLeadRecord(lead)) continue;
     const rawSignedDate =
       lead.signedUpAt ||

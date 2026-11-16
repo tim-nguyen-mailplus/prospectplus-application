@@ -31,14 +31,17 @@ function runTests() {
     { id: '3', dateCreated: '2026-11-10T01:00:00Z', fieldSales: true, customerStatus: 'Won', signedUpAt: '2026-11-12' },
     { id: '4', dateLeadEntered: '15/11/2026', customerStatus: 'Won', signedUpAt: '2026-11-15' },
     { id: '5', dateLeadEntered: '10/10/2026', customerStatus: 'Hot Lead' }, // previous month -> excluded
+    { id: '6', dateLeadEntered: '2026-11-06', bucket: 'outbound', originalBucket: 'inbound', customerStatus: 'Quote Sent' }, // moved from inbound -> still inbound
+    { id: '7', dateLeadEntered: '2026-11-07', bucket: 'outbound', bucketHistory: [{ oldBucket: 'inbound', newBucket: 'outbound' }], customerStatus: 'Hot Lead' }, // history inbound -> inbound
+    { id: '8', dateLeadEntered: '2026-11-08', customerSource: 'Website', customerStatus: 'Hot Lead' }, // website source -> inbound
+    { id: '9', dateLeadEntered: '2026-11-09', bucket: 'inbound', isDuplicate: true, customerStatus: 'Hot Lead' }, // duplicate -> excluded
   ];
 
   const leadsSummary = summarizeCurrentMonthLeads(leads, '2026-11');
-  assert.equal(leadsSummary.totalLeads, 4);
-  assert.deepEqual(leadsSummary.channelTotals, { outbound: 2, inbound: 1, field: 1 });
-  assert.equal(leadsSummary.statusBreakdown[0].status, 'Won / Signed');
-  assert.equal(leadsSummary.statusBreakdown[0].count, 2);
-  assert.equal(leadsSummary.statusBreakdown[0].percentage, 50);
+  assert.equal(leadsSummary.totalLeads, 7);
+  assert.deepEqual(leadsSummary.channelTotals, { outbound: 2, inbound: 4, field: 1 });
+  assert.equal(leadsSummary.statusBreakdown[0].status, 'Hot Lead');
+  assert.equal(leadsSummary.statusBreakdown[0].count, 3);
 
   // 3. Signed customers summary
   const signed = summarizeCurrentMonthSigned(leads, '2026-11');

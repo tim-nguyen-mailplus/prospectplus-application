@@ -44,6 +44,17 @@ const LEAD_PROJECTION_FIELDS = [
   'customerStatus',
   'status',
   'bucket',
+  'originalBucket',
+  'wasInbound',
+  'wasInboundBucket',
+  'bucketHistory',
+  'customerSource',
+  'source',
+  'leadSource',
+  'inboundDetails',
+  'inboundPageUrl',
+  'pageURL',
+  'isDuplicate',
   'leadType',
   'fieldSales',
   'signedUpAt',
@@ -157,20 +168,23 @@ async function fetchMonthScopedLeads(
 ): Promise<Array<Record<string, any>>> {
   const startBound = `${month}-01`;
   const endBound = `${month}-31\uf8ff`;
-  const dateFields = ['dateCreated', 'createdAt', 'updatedAt', 'signedUpAt', 'wonAt'] as const;
+  const collections = ['leads', 'companies'] as const;
+  const dateFields = ['dateLeadEntered', 'dateCreated', 'createdAt', 'updatedAt', 'signedUpAt', 'wonAt'] as const;
 
   const snaps = await Promise.all(
-    dateFields.map((field) =>
-      firestoreDb
-        .collection('leads')
-        .where(field, '>=', startBound)
-        .where(field, '<=', endBound)
-        .select(...LEAD_PROJECTION_FIELDS)
-        .get()
-        .catch((err) => {
-          console.warn(`[Executive Dashboard] Scoped leads query on ${field} failed:`, err);
-          return null;
-        })
+    collections.flatMap((col) =>
+      dateFields.map((field) =>
+        firestoreDb
+          .collection(col)
+          .where(field, '>=', startBound)
+          .where(field, '<=', endBound)
+          .select(...LEAD_PROJECTION_FIELDS)
+          .get()
+          .catch((err) => {
+            console.warn(`[Executive Dashboard] Scoped ${col} query on ${field} failed:`, err);
+            return null;
+          })
+      )
     )
   );
 
@@ -254,7 +268,7 @@ export async function GET(req: NextRequest) {
         : Array.isArray(effectiveFranchisee)
           ? [...effectiveFranchisee].sort().join('|')
           : effectiveFranchisee;
-    const cacheKey = `v7::${month}::${scopeKey}`;
+    const cacheKey = `v8::${month}::${scopeKey}`;
 
     if (!forceRefresh) {
       const cached = execCache.get(cacheKey);
