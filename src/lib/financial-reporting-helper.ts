@@ -5,6 +5,8 @@
  */
 import { getAustralianPublicHolidays, type HolidayDetail, type AustralianState } from '@/lib/australian-state-holidays';
 
+const fastNumericCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
 export interface RawInvoiceData {
   id?: string;
   invoiceDocumentID?: string;
@@ -3095,9 +3097,10 @@ export function computeFinancialReport(
       };
     })
     .sort((a, b) => {
-      const dateCmp = b.invoiceDate.localeCompare(a.invoiceDate);
-      if (dateCmp !== 0) return dateCmp;
-      return b.documentId.localeCompare(a.documentId, undefined, { numeric: true });
+      if (a.invoiceDate !== b.invoiceDate) {
+        return a.invoiceDate > b.invoiceDate ? -1 : 1;
+      }
+      return fastNumericCollator.compare(b.documentId, a.documentId);
     });
 
   return {

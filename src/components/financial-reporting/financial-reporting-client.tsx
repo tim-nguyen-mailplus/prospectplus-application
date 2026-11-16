@@ -242,7 +242,17 @@ export default function FinancialReportingClient() {
   // Active analytical tab (defaults to Financial Overview)
   const [activeTab, setActiveTab] = useState<string>('executive');
 
-  // Filter States - Defaults to All Billing Months (fast lean overview payload; row-level invoices load on demand)
+function getDefaultPreviousBillingMonth(): string {
+  const now = new Date();
+  const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const y = prev.getFullYear();
+  const m = String(prev.getMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
+
+  // Filter States - Defaults to previous completed billing month (fast load; user can switch to All Billing Months anytime)
   const {
     draftFilters,
     appliedFilters,
@@ -253,7 +263,7 @@ export default function FinancialReportingClient() {
     hasActiveFilters,
   } = useStagedFilters({
     periodMode: 'months' as 'months' | 'custom',
-    selectedMonths: [] as string[],
+    selectedMonths: [DEFAULT_PREV_BILLING_MONTH] as string[],
     startDate: '',
     endDate: '',
     selectedStates: [] as string[],
@@ -401,6 +411,8 @@ export default function FinancialReportingClient() {
     lineItemsCount: 0,
   });
   const [remoteInvoicesLoading, setRemoteInvoicesLoading] = useState<boolean>(false);
+  const [remoteInvoicesError, setRemoteInvoicesError] = useState<string | null>(null);
+  const [remoteInvoicesReloadTick, setRemoteInvoicesReloadTick] = useState<number>(0);
 
   // On-demand Customer Ledger modal invoices state
   const [customerModalInvoices, setCustomerModalInvoices] = useState<
@@ -766,6 +778,7 @@ export default function FinancialReportingClient() {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       setRemoteInvoicesLoading(true);
+      setRemoteInvoicesError(null);
       try {
         const params = buildAppliedFilterParams();
         params.set('page', String(invoicePage));
@@ -779,20 +792,24 @@ export default function FinancialReportingClient() {
           signal: controller.signal,
         });
         const json = await res.json();
-        if (json.success) {
-          setRemoteInvoices(json.invoices || []);
-          setRemoteInvoicesTotal(Number(json.totalCount || 0));
-          setRemoteInvoicesTotalPages(Number(json.totalPages || 1));
-          if (json.totals) {
-            setRemoteInvoicesTotals(json.totals);
-          }
+        if (!res.ok || !json.success) {
+          throw new Error(json?.error || `Failed to load invoices (${res.status})`);
+        }
+        setRemoteInvoices(json.invoices || []);
+        setRemoteInvoicesTotal(Number(json.totalCount || 0));
+        setRemoteInvoicesTotalPages(Number(json.totalPages || 1));
+        if (json.totals) {
+          setRemoteInvoicesTotals(json.totals);
         }
       } catch (err: any) {
         if (err?.name !== 'AbortError') {
           console.error('Failed to load invoices page:', err);
+          setRemoteInvoicesError(err?.message || 'Failed to load invoices');
         }
       } finally {
-        setRemoteInvoicesLoading(false);
+        if (!controller.signal.aborted) {
+          setRemoteInvoicesLoading(false);
+        }
       }
     }, invoiceSearch.trim() ? 220 : 0);
 
@@ -811,6 +828,7 @@ export default function FinancialReportingClient() {
     invoiceSortField,
     invoiceSortAsc,
     invoiceSearch,
+    remoteInvoicesReloadTick,
   ]);
 
   // Fetch on-demand customer invoices when Customer Ledger modal opens
@@ -862,7 +880,9 @@ export default function FinancialReportingClient() {
   const paginatedInvoices = remoteInvoices;
   const totalInvoicePages = remoteInvoicesTotalPages;
   const totalInvoicesMatchingCount =
-    activeTab === 'invoices' ? remoteInvoicesTotal : (data?.kpis?.totalInvoicesCount ?? 0);
+    activeTab === 'invoices' && (remoteInvoicesTotal > 0 || !remoteInvoicesLoading)
+      ? remoteInvoicesTotal
+      : (data?.kpis?.totalInvoicesCount ?? 0);
 
   const handleSortInvoice = (field: typeof invoiceSortField) => {
     if (invoiceSortField === field) {
@@ -4567,6 +4587,23 @@ export default function FinancialReportingClient() {
                               <div className="inline-flex items-center gap-2">
                                 <Loader2 className="w-4 h-4 animate-spin text-[#095c7b]" />
                                 <span>Loading invoices &amp; line items...</span>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ) : remoteInvoicesError && paginatedInvoices.length === 0 ? (
+                          <TableRow>
+                            <TableCell colSpan={15} className="text-center py-10 text-sm text-rose-600">
+                              <div className="flex flex-col items-center gap-2">
+                                <span>{remoteInvoicesError}</span>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setRemoteInvoicesReloadTick((t) => t + 1)}
+                                  className="h-7 text-xs"
+                                >
+                                  Retry
+                                </Button>
                               </div>
                             </TableCell>
                           </TableRow>

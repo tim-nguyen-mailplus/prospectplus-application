@@ -32,6 +32,7 @@ function getRollingMonths(anchorMonth: string, count = 12): string[] {
 }
 
 const csvEsc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+const numericCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 export async function GET(req: NextRequest) {
   try {
@@ -182,10 +183,16 @@ export async function GET(req: NextRequest) {
         ? parsedMonths[parsedMonths.length - 1]
         : new Date().toISOString().slice(0, 7);
     const rolling12Months = getRollingMonths(anchorMonth, 12);
-    const targetMonthsSet = new Set<string>(rolling12Months);
+    const targetMonthsSet = new Set<string>();
 
-    for (const pm of parsedMonths) {
-      targetMonthsSet.add(pm);
+    if (parsedMonths.length === 0 && !hasCustomRange) {
+      for (const rm of rolling12Months) {
+        targetMonthsSet.add(rm);
+      }
+    } else {
+      for (const pm of parsedMonths) {
+        targetMonthsSet.add(pm);
+      }
     }
 
     if (hasCustomRange) {
@@ -264,27 +271,40 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    rows = [...rows].sort((a, b) => {
-      if (
-        sortField === 'invoiceDate' ||
-        sortField === 'id' ||
-        sortField === 'documentId' ||
-        sortField === 'customerName' ||
-        sortField === 'state' ||
-        sortField === 'franchiseeName' ||
-        sortField === 'invoiceType' ||
-        sortField === 'status'
-      ) {
-        const aStr = String(a[sortField] || '').toLowerCase();
-        const bStr = String(b[sortField] || '').toLowerCase();
-        return sortAsc
-          ? aStr.localeCompare(bStr, undefined, { numeric: true })
-          : bStr.localeCompare(aStr, undefined, { numeric: true });
-      }
-      const aNum = Number((a as any)[sortField] || 0);
-      const bNum = Number((b as any)[sortField] || 0);
-      return sortAsc ? aNum - bNum : bNum - aNum;
-    });
+    if (!(sortField === 'invoiceDate' && !sortAsc)) {
+      rows = [...rows].sort((a, b) => {
+        if (sortField === 'invoiceDate') {
+          const aDate = a.invoiceDate || '';
+          const bDate = b.invoiceDate || '';
+          const cmp = aDate === bDate ? 0 : aDate < bDate ? -1 : 1;
+          return sortAsc ? cmp : -cmp;
+        }
+        if (
+          sortField === 'id' ||
+          sortField === 'documentId' ||
+          sortField === 'customerName' ||
+          sortField === 'state' ||
+          sortField === 'franchiseeName' ||
+          sortField === 'invoiceType' ||
+          sortField === 'status'
+        ) {
+          const aStr = String(a[sortField] || '');
+          const bStr = String(b[sortField] || '');
+          const cmp =
+            sortField === 'documentId' || sortField === 'id'
+              ? numericCollator.compare(aStr, bStr)
+              : aStr === bStr
+                ? 0
+                : aStr.toLowerCase() < bStr.toLowerCase()
+                  ? -1
+                  : 1;
+          return sortAsc ? cmp : -cmp;
+        }
+        const aNum = Number((a as any)[sortField] || 0);
+        const bNum = Number((b as any)[sortField] || 0);
+        return sortAsc ? aNum - bNum : bNum - aNum;
+      });
+    }
 
     // Server-side CSV exports for large datasets (handles 73k+ rows safely)
     const exportType = (searchParams.get('export') || '').trim();
