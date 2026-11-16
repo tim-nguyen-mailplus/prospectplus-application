@@ -12,10 +12,12 @@ import type { UserProfile } from '@/lib/types';
 import {
   buildFinancialSummaryFromReport,
   formatExecutiveMonthLabel,
+  formatFlexibleDateDisplay,
   summarizeCurrentMonthCancelled,
   summarizeCurrentMonthLeads,
   summarizeCurrentMonthSigned,
   type ExecutiveDashboardPayload,
+  type PriorMonthCreditDatePoint,
 } from '@/lib/executive-dashboard-helper';
 
 export const dynamic = 'force-dynamic';
@@ -97,6 +99,56 @@ function matchesFranchiseeScope(
     .filter(Boolean);
 
   return candidates.some((c) => authorizedTokens.has(c));
+}
+
+const CREDIT_PROJECTION_FIELDS = [
+  'creditDate',
+  'creditMonth',
+  'creditMemoNumber',
+  'billCreditNumber',
+  'invoiceDocumentNumber',
+  'linkedInvoiceId',
+  'linkedBillId',
+  'amountExGst',
+  'amountIncGst',
+  'franchiseeId',
+  'franchiseeName',
+] as const;
+
+async function fetchMonthCredits(
+  firestoreDb: ReturnType<typeof getFirestore>,
+  collectionName: 'customer_credit_memos' | 'franchisee_bill_credits',
+  month: string
+): Promise<Array<Record<string, any>>> {
+  const startBound = `${month}-01`;
+  const endBound = `${month}-31\uf8ff`;
+
+  const [byDateSnap, byMonthSnap] = await Promise.all([
+    firestoreDb
+      .collection(collectionName)
+      .where('creditDate', '>=', startBound)
+      .where('creditDate', '<=', endBound)
+      .select(...CREDIT_PROJECTION_FIELDS)
+      .get()
+      .catch(() => null),
+    firestoreDb
+      .collection(collectionName)
+      .where('creditMonth', '==', month)
+      .select(...CREDIT_PROJECTION_FIELDS)
+      .get()
+      .catch(() => null),
+  ]);
+
+  const byId = new Map<string, Record<string, any>>();
+  for (const snap of [byDateSnap, byMonthSnap]) {
+    if (!snap || snap.empty) continue;
+    for (const doc of snap.docs) {
+      if (!byId.has(doc.id)) {
+        byId.set(doc.id, { id: doc.id, ...(doc.data() as Record<string, any>) });
+      }
+    }
+  }
+  return Array.from(byId.values());
 }
 
 async function fetchMonthScopedLeads(
@@ -202,7 +254,7 @@ export async function GET(req: NextRequest) {
         : Array.isArray(effectiveFranchisee)
           ? [...effectiveFranchisee].sort().join('|')
           : effectiveFranchisee;
-    const cacheKey = `v3::${month}::${scopeKey}`;
+    const cacheKey = `v6::${month}::${scopeKey}`;
 
     if (!forceRefresh) {
       const cached = execCache.get(cacheKey);
@@ -216,23 +268,26 @@ export async function GET(req: NextRequest) {
     }
 
     const t0 = Date.now();
-    // Fetch financial dataset, month-scoped leads, cancellations, and cancellation cs_requests in parallel
-    const [rawFinancialData, scopedLeads, cancellationsSnap, csCancelSnap] = await Promise.all([
-      loadFinancialReportData(db, [month], forceRefresh).then((res) => {
-        console.info(`[Executive Dashboard] financial loaded in ${Date.now() - t0}ms`);
-        return res;
-      }),
-      fetchMonthScopedLeads(db, month).then((res) => {
-        console.info(`[Executive Dashboard] leads (${res.length}) loaded in ${Date.now() - t0}ms`);
-        return res;
-      }),
-      db.collection('cancellations').select(...CANCELLATION_PROJECTION_FIELDS).get(),
-      db
-        .collection('cs_requests')
-        .where('requestType', '==', 'cancellation')
-        .select(...CANCELLATION_PROJECTION_FIELDS)
-        .get(),
-    ]);
+    // Fetch financial dataset, month-scoped leads, credit memos, bill credits, and cancellations in parallel
+    const [rawFinancialData, scopedLeads, monthCreditMemos, monthBillCredits, cancellationsSnap, csCancelSnap] =
+      await Promise.all([
+        loadFinancialReportData(db, [month], forceRefresh).then((res) => {
+          console.info(`[Executive Dashboard] financial loaded in ${Date.now() - t0}ms`);
+          return res;
+        }),
+        fetchMonthScopedLeads(db, month).then((res) => {
+          console.info(`[Executive Dashboard] leads (${res.length}) loaded in ${Date.now() - t0}ms`);
+          return res;
+        }),
+        fetchMonthCredits(db, 'customer_credit_memos', month),
+        fetchMonthCredits(db, 'franchisee_bill_credits', month),
+        db.collection('cancellations').select(...CANCELLATION_PROJECTION_FIELDS).get(),
+        db
+          .collection('cs_requests')
+          .where('requestType', '==', 'cancellation')
+          .select(...CANCELLATION_PROJECTION_FIELDS)
+          .get(),
+      ]);
 
     const report = computeFinancialReport(
       rawFinancialData.rawInvoices,
@@ -271,10 +326,139 @@ export async function GET(req: NextRequest) {
     const signedSummary = summarizeCurrentMonthSigned(allLeads, month);
     const cancelledSummary = summarizeCurrentMonthCancelled(allCancellations, month);
 
+    const scopedCreditMemos = monthCreditMemos.filter((cm) =>
+      matchesFranchiseeScope(cm, franchiseeScopeTokens)
+    );
+    const scopedBillCredits = monthBillCredits.filter((bc) =>
+      matchesFranchiseeScope(bc, franchiseeScopeTokens)
+    );
+
+    const currentMonthInvoiceIds = new Set(
+      rawFinancialData.rawInvoices.map((inv) => String(inv.id || '').trim()).filter(Boolean)
+    );
+    const currentMonthBillIds = new Set(
+      rawFinancialData.rawBills
+        .filter((b) => String(b.billingMonth || '').trim() === month)
+        .map((b) => String(b.id || '').trim())
+        .filter(Boolean)
+    );
+
+    const priorMonthCreditMemos = scopedCreditMemos.filter((cm) => {
+      const linkedId = String(cm.linkedInvoiceId || '').trim();
+      return !linkedId || !currentMonthInvoiceIds.has(linkedId);
+    });
+    const priorMonthBillCredits = scopedBillCredits.filter((bc) => {
+      const linkedId = String(bc.linkedBillId || '').trim();
+      return !linkedId || !currentMonthBillIds.has(linkedId);
+    });
+
+    const billById = new Map<string, (typeof rawFinancialData.rawBills)[number]>();
+    const billByInvoiceId = new Map<string, (typeof rawFinancialData.rawBills)[number]>();
+    for (const b of rawFinancialData.rawBills) {
+      if (b.id) billById.set(String(b.id).trim(), b);
+      if (b.linkedInvoiceId) billByInvoiceId.set(String(b.linkedInvoiceId).trim(), b);
+    }
+
+    const byDateMap = new Map<string, PriorMonthCreditDatePoint>();
+    const ensureDatePoint = (rawDate: unknown): PriorMonthCreditDatePoint => {
+      const rawStr = String(rawDate || '').trim();
+      const isoMatch = /^(\d{4}-\d{2}(?:-\d{2})?)/.exec(rawStr);
+      const dateKey = isoMatch ? isoMatch[1] : 'prior';
+      const formatted = formatFlexibleDateDisplay(rawStr);
+      const dateLabel =
+        formatted || (dateKey !== 'prior' ? formatExecutiveMonthLabel(dateKey.slice(0, 7)) : 'Prior Period');
+
+      let point = byDateMap.get(dateKey);
+      if (!point) {
+        point = {
+          dateKey,
+          dateLabel,
+          creditMemosExGst: 0,
+          creditMemosIncGst: 0,
+          creditMemosCount: 0,
+          creditMemoLabels: [],
+          billCreditsExGst: 0,
+          billCreditsIncGst: 0,
+          billCreditsCount: 0,
+          billCreditLabels: [],
+        };
+        byDateMap.set(dateKey, point);
+      }
+      return point;
+    };
+
+    for (const cm of priorMonthCreditMemos) {
+      const linkedInvId = String(cm.linkedInvoiceId || '').trim();
+      const matchedBill = linkedInvId ? billByInvoiceId.get(linkedInvId) : undefined;
+      const origDate = matchedBill?.billDate || matchedBill?.billingMonth || '';
+      const pt = ensureDatePoint(origDate);
+      pt.creditMemosExGst = Math.round((pt.creditMemosExGst + Number(cm.amountExGst || 0)) * 100) / 100;
+      pt.creditMemosIncGst = Math.round((pt.creditMemosIncGst + Number(cm.amountIncGst || 0)) * 100) / 100;
+      pt.creditMemosCount += 1;
+      const cmNum = String(cm.creditMemoNumber || cm.id || 'CM').trim();
+      const invNum = String(cm.invoiceDocumentNumber || linkedInvId || '').trim();
+      pt.creditMemoLabels.push(invNum ? `${cmNum} (${invNum})` : cmNum);
+    }
+
+    for (const bc of priorMonthBillCredits) {
+      const linkedBillId = String(bc.linkedBillId || '').trim();
+      const matchedBill = linkedBillId ? billById.get(linkedBillId) : undefined;
+      const origDate = matchedBill?.billDate || matchedBill?.billingMonth || '';
+      const pt = ensureDatePoint(origDate);
+      pt.billCreditsExGst = Math.round((pt.billCreditsExGst + Number(bc.amountExGst || 0)) * 100) / 100;
+      pt.billCreditsIncGst = Math.round((pt.billCreditsIncGst + Number(bc.amountIncGst || 0)) * 100) / 100;
+      pt.billCreditsCount += 1;
+      const bcNum = String(bc.billCreditNumber || bc.id || 'BC').trim();
+      const invNum = String(bc.invoiceDocumentNumber || linkedBillId || '').trim();
+      pt.billCreditLabels.push(invNum ? `${bcNum} (${invNum})` : bcNum);
+    }
+
+    const priorMonthCreditsByDate = Array.from(byDateMap.values()).sort((a, b) =>
+      a.dateKey.localeCompare(b.dateKey)
+    );
+
+    const directCredits = {
+      creditMemosExGst: scopedCreditMemos.reduce((sum, cm) => sum + Number(cm.amountExGst || 0), 0),
+      creditMemosIncGst: scopedCreditMemos.reduce((sum, cm) => sum + Number(cm.amountIncGst || 0), 0),
+      creditMemosCount: scopedCreditMemos.length,
+      priorMonthCreditMemosCount: priorMonthCreditMemos.length,
+      priorMonthCreditMemosExGst: priorMonthCreditMemos.reduce(
+        (sum, cm) => sum + Number(cm.amountExGst || 0),
+        0
+      ),
+      priorMonthCreditMemosIncGst: priorMonthCreditMemos.reduce(
+        (sum, cm) => sum + Number(cm.amountIncGst || 0),
+        0
+      ),
+      priorMonthCreditMemoLabels: priorMonthCreditMemos.map((cm) => {
+        const cmNum = String(cm.creditMemoNumber || cm.id || 'Credit Memo').trim();
+        const invNum = String(cm.invoiceDocumentNumber || cm.linkedInvoiceId || '').trim();
+        return invNum ? `${cmNum} (${invNum})` : cmNum;
+      }),
+      billCreditsExGst: scopedBillCredits.reduce((sum, bc) => sum + Number(bc.amountExGst || 0), 0),
+      billCreditsIncGst: scopedBillCredits.reduce((sum, bc) => sum + Number(bc.amountIncGst || 0), 0),
+      billCreditsCount: scopedBillCredits.length,
+      priorMonthBillCreditsCount: priorMonthBillCredits.length,
+      priorMonthBillCreditsExGst: priorMonthBillCredits.reduce(
+        (sum, bc) => sum + Number(bc.amountExGst || 0),
+        0
+      ),
+      priorMonthBillCreditsIncGst: priorMonthBillCredits.reduce(
+        (sum, bc) => sum + Number(bc.amountIncGst || 0),
+        0
+      ),
+      priorMonthBillCreditLabels: priorMonthBillCredits.map((bc) => {
+        const bcNum = String(bc.billCreditNumber || bc.id || 'Bill Credit').trim();
+        const invNum = String(bc.invoiceDocumentNumber || bc.linkedBillId || '').trim();
+        return invNum ? `${bcNum} (${invNum})` : bcNum;
+      }),
+      priorMonthCreditsByDate,
+    };
+
     const payload: ExecutiveDashboardPayload = {
       month,
       monthLabel: formatExecutiveMonthLabel(month),
-      financial: buildFinancialSummaryFromReport(report.kpis),
+      financial: buildFinancialSummaryFromReport(report.kpis, directCredits),
       leads: leadsSummary,
       customerMovement: {
         signedCount: signedSummary.signedCount,

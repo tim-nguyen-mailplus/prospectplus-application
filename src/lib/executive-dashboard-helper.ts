@@ -1,16 +1,40 @@
 import type { FinancialReportPayload } from '@/lib/financial-reporting-helper';
 
+export interface PriorMonthCreditDatePoint {
+  dateKey: string;
+  dateLabel: string;
+  creditMemosExGst: number;
+  creditMemosIncGst: number;
+  creditMemosCount: number;
+  creditMemoLabels: string[];
+  billCreditsExGst: number;
+  billCreditsIncGst: number;
+  billCreditsCount: number;
+  billCreditLabels: string[];
+}
+
 export interface ExecutiveFinancialSummary {
   grossInvoicedExGst: number;
   grossInvoicedIncGst: number;
   creditMemosExGst: number;
   creditMemosIncGst: number;
+  creditMemosCount: number;
+  priorMonthCreditMemosCount: number;
+  priorMonthCreditMemosExGst: number;
+  priorMonthCreditMemosIncGst: number;
+  priorMonthCreditMemoLabels: string[];
   netRevenueExGst: number;
   netRevenueIncGst: number;
   grossBillsExGst: number;
   grossBillsIncGst: number;
   billCreditsExGst: number;
   billCreditsIncGst: number;
+  billCreditsCount: number;
+  priorMonthBillCreditsCount: number;
+  priorMonthBillCreditsExGst: number;
+  priorMonthBillCreditsIncGst: number;
+  priorMonthBillCreditLabels: string[];
+  priorMonthCreditsByDate: PriorMonthCreditDatePoint[];
   netBillsExGst: number;
   netBillsIncGst: number;
   retainedMarginExGst: number;
@@ -421,35 +445,76 @@ export function summarizeCurrentMonthCancelled(
   };
 }
 
+export interface DirectMonthCreditsInput {
+  creditMemosExGst: number;
+  creditMemosIncGst: number;
+  creditMemosCount: number;
+  priorMonthCreditMemosCount?: number;
+  priorMonthCreditMemosExGst?: number;
+  priorMonthCreditMemosIncGst?: number;
+  priorMonthCreditMemoLabels?: string[];
+  billCreditsExGst: number;
+  billCreditsIncGst: number;
+  billCreditsCount: number;
+  priorMonthBillCreditsCount?: number;
+  priorMonthBillCreditsExGst?: number;
+  priorMonthBillCreditsIncGst?: number;
+  priorMonthBillCreditLabels?: string[];
+  priorMonthCreditsByDate?: PriorMonthCreditDatePoint[];
+}
+
 /**
- * Normalizes `computeFinancialReport().summary` into the Executive Dashboard financial contract,
- * explicitly surfacing Gross Invoiced, Credit Memos, Net Revenue, Gross Bills, Bill Credits,
- * Net Bills, and Net Franchisor Retained Margin.
+ * Normalizes `computeFinancialReport().kpis` into the Executive Dashboard financial contract,
+ * combining November invoices/bills with all credit memos and bill credits whose `creditDate`
+ * falls in the target month.
  */
 export function buildFinancialSummaryFromReport(
-  summary: Partial<FinancialReportPayload['kpis']> | null | undefined
+  summary: Partial<FinancialReportPayload['kpis']> | null | undefined,
+  directCredits?: DirectMonthCreditsInput
 ): ExecutiveFinancialSummary {
-  const netRevenueExGst = round2(summary?.totalInvoicedExGst ?? 0);
-  const netRevenueIncGst = round2(summary?.totalInvoicedIncGst ?? 0);
-  const creditMemosExGst = round2(summary?.totalCreditMemosExGst ?? 0);
-  const creditMemosIncGst = round2(summary?.totalCreditMemosIncGst ?? 0);
+  const reportNetRevEx = round2(summary?.totalInvoicedExGst ?? 0);
+  const reportNetRevInc = round2(summary?.totalInvoicedIncGst ?? 0);
+  const reportCmEx = round2(summary?.totalCreditMemosExGst ?? 0);
+  const reportCmInc = round2(summary?.totalCreditMemosIncGst ?? 0);
+
   const grossInvoicedExGst = round2(
-    summary?.grossInvoicedExGst ?? netRevenueExGst + creditMemosExGst
+    summary?.grossInvoicedExGst ?? reportNetRevEx + reportCmEx
   );
-  const grossInvoicedIncGst = round2(netRevenueIncGst + creditMemosIncGst);
+  const grossInvoicedIncGst = round2(reportNetRevInc + reportCmInc);
 
-  const netBillsExGst = round2(summary?.totalCommissionExGst ?? 0);
-  const netBillsIncGst = round2(summary?.totalCommissionIncGst ?? 0);
-  const billCreditsExGst = round2(summary?.totalBillCreditsExGst ?? 0);
-  const billCreditsIncGst = round2(summary?.totalBillCreditsIncGst ?? 0);
+  const creditMemosExGst = round2(
+    directCredits ? directCredits.creditMemosExGst : reportCmEx
+  );
+  const creditMemosIncGst = round2(
+    directCredits ? directCredits.creditMemosIncGst : reportCmInc
+  );
+  const creditMemosCount = directCredits ? directCredits.creditMemosCount : 0;
+
+  const netRevenueExGst = round2(Math.max(0, grossInvoicedExGst - creditMemosExGst));
+  const netRevenueIncGst = round2(Math.max(0, grossInvoicedIncGst - creditMemosIncGst));
+
+  const reportNetBillsEx = round2(summary?.totalCommissionExGst ?? 0);
+  const reportNetBillsInc = round2(summary?.totalCommissionIncGst ?? 0);
+  const reportBcEx = round2(summary?.totalBillCreditsExGst ?? 0);
+  const reportBcInc = round2(summary?.totalBillCreditsIncGst ?? 0);
+
   const grossBillsExGst = round2(
-    summary?.grossCommissionExGst ?? netBillsExGst + billCreditsExGst
+    summary?.grossCommissionExGst ?? reportNetBillsEx + reportBcEx
   );
-  const grossBillsIncGst = round2(netBillsIncGst + billCreditsIncGst);
+  const grossBillsIncGst = round2(reportNetBillsInc + reportBcInc);
 
-  const retainedMarginExGst = round2(
-    summary?.franchisorRetainedExGst ?? Math.max(0, netRevenueExGst - netBillsExGst)
+  const billCreditsExGst = round2(
+    directCredits ? directCredits.billCreditsExGst : reportBcEx
   );
+  const billCreditsIncGst = round2(
+    directCredits ? directCredits.billCreditsIncGst : reportBcInc
+  );
+  const billCreditsCount = directCredits ? directCredits.billCreditsCount : 0;
+
+  const netBillsExGst = round2(Math.max(0, grossBillsExGst - billCreditsExGst));
+  const netBillsIncGst = round2(Math.max(0, grossBillsIncGst - billCreditsIncGst));
+
+  const retainedMarginExGst = round2(netRevenueExGst - netBillsExGst);
   const marginPercent =
     netRevenueExGst > 0
       ? Math.round((retainedMarginExGst / netRevenueExGst) * 1000) / 10
@@ -460,12 +525,23 @@ export function buildFinancialSummaryFromReport(
     grossInvoicedIncGst,
     creditMemosExGst,
     creditMemosIncGst,
+    creditMemosCount,
+    priorMonthCreditMemosCount: directCredits?.priorMonthCreditMemosCount ?? 0,
+    priorMonthCreditMemosExGst: round2(directCredits?.priorMonthCreditMemosExGst ?? 0),
+    priorMonthCreditMemosIncGst: round2(directCredits?.priorMonthCreditMemosIncGst ?? 0),
+    priorMonthCreditMemoLabels: directCredits?.priorMonthCreditMemoLabels ?? [],
     netRevenueExGst,
     netRevenueIncGst,
     grossBillsExGst,
     grossBillsIncGst,
     billCreditsExGst,
     billCreditsIncGst,
+    billCreditsCount,
+    priorMonthBillCreditsCount: directCredits?.priorMonthBillCreditsCount ?? 0,
+    priorMonthBillCreditsExGst: round2(directCredits?.priorMonthBillCreditsExGst ?? 0),
+    priorMonthBillCreditsIncGst: round2(directCredits?.priorMonthBillCreditsIncGst ?? 0),
+    priorMonthBillCreditLabels: directCredits?.priorMonthBillCreditLabels ?? [],
+    priorMonthCreditsByDate: directCredits?.priorMonthCreditsByDate ?? [],
     netBillsExGst,
     netBillsIncGst,
     retainedMarginExGst,

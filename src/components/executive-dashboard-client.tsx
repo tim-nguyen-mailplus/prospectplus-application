@@ -24,6 +24,7 @@ import {
   CartesianGrid,
   Cell,
   LabelList,
+  Legend,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -102,6 +103,7 @@ export default function ExecutiveDashboardClient() {
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<ExecutiveDashboardPayload | null>(null);
   const [selectedStatusBucket, setSelectedStatusBucket] = useState<LeadStatusBucket | null>(null);
+  const [showPriorCreditDetails, setShowPriorCreditDetails] = useState(false);
 
   const currentMonthKey = useMemo(() => getCurrentMonthKey(), []);
   const currentMonthRange = useMemo(() => {
@@ -113,7 +115,7 @@ export default function ExecutiveDashboardClient() {
   }, []);
 
   const cacheStorageKey = userProfile?.uid
-    ? `exec_dashboard_v5:${currentMonthKey}:${userProfile.uid}`
+    ? `exec_dashboard_v8:${currentMonthKey}:${userProfile.uid}`
     : null;
 
   const fetchDashboard = useCallback(
@@ -452,27 +454,32 @@ export default function ExecutiveDashboardClient() {
         </Card>
       </section>
 
-      {/* Row 2: Current Month Financial Situation */}
-      <Card className="border-slate-200/90 rounded-2xl shadow-sm bg-white overflow-hidden">
-        <CardHeader className="px-6 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <CardTitle className="text-lg font-bold text-slate-900">
-              Financial Situation — {data.monthLabel}
-            </CardTitle>
-            <CardDescription className="text-xs text-slate-500 mt-0.5">
-              Reconciliation across customer invoices, credit memos, franchisee bills, and bill credits ({gstSuffix}).
-            </CardDescription>
-          </div>
-          <Link href="/admin/financial-reporting">
-            <Button variant="outline" size="sm" className="rounded-xl text-xs border-slate-200 cursor-pointer">
-              <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5" />
-              Open Financial Reporting
-              <ArrowUpRight className="h-3.5 w-3.5 ml-1" />
-            </Button>
-          </Link>
-        </CardHeader>
+      {/* Row 2: Financial Situation */}
+      <section aria-label="Current month financial situation" className="space-y-4">
+        <Card className="border-slate-200/90 rounded-2xl shadow-sm bg-white">
+          <CardContent className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="p-2 rounded-xl bg-[#095c7b]/10 text-[#095c7b]">
+                <FileSpreadsheet className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Financial Situation</h2>
+                <p className="text-xs text-slate-500">
+                  Invoices, credit memos, franchisee bills, and bill credits for {data.monthLabel} ({gstSuffix}).
+                </p>
+              </div>
+            </div>
+            <Link href="/admin/financial-reporting">
+              <Button variant="outline" size="sm" className="rounded-xl text-xs border-slate-200 cursor-pointer">
+                View Financial Reporting
+                <ArrowUpRight className="h-3.5 w-3.5 ml-1.5" />
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
 
-        <CardContent className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+        <Card className="border-slate-200/90 rounded-2xl shadow-sm bg-white overflow-hidden">
+          <CardContent className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
           {/* Customer Invoices & Credit Memos */}
           <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 space-y-2.5">
             <div className="text-xs font-semibold text-slate-600">Customer Billing</div>
@@ -481,7 +488,7 @@ export default function ExecutiveDashboardClient() {
               <span className="font-semibold text-slate-900 tabular-nums">{formatAud(grossInvoiced)}</span>
             </div>
             <div className="flex items-center justify-between text-xs text-rose-600">
-              <span>Less Credit Memos</span>
+              <span>Less Credit Memos ({fin.creditMemosCount})</span>
               <span className="font-semibold tabular-nums">-{formatAud(creditMemos)}</span>
             </div>
             <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-sm font-bold text-[#095c7b]">
@@ -498,7 +505,7 @@ export default function ExecutiveDashboardClient() {
               <span className="font-semibold text-slate-900 tabular-nums">{formatAud(grossBills)}</span>
             </div>
             <div className="flex items-center justify-between text-xs text-amber-700">
-              <span>Less Bill Credits</span>
+              <span>Less Bill Credits ({fin.billCreditsCount})</span>
               <span className="font-semibold tabular-nums">-{formatAud(billCredits)}</span>
             </div>
             <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-sm font-bold text-amber-700">
@@ -544,10 +551,211 @@ export default function ExecutiveDashboardClient() {
             </div>
           </div>
         </CardContent>
-      </Card>
+        {(fin.priorMonthCreditMemosCount > 0 || fin.priorMonthBillCreditsCount > 0) && (
+          <div className="px-6 py-5 bg-slate-50/70 border-t border-slate-100 space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Prior-Month Linked Credits by Original Invoice &amp; Bill Date
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Credits issued in {data.monthLabel} against invoices and franchisee bills from earlier periods ({gstSuffix}).
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {fin.priorMonthCreditMemosCount > 0 && (
+                  <Badge
+                    variant="secondary"
+                    className="bg-rose-50 text-rose-700 border border-rose-200/80 font-semibold tabular-nums px-2.5 py-1 rounded-lg"
+                  >
+                    {fin.priorMonthCreditMemosCount} Credit Memo{fin.priorMonthCreditMemosCount === 1 ? '' : 's'} ·{' '}
+                    {formatAud(gstMode === 'ex' ? fin.priorMonthCreditMemosExGst : fin.priorMonthCreditMemosIncGst)}
+                  </Badge>
+                )}
+                {fin.priorMonthBillCreditsCount > 0 && (
+                  <Badge
+                    variant="secondary"
+                    className="bg-amber-50 text-amber-800 border border-amber-200/80 font-semibold tabular-nums px-2.5 py-1 rounded-lg"
+                  >
+                    {fin.priorMonthBillCreditsCount} Bill Credit{fin.priorMonthBillCreditsCount === 1 ? '' : 's'} ·{' '}
+                    {formatAud(gstMode === 'ex' ? fin.priorMonthBillCreditsExGst : fin.priorMonthBillCreditsIncGst)}
+                  </Badge>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowPriorCreditDetails((prev) => !prev)}
+                  className="h-7 px-2.5 text-xs rounded-lg border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  {showPriorCreditDetails ? 'Hide Document List' : 'View Document List'}
+                </Button>
+              </div>
+            </div>
+
+            {fin.priorMonthCreditsByDate && fin.priorMonthCreditsByDate.length > 0 && (
+              <div className="bg-white border border-slate-200/80 rounded-xl p-4">
+                <div className="w-full" style={{ height: '230px' }}>
+                  <ResponsiveContainer width="100%" height={230}>
+                    <BarChart
+                      data={fin.priorMonthCreditsByDate.map((pt) => ({
+                        ...pt,
+                        creditMemosVal: gstMode === 'ex' ? pt.creditMemosExGst : pt.creditMemosIncGst,
+                        billCreditsVal: gstMode === 'ex' ? pt.billCreditsExGst : pt.billCreditsIncGst,
+                      }))}
+                      margin={{ top: 8, right: 16, left: 8, bottom: 4 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                      <XAxis
+                        dataKey="dateLabel"
+                        tick={{ fontSize: 11, fill: '#64748b' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis
+                        tickFormatter={(v: number) => `$${v.toLocaleString('en-AU')}`}
+                        tick={{ fontSize: 11, fill: '#64748b' }}
+                        axisLine={false}
+                        tickLine={false}
+                        width={68}
+                      />
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (!active || !payload || payload.length === 0) return null;
+                          const pt = payload[0]?.payload;
+                          if (!pt) return null;
+                          return (
+                            <div className="bg-white border border-slate-200 rounded-xl shadow-md p-3 text-xs space-y-2 max-w-xs">
+                              <div className="font-bold text-slate-900 border-b border-slate-100 pb-1">
+                                Original Date: {pt.dateLabel}
+                              </div>
+                              {pt.creditMemosCount > 0 && (
+                                <div className="space-y-0.5">
+                                  <div className="flex items-center justify-between gap-4 text-rose-700 font-semibold tabular-nums">
+                                    <span>Credit Memos ({pt.creditMemosCount})</span>
+                                    <span>{formatAud(pt.creditMemosVal)}</span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 break-words">
+                                    {pt.creditMemoLabels.join(', ')}
+                                  </p>
+                                </div>
+                              )}
+                              {pt.billCreditsCount > 0 && (
+                                <div className="space-y-0.5">
+                                  <div className="flex items-center justify-between gap-4 text-amber-700 font-semibold tabular-nums">
+                                    <span>Bill Credits ({pt.billCreditsCount})</span>
+                                    <span>{formatAud(pt.billCreditsVal)}</span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-500 break-words">
+                                    {pt.billCreditLabels.join(', ')}
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        }}
+                      />
+                      <Legend
+                        verticalAlign="bottom"
+                        height={28}
+                        wrapperStyle={{ fontSize: '12px' }}
+                      />
+                      <Bar
+                        dataKey="creditMemosVal"
+                        name={`Credit Memos (${gstSuffix})`}
+                        fill="#e11d48"
+                        radius={[4, 4, 0, 0]}
+                        maxBarSize={32}
+                      />
+                      <Bar
+                        dataKey="billCreditsVal"
+                        name={`Bill Credits (${gstSuffix})`}
+                        fill="#f59e0b"
+                        radius={[4, 4, 0, 0]}
+                        maxBarSize={32}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            )}
+
+            {showPriorCreditDetails && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                {fin.priorMonthCreditMemosCount > 0 && (
+                  <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 space-y-2">
+                    <div className="text-xs font-semibold text-rose-700">
+                      Credit Memos Linked to Older Invoices ({fin.priorMonthCreditMemosCount})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {fin.priorMonthCreditMemoLabels.map((lbl) => (
+                        <span
+                          key={lbl}
+                          className="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200/70 text-[11px] font-medium tabular-nums"
+                        >
+                          {lbl}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {fin.priorMonthBillCreditsCount > 0 && (
+                  <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 space-y-2">
+                    <div className="text-xs font-semibold text-amber-800">
+                      Bill Credits Linked to Older Franchisee Bills ({fin.priorMonthBillCreditsCount})
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {fin.priorMonthBillCreditLabels.map((lbl) => (
+                        <span
+                          key={lbl}
+                          className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200/70 text-[11px] font-medium tabular-nums"
+                        >
+                          {lbl}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        </Card>
+      </section>
 
       {/* Row 3: Current Month Leads by Status (Equal-Height Peer Cards — Zero Dead Space) */}
-      <section aria-label="Current month leads by status" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+      <section aria-label="Current month leads by status" className="space-y-4">
+        <Card className="border-slate-200/90 rounded-2xl shadow-sm bg-white">
+          <CardContent className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="p-2 rounded-xl bg-[#095c7b]/10 text-[#095c7b]">
+                <Users className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Leads &amp; Pipeline</h2>
+                <p className="text-xs text-slate-500">
+                  Lead volume and status distribution for leads created in {data.monthLabel}.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href="/reports">
+                <Button variant="outline" size="sm" className="rounded-xl text-xs border-slate-200 cursor-pointer">
+                  View Outbound Report
+                  <ArrowUpRight className="h-3.5 w-3.5 ml-1.5" />
+                </Button>
+              </Link>
+              <Link href="/inbound-reporting">
+                <Button variant="outline" size="sm" className="rounded-xl text-xs border-slate-200 cursor-pointer">
+                  View Inbound Report
+                  <ArrowUpRight className="h-3.5 w-3.5 ml-1.5" />
+                </Button>
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <Card className="lg:col-span-7 border-slate-200/90 rounded-2xl shadow-sm bg-white overflow-hidden flex flex-col">
           <CardHeader className="px-6 py-4 border-b border-slate-100">
             <div className="flex items-center justify-between gap-2">
@@ -662,7 +870,7 @@ export default function ExecutiveDashboardClient() {
           <CardHeader className="px-6 py-4 border-b border-slate-100">
             <CardTitle className="text-base font-bold text-slate-900">Lead Status Breakdown</CardTitle>
             <CardDescription className="text-xs text-slate-500 mt-0.5">
-              Counts by status and acquisition channel.
+              Counts leads created in {data.monthLabel} (by Date Created / Date Entered) across acquisition channels.
             </CardDescription>
           </CardHeader>
 
@@ -805,17 +1013,41 @@ export default function ExecutiveDashboardClient() {
             )}
           </CardContent>
         </Card>
+        </div>
       </section>
 
       {/* Row 4: Customer Movement (Signed Channels & Cancellations) */}
-      <section aria-label="Customer signings and cancellations" className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <section aria-label="Customer signings and cancellations" className="space-y-4">
+        <Card className="border-slate-200/90 rounded-2xl shadow-sm bg-white">
+          <CardContent className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="p-2 rounded-xl bg-[#095c7b]/10 text-[#095c7b]">
+                <UserCheck className="h-4 w-4" />
+              </span>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">Customer Movement &amp; Cancellations</h2>
+                <p className="text-xs text-slate-500">
+                  Signed customers and cancellation reasons recorded in {data.monthLabel}.
+                </p>
+              </div>
+            </div>
+            <Link href="/customer-success/cancellation-reporting">
+              <Button variant="outline" size="sm" className="rounded-xl text-xs border-slate-200 cursor-pointer">
+                View Cancellation Reporting
+                <ArrowUpRight className="h-3.5 w-3.5 ml-1.5" />
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <Card className="lg:col-span-5 border-slate-200/90 rounded-2xl shadow-sm bg-white overflow-hidden">
           <CardHeader className="px-6 py-4 border-b border-slate-100">
             <CardTitle className="text-base font-bold text-slate-900">
               Signed Customers — {data.monthLabel}
             </CardTitle>
             <CardDescription className="text-xs text-slate-500 mt-0.5">
-              {movement.signedCount} customer{movement.signedCount === 1 ? '' : 's'} signed across acquisition channels.
+              {movement.signedCount} customer{movement.signedCount === 1 ? '' : 's'} signed in {data.monthLabel} (by Signed Date) — includes leads originally created in prior months.
             </CardDescription>
           </CardHeader>
           <CardContent className="p-5 space-y-4">
@@ -888,6 +1120,7 @@ export default function ExecutiveDashboardClient() {
             )}
           </CardContent>
         </Card>
+        </div>
       </section>
 
       {/* Row 5: Scan Reporting (Scans per Day & Product Types per Day only) */}
