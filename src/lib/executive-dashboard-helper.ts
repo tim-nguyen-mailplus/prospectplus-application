@@ -83,6 +83,26 @@ export interface ExecutiveLeadsSummary {
   };
 }
 
+export interface ExecutiveSignedCustomerItem {
+  id: string;
+  companyName: string;
+  channel: 'Outbound' | 'Inbound' | 'Field Sales';
+  franchisee: string;
+  owner: string;
+  dateSigned: string;
+  dateCreated: string;
+}
+
+export interface ExecutiveCancelledCustomerItem {
+  id: string;
+  leadId?: string;
+  companyName: string;
+  franchisee: string;
+  reason: string;
+  cancellationDate: string;
+  status: string;
+}
+
 export interface ExecutiveCustomerMovement {
   signedCount: number;
   signedByChannel: {
@@ -90,7 +110,9 @@ export interface ExecutiveCustomerMovement {
     inbound: number;
     field: number;
   };
+  signedCustomers: ExecutiveSignedCustomerItem[];
   cancelledCount: number;
+  cancelledCustomers: ExecutiveCancelledCustomerItem[];
   netMovement: number;
   cancelledReasons: Array<{ reason: string; count: number }>;
 }
@@ -359,29 +381,44 @@ export function summarizeCurrentMonthSigned(
 ): {
   signedCount: number;
   signedByChannel: { outbound: number; inbound: number; field: number };
+  signedCustomers: ExecutiveSignedCustomerItem[];
 } {
   const signedByChannel = { outbound: 0, inbound: 0, field: 0 };
+  const signedCustomers: ExecutiveSignedCustomerItem[] = [];
   let signedCount = 0;
 
   for (const lead of leads) {
     if (!isSignedLeadRecord(lead)) continue;
-    const signedMonth =
-      parseFlexibleDateToMonthKey(lead.signedUpAt) ||
-      parseFlexibleDateToMonthKey(lead.wonAt) ||
-      parseFlexibleDateToMonthKey(lead.dateSigned) ||
-      parseFlexibleDateToMonthKey(lead.signedAt) ||
-      parseFlexibleDateToMonthKey(lead.dateLeadEntered) ||
-      parseFlexibleDateToMonthKey(lead.dateCreated) ||
-      parseFlexibleDateToMonthKey(lead.createdAt);
+    const rawSignedDate =
+      lead.signedUpAt ||
+      lead.wonAt ||
+      lead.dateSigned ||
+      lead.signedAt ||
+      lead.dateLeadEntered ||
+      lead.dateCreated ||
+      lead.createdAt;
+    const signedMonth = parseFlexibleDateToMonthKey(rawSignedDate);
 
     if (signedMonth !== targetMonth) continue;
 
     signedCount += 1;
     const channel = resolveLeadChannel(lead);
     signedByChannel[channel] += 1;
+
+    const channelLabel =
+      channel === 'inbound' ? 'Inbound' : channel === 'field' ? 'Field Sales' : 'Outbound';
+    signedCustomers.push({
+      id: String(lead.id || ''),
+      companyName: String(lead.companyName || lead.businessName || 'Unnamed Customer').trim(),
+      channel: channelLabel,
+      franchisee: String(lead.franchiseeName || lead.franchisee || 'Unassigned').trim(),
+      owner: String(lead.accountManagerAssigned || lead.dialerAssigned || '').trim(),
+      dateSigned: formatFlexibleDateDisplay(rawSignedDate),
+      dateCreated: formatFlexibleDateDisplay(lead.dateLeadEntered || lead.dateCreated || lead.createdAt),
+    });
   }
 
-  return { signedCount, signedByChannel };
+  return { signedCount, signedByChannel, signedCustomers };
 }
 
 /**
@@ -394,9 +431,11 @@ export function summarizeCurrentMonthCancelled(
 ): {
   cancelledCount: number;
   cancelledReasons: Array<{ reason: string; count: number }>;
+  cancelledCustomers: ExecutiveCancelledCustomerItem[];
 } {
   const seenCustomerKeys = new Set<string>();
   const reasonMap = new Map<string, number>();
+  const cancelledCustomers: ExecutiveCancelledCustomerItem[] = [];
 
   for (const rec of cancellations) {
     const statusLower = String(rec.status || '').trim().toLowerCase();
@@ -404,13 +443,14 @@ export function summarizeCurrentMonthCancelled(
       continue;
     }
 
-    const cancelMonth =
-      parseFlexibleDateToMonthKey(rec.trueServiceCancellationDate) ||
-      parseFlexibleDateToMonthKey(rec.effectiveDate) ||
-      parseFlexibleDateToMonthKey(rec.cancellationDate) ||
-      parseFlexibleDateToMonthKey(rec.cancellationdate) ||
-      parseFlexibleDateToMonthKey(rec.processedAt) ||
-      parseFlexibleDateToMonthKey(rec.requestedDate);
+    const rawCancelDate =
+      rec.trueServiceCancellationDate ||
+      rec.effectiveDate ||
+      rec.cancellationDate ||
+      rec.cancellationdate ||
+      rec.processedAt ||
+      rec.requestedDate;
+    const cancelMonth = parseFlexibleDateToMonthKey(rawCancelDate);
 
     if (cancelMonth !== targetMonth) continue;
 
@@ -433,6 +473,16 @@ export function summarizeCurrentMonthCancelled(
 
     const reason = String(rec.cancellationReason || rec.cancellationTheme || 'Other').trim() || 'Other';
     reasonMap.set(reason, (reasonMap.get(reason) || 0) + 1);
+
+    cancelledCustomers.push({
+      id: String(rec.id || dedupKey),
+      leadId: rec.leadId ? String(rec.leadId) : undefined,
+      companyName: String(rec.companyName || 'Unknown Company').trim(),
+      franchisee: String(rec.franchiseeName || rec.franchisee || 'Unassigned').trim(),
+      reason,
+      cancellationDate: formatFlexibleDateDisplay(rawCancelDate),
+      status: String(rec.status || 'Cancelled').trim(),
+    });
   }
 
   const cancelledReasons = Array.from(reasonMap.entries())
@@ -442,6 +492,7 @@ export function summarizeCurrentMonthCancelled(
   return {
     cancelledCount: seenCustomerKeys.size,
     cancelledReasons,
+    cancelledCustomers,
   };
 }
 

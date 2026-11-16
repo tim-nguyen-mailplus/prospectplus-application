@@ -103,6 +103,7 @@ export default function ExecutiveDashboardClient() {
   const [error, setError] = useState<string | null>(null);
   const [data, setData] = useState<ExecutiveDashboardPayload | null>(null);
   const [selectedStatusBucket, setSelectedStatusBucket] = useState<LeadStatusBucket | null>(null);
+  const [movementModalType, setMovementModalType] = useState<'signed' | 'cancelled' | null>(null);
   const [showPriorCreditDetails, setShowPriorCreditDetails] = useState(false);
 
   const currentMonthKey = useMemo(() => getCurrentMonthKey(), []);
@@ -115,7 +116,7 @@ export default function ExecutiveDashboardClient() {
   }, []);
 
   const cacheStorageKey = userProfile?.uid
-    ? `exec_dashboard_v8:${currentMonthKey}:${userProfile.uid}`
+    ? `exec_dashboard_v9:${currentMonthKey}:${userProfile.uid}`
     : null;
 
   const fetchDashboard = useCallback(
@@ -399,7 +400,18 @@ export default function ExecutiveDashboardClient() {
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200/90 rounded-2xl shadow-sm bg-white hover:shadow-md transition-shadow duration-200">
+        <Card
+          onClick={() => setMovementModalType('signed')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setMovementModalType('signed');
+            }
+          }}
+          tabIndex={0}
+          role="button"
+          className="border-slate-200/90 rounded-2xl shadow-sm bg-white hover:shadow-md hover:border-emerald-300/80 transition-all duration-200 cursor-pointer"
+        >
           <CardContent className="p-5 flex flex-col justify-between h-full">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-500">
@@ -412,13 +424,25 @@ export default function ExecutiveDashboardClient() {
             <div className="mt-3 text-2xl font-extrabold text-emerald-700 tabular-nums tracking-tight">
               {movement.signedCount.toLocaleString('en-AU')}
             </div>
-            <p className="mt-1.5 text-xs text-slate-500 tabular-nums">
-              Outbound {movement.signedByChannel.outbound} · Inbound {movement.signedByChannel.inbound} · Field {movement.signedByChannel.field}
+            <p className="mt-1.5 text-xs text-slate-500 tabular-nums flex items-center justify-between gap-1">
+              <span>Outbound {movement.signedByChannel.outbound} · Inbound {movement.signedByChannel.inbound} · Field {movement.signedByChannel.field}</span>
+              <ChevronRight className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
             </p>
           </CardContent>
         </Card>
 
-        <Card className="border-slate-200/90 rounded-2xl shadow-sm bg-white hover:shadow-md transition-shadow duration-200">
+        <Card
+          onClick={() => setMovementModalType('cancelled')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setMovementModalType('cancelled');
+            }
+          }}
+          tabIndex={0}
+          role="button"
+          className="border-slate-200/90 rounded-2xl shadow-sm bg-white hover:shadow-md hover:border-rose-300/80 transition-all duration-200 cursor-pointer"
+        >
           <CardContent className="p-5 flex flex-col justify-between h-full">
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-500">
@@ -447,8 +471,9 @@ export default function ExecutiveDashboardClient() {
                 Net {movement.netMovement > 0 ? `+${movement.netMovement}` : movement.netMovement}
               </span>
             </div>
-            <p className="mt-1.5 text-xs text-slate-500">
-              Signed minus cancelled in {data.monthLabel}
+            <p className="mt-1.5 text-xs text-slate-500 flex items-center justify-between gap-1">
+              <span>Signed minus cancelled in {data.monthLabel}</span>
+              <ChevronRight className="h-3.5 w-3.5 text-rose-600 shrink-0" />
             </p>
           </CardContent>
         </Card>
@@ -1042,13 +1067,24 @@ export default function ExecutiveDashboardClient() {
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <Card className="lg:col-span-5 border-slate-200/90 rounded-2xl shadow-sm bg-white overflow-hidden">
-          <CardHeader className="px-6 py-4 border-b border-slate-100">
-            <CardTitle className="text-base font-bold text-slate-900">
-              Signed Customers — {data.monthLabel}
-            </CardTitle>
-            <CardDescription className="text-xs text-slate-500 mt-0.5">
-              {movement.signedCount} customer{movement.signedCount === 1 ? '' : 's'} signed in {data.monthLabel} (by Signed Date) — includes leads originally created in prior months.
-            </CardDescription>
+          <CardHeader className="px-6 py-4 border-b border-slate-100 flex flex-row items-start justify-between gap-2">
+            <div>
+              <CardTitle className="text-base font-bold text-slate-900">
+                Signed Customers — {data.monthLabel}
+              </CardTitle>
+              <CardDescription className="text-xs text-slate-500 mt-0.5">
+                {movement.signedCount} customer{movement.signedCount === 1 ? '' : 's'} signed in {data.monthLabel} (by Signed Date) — includes leads originally created in prior months.
+              </CardDescription>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setMovementModalType('signed')}
+              className="text-xs text-[#095c7b] hover:text-[#07475f] shrink-0 cursor-pointer"
+            >
+              View List <ChevronRight className="h-3.5 w-3.5 ml-0.5" />
+            </Button>
           </CardHeader>
           <CardContent className="p-5 space-y-4">
             {signedChannels.map((ch) => {
@@ -1086,11 +1122,22 @@ export default function ExecutiveDashboardClient() {
                 {movement.cancelledCount} customer{movement.cancelledCount === 1 ? '' : 's'} cancelled this month.
               </CardDescription>
             </div>
-            <Link href="/customer-success/cancellation-reporting">
-              <Button variant="ghost" size="sm" className="text-xs text-[#095c7b] hover:text-[#07475f] cursor-pointer">
-                Details <ArrowUpRight className="h-3.5 w-3.5 ml-1" />
+            <div className="flex items-center gap-1 shrink-0">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setMovementModalType('cancelled')}
+                className="text-xs text-[#095c7b] hover:text-[#07475f] cursor-pointer"
+              >
+                View List <ChevronRight className="h-3.5 w-3.5 ml-0.5" />
               </Button>
-            </Link>
+              <Link href="/customer-success/cancellation-reporting">
+                <Button variant="ghost" size="sm" className="text-xs text-[#095c7b] hover:text-[#07475f] cursor-pointer">
+                  Details <ArrowUpRight className="h-3.5 w-3.5 ml-1" />
+                </Button>
+              </Link>
+            </div>
           </CardHeader>
           <CardContent className="p-5">
             {movement.cancelledReasons.length > 0 ? (
@@ -1226,6 +1273,135 @@ export default function ExecutiveDashboardClient() {
             ) : (
               <div className="p-8 text-center text-xs text-slate-500">
                 Refresh the dashboard to load the latest lead details for this status.
+              </div>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Signed / Cancelled Customers Drilldown Modal */}
+      <Dialog
+        open={Boolean(movementModalType)}
+        onOpenChange={(open) => {
+          if (!open) setMovementModalType(null);
+        }}
+      >
+        <DialogContent className="max-w-3xl max-h-[82vh] flex flex-col bg-white rounded-2xl border-slate-200">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
+              {movementModalType === 'signed' ? (
+                <>
+                  <UserCheck className="h-5 w-5 text-emerald-600" />
+                  <span>Signed Customers — {data.monthLabel}</span>
+                  <Badge variant="secondary" className="bg-emerald-100 text-emerald-800 border-0 tabular-nums">
+                    {movement.signedCount} signed
+                  </Badge>
+                </>
+              ) : (
+                <>
+                  <UserMinus className="h-5 w-5 text-rose-600" />
+                  <span>Cancelled Customers — {data.monthLabel}</span>
+                  <Badge variant="secondary" className="bg-rose-100 text-rose-800 border-0 tabular-nums">
+                    {movement.cancelledCount} cancelled
+                  </Badge>
+                </>
+              )}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              {movementModalType === 'signed'
+                ? `All customers signed in ${data.monthLabel} (by Signed Date). Click any company to open its record.`
+                : `All customers cancelled in ${data.monthLabel}.`}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="overflow-y-auto flex-1 border border-slate-200/80 rounded-xl mt-2">
+            {movementModalType === 'signed' ? (
+              movement.signedCustomers && movement.signedCustomers.length > 0 ? (
+                <Table>
+                  <TableHeader>
+                    <TableRow className="bg-slate-50 hover:bg-slate-50">
+                      <TableHead className="text-xs font-semibold text-slate-600">Company</TableHead>
+                      <TableHead className="text-xs font-semibold text-slate-600">Channel</TableHead>
+                      <TableHead className="text-xs font-semibold text-slate-600">Franchisee</TableHead>
+                      <TableHead className="text-xs font-semibold text-slate-600">Owner</TableHead>
+                      <TableHead className="text-xs font-semibold text-slate-600 text-right">Date Signed</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {movement.signedCustomers.map((cust) => (
+                      <TableRow key={cust.id} className="hover:bg-slate-50/70">
+                        <TableCell className="text-xs font-semibold">
+                          <Link
+                            href={`/leads/${cust.id}`}
+                            className="text-[#095c7b] hover:underline inline-flex items-center gap-1"
+                          >
+                            <span>{cust.companyName}</span>
+                            <ArrowUpRight className="h-3 w-3 shrink-0" />
+                          </Link>
+                        </TableCell>
+                        <TableCell className="text-xs">
+                          <Badge variant="outline" className="text-[11px] font-medium border-slate-200 text-slate-700">
+                            {cust.channel}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-xs text-slate-600">{cust.franchisee}</TableCell>
+                        <TableCell className="text-xs text-slate-600">{cust.owner || '—'}</TableCell>
+                        <TableCell className="text-xs text-right text-slate-500 tabular-nums whitespace-nowrap">
+                          {cust.dateSigned || '—'}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              ) : (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  No signed customers found for {data.monthLabel}.
+                </div>
+              )
+            ) : movement.cancelledCustomers && movement.cancelledCustomers.length > 0 ? (
+              <Table>
+                <TableHeader>
+                  <TableRow className="bg-slate-50 hover:bg-slate-50">
+                    <TableHead className="text-xs font-semibold text-slate-600">Company</TableHead>
+                    <TableHead className="text-xs font-semibold text-slate-600">Reason</TableHead>
+                    <TableHead className="text-xs font-semibold text-slate-600">Franchisee</TableHead>
+                    <TableHead className="text-xs font-semibold text-slate-600">Status</TableHead>
+                    <TableHead className="text-xs font-semibold text-slate-600 text-right">Cancel Date</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {movement.cancelledCustomers.map((cust) => (
+                    <TableRow key={cust.id} className="hover:bg-slate-50/70">
+                      <TableCell className="text-xs font-semibold">
+                        {cust.leadId ? (
+                          <Link
+                            href={`/leads/${cust.leadId}`}
+                            className="text-[#095c7b] hover:underline inline-flex items-center gap-1"
+                          >
+                            <span>{cust.companyName}</span>
+                            <ArrowUpRight className="h-3 w-3 shrink-0" />
+                          </Link>
+                        ) : (
+                          <span className="text-slate-800">{cust.companyName}</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs text-slate-700">{cust.reason}</TableCell>
+                      <TableCell className="text-xs text-slate-600">{cust.franchisee}</TableCell>
+                      <TableCell className="text-xs">
+                        <Badge variant="outline" className="text-[11px] font-medium border-rose-200 bg-rose-50 text-rose-700">
+                          {cust.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-xs text-right text-slate-500 tabular-nums whitespace-nowrap">
+                        {cust.cancellationDate || '—'}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : (
+              <div className="p-8 text-center text-xs text-slate-500">
+                No cancelled customers found for {data.monthLabel}.
               </div>
             )}
           </div>

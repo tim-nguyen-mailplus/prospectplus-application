@@ -254,7 +254,7 @@ export async function GET(req: NextRequest) {
         : Array.isArray(effectiveFranchisee)
           ? [...effectiveFranchisee].sort().join('|')
           : effectiveFranchisee;
-    const cacheKey = `v6::${month}::${scopeKey}`;
+    const cacheKey = `v7::${month}::${scopeKey}`;
 
     if (!forceRefresh) {
       const cached = execCache.get(cacheKey);
@@ -463,7 +463,9 @@ export async function GET(req: NextRequest) {
       customerMovement: {
         signedCount: signedSummary.signedCount,
         signedByChannel: signedSummary.signedByChannel,
+        signedCustomers: signedSummary.signedCustomers,
         cancelledCount: cancelledSummary.cancelledCount,
+        cancelledCustomers: cancelledSummary.cancelledCustomers,
         netMovement: signedSummary.signedCount - cancelledSummary.cancelledCount,
         cancelledReasons: cancelledSummary.cancelledReasons,
       },
