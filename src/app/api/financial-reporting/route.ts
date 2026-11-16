@@ -62,16 +62,18 @@ export async function GET(req: NextRequest) {
             searchParams.get('franchisee') ||
             'all'
           ).trim();
-    const invoiceType = (searchParams.get('invoiceType') || 'all').trim();
-    const status = (searchParams.get('status') || 'all').trim();
-    const partnerChannel = (searchParams.get('partnerChannel') || 'all').trim();
-    const customerId = (searchParams.get('customerId') || 'all').trim();
-    const companyStatus = (searchParams.get('companyStatus') || 'all').trim();
-    const rawScheduledCancellation = (searchParams.get('scheduledCancellation') || 'all').trim();
-    const scheduledCancellation: 'all' | 'scheduled' | 'none' =
-      rawScheduledCancellation === 'scheduled' || rawScheduledCancellation === 'none'
-        ? rawScheduledCancellation
-        : 'all';
+    const readMultiParam = (key: string, fallback = 'all'): string | string[] => {
+      const all = searchParams.getAll(key).map((v) => v.trim()).filter(Boolean);
+      if (all.length > 1) return all;
+      if (all.length === 1) return all[0];
+      return fallback;
+    };
+    const invoiceType = readMultiParam('invoiceType');
+    const status = readMultiParam('status');
+    const partnerChannel = readMultiParam('partnerChannel');
+    const customerId = readMultiParam('customerId');
+    const companyStatus = readMultiParam('companyStatus');
+    const scheduledCancellation = readMultiParam('scheduledCancellation');
     const comparisonMode = (
       searchParams.get('comparisonMode') ||
       searchParams.get('compare') ||

@@ -268,13 +268,13 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
     endDate: '',
     selectedStates: [] as string[],
     selectedFranchisees: [] as string[],
-    selectedCustomer: 'all',
-    selectedCustomerName: '',
-    selectedInvoiceType: 'all',
-    selectedStatus: 'all',
-    selectedPartnerChannel: 'all',
-    selectedCompanyStatus: 'all',
-    selectedScheduledCancellation: 'all' as 'all' | 'scheduled' | 'none',
+    selectedCustomers: [] as string[],
+    selectedCustomerNames: [] as string[],
+    selectedInvoiceTypes: [] as string[],
+    selectedStatuses: [] as string[],
+    selectedPartnerChannels: [] as string[],
+    selectedCompanyStatuses: [] as string[],
+    selectedScheduledCancellations: [] as string[],
     fuelSurchargeMode: 'with_fuel' as 'with_fuel' | 'without_fuel',
     comparisonMode: 'mom' as 'none' | 'mom' | 'qoq' | 'yoy',
   });
@@ -430,7 +430,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
       const selectedMonths = appliedFilters.selectedMonths;
       const startDate = appliedFilters.startDate;
       const endDate = appliedFilters.endDate;
-      const c = appliedFilters.selectedCustomer;
+      const customers = appliedFilters.selectedCustomers;
       const states = isFranchiseeView ? [] : appliedFilters.selectedStates;
       const frans = isFranchiseeView
         ? franchiseeScopeValues
@@ -444,14 +444,14 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
       } else if (selectedMonths.length > 0) {
         queryParams.set('month', selectedMonths.join(','));
       }
-      if (c && c !== 'all') queryParams.set('customerId', c);
+      customers.forEach((cid) => queryParams.append('customerId', cid));
       if (states.length > 0) queryParams.set('state', states.join(','));
       if (frans.length > 0) queryParams.set('franchiseeId', frans.join(','));
-      if (appliedFilters.selectedInvoiceType && appliedFilters.selectedInvoiceType !== 'all') queryParams.set('invoiceType', appliedFilters.selectedInvoiceType);
-      if (appliedFilters.selectedStatus && appliedFilters.selectedStatus !== 'all') queryParams.set('status', appliedFilters.selectedStatus);
-      if (appliedFilters.selectedPartnerChannel && appliedFilters.selectedPartnerChannel !== 'all') queryParams.set('partnerChannel', appliedFilters.selectedPartnerChannel);
-      if (appliedFilters.selectedCompanyStatus && appliedFilters.selectedCompanyStatus !== 'all') queryParams.set('companyStatus', appliedFilters.selectedCompanyStatus);
-      if (appliedFilters.selectedScheduledCancellation && appliedFilters.selectedScheduledCancellation !== 'all') queryParams.set('scheduledCancellation', appliedFilters.selectedScheduledCancellation);
+      appliedFilters.selectedInvoiceTypes.forEach((t) => queryParams.append('invoiceType', t));
+      appliedFilters.selectedStatuses.forEach((s) => queryParams.append('status', s));
+      appliedFilters.selectedPartnerChannels.forEach((p) => queryParams.append('partnerChannel', p));
+      appliedFilters.selectedCompanyStatuses.forEach((cs) => queryParams.append('companyStatus', cs));
+      appliedFilters.selectedScheduledCancellations.forEach((sc) => queryParams.append('scheduledCancellation', sc));
       if (appliedFilters.comparisonMode) queryParams.set('compare', appliedFilters.comparisonMode);
       if (user?.uid) queryParams.set('uid', user.uid);
       queryParams.set('fuel', fuel);
@@ -742,7 +742,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
     const selectedMonths = appliedFilters.selectedMonths;
     const startDate = appliedFilters.startDate;
     const endDate = appliedFilters.endDate;
-    const c = appliedFilters.selectedCustomer;
+    const customers = appliedFilters.selectedCustomers;
     const states = isFranchiseeView ? [] : appliedFilters.selectedStates;
     const frans = isFranchiseeView
       ? franchiseeScopeValues
@@ -756,14 +756,14 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
     } else if (selectedMonths.length > 0) {
       queryParams.set('month', selectedMonths.join(','));
     }
-    if (c && c !== 'all') queryParams.set('customerId', c);
+    customers.forEach((cid) => queryParams.append('customerId', cid));
     if (states.length > 0) queryParams.set('state', states.join(','));
     if (frans.length > 0) queryParams.set('franchiseeId', frans.join(','));
-    if (appliedFilters.selectedInvoiceType && appliedFilters.selectedInvoiceType !== 'all') queryParams.set('invoiceType', appliedFilters.selectedInvoiceType);
-    if (appliedFilters.selectedStatus && appliedFilters.selectedStatus !== 'all') queryParams.set('status', appliedFilters.selectedStatus);
-    if (appliedFilters.selectedPartnerChannel && appliedFilters.selectedPartnerChannel !== 'all') queryParams.set('partnerChannel', appliedFilters.selectedPartnerChannel);
-    if (appliedFilters.selectedCompanyStatus && appliedFilters.selectedCompanyStatus !== 'all') queryParams.set('companyStatus', appliedFilters.selectedCompanyStatus);
-    if (appliedFilters.selectedScheduledCancellation && appliedFilters.selectedScheduledCancellation !== 'all') queryParams.set('scheduledCancellation', appliedFilters.selectedScheduledCancellation);
+    appliedFilters.selectedInvoiceTypes.forEach((t) => queryParams.append('invoiceType', t));
+    appliedFilters.selectedStatuses.forEach((s) => queryParams.append('status', s));
+    appliedFilters.selectedPartnerChannels.forEach((p) => queryParams.append('partnerChannel', p));
+    appliedFilters.selectedCompanyStatuses.forEach((cs) => queryParams.append('companyStatus', cs));
+    appliedFilters.selectedScheduledCancellations.forEach((sc) => queryParams.append('scheduledCancellation', sc));
     if (appliedFilters.comparisonMode) queryParams.set('compare', appliedFilters.comparisonMode);
     if (user?.uid) queryParams.set('uid', user.uid);
     queryParams.set('fuel', fuel);
@@ -1187,8 +1187,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
 
     const rows: string[] = [];
     rows.push(`MailPlus Daily Average Revenue Report - Period: ${formatMonthLabel(data?.selectedMonth || 'all')}`);
-    if (appliedFilters.selectedCustomer !== 'all') {
-      rows.push(`Customer Filter: ${appliedFilters.selectedCustomerName || appliedFilters.selectedCustomer}`);
+    if (appliedFilters.selectedCustomers.length > 0) {
+      rows.push(`Customer Filter: ${(appliedFilters.selectedCustomerNames.length > 0 ? appliedFilters.selectedCustomerNames : appliedFilters.selectedCustomers).join(', ')}`);
     }
     if (appliedFilters.selectedStates.length > 0) rows.push(`State Filter: ${appliedFilters.selectedStates.join(', ')}`);
     if (appliedFilters.selectedFranchisees.length > 0) rows.push(`Franchisee Filter: ${appliedFilters.selectedFranchisees.join(', ')}`);
@@ -1223,7 +1223,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  }, [data?.dailyRevenueSummary, data?.selectedMonth, appliedFilters.selectedCustomer, appliedFilters.selectedCustomerName, appliedFilters.selectedStates, appliedFilters.selectedFranchisees]);
+  }, [data?.dailyRevenueSummary, data?.selectedMonth, appliedFilters.selectedCustomers, appliedFilters.selectedCustomerNames, appliedFilters.selectedStates, appliedFilters.selectedFranchisees]);
 
   // Filtered & Sorted Customer Daily Average Revenue
   const filteredCustomerDailyAverages = useMemo(() => {
@@ -1710,7 +1710,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                   options={stateOptions}
                   selected={draftFilters.selectedStates}
                   onChange={(val) => updateDraftFilter('selectedStates', val)}
-                  searchable={false}
+                  searchable={true}
                   className="w-full bg-white h-9"
                   popoverWidth="w-64"
                 />
@@ -1736,64 +1736,70 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
             </>
           )}
 
-          {/* Invoice Type */}
+          {/* Invoice Type (Multi-Select, Searchable) */}
           <div className="space-y-1">
             <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
               <Layers className="w-3.5 h-3.5 text-slate-400" />
               Invoice Type
             </label>
-            <SearchableSelect
-              value={draftFilters.selectedInvoiceType}
-              onValueChange={(val) => updateDraftFilter('selectedInvoiceType', val)}
-              placeholder="All Types"
-              searchPlaceholder="Search invoice type..."
-              triggerClassName="bg-white border-slate-200 h-9 text-sm"
-            >
-              <SearchableSelectItem value="all">All Invoice Types</SearchableSelectItem>
-              <SearchableSelectItem value="Service">Service (Postal, Courier, Runs)</SearchableSelectItem>
-              <SearchableSelectItem value="MP Products">MP Products &amp; Consumables</SearchableSelectItem>
-              <SearchableSelectItem value="Standard">Standard / Other</SearchableSelectItem>
-            </SearchableSelect>
+            <CompactMultiSelect
+              label="Invoice Type"
+              placeholder="All Invoice Types"
+              options={[
+                { value: 'Service', label: 'Service (Postal, Courier, Runs)' },
+                { value: 'MP Products', label: 'MP Products & Consumables' },
+                { value: 'Standard', label: 'Standard / Other' },
+              ]}
+              selected={draftFilters.selectedInvoiceTypes}
+              onChange={(vals) => updateDraftFilter('selectedInvoiceTypes', vals)}
+              searchable={true}
+              className="w-full bg-white h-9"
+              popoverWidth="w-72"
+            />
           </div>
 
-          {/* Payment Status */}
+          {/* Payment Status (Multi-Select, Searchable) */}
           <div className="space-y-1">
             <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
               <Clock className="w-3.5 h-3.5 text-slate-400" />
               Payment Status
             </label>
-            <SearchableSelect
-              value={draftFilters.selectedStatus}
-              onValueChange={(val) => updateDraftFilter('selectedStatus', val)}
+            <CompactMultiSelect
+              label="Status"
               placeholder="All Statuses"
-              searchPlaceholder="Search payment status..."
-              triggerClassName="bg-white border-slate-200 h-9 text-sm"
-            >
-              <SearchableSelectItem value="all">All Statuses</SearchableSelectItem>
-              <SearchableSelectItem value="paid">Paid (Cash Collected)</SearchableSelectItem>
-              <SearchableSelectItem value="awaiting">Awaiting Payment (Open)</SearchableSelectItem>
-            </SearchableSelect>
+              options={[
+                { value: 'paid', label: 'Paid (Cash Collected)' },
+                { value: 'awaiting', label: 'Awaiting Payment (Open)' },
+              ]}
+              selected={draftFilters.selectedStatuses}
+              onChange={(vals) => updateDraftFilter('selectedStatuses', vals)}
+              searchable={true}
+              className="w-full bg-white h-9"
+              popoverWidth="w-64"
+            />
           </div>
 
-          {/* Partner Program / Customer Channel */}
+          {/* Partner Program / Customer Channel (Multi-Select, Searchable) */}
           <div className="space-y-1">
             <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
               Partner Program
             </label>
-            <SearchableSelect
-              value={draftFilters.selectedPartnerChannel}
-              onValueChange={(val) => updateDraftFilter('selectedPartnerChannel', val)}
-              placeholder="All Channels"
-              searchPlaceholder="Search partner channel..."
-              triggerClassName="bg-white border-slate-200 h-9 text-sm"
-            >
-              <SearchableSelectItem value="all">All Channels (Default)</SearchableSelectItem>
-              <SearchableSelectItem value="Secure Cash">🛡️ Secure Cash</SearchableSelectItem>
-              <SearchableSelectItem value="NeoPost">📦 NeoPost</SearchableSelectItem>
-              <SearchableSelectItem value="Iron Mountain">🏔️ Iron Mountain</SearchableSelectItem>
-              <SearchableSelectItem value="Standard (BAU)">Standard / Direct (BAU)</SearchableSelectItem>
-            </SearchableSelect>
+            <CompactMultiSelect
+              label="Channel"
+              placeholder="All Channels (Default)"
+              options={[
+                { value: 'Secure Cash', label: 'Secure Cash' },
+                { value: 'NeoPost', label: 'NeoPost' },
+                { value: 'Iron Mountain', label: 'Iron Mountain' },
+                { value: 'Standard (BAU)', label: 'Standard / Direct (BAU)' },
+              ]}
+              selected={draftFilters.selectedPartnerChannels}
+              onChange={(vals) => updateDraftFilter('selectedPartnerChannels', vals)}
+              searchable={true}
+              className="w-full bg-white h-9"
+              popoverWidth="w-64"
+            />
           </div>
 
           {/* Variance Comparison Baseline */}
@@ -1836,86 +1842,94 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
             </SearchableSelect>
           </div>
 
-          {/* Company Name Filter */}
+          {/* Company Name Filter (Multi-Select, Searchable) */}
           <div className="space-y-1">
             <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
               <Building2 className="w-3.5 h-3.5 text-slate-400" />
               Company Name
             </label>
-            <SearchableSelect
-              value={draftFilters.selectedCustomer}
-              onValueChange={(val) => {
-                const matched = availableCustomerCompanies.find((c) => c.id === val);
-                updateDraftFilter('selectedCustomer', val);
-                updateDraftFilter('selectedCustomerName', matched?.name || '');
-              }}
+            <CompactMultiSelect
+              label="Company"
               placeholder="All Companies"
-              searchPlaceholder="Search company..."
-              triggerClassName="bg-white border-slate-200 h-9 text-sm"
-            >
-              <SearchableSelectItem value="all">All Companies</SearchableSelectItem>
-              {availableCustomerCompanies.map((comp) => (
-                <SearchableSelectItem key={comp.id} value={comp.id}>
-                  {comp.name}
-                </SearchableSelectItem>
-              ))}
-            </SearchableSelect>
+              options={availableCustomerCompanies.map((comp) => ({
+                value: comp.id,
+                label: comp.name,
+              }))}
+              selected={draftFilters.selectedCustomers}
+              onChange={(vals) => {
+                updateDraftFilter('selectedCustomers', vals);
+                const names = vals.map(
+                  (id) => availableCustomerCompanies.find((c) => c.id === id)?.name || id
+                );
+                updateDraftFilter('selectedCustomerNames', names);
+              }}
+              searchable={true}
+              className="w-full bg-white h-9"
+              popoverWidth="w-80"
+            />
           </div>
 
-          {/* Company Status Filter */}
+          {/* Company Status Filter (Multi-Select, Searchable) */}
           <div className="space-y-1">
             <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
               <Activity className="w-3.5 h-3.5 text-slate-400" />
               Company Status
             </label>
-            <SearchableSelect
-              value={draftFilters.selectedCompanyStatus}
-              onValueChange={(val) => updateDraftFilter('selectedCompanyStatus', val)}
+            <CompactMultiSelect
+              label="Company Status"
               placeholder="All Statuses"
-              searchPlaceholder="Search status..."
-              triggerClassName="bg-white border-slate-200 h-9 text-sm"
-            >
-              <SearchableSelectItem value="all">All Statuses</SearchableSelectItem>
-              {availableCustomerStatuses.statuses.map((st) => (
-                <SearchableSelectItem key={st} value={st}>
-                  {st}
-                </SearchableSelectItem>
-              ))}
-              {availableCustomerStatuses.hasUnknown && (
-                <SearchableSelectItem value="__unknown__">No Status</SearchableSelectItem>
-              )}
-            </SearchableSelect>
+              options={[
+                ...availableCustomerStatuses.statuses.map((st) => ({
+                  value: st,
+                  label: st,
+                })),
+                ...(availableCustomerStatuses.hasUnknown
+                  ? [{ value: '__unknown__', label: 'No Status' }]
+                  : []),
+              ]}
+              selected={draftFilters.selectedCompanyStatuses}
+              onChange={(vals) => updateDraftFilter('selectedCompanyStatuses', vals)}
+              searchable={true}
+              className="w-full bg-white h-9"
+              popoverWidth="w-64"
+            />
           </div>
 
-          {/* Scheduled Cancellation Filter */}
+          {/* Scheduled Cancellation Filter (Multi-Select, Searchable) */}
           <div className="space-y-1">
             <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
               <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
               Scheduled Cancellation
             </label>
-            <SearchableSelect
-              value={draftFilters.selectedScheduledCancellation}
-              onValueChange={(val) => updateDraftFilter('selectedScheduledCancellation', val as 'all' | 'scheduled' | 'none')}
+            <CompactMultiSelect
+              label="Cancellation"
               placeholder="All Cancellations"
-              searchPlaceholder="Filter cancellation..."
-              sortAlphabetically={false}
-              triggerClassName="bg-white border-slate-200 h-9 text-sm"
-            >
-              <SearchableSelectItem value="all">All Cancellations</SearchableSelectItem>
-              <SearchableSelectItem value="scheduled">Scheduled Cancellation (Yes)</SearchableSelectItem>
-              <SearchableSelectItem value="none">No Cancellation (No)</SearchableSelectItem>
-            </SearchableSelect>
+              options={[
+                { value: 'scheduled', label: 'Scheduled Cancellation (Yes)' },
+                { value: 'none', label: 'No Cancellation (No)' },
+              ]}
+              selected={draftFilters.selectedScheduledCancellations}
+              onChange={(vals) => updateDraftFilter('selectedScheduledCancellations', vals)}
+              searchable={true}
+              className="w-full bg-white h-9"
+              popoverWidth="w-64"
+            />
           </div>
         </div>
 
         {/* Active Customer Filter Scope Banner */}
-        {appliedFilters.selectedCustomer !== 'all' && (
+        {appliedFilters.selectedCustomers.length > 0 && (
           <div className="flex items-center justify-between gap-2 p-2.5 px-3 bg-blue-50/80 border border-blue-200/90 rounded-lg text-xs text-blue-900 font-medium">
             <div className="flex items-center gap-2">
               <Filter className="w-3.5 h-3.5 text-[#095c7b]" />
               <span>
-                Scoped to Customer:{' '}
-                <strong className="text-slate-900 font-bold">{appliedFilters.selectedCustomerName || appliedFilters.selectedCustomer}</strong>
+                Scoped to Customer{appliedFilters.selectedCustomers.length > 1 ? 's' : ''}:{' '}
+                <strong className="text-slate-900 font-bold">
+                  {(appliedFilters.selectedCustomerNames.length > 0
+                    ? appliedFilters.selectedCustomerNames
+                    : appliedFilters.selectedCustomers
+                  ).join(', ')}
+                </strong>
               </span>
             </div>
             <Button
@@ -1924,8 +1938,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
               onClick={() => {
                 applyFilters((prev) => ({
                   ...prev,
-                  selectedCustomer: 'all',
-                  selectedCustomerName: '',
+                  selectedCustomers: [],
+                  selectedCustomerNames: [],
                 }));
               }}
               className="h-6 px-2 text-blue-700 hover:text-red-700 hover:bg-red-50 text-[11px] font-semibold"
@@ -3209,9 +3223,9 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                     <h3 className="text-lg font-bold text-slate-900">
                       Monthly Working-Day Daily Average Revenue
                     </h3>
-                    {appliedFilters.selectedCustomer !== 'all' ? (
+                    {appliedFilters.selectedCustomers.length > 0 ? (
                       <Badge className="bg-blue-100 text-blue-900 border-blue-200 text-xs font-semibold">
-                        Customer: {appliedFilters.selectedCustomerName || appliedFilters.selectedCustomer}
+                        Customer: {appliedFilters.selectedCustomers.length === 1 ? (appliedFilters.selectedCustomerNames[0] || appliedFilters.selectedCustomers[0]) : `${appliedFilters.selectedCustomers.length} Selected`}
                       </Badge>
                     ) : appliedFilters.selectedStates.length > 0 ? (
                       <Badge className="bg-emerald-100 text-emerald-900 border-emerald-200 text-xs font-semibold">
@@ -3221,9 +3235,9 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                       <Badge className="bg-amber-100 text-amber-900 border-amber-200 text-xs font-semibold">
                         Franchisees: {appliedFilters.selectedFranchisees.length === 1 ? appliedFilters.selectedFranchisees[0] : `${appliedFilters.selectedFranchisees.length} Selected`}
                       </Badge>
-                    ) : appliedFilters.selectedPartnerChannel !== 'all' ? (
+                    ) : appliedFilters.selectedPartnerChannels.length > 0 ? (
                       <Badge className="bg-purple-100 text-purple-900 border-purple-200 text-xs font-semibold">
-                        Program: {appliedFilters.selectedPartnerChannel}
+                        Program: {appliedFilters.selectedPartnerChannels.join(', ')}
                       </Badge>
                     ) : (
                       <Badge variant="outline" className="text-xs text-slate-600 border-slate-300">
@@ -3233,22 +3247,22 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                   </div>
                   <p className="text-xs text-slate-600 max-w-4xl">
                     Monthly billing is averaged across legitimate business working days for each Australian state in {formatMonthLabel(data.selectedMonth)}, accounting for gazetted public holidays. Average daily rate per customer account = Total Invoiced ÷ Active Accounts ÷ State Working Days.
-                    {appliedFilters.selectedCustomer !== 'all' && ' Scoped exclusively to the selected customer account.'}
+                    {appliedFilters.selectedCustomers.length > 0 && ` Scoped to ${appliedFilters.selectedCustomers.length} selected customer account(s).`}
                     {appliedFilters.selectedStates.length > 0 && ` Scoped to ${appliedFilters.selectedStates.join(', ')} operations.`}
                     {appliedFilters.selectedFranchisees.length > 0 && ` Scoped to ${appliedFilters.selectedFranchisees.length} selected franchisee(s).`}
                   </p>
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap shrink-0 no-print">
-                  {appliedFilters.selectedCustomer !== 'all' && (
+                  {appliedFilters.selectedCustomers.length > 0 && (
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={() => {
                         applyFilters((prev) => ({
                           ...prev,
-                          selectedCustomer: 'all',
-                          selectedCustomerName: '',
+                          selectedCustomers: [],
+                          selectedCustomerNames: [],
                         }));
                       }}
                       className="h-9 text-xs text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700 font-semibold"
@@ -4381,8 +4395,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                                     onClick={() => {
                                       applyFilters((prev) => ({
                                         ...prev,
-                                        selectedCustomer: c.customerId,
-                                        selectedCustomerName: c.customerName,
+                                        selectedCustomers: [c.customerId],
+                                        selectedCustomerNames: [c.customerName],
                                       }));
                                       setActiveTab('daily');
                                     }}

@@ -483,12 +483,12 @@ export interface FilterOptions {
   endDate?: string; // custom date range end ('YYYY-MM-DD')
   state?: string | string[]; // 'all' or 'NSW' or ['NSW', 'VIC'] or 'NSW,VIC'
   franchiseeId?: string | string[]; // 'all' or id/name or ['FRAN-1', 'FRAN-2'] or 'FRAN-1,FRAN-2'
-  customerId?: string; // 'all' or specific customerId / name
-  invoiceType?: string; // 'all' or 'Service', 'MP Products'
-  status?: string; // 'all', 'paid', 'awaiting'
-  partnerChannel?: string; // 'all' or 'Secure Cash', 'NeoPost', 'Iron Mountain', 'Standard (BAU)'
-  companyStatus?: string; // 'all', '__unknown__', or specific company status
-  scheduledCancellation?: 'all' | 'scheduled' | 'none';
+  customerId?: string | string[]; // 'all' or specific customerId(s) / name(s)
+  invoiceType?: string | string[]; // 'all' or 'Service', 'MP Products', etc.
+  status?: string | string[]; // 'all', 'paid', 'awaiting'
+  partnerChannel?: string | string[]; // 'all' or 'Secure Cash', 'NeoPost', 'Iron Mountain', 'Standard (BAU)'
+  companyStatus?: string | string[]; // 'all', '__unknown__', or specific company status(es)
+  scheduledCancellation?: string | string[]; // 'all', 'scheduled', 'none'
   comparisonMode?: 'none' | 'mom' | 'qoq' | 'yoy'; // comparison mode for variance analysis
   fuelSurchargeMode?: 'with_fuel' | 'without_fuel';
   trendMonths?: string[]; // optional explicit list of YYYY-MM months to zero-fill in monthlyTrends
@@ -1041,24 +1041,54 @@ export function computeYearlyTrends(monthlyTrends: MonthlyTrendRow[]): YearlyTre
 
 function matchesCompanyAndCancellationFilters(
   inv: RawInvoiceData,
-  companyStatus?: string,
-  scheduledCancellation?: string
+  companyStatus?: string | string[],
+  scheduledCancellation?: string | string[]
 ): boolean {
-  if (companyStatus && companyStatus !== 'all') {
+  const companyStatusSet = parseMultiSelectSet(companyStatus);
+  if (companyStatusSet) {
     const invStatus = String(inv.companyStatus || '').trim();
-    if (companyStatus === '__unknown__') {
-      if (invStatus) return false;
-    } else if (invStatus.toLowerCase() !== companyStatus.trim().toLowerCase()) {
+    if (!invStatus) {
+      if (!companyStatusSet.has('__unknown__')) return false;
+    } else if (!companyStatusSet.has(invStatus.toLowerCase())) {
       return false;
     }
   }
-  if (scheduledCancellation === 'scheduled' && !inv.hasScheduledCancellation) {
-    return false;
-  }
-  if (scheduledCancellation === 'none' && inv.hasScheduledCancellation) {
-    return false;
+  const schedSet = parseMultiSelectSet(scheduledCancellation);
+  if (schedSet) {
+    const matchesScheduled = schedSet.has('scheduled') && Boolean(inv.hasScheduledCancellation);
+    const matchesNone = schedSet.has('none') && !inv.hasScheduledCancellation;
+    if (!matchesScheduled && !matchesNone) return false;
   }
   return true;
+}
+
+function parsePartnerChannelSet(value?: string | string[]): Set<string> | null {
+  const rawSet = parseMultiSelectSet(value);
+  if (!rawSet) return null;
+  const normalized = new Set<string>();
+  for (const v of rawSet) {
+    normalized.add(v.replace(/[^a-z]/g, ''));
+  }
+  return normalized;
+}
+
+function matchesCustomerSet(inv: RawInvoiceData, selectedCustomersSet: Set<string> | null): boolean {
+  if (!selectedCustomersSet) return true;
+  const cid = String(inv.customerId || inv.companyId || '').trim().toLowerCase();
+  const cname = String(inv.customerName || inv.companyName || '').trim().toLowerCase();
+  if (cid && selectedCustomersSet.has(cid)) return true;
+  if (cname && selectedCustomersSet.has(cname)) return true;
+  for (const target of selectedCustomersSet) {
+    if (cname && cname.includes(target)) return true;
+  }
+  return false;
+}
+
+function matchesPaymentStatusSet(isPaid: boolean, selectedStatusesSet: Set<string> | null): boolean {
+  if (!selectedStatusesSet) return true;
+  if (selectedStatusesSet.has('paid') && isPaid) return true;
+  if (selectedStatusesSet.has('awaiting') && !isPaid) return true;
+  return false;
 }
 
 /**
@@ -1140,7 +1170,10 @@ export function computePeriodComparison(
 
   const selectedStatesSet = parseMultiSelectSet(options.state);
   const selectedFransSet = parseMultiSelectSet(options.franchiseeId);
-  const selectedCustomerId = options.customerId && options.customerId !== 'all' ? options.customerId.trim().toLowerCase() : null;
+  const selectedCustomersSet = parseMultiSelectSet(options.customerId);
+  const selectedInvoiceTypesSet = parseMultiSelectSet(options.invoiceType);
+  const selectedPartnerChannelsSet = parsePartnerChannelSet(options.partnerChannel);
+  const selectedStatusesSet = parseMultiSelectSet(options.status);
 
   const aggregateMonths = (targetMonths: string[]) => {
     const targetSet = new Set(targetMonths);
@@ -1173,24 +1206,19 @@ export function computePeriodComparison(
         continue;
       }
 
-      if (selectedCustomerId) {
-        const cid = String(inv.customerId || inv.companyId || '').trim().toLowerCase();
-        const cname = String(inv.customerName || inv.companyName || '').trim().toLowerCase();
-        if (cid !== selectedCustomerId && cname !== selectedCustomerId && !cname.includes(selectedCustomerId)) {
-          continue;
-        }
+      if (!matchesCustomerSet(inv, selectedCustomersSet)) {
+        continue;
       }
 
       const normType = normalizeInvoiceType(inv.invoiceType);
-      if (options.invoiceType && options.invoiceType !== 'all' && normType.toLowerCase() !== options.invoiceType.toLowerCase()) {
+      if (selectedInvoiceTypesSet && !selectedInvoiceTypesSet.has(normType.toLowerCase())) {
         continue;
       }
 
       const channel = inv.partnerChannel || 'Standard (BAU)';
-      if (options.partnerChannel && options.partnerChannel !== 'all') {
-        const target = options.partnerChannel.toLowerCase().replace(/[^a-z]/g, '');
+      if (selectedPartnerChannelsSet) {
         const current = channel.toLowerCase().replace(/[^a-z]/g, '');
-        if (target !== current) continue;
+        if (!selectedPartnerChannelsSet.has(current)) continue;
       }
 
       if (!matchesCompanyAndCancellationFilters(inv, options.companyStatus, options.scheduledCancellation)) {
@@ -1198,9 +1226,8 @@ export function computePeriodComparison(
       }
 
       const linkedBill = inv.id ? billsByInvoiceId.get(inv.id) : undefined;
-      const isPaid = (inv.invoiceStatus === 'Paid' || inv.status === 'Paid' || linkedBill?.status === 'Paid');
-      if (options.status === 'paid' && !isPaid) continue;
-      if (options.status === 'awaiting' && isPaid) continue;
+      const isPaid = isPaidStatusWithoutFullCredit(inv, linkedBill);
+      if (!matchesPaymentStatusSet(isPaid, selectedStatusesSet)) continue;
 
       const totalInc = Number(inv.invoiceTotal || 0);
       const subtotalEx = linkedBill?.customerInvoiceSubtotalExGst ?? (totalInc > 0 ? totalInc / 1.1 : 0);
@@ -1894,10 +1921,10 @@ export function computeFinancialReport(
   const selectedMonth = options.month && options.month !== 'all' ? options.month : 'all';
   const selectedStatesSet = parseMultiSelectSet(options.state);
   const selectedFransSet = parseMultiSelectSet(options.franchiseeId);
-  const selectedInvoiceType = options.invoiceType && options.invoiceType !== 'all' ? options.invoiceType.toLowerCase() : 'all';
-  const selectedStatus = options.status && options.status !== 'all' ? options.status.toLowerCase() : 'all';
-  const selectedPartnerChannel = options.partnerChannel && options.partnerChannel !== 'all' ? options.partnerChannel.trim() : 'all';
-  const selectedCustomerId = options.customerId && options.customerId !== 'all' ? options.customerId.trim().toLowerCase() : 'all';
+  const selectedInvoiceTypesSet = parseMultiSelectSet(options.invoiceType);
+  const selectedStatusesSet = parseMultiSelectSet(options.status);
+  const selectedPartnerChannelsSet = parsePartnerChannelSet(options.partnerChannel);
+  const selectedCustomersSet = parseMultiSelectSet(options.customerId);
   const includeInvoices = options.includeInvoices !== false;
 
   // 1. Determine all available months & unique franchisees across dataset before filters
@@ -2078,23 +2105,18 @@ export function computeFinancialReport(
     }
 
     const normType = normalizeInvoiceType(inv.invoiceType);
-    if (selectedInvoiceType !== 'all' && normType.toLowerCase() !== selectedInvoiceType) {
+    if (selectedInvoiceTypesSet && !selectedInvoiceTypesSet.has(normType.toLowerCase())) {
       continue;
     }
 
     const channel = inv.partnerChannel || 'Standard (BAU)';
-    if (selectedPartnerChannel !== 'all') {
-      const target = selectedPartnerChannel.toLowerCase().replace(/[^a-z]/g, '');
+    if (selectedPartnerChannelsSet) {
       const current = channel.toLowerCase().replace(/[^a-z]/g, '');
-      if (target !== current) continue;
+      if (!selectedPartnerChannelsSet.has(current)) continue;
     }
 
-    if (selectedCustomerId !== 'all') {
-      const cid = String(inv.customerId || inv.companyId || '').trim().toLowerCase();
-      const cname = String(inv.customerName || inv.companyName || '').trim().toLowerCase();
-      if (cid !== selectedCustomerId && cname !== selectedCustomerId && !cname.includes(selectedCustomerId)) {
-        continue;
-      }
+    if (!matchesCustomerSet(inv, selectedCustomersSet)) {
+      continue;
     }
 
     if (!matchesCompanyAndCancellationFilters(inv, options.companyStatus, options.scheduledCancellation)) {
@@ -2103,8 +2125,7 @@ export function computeFinancialReport(
 
     const linkedBill = inv.id ? billsByInvoiceId.get(inv.id) : undefined;
     const isPaid = isPaidStatusWithoutFullCredit(inv, linkedBill);
-    if (selectedStatus === 'paid' && !isPaid) continue;
-    if (selectedStatus === 'awaiting' && isPaid) continue;
+    if (!matchesPaymentStatusSet(isPaid, selectedStatusesSet)) continue;
 
     // Monetary amounts
     const totalInc = Number(inv.invoiceTotal || 0);
