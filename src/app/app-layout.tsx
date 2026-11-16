@@ -58,13 +58,14 @@ import { useDialingSession } from "@/hooks/use-dialing-session"
 import { usePerformance } from "@/hooks/use-performance"
 import { cn } from "@/lib/utils"
 import { canAccessCustomerInvoicing, canManageRunSchedules, canAccessAccountingAndFinance, canAccessFranchiseeCommission, canAccessFinancialReporting, canAccessAskProspectPlus, canAccessDebtManagement, canAccessDebtReporting } from "@/lib/lead-permissions"
+import { NAV_ICON_MAP } from "@/lib/navigation-config"
 
 
 export function AppLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
   const { user, userProfile, loading, signOut, isSigningOut, isSigningIn, isSwitchingFranchisee, isSuperAdmin, isRealAdmin, isImpersonating, stopImpersonating, switchRole, updateUserProfile, sendPasswordReset } = useAuth()
-  const { canView } = usePermissions()
+  const { canView, navigationConfig } = usePermissions()
   const { isMobile, state, toggleSidebar, setOpenMobile } = useSidebar()
   const { startTour } = useOnboarding()
   const { isSessionActive, elapsedTime, sessionLeadIds, leadsVisited, endSession } = useDialingSession()
@@ -1033,15 +1034,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewCustomerSuccessPipeline = canView('customerSuccessPipeline');
   const canViewCustomerSuccessOnboarding = canView('customerSuccessOnboarding') || user?.uid === 'Uh71ctLejpg8dietKngBQwnqivI2';
   const canViewScans = canView('scans') || isFranchiseeRole;
-  const canViewCancellationReporting = canView('cancellationReporting') || isSuperAdmin || ['admin', 'superadmin', 'marketing manager', 'customer success', 'customer service'].includes(activeRoleLower);
-  const canViewPostHogReporting = canView('posthogReporting') || isSuperAdmin || ['admin', 'superadmin', 'marketing manager', 'marketing_manager'].includes(activeRoleLower);
-  const allowedMissedCallsRoles = ['admin', 'data admin', 'super user', 'sales manager', 'outbound admin'];
+  const canViewCancellationReporting = canView('cancellationReporting') || isSuperAdmin;
+  const canViewPostHogReporting = canView('posthogReporting') || isSuperAdmin;
   const canViewMissedCallsReport =
     isSuperAdmin ||
     Boolean((userProfile as any)?.isSuperAdmin) ||
     Boolean((userProfile as any)?.superAdmin) ||
-    allowedMissedCallsRoles.includes(activeRoleLower) ||
-    (userProfile?.assignedRoles || []).some((r: any) => allowedMissedCallsRoles.includes(String(r).trim().toLowerCase()));
+    canView('missedCallsReport');
   const hasLinkedAircallNumber = !isFranchiseeRole && Boolean(
     (userProfile?.aircallPhoneNumber && userProfile.aircallPhoneNumber.trim().length > 0) ||
     (userProfile?.dialpadPhoneNumber && userProfile.dialpadPhoneNumber.trim().length > 0) ||
@@ -1064,35 +1063,14 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewMasterLeadsDirectory = Boolean(isSuperAdmin || activeRoleStr === 'admin' || activeRoleStr === 'super user' || activeRoleStr?.toLowerCase() === 'admin' || activeRoleStr?.toLowerCase() === 'superadmin');
   const canViewLeadManagementGroup = canCreateLead || isFranchiseeRole || canViewLeadManagementOutbound || canViewInbound || canViewLeadManagementArchive || canImportLeads || canViewFranchiseeVerification || canViewInReviewLeads || canViewMasterLeadsDirectory;
 
-  const allowedMailboxRoles = [
-    'admin',
-    'super user',
-    'Sales Manager',
-    'Marketing Manager',
-    'Account Managers',
-    'Account Manager',
-    'account managers'
-  ];
   const canAccessMailbox = (isSuperAdmin ||
     userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' ||
-    (userProfile?.activeRole && allowedMailboxRoles.includes(userProfile.activeRole))) && userProfile?.activeRole !== 'user';
-  const allowedAppointmentReportingRoles = [
-    'admin',
-    'superadmin',
-    'superadmins',
-    'super user',
-    'sales manager',
-    'sales_manager',
-    'outbound admin',
-    'outbound admins',
-    'outbound_admin'
-  ];
+    canView('aiMailbox')) && userProfile?.activeRole !== 'user';
   const canViewAppointmentReporting = !isFranchiseeRole && (
     isSuperAdmin ||
     Boolean((userProfile as any)?.isSuperAdmin) ||
     Boolean((userProfile as any)?.superAdmin) ||
-    allowedAppointmentReportingRoles.includes(activeRoleLower) ||
-    (userProfile?.assignedRoles || []).some((r: any) => allowedAppointmentReportingRoles.includes(String(r).trim().toLowerCase()))
+    canView('appointmentReporting')
   );
 
   const allowedRevenueAnalysisRoles = [
@@ -1122,51 +1100,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   const canViewCustomers = canView('signedCustomers');
   const canViewCustomerInvoicing = canAccessCustomerInvoicing(userProfile, isSuperAdmin) || canView('customerInvoicing');
-  const canAccessAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
-  const canAccessCommission = canAccessFranchiseeCommission(userProfile, isSuperAdmin, user?.uid);
-  const canAccessFinReporting = canAccessFinancialReporting(userProfile, isSuperAdmin, user?.uid);
-  const canDebt = canAccessDebtManagement(userProfile, isSuperAdmin, user?.uid);
-  const canAccessDebtReport = canAccessDebtReporting(userProfile, isSuperAdmin, user?.uid);
+  const canAccessAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid) || canView('accountingAndFinance');
+  const canAccessCommission = canAccessFranchiseeCommission(userProfile, isSuperAdmin, user?.uid) || canView('franchiseeCommission');
+  const canAccessFinReporting = canAccessFinancialReporting(userProfile, isSuperAdmin, user?.uid) || canView('financialReporting');
+  const canDebt = canAccessDebtManagement(userProfile, isSuperAdmin, user?.uid) || canView('debtManagement');
+  const canAccessDebtReport = canAccessDebtReporting(userProfile, isSuperAdmin, user?.uid) || canView('debtReporting');
   const canViewRunSchedules = canManageRunSchedules(userProfile, isSuperAdmin) || canView('runSchedules');
   const canViewFranchiseeLeaveRegister =
     isSuperAdmin ||
-    isAdmin ||
-    isMarketingAdmin ||
-    isOperationsRole ||
     isFranchiseeRole ||
-    [
-      'admin',
-      'superadmin',
-      'super user',
-      'operations',
-      'operations manager',
-      'marketing manager',
-      'marketing_manager',
-      'marketing',
-      'customer service',
-      'customer_service',
-      'customer success',
-      'customer_success',
-      'sales manager',
-      'account manager',
-      'account managers',
-      'finance',
-      'finance manager',
-    ].includes(activeRoleLower) ||
-    (userProfile?.assignedRoles || []).some((r: any) =>
-      [
-        'admin',
-        'superadmin',
-        'super user',
-        'operations',
-        'operations manager',
-        'marketing manager',
-        'marketing_manager',
-        'marketing',
-        'customer service',
-        'customer success',
-      ].includes(String(r).trim().toLowerCase())
-    );
+    canView('franchiseeLeaveRegister');
   const canViewAnalyticsReportsGroup = canViewReporting ||
     isFranchiseeRole ||
     canViewAppointmentReporting ||
@@ -1181,7 +1124,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   const activeNavGroupId = getActiveGroupForPath(pathname);
 
-  const getFlyoutItemsForGroup = (groupId: string): Array<{ href: string; label: string; icon: React.ElementType; badge?: string }> => {
+  const getBaseItemsForGroup = (groupId: string): Array<{ href: string; label: string; icon: React.ElementType; badge?: string }> => {
     switch (groupId) {
       case 'my-franchise-group':
         return isFranchiseeRole ? [
@@ -1410,6 +1353,124 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       default:
         return [];
     }
+  };
+
+  const getFlyoutItemsForGroup = (groupId: string): Array<{ href: string; label: string; icon: React.ElementType; badge?: string }> => {
+    if (groupId === 'pinned') {
+      return getBaseItemsForGroup('pinned');
+    }
+
+    const overrides = navigationConfig?.overrides || {};
+    const customItems = navigationConfig?.customItems || [];
+    const activeRoleNormForNav = (userProfile?.activeRole || '').toLowerCase().replace(/_/g, ' ').trim();
+    const isAdminOrSuper = isSuperAdmin || activeRoleNormForNav === 'admin' || activeRoleNormForNav === 'superadmin';
+
+    type NavEntry = { href: string; label: string; icon: React.ElementType; badge?: string; _order: number };
+    const collected: NavEntry[] = [];
+
+    // 1. Items whose default group is groupId (unless moved elsewhere or hidden)
+    const baseItems = getBaseItemsForGroup(groupId);
+    baseItems.forEach((item, idx) => {
+      const ov = overrides[item.href];
+      if (ov?.hidden) return;
+      if (ov?.group && ov.group !== groupId) return;
+      collected.push({
+        href: ov?.href?.trim() ? ov.href.trim() : item.href,
+        label: ov?.label?.trim() ? ov.label.trim() : item.label,
+        icon: item.icon,
+        badge: item.badge,
+        _order: typeof ov?.order === 'number' ? ov.order : idx * 10,
+      });
+    });
+
+    // 2. Items moved INTO groupId from another default group
+    const otherGroups = ALL_NAV_GROUPS.filter(g => g !== 'pinned' && g !== groupId);
+    otherGroups.forEach((otherGroupId) => {
+      const otherItems = getBaseItemsForGroup(otherGroupId);
+      otherItems.forEach((item, idx) => {
+        const ov = overrides[item.href];
+        if (!ov || ov.hidden || ov.group !== groupId) return;
+        collected.push({
+          href: ov.href?.trim() ? ov.href.trim() : item.href,
+          label: ov.label?.trim() ? ov.label.trim() : item.label,
+          icon: item.icon,
+          badge: item.badge,
+          _order: typeof ov.order === 'number' ? ov.order : 500 + idx * 10,
+        });
+      });
+    });
+
+    // 3. Custom menu links assigned to groupId
+    customItems.forEach((custom, idx) => {
+      if (custom.hidden || custom.group !== groupId) return;
+      if (Array.isArray(custom.roles) && custom.roles.length > 0 && !isAdminOrSuper) {
+        const hasRole = custom.roles.some(r => r.toLowerCase().replace(/_/g, ' ').trim() === activeRoleNormForNav);
+        if (!hasRole) return;
+      }
+      const IconComp = NAV_ICON_MAP[custom.iconName] || Globe;
+      collected.push({
+        href: custom.href,
+        label: custom.label,
+        icon: IconComp,
+        _order: typeof custom.order === 'number' ? custom.order : 900 + idx * 10,
+      });
+    });
+
+    collected.sort((a, b) => a._order - b._order);
+    return collected.map(({ _order, ...rest }) => rest);
+  };
+
+  const renderExpandedGroup = (
+    groupId: string,
+    label: string,
+    IconComp: React.ElementType,
+    headerExtra?: React.ReactNode
+  ) => {
+    const items = getFlyoutItemsForGroup(groupId);
+    if (items.length === 0) return null;
+
+    return (
+      <SidebarGroup key={groupId}>
+        {renderGroupHeader(groupId, label, IconComp, headerExtra)}
+        {!isGroupCollapsed(groupId) && (
+          <SidebarGroupContent className="pt-1">
+            <SidebarMenu>
+              {items.map((item) => {
+                const ItemIcon = item.icon;
+                const isExternal = item.href.startsWith('http://') || item.href.startsWith('https://');
+                return (
+                  <SidebarMenuItem key={`${groupId}-${item.href}-${item.label}`}>
+                    <SidebarMenuButton asChild isActive={!isExternal && isActive(item.href)} tooltip={item.label}>
+                      {isExternal ? (
+                        <a href={item.href} target="_blank" rel="noopener noreferrer" className="flex items-center justify-between w-full">
+                          <span className="flex items-center gap-2 truncate">
+                            <ItemIcon className="h-4 w-4 shrink-0" />
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                        </a>
+                      ) : (
+                        <Link href={item.href} className="flex items-center justify-between w-full">
+                          <span className="flex items-center gap-2 truncate">
+                            <ItemIcon className="h-4 w-4 shrink-0" />
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                          {item.badge && (
+                            <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-300/40 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#eaf143]">
+                              <span className="h-1.5 w-1.5 rounded-full bg-[#eaf143] animate-pulse" />
+                              {item.badge}
+                            </span>
+                          )}
+                        </Link>
+                      )}
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
+          </SidebarGroupContent>
+        )}
+      </SidebarGroup>
+    );
   };
 
   const renderCollapsedFlyoutItem = (groupId: string, label: string, IconComp: React.ElementType, iconClassName?: string) => {
@@ -2046,1182 +2107,20 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 )}
               </SidebarGroup>
 
-              {/* Group 1: DASHBOARDS */}
-              {(canAccessMailbox || canView('executiveDashboard')) && (
-                <SidebarGroup>
-                  {renderGroupHeader('dashboards', 'Dashboards', LayoutDashboard)}
-                  {!isGroupCollapsed('dashboards') && (
-                    <SidebarGroupContent className="pt-1">
-                      <SidebarMenu>
-                        {/* Executive Dashboard */}
-                        {canView('executiveDashboard') && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/dashboard")} tooltip="Executive Dashboard">
-                              <Link href="/admin/dashboard">
-                                <LayoutDashboard />
-                                <span>Executive Dashboard</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-
-                        {/* AI Mailbox */}
-                        {canAccessMailbox && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/mailbox")} tooltip="AI Mailbox">
-                              <Link href="/admin/mailbox">
-                                <Sparkles />
-                                <span>AI Mailbox</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                      </SidebarMenu>
-                    </SidebarGroupContent>
-                  )}
-                </SidebarGroup>
-              )}
-
-              {/* Group 1B: FINANCE & ACCOUNTING (Accounting items for Admins/Finance; Franchisee Commission & Financial Reporting for authorized roles) */}
-              {(canAccessAccounting || canAccessCommission || canAccessFinReporting || canAccessDebtReport || canViewCustomerInvoicing) && (
-                <SidebarGroup>
-                  {renderGroupHeader('finance-accounting', 'Finance & Accounting', DollarSign)}
-                  {!isGroupCollapsed('finance-accounting') && (
-                    <SidebarGroupContent className="pt-1">
-                      <SidebarMenu>
-                        {canAccessAccounting && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton
-                              asChild
-                              isActive={
-                                isActive('/admin/chart-of-accounts') ||
-                                isActive('/admin/financial-dashboard') ||
-                                isActive('/admin/accounting')
-                              }
-                              tooltip="Chart of Accounts & General Ledger"
-                            >
-                              <Link href="/admin/chart-of-accounts">
-                                <BookOpen />
-                                <span>Chart of Accounts &amp; GL</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {(canAccessAccounting || canAccessCommission) && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton
-                              asChild
-                              isActive={isActive("/admin/franchisee-commission")}
-                              tooltip="Franchisee Commission & MoM Reporting"
-                            >
-                              <Link href="/admin/franchisee-commission">
-                                <Receipt />
-                                <span>Franchisee Commission</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {(canAccessAccounting || canAccessFinReporting) && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton
-                              asChild
-                              isActive={isActive("/financial-reporting")}
-                              tooltip="Financial Management Report"
-                            >
-                              <Link href="/financial-reporting">
-                                <TrendingUp />
-                                <span>Financial Reporting</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canAccessDebtReport && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton
-                              asChild
-                              isActive={isActive("/admin/debt-reporting")}
-                              tooltip="Debt & Collections Executive Report"
-                            >
-                              <Link href="/admin/debt-reporting">
-                                <BarChart3 />
-                                <span>Debt Collections Report</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canAccessAccounting && (
-                          <>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton
-                                asChild
-                                isActive={isActive("/admin/services")}
-                                tooltip="Customer Invoicing Services Catalog"
-                              >
-                                <Link href="/admin/services">
-                                  <Package />
-                                  <span>Invoicing Services</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton
-                                asChild
-                                isActive={isActive("/admin/products")}
-                                tooltip="Customer Invoicing Products Catalog"
-                              >
-                                <Link href="/admin/products">
-                                  <Box />
-                                  <span>Invoicing Products</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                          </>
-                        )}
-                        {(canAccessAccounting || canViewCustomerInvoicing) && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton
-                              asChild
-                              isActive={isActive("/admin/customer-invoicing")}
-                              tooltip="Customer Invoicing & Templates"
-                            >
-                              <Link href="/admin/customer-invoicing" className="flex items-center justify-between w-full">
-                                <span className="flex items-center gap-2">
-                                  <FileText className="h-4 w-4 shrink-0" />
-                                  <span>Customer Invoicing</span>
-                                </span>
-                                {hasPendingMonthlyInvoicing && (
-                                  <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-300/40 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#eaf143]">
-                                    <span className="h-1.5 w-1.5 rounded-full bg-[#eaf143] animate-pulse" />
-                                    Pending
-                                  </span>
-                                )}
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                      </SidebarMenu>
-                    </SidebarGroupContent>
-                  )}
-                </SidebarGroup>
-              )}
-
-              {/* Group 1C: DEBT MANAGEMENT (Dedicated Main Menu Item - Superadmins, Admins, Finance Manager, Finance) */}
-              {canDebt && (
-                <SidebarGroup>
-                  {renderGroupHeader('debt-management', 'Debt Management', PhoneCall)}
-                  {!isGroupCollapsed('debt-management') && (
-                    <SidebarGroupContent className="pt-1">
-                      <SidebarMenu>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton
-                            asChild
-                            isActive={isActive("/admin/debt-management")}
-                            tooltip="Debt Management & Collections"
-                          >
-                            <Link href="/admin/debt-management">
-                              <PhoneCall />
-                              <span>Debt Collection Queue</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      </SidebarMenu>
-                    </SidebarGroupContent>
-                  )}
-                </SidebarGroup>
-              )}
-
-              {/* Group 2: SEARCH & AI */}
-              <SidebarGroup>
-                {renderGroupHeader('search-ai', 'Search & AI', Sparkles, <span className="ml-1.5 px-1.5 py-0.2 rounded text-[10px] font-bold tracking-normal uppercase bg-white/10 text-white/70 border border-white/10">AI</span>)}
-                {!isGroupCollapsed('search-ai') && (
-                  <SidebarGroupContent className="pt-1">
-                    <SidebarMenu>
-                      {/* Universal Lookup */}
-                      <SidebarMenuItem>
-                        <SidebarMenuButton asChild isActive={isActive("/account-lookup")} tooltip="Universal Lookup">
-                          <Link href="/account-lookup">
-                            <Search />
-                            <span>Universal Lookup</span>
-                          </Link>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
-
-                      {/* Ask Prospect+ */}
-                      {canAccessAsk && (
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/ask")} tooltip="Ask Prospect+">
-                            <Link href="/ask">
-                              <Sparkles />
-                              <span>Ask Prospect+</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      )}
-                    </SidebarMenu>
-                  </SidebarGroupContent>
-                )}
-              </SidebarGroup>
-
-              {/* Group 3: SALES & CRM */}
-              {(canViewLeadManagementGroup || canViewAccountManagerPipeline || canViewCustomers) && (
-                <SidebarGroup>
-                  {renderGroupHeader('sales-crm', 'Sales & CRM', Briefcase)}
-                  {!isGroupCollapsed('sales-crm') && (
-                    <SidebarGroupContent className="pt-1">
-                      <SidebarMenu>
-                        {canCreateLead && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/leads/new")} tooltip="New Lead">
-                              <Link href="/leads/new">
-                                <PlusCircle />
-                                <span>New Lead</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {isFranchiseeRole ? (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/franchisee-leads")} tooltip="All Leads">
-                              <Link href="/franchisee-leads">
-                                <Briefcase />
-                                <span>All Leads</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        ) : (
-                          <>
-                            {canViewLeadManagementOutbound && (
-                              <SidebarMenuItem>
-                                <SidebarMenuButton asChild isActive={isActive("/leads") && !isActive("/leads/new") && !isActive("/leads/map") && !isActive("/leads/archive")} tooltip="Outbound Leads">
-                                  <Link href="/leads">
-                                    <Briefcase />
-                                    <span>Outbound Leads</span>
-                                  </Link>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            )}
-                            {canViewInbound && (
-                              <SidebarMenuItem>
-                                <SidebarMenuButton asChild isActive={isActive("/inbound-leads")} tooltip="Inbound Leads">
-                                  <Link href="/inbound-leads">
-                                    <Inbox />
-                                    <span>Inbound Leads</span>
-                                  </Link>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            )}
-                            {hasLinkedAircallNumber && (
-                              <SidebarMenuItem>
-                                <SidebarMenuButton asChild isActive={isActive("/my-inbound-calls") || isActive("/my-calls")} tooltip="My Inbound Calls">
-                                  <Link href="/my-inbound-calls">
-                                    <PhoneIncoming className="text-[#38bdf8]" />
-                                    <span>My Inbound Calls</span>
-                                  </Link>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            )}
-                          </>
-                        )}
-                        {canImportLeads && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/marketing/import-leads")} tooltip="Import Leads">
-                              <Link href="/admin/marketing/import-leads">
-                                <PlusCircle />
-                                <span>Import Leads</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewFranchiseeVerification && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/franchisee-lead-verification")} tooltip="Franchisee Lead Review">
-                              <Link href="/franchisee-lead-verification">
-                                <UserCheck />
-                                <span>Franchisee Lead Review</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewInReviewLeads && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/in-review-leads")} tooltip="In Review Leads">
-                              <Link href="/admin/in-review-leads">
-                                <ClipboardCheck />
-                                <span>In Review Leads</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {isSuperAdmin && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/mass-link-customers")} tooltip="Mass Link Customers">
-                              <Link href="/admin/mass-link-customers">
-                                <Network />
-                                <span>Mass Link Customers</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewMasterLeadsDirectory && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/all-leads")} tooltip="Master Leads Directory">
-                              <Link href="/admin/all-leads">
-                                <Layers />
-                                <span>Master Leads Directory</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canView('unassignedLeads') && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/unassigned-leads")} tooltip="Unassigned Leads">
-                              <Link href="/admin/unassigned-leads">
-                                <ListTodo />
-                                <span>Unassigned Leads</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewLeadManagementArchive && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/leads/archive")} tooltip="Archived Leads">
-                              <Link href="/leads/archive">
-                                <Archive />
-                                <span>Archived Leads</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewAccountManagerPipeline && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/account-manager/pipeline")} tooltip="AM Pipeline">
-                              <Link href="/account-manager/pipeline">
-                                <ListTodo />
-                                <span>AM Pipeline</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {(canViewAccountManagerPipeline || canViewMultisite) && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/multisites") || isActive("/account-manager/multisites")} tooltip="MultiSites">
-                              <Link href="/multisites">
-                                <Network />
-                                <span>MultiSites</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewCustomers && (
-                          <>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/signed-customers")} tooltip="Signed Customers">
-                                <Link href="/signed-customers">
-                                  <Star />
-                                  <span>Signed Customers</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/lost-customers")} tooltip="Lost Customers">
-                                <Link href="/lost-customers">
-                                  <UserX />
-                                  <span>Lost Customers</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                          </>
-                        )}
-                      </SidebarMenu>
-                    </SidebarGroupContent>
-                  )}
-                </SidebarGroup>
-              )}
-
-              {/* Group 4: CUSTOMER SUCCESS */}
-              {canViewCustomerSuccessPipeline && (
-                <SidebarGroup>
-                  {renderGroupHeader('customer-success-group', 'Customer Success', Users)}
-                  {!isGroupCollapsed('customer-success-group') && (
-                    <SidebarGroupContent className="pt-1">
-                      <SidebarMenu>
-                        {canViewCustomerSuccessOnboarding && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/customer-success/onboarding")} tooltip="Onboarding Requests">
-                              <Link href="/customer-success/onboarding">
-                                <CalendarCheck />
-                                <span>Onboarding Requests</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/customer-success/pipeline")} tooltip="CS Pipeline">
-                            <Link href="/customer-success/pipeline">
-                              <ListTodo />
-                              <span>CS Pipeline</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/customer-success/requests") || isActive("/customer-success/cs-requests") || isActive("/customer-success/cancellations")} tooltip="CS Requests">
-                            <Link href="/customer-success/requests">
-                              <ListTodo />
-                              <span>CS Requests</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/customer-success/reporting")} tooltip="CS Reporting">
-                            <Link href="/customer-success/reporting">
-                              <BarChart3 />
-                              <span>CS Reporting</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        {canViewCancellationReporting && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/customer-success/cancellation-reporting")} tooltip="Cancellation Reporting">
-                              <Link href="/customer-success/cancellation-reporting">
-                                <TrendingDown />
-                                <span>Cancellation Reporting</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                      </SidebarMenu>
-                    </SidebarGroupContent>
-                  )}
-                </SidebarGroup>
-              )}
-
-              {/* Group 5: FIELD & LOGISTICS */}
-              {canViewFieldSalesGroup && (
-                <SidebarGroup>
-                  {renderGroupHeader('field-logistics', 'Field & Logistics', Map)}
-                  {!isGroupCollapsed('field-logistics') && (
-                    <SidebarGroupContent className="pt-1">
-                      <SidebarMenu>
-                        {canViewFieldSalesD2D && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/field-sales")} tooltip="Door-to-Door">
-                              <Link href="/field-sales">
-                                <Briefcase />
-                                <span>Door-to-Door</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canCaptureVisit && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive('/capture-visit')} tooltip="Capture Visit">
-                              <Link href="/capture-visit">
-                                <PlusCircle />
-                                <span>Capture Visit</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canProcessVisits && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive('/visit-notes')} tooltip="Visit Notes">
-                              <Link href="/visit-notes">
-                                <FileText />
-                                <span>Visit Notes</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewD2D && (
-                          <>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/saved-routes")} tooltip="Saved Routes">
-                                <Link href="/saved-routes">
-                                  <Save />
-                                  <span>Saved Routes</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/prospecting-areas")} tooltip="Prospecting Areas">
-                                <Link href="/prospecting-areas">
-                                  <LayoutGrid />
-                                  <span>Prospecting Areas</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            {canView('teamSchedules') && (
-                              <SidebarMenuItem>
-                                <SidebarMenuButton asChild isActive={isActive("/field-sales/schedules")} tooltip="Team Schedules">
-                                  <Link href="/field-sales/schedules">
-                                    <Clock />
-                                    <span>Team Schedules</span>
-                                  </Link>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            )}
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/completed-routes")} tooltip="Completed Routes">
-                                <Link href="/completed-routes">
-                                  <CheckCircle2 />
-                                  <span>Completed Routes</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                          </>
-                        )}
-                        {canViewFieldSalesMap && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/leads/map")} tooltip="Route Planner Map">
-                              <Link href="/leads/map">
-                                <Map />
-                                <span>Route Planner Map</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                      </SidebarMenu>
-                    </SidebarGroupContent>
-                  )}
-                </SidebarGroup>
-              )}
-
-              {/* Group 6: MARKETING */}
-              {canViewMarketingGroup && (
-                <SidebarGroup>
-                  {renderGroupHeader('marketing-group', 'Marketing', Mail)}
-                  {!isGroupCollapsed('marketing-group') && (
-                    <SidebarGroupContent className="pt-1">
-                      <SidebarMenu>
-                        {isMarketingAdmin && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/marketing/lead-campaigns")} tooltip="Lead Campaigns">
-                              <Link href="/admin/marketing/lead-campaigns">
-                                <Tag />
-                                <span>Lead Campaigns</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewCampaignsAndQueues && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/marketing/campaigns")} tooltip="Campaigns & Queues">
-                              <Link href="/admin/marketing/campaigns">
-                                <Mail />
-                                <span>Campaigns & Queues</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {isMarketingAdmin && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/marketing/nurture-journeys")} tooltip="Nurture Journeys">
-                              <Link href="/admin/marketing/nurture-journeys">
-                                <Settings />
-                                <span>Nurture Journeys</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {isMarketingAdmin && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/marketing/nurture-report")} tooltip="Nurture Reporting">
-                              <Link href="/admin/marketing/nurture-report">
-                                <BarChart2 />
-                                <span>Nurture Reporting</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/marketing") && !isActive("/admin/marketing/lists") && !isActive("/admin/marketing/campaigns") && !isActive("/admin/marketing/nurture-journeys") && !isActive("/admin/marketing/nurture-report") && !isActive("/admin/marketing/lead-campaigns") && !isActive("/admin/marketing/analytics") && !isActive("/admin/marketing/suppressions")} tooltip="Templates & Library">
-                            <Link href="/admin/marketing">
-                              <FileText />
-                              <span>Templates & Library</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        {canViewMarketingAnalyticsAndSuppressions && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/marketing/analytics")} tooltip="Real-Time Analytics">
-                              <Link href="/admin/marketing/analytics">
-                                <BarChart3 />
-                                <span>Real-Time Analytics</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {isMarketingAdmin && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/marketing/lists")} tooltip="Marketing Lists">
-                              <Link href="/admin/marketing/lists">
-                                <ListFilter />
-                                <span>Marketing Lists</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewMarketingAnalyticsAndSuppressions && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/marketing/suppressions") || isActive("/leads/suppressions")} tooltip="Opt-Outs & Suppressions">
-                              <Link href="/admin/marketing/suppressions">
-                                <ShieldAlert />
-                                <span>Opt-Outs & Suppressions</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {isMarketingAdmin && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/brand-bot")} tooltip="Brand Bot">
-                              <Link href="/admin/brand-bot">
-                                <Settings />
-                                <span>Brand Bot</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                      </SidebarMenu>
-                    </SidebarGroupContent>
-                  )}
-                </SidebarGroup>
-              )}
-
-              {/* Group 7: PARTNERS */}
-              {canViewLpoLeads && (
-                <SidebarGroup>
-                  {renderGroupHeader('partners-group', 'Partners', Building)}
-                  {!isGroupCollapsed('partners-group') && (
-                    <SidebarGroupContent className="pt-1">
-                      <SidebarMenu>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/lpo-leads")} tooltip="Participating LPOs">
-                            <Link href="/lpo-leads">
-                              <Building />
-                              <span>Participating LPOs</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/lpo-opportunities")} tooltip="Shared Opportunities">
-                            <Link href="/lpo-opportunities">
-                              <ArrowUpRight />
-                              <span>Shared Opportunities</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/lpo-reporting")} tooltip="LPO.Plus Reporting">
-                            <Link href="/lpo-reporting">
-                              <BarChart3 />
-                              <span>LPO.Plus Reporting</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      </SidebarMenu>
-                    </SidebarGroupContent>
-                  )}
-                </SidebarGroup>
-              )}
-
-              {/* Group 8: PRODUCTS & USAGE */}
-              {canViewScans && (
-                <SidebarGroup>
-                  {renderGroupHeader('products-usage', 'Products & Usage', Package)}
-                  {!isGroupCollapsed('products-usage') && (
-                    <SidebarGroupContent className="pt-1">
-                      <SidebarMenu>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/scans") && !isActive("/scans/report") && !isActive("/scans/top-users")} tooltip="Scan Events">
-                            <Link href="/scans">
-                              <Package />
-                              <span>Scan Events</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        {(canView('topBarcodesUsers') || isFranchiseeRole) && (
-                          <>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton asChild isActive={isActive("/scans/top-users") && !isActive("/scans/top-users/contact-report")} tooltip="Top Users">
-                                <Link href="/scans/top-users">
-                                  <Star />
-                                  <span>Top Users</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
-                            {!isFranchiseeRole && (
-                              <SidebarMenuItem>
-                                <SidebarMenuButton asChild isActive={isActive("/scans/top-users/contact-report")} tooltip="Top Users Contact Report">
-                                  <Link href="/scans/top-users/contact-report">
-                                    <Phone />
-                                    <span>Top Users Contact Report</span>
-                                  </Link>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            )}
-                          </>
-                        )}
-                      </SidebarMenu>
-                    </SidebarGroupContent>
-                  )}
-                </SidebarGroup>
-              )}
-
-              {/* Group 9: SERVICE DESK */}
-              {canViewTickets && (
-                <SidebarGroup>
-                  {renderGroupHeader('service-desk', 'Service Desk', Ticket)}
-                  {!isGroupCollapsed('service-desk') && (
-                    <SidebarGroupContent className="pt-1">
-                      <SidebarMenu>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/tickets") && !isActive("/admin/tickets/create") && !isActive("/admin/tickets/extract") && !isActive("/admin/tickets/archived") && !isActive("/admin/tickets/operations") && !isActive("/admin/tickets/it") && !isActive("/admin/tickets/reporting")} tooltip="All Tickets">
-                            <Link href="/admin/tickets">
-                              <Ticket />
-                              <span>All Tickets</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/tickets/create")} tooltip="Create Ticket">
-                            <Link href="/admin/tickets/create">
-                              <PlusCircle />
-                              <span>Create Ticket</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/tickets/extract")} tooltip="Barcode & Notes Extractor">
-                            <Link href="/admin/tickets/extract">
-                              <Barcode />
-                              <span>Barcode Extractor</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/tickets/operations")} tooltip="Operations Tickets">
-                            <Link href="/admin/tickets/operations">
-                              <Settings />
-                              <span>Operations Tickets</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/tickets/it")} tooltip="IT Tickets">
-                            <Link href="/admin/tickets/it">
-                              <Laptop />
-                              <span>IT Tickets</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                        <SidebarMenuItem>
-                          <SidebarMenuButton asChild isActive={isActive("/admin/tickets/archived")} tooltip="Archived Tickets">
-                            <Link href="/admin/tickets/archived">
-                              <Archive />
-                              <span>Archived Tickets</span>
-                            </Link>
-                          </SidebarMenuButton>
-                        </SidebarMenuItem>
-                      </SidebarMenu>
-                    </SidebarGroupContent>
-                  )}
-                </SidebarGroup>
-              )}
-
-              {/* Group 10: OPERATIONS & HISTORY */}
-              {(canViewHistory || canViewRunSchedules || canViewAleynaTraining) && (
-                <SidebarGroup>
-                  {renderGroupHeader('ops-history', 'Operations & History', History)}
-                  {!isGroupCollapsed('ops-history') && (
-                    <SidebarGroupContent className="pt-1">
-                      <SidebarMenu>
-                        {canViewRunSchedules && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/operations/run-schedules")} tooltip="Customer Run Schedules">
-                              <Link href="/operations/run-schedules">
-                                <Clock />
-                                <span>Customer Run Schedules</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-
-                        {/* History */}
-                        {(canViewHistory || canViewAleynaTraining) && (
-                          <>
-                            {canViewAleynaTraining && (
-                              <SidebarMenuItem>
-                                <SidebarMenuButton asChild isActive={isActive("/operations/training-appointments")} tooltip="Franchisee Training">
-                                  <Link href="/operations/training-appointments">
-                                    <CalendarCheck />
-                                    <span>Franchisee Training</span>
-                                  </Link>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            )}
-                            {canViewHistoryAppointments && (
-                              <SidebarMenuItem>
-                                <SidebarMenuButton asChild isActive={isActive("/appointments")} tooltip="All Appointments">
-                                  <Link href="/appointments">
-                                    <Calendar />
-                                    <span>All Appointments</span>
-                                  </Link>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            )}
-                            {canViewHistoryCallsTranscripts && (
-                              <>
-                                {hasLinkedAircallNumber && (
-                                  <SidebarMenuItem>
-                                    <SidebarMenuButton asChild isActive={isActive("/my-inbound-calls") || isActive("/my-calls")} tooltip="My Inbound Calls">
-                                      <Link href="/my-inbound-calls">
-                                        <PhoneIncoming className="text-[#38bdf8]" />
-                                        <span>My Inbound Calls</span>
-                                      </Link>
-                                    </SidebarMenuButton>
-                                  </SidebarMenuItem>
-                                )}
-                                <SidebarMenuItem>
-                                  <SidebarMenuButton asChild isActive={isActive("/calls")} tooltip="All Calls">
-                                    <Link href="/calls">
-                                      <Phone />
-                                      <span>All Calls</span>
-                                    </Link>
-                                  </SidebarMenuButton>
-                                </SidebarMenuItem>
-                                <SidebarMenuItem>
-                                  <SidebarMenuButton asChild isActive={isActive("/unassigned-calls")} tooltip="Unassigned Calls">
-                                    <Link href="/unassigned-calls">
-                                      <HelpCircle />
-                                      <span>Unassigned Calls</span>
-                                    </Link>
-                                  </SidebarMenuButton>
-                                </SidebarMenuItem>
-                                {(userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') && (
-                                  <SidebarMenuItem>
-                                    <SidebarMenuButton asChild isActive={isActive("/transcripts")} tooltip="All Transcripts">
-                                      <Link href="/transcripts">
-                                        <FileText />
-                                        <span>All Transcripts</span>
-                                      </Link>
-                                    </SidebarMenuButton>
-                                  </SidebarMenuItem>
-                                )}
-                              </>
-                            )}
-                            {canViewD2D && (
-                              <SidebarMenuItem>
-                                <SidebarMenuButton asChild isActive={isActive("/check-ins")} tooltip="Check-ins">
-                                  <Link href="/check-ins">
-                                    <CheckSquare />
-                                    <span>Check-ins</span>
-                                  </Link>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            )}
-                          </>
-                        )}
-                      </SidebarMenu>
-                    </SidebarGroupContent>
-                  )}
-                </SidebarGroup>
-              )}
-
-              {/* Group 9: ANALYTICS & REPORTS */}
-              {canViewAnalyticsReportsGroup && (
-                <SidebarGroup>
-                  {renderGroupHeader('analytics-reports', 'Analytics & Reports', BarChart2)}
-                  {!isGroupCollapsed('analytics-reports') && (
-                    <SidebarGroupContent className="pt-1">
-                      <SidebarMenu>
-                        {(canViewReporting || isFranchiseeRole) && userProfile?.activeRole !== 'user' && userProfile?.activeRole?.toLowerCase() !== 'user' && userProfile?.activeRole !== 'Outbound Admin' && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/sales-snapshot")} tooltip="Sales Snapshot">
-                              <Link href="/sales-snapshot">
-                                <Layers />
-                                <span>Sales Snapshot</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewReporting && !isFranchiseeRole && !(userProfile?.activeRole === 'Account Managers' || userProfile?.activeRole === 'Account Manager' || userProfile?.activeRole === 'account managers') && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/reports")} tooltip="Outbound Reporting">
-                              <Link href="/reports">
-                                <BarChart2 />
-                                <span>Outbound Reporting</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewReporting && !isFranchiseeRole && !(userProfile?.activeRole === 'Account Managers' || userProfile?.activeRole === 'Account Manager' || userProfile?.activeRole === 'account managers') && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/outbound-dialer-performance")} tooltip="Outbound Dialer Performance">
-                              <Link href="/outbound-dialer-performance">
-                                <Users />
-                                <span>Outbound Dialer Performance</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewAppointmentReporting && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/appointment-reporting")} tooltip="Appointment Reporting">
-                              <Link href="/appointment-reporting">
-                                <CalendarCheck />
-                                <span>Appointment Reporting</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewInboundReporting && !isFranchiseeRole && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/inbound-reporting")} tooltip="Inbound Reporting">
-                              <Link href="/inbound-reporting">
-                                <Inbox />
-                                <span>Inbound Reporting</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewMissedCallsReport && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/reports/missed-calls")} tooltip="Missed Calls (Aircall)">
-                              <Link href="/reports/missed-calls">
-                                <PhoneMissed className="text-rose-300" />
-                                <span>Missed Calls Report</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewPostHogReporting && !isFranchiseeRole && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/posthog-analytics") || isActive("/marketing-analytics")} tooltip="PostHog & Campaign Analytics">
-                              <Link href="/posthog-analytics">
-                                <BarChart2 />
-                                <span>PostHog Analytics</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewMultiSiteReporting && !isFranchiseeRole && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/multisite-reporting")} tooltip="MultiSite Reporting">
-                              <Link href="/multisite-reporting">
-                                <Network />
-                                <span>MultiSite Reporting</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {isAdmin && !(userProfile?.activeRole === 'user' || userProfile?.activeRole === 'Outbound Admin') && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/lifecycle-dashboard")} tooltip="Lifecycle Dashboard">
-                              <Link href="/admin/lifecycle-dashboard">
-                                <Activity />
-                                <span>Lifecycle Dashboard</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {(userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/franchisee-invoicing")} tooltip="Franchisee Invoicing">
-                              <Link href="/admin/franchisee-invoicing">
-                                <DollarSign />
-                                <span>Franchisee Invoicing</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewAccountManagerPipeline && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/account-manager/reports")} tooltip="AM Reporting">
-                              <Link href="/account-manager/reports">
-                                <BarChart3 />
-                                <span>AM Reporting</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewRevenueAnalysis && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/revenue-analysis")} tooltip="Revenue Analysis">
-                              <Link href="/revenue-analysis">
-                                <DollarSign />
-                                <span>Revenue Analysis</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewCustomerSuccessPipeline && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/customer-success/reporting")} tooltip="CS Reporting">
-                              <Link href="/customer-success/reporting">
-                                <BarChart3 />
-                                <span>CS Reporting</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewCancellationReporting && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/customer-success/cancellation-reporting")} tooltip="Cancellation Reporting">
-                              <Link href="/customer-success/cancellation-reporting">
-                                <TrendingDown />
-                                <span>Cancellation Reporting</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewTickets && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/tickets/reporting")} tooltip="Ticket Reporting">
-                              <Link href="/admin/tickets/reporting">
-                                <BarChart2 />
-                                <span>Ticket Reporting</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewScans && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/scans/report")} tooltip="Scan Reporting">
-                              <Link href="/scans/report">
-                                <BarChart2 />
-                                <span>Scan Reporting</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canView('fieldActivityReport') && !isFranchiseeRole && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/field-activity-report")} tooltip="Field Activity">
-                              <Link href="/field-activity-report">
-                                <BarChart3 />
-                                <span>Field Activity</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canView('deploymentHistory') && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/deployments")} tooltip="Deployment History">
-                              <Link href="/admin/deployments">
-                                <MapPin />
-                                <span>Deployment History</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                      </SidebarMenu>
-                    </SidebarGroupContent>
-                  )}
-                </SidebarGroup>
-              )}
-
-              {/* Group 10: NETWORK */}
-              {(canViewFranchisees || canViewTerritoryMap || canViewFranchiseeLeaveRegister) && (
-                <SidebarGroup>
-                  {renderGroupHeader('network-group', 'Network', Globe)}
-                  {!isGroupCollapsed('network-group') && (
-                    <SidebarGroupContent className="pt-1">
-                      <SidebarMenu>
-                        {!isFranchiseeRole && isSuperAdmin && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/partner-locations")} tooltip="Partner Locations">
-                              <Link href="/admin/partner-locations">
-                                <MapPin />
-                                <span>Partner Locations</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {!isFranchiseeRole && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/directory")} tooltip="Franchisees Directory">
-                              <Link href="/admin/franchisees/directory">
-                                <Building />
-                                <span>Franchisees Directory</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {!isFranchiseeRole && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/presales")} tooltip="Territory Presales">
-                              <Link href="/admin/franchisees/presales">
-                                <Tag />
-                                <span>Territory Presales</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {!isFranchiseeRole && canViewFranchiseProspects && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/operations/franchise-prospects")} tooltip="Franchise Prospects">
-                              <Link href="/operations/franchise-prospects">
-                                <UserCheck />
-                                <span>Franchise Prospects</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {!isFranchiseeRole && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/operators")} tooltip="Operators Directory">
-                              <Link href="/admin/franchisees/operators">
-                                <Users />
-                                <span>Operators Directory</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewFranchiseeLeaveRegister && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/franchisee/leave-register")} tooltip="Franchisee Leave Register">
-                              <Link href="/franchisee/leave-register">
-                                <CalendarOff />
-                                <span>Franchisee Leave Register</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {canViewFranchiseeLeaveRegister && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/franchisee/leave-coverage")} tooltip="Leave & Coverage Tracker">
-                              <Link href="/franchisee/leave-coverage">
-                                <ShieldCheck />
-                                <span>Leave & Coverage Tracker</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {!isFranchiseeRole && canViewTerritoryMap && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/territory-map")} tooltip="Franchisee Territory Map">
-                              <Link href="/admin/franchisees/territory-map">
-                                <Map />
-                                <span>Franchisee Territory Map</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                        {!isFranchiseeRole && (
-                          <SidebarMenuItem>
-                            <SidebarMenuButton asChild isActive={isActive("/admin/franchisees/suburb-mapping")} tooltip="Suburb & Lodgement Mapping">
-                              <Link href="/admin/franchisees/suburb-mapping">
-                                <MapPin />
-                                <span>Suburb & Lodgement Mapping</span>
-                              </Link>
-                            </SidebarMenuButton>
-                          </SidebarMenuItem>
-                        )}
-                      </SidebarMenu>
-                    </SidebarGroupContent>
-                  )}
-                </SidebarGroup>
-              )}
+              {renderExpandedGroup('dashboards', 'Dashboards', LayoutDashboard)}
+              {renderExpandedGroup('finance-accounting', 'Finance & Accounting', DollarSign)}
+              {renderExpandedGroup('debt-management', 'Debt Management', PhoneCall)}
+              {renderExpandedGroup('search-ai', 'Search & AI', Sparkles, <span className="ml-1.5 px-1.5 py-0.2 rounded text-[10px] font-bold tracking-normal uppercase bg-white/10 text-white/70 border border-white/10">AI</span>)}
+              {renderExpandedGroup('sales-crm', 'Sales & CRM', Briefcase)}
+              {renderExpandedGroup('customer-success-group', 'Customer Success', CheckCircle2)}
+              {renderExpandedGroup('field-logistics', 'Field & Logistics', Route)}
+              {renderExpandedGroup('marketing-group', 'Marketing', Mail)}
+              {renderExpandedGroup('partners-group', 'Partners', Building)}
+              {renderExpandedGroup('products-usage', 'Products & Usage', Package)}
+              {renderExpandedGroup('service-desk', 'Service Desk', Ticket)}
+              {renderExpandedGroup('ops-history', 'Operations & History', History)}
+              {renderExpandedGroup('analytics-reports', 'Analytics & Reports', BarChart2)}
+              {renderExpandedGroup('network-group', 'Network', Globe)}
             </>
           )}
         </SidebarContent>
@@ -3273,14 +2172,24 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                           </SidebarMenuSubItem>
                         )}
                         {(isSuperAdmin || (isRealAdmin && !isImpersonating)) && (
-                          <SidebarMenuSubItem>
-                            <SidebarMenuSubButton asChild isActive={pathname === '/admin/settings'}>
-                              <Link href="/admin/settings" title="User & Role Settings">
-                                <User className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>User &amp; Role Settings</span>
-                              </Link>
-                            </SidebarMenuSubButton>
-                          </SidebarMenuSubItem>
+                          <>
+                            <SidebarMenuSubItem>
+                              <SidebarMenuSubButton asChild isActive={pathname === '/admin/settings'}>
+                                <Link href="/admin/settings" title="User & Role Settings">
+                                  <User className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>User &amp; Role Settings</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                            <SidebarMenuSubItem>
+                              <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/roles')}>
+                                <Link href="/admin/settings/roles" title="Menu Links & Page Access">
+                                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Menu &amp; Page Access</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          </>
                         )}
                         {isSuperAdmin && (
                           <SidebarMenuSubItem>

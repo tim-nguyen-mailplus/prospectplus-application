@@ -1,0 +1,388 @@
+import {
+  Activity,
+  Archive,
+  ArrowUpRight,
+  BarChart2,
+  BarChart3,
+  Barcode,
+  BookOpen,
+  Box,
+  Briefcase,
+  Building,
+  Calendar,
+  CalendarCheck,
+  CalendarOff,
+  CheckCircle2,
+  CheckSquare,
+  ClipboardCheck,
+  Clock,
+  Database,
+  DollarSign,
+  ExternalLink,
+  FileText,
+  Globe,
+  HelpCircle,
+  Home,
+  Inbox,
+  KeyRound,
+  Laptop,
+  Layers,
+  LayoutDashboard,
+  LayoutGrid,
+  Link2,
+  ListFilter,
+  ListTodo,
+  Mail,
+  Map,
+  MapPin,
+  Network,
+  Package,
+  Phone,
+  PhoneCall,
+  PhoneIncoming,
+  PhoneMissed,
+  PlusCircle,
+  Receipt,
+  Route,
+  Save,
+  Search,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Store,
+  Tag,
+  Ticket,
+  TrendingDown,
+  TrendingUp,
+  UserCheck,
+  Users,
+  UserX,
+  type LucideIcon,
+} from 'lucide-react';
+
+export interface MenuItemOverride {
+  label?: string;
+  href?: string;
+  group?: string;
+  hidden?: boolean;
+  order?: number;
+}
+
+export interface CustomMenuItem {
+  id: string;
+  label: string;
+  href: string;
+  group: string;
+  iconName: string;
+  roles: string[]; // empty = all authenticated users
+  hidden?: boolean;
+  order?: number;
+}
+
+export interface NavigationConfig {
+  overrides: Record<string, MenuItemOverride>;
+  customItems: CustomMenuItem[];
+}
+
+export const EMPTY_NAVIGATION_CONFIG: NavigationConfig = {
+  overrides: {},
+  customItems: [],
+};
+
+export const NAV_GROUP_OPTIONS: Array<{ id: string; label: string }> = [
+  { id: 'dashboards', label: 'Dashboards' },
+  { id: 'finance-accounting', label: 'Finance & Accounting' },
+  { id: 'debt-management', label: 'Debt Management' },
+  { id: 'search-ai', label: 'Search & AI' },
+  { id: 'sales-crm', label: 'Sales & CRM' },
+  { id: 'customer-success-group', label: 'Customer Success' },
+  { id: 'field-logistics', label: 'Field & Logistics' },
+  { id: 'marketing-group', label: 'Marketing' },
+  { id: 'partners-group', label: 'Partners' },
+  { id: 'products-usage', label: 'Products & Usage' },
+  { id: 'service-desk', label: 'Service Desk' },
+  { id: 'ops-history', label: 'Operations & History' },
+  { id: 'analytics-reports', label: 'Analytics & Reports' },
+  { id: 'network-group', label: 'Network' },
+  { id: 'my-franchise-group', label: 'My Franchise' },
+];
+
+export const NAV_ICON_MAP: Record<string, LucideIcon> = {
+  LayoutDashboard,
+  Sparkles,
+  DollarSign,
+  BookOpen,
+  Receipt,
+  TrendingUp,
+  TrendingDown,
+  BarChart3,
+  BarChart2,
+  Package,
+  Box,
+  FileText,
+  PhoneCall,
+  Search,
+  PlusCircle,
+  Briefcase,
+  Inbox,
+  PhoneIncoming,
+  UserCheck,
+  ClipboardCheck,
+  Network,
+  Layers,
+  ListTodo,
+  Archive,
+  Star,
+  UserX,
+  CalendarCheck,
+  Save,
+  LayoutGrid,
+  Clock,
+  CheckCircle2,
+  Map,
+  Tag,
+  Mail,
+  Settings,
+  ListFilter,
+  ShieldAlert,
+  Building,
+  ArrowUpRight,
+  Phone,
+  Ticket,
+  Barcode,
+  Laptop,
+  Calendar,
+  HelpCircle,
+  CheckSquare,
+  Users,
+  PhoneMissed,
+  Activity,
+  MapPin,
+  CalendarOff,
+  ShieldCheck,
+  Store,
+  Home,
+  KeyRound,
+  Globe,
+  Link2,
+  ExternalLink,
+  Route,
+  Database,
+};
+
+export const NAV_ICON_OPTIONS = Object.keys(NAV_ICON_MAP).sort((a, b) => a.localeCompare(b));
+
+export interface FeatureDefinition {
+  id: string;
+  label: string;
+  category: string;
+  route: string;
+}
+
+export const APP_FEATURES: FeatureDefinition[] = [
+  // Dashboards
+  { id: 'executiveDashboard', label: 'Executive Dashboard', category: 'Dashboards', route: '/admin/dashboard' },
+  { id: 'aiMailbox', label: 'AI Mailbox', category: 'Dashboards', route: '/admin/mailbox' },
+
+  // Finance & Accounting
+  { id: 'accountingAndFinance', label: 'Accounting & Invoicing Catalog', category: 'Finance & Accounting', route: '/admin/chart-of-accounts, /admin/services, /admin/products' },
+  { id: 'customerInvoicing', label: 'Customer Invoicing', category: 'Finance & Accounting', route: '/admin/customer-invoicing' },
+  { id: 'franchiseeCommission', label: 'Franchisee Commission', category: 'Finance & Accounting', route: '/admin/franchisee-commission' },
+  { id: 'financialReporting', label: 'Financial Management Report', category: 'Finance & Accounting', route: '/financial-reporting' },
+  { id: 'debtManagement', label: 'Debt Management & Collections', category: 'Finance & Accounting', route: '/admin/debt-management' },
+  { id: 'debtReporting', label: 'Debt Collections Report', category: 'Finance & Accounting', route: '/admin/debt-reporting' },
+
+  // Search & AI
+  { id: 'askProspectPlus', label: 'Ask Prospect+', category: 'Search & AI', route: '/ask' },
+
+  // Sales & CRM
+  { id: 'newLead', label: 'New Lead', category: 'Sales & CRM', route: '/leads/new' },
+  { id: 'outboundLeads', label: 'Outbound Leads', category: 'Sales & CRM', route: '/leads' },
+  { id: 'inboundLeads', label: 'Inbound Leads', category: 'Sales & CRM', route: '/inbound-leads' },
+  { id: 'importLeads', label: 'Import Leads (Superadmin)', category: 'Sales & CRM', route: '/admin/marketing/import-leads' },
+  { id: 'franchiseeVerification', label: 'Franchisee Lead Review', category: 'Sales & CRM', route: '/franchisee-lead-verification' },
+  { id: 'inReviewLeads', label: 'In Review Leads', category: 'Sales & CRM', route: '/admin/in-review-leads' },
+  { id: 'unassignedLeads', label: 'Unassigned Leads', category: 'Sales & CRM', route: '/admin/unassigned-leads' },
+  { id: 'archivedLeads', label: 'Archived Leads', category: 'Sales & CRM', route: '/leads/archive' },
+  { id: 'accountManagerPipeline', label: 'AM Pipeline', category: 'Sales & CRM', route: '/account-manager/pipeline' },
+  { id: 'signedCustomers', label: 'Signed & Lost Customers', category: 'Sales & CRM', route: '/signed-customers, /lost-customers' },
+
+  // Customer Success
+  { id: 'customerSuccessOnboarding', label: 'Onboarding Requests', category: 'Customer Success', route: '/customer-success/onboarding' },
+  { id: 'customerSuccessPipeline', label: 'CS Pipeline, Requests & Reporting', category: 'Customer Success', route: '/customer-success/pipeline' },
+  { id: 'cancellationReporting', label: 'Cancellation Reporting', category: 'Customer Success', route: '/customer-success/cancellation-reporting' },
+
+  // Field & Logistics
+  { id: 'fieldSalesD2D', label: 'Door-to-Door & Saved Routes', category: 'Field & Logistics', route: '/field-sales, /saved-routes, /prospecting-areas' },
+  { id: 'captureVisit', label: 'Capture Visit', category: 'Field & Logistics', route: '/capture-visit' },
+  { id: 'visitNotes', label: 'Visit Notes', category: 'Field & Logistics', route: '/visit-notes' },
+  { id: 'routesCoverage', label: 'Routes & Coverage', category: 'Field & Logistics', route: '/leads/map' },
+  { id: 'teamSchedules', label: 'Team Schedules', category: 'Field & Logistics', route: '/field-sales/schedules' },
+
+  // Marketing
+  { id: 'marketingGroup', label: 'Marketing Group & Templates', category: 'Marketing', route: '/admin/marketing/*' },
+
+  // Partners & Usage
+  { id: 'lpoLeads', label: 'LPO Partners & Reporting', category: 'Partners', route: '/lpo-leads, /lpo-opportunities, /lpo-reporting' },
+  { id: 'scans', label: 'Scan Events & Scan Reporting', category: 'Products & Usage', route: '/scans, /scans/report' },
+  { id: 'topBarcodesUsers', label: 'Top Users & Contact Report', category: 'Products & Usage', route: '/scans/top-users' },
+
+  // Service Desk
+  { id: 'tickets', label: 'Service Desk Tickets', category: 'Service Desk', route: '/admin/tickets/*' },
+
+  // Operations & History
+  { id: 'runSchedules', label: 'Customer Run Schedules', category: 'Operations & History', route: '/operations/run-schedules' },
+  { id: 'historyAppointments', label: 'All Appointments', category: 'Operations & History', route: '/appointments' },
+  { id: 'historyCallsTranscripts', label: 'Calls, Unassigned Calls & Transcripts', category: 'Operations & History', route: '/calls, /unassigned-calls, /transcripts' },
+  { id: 'checkIns', label: 'Check-ins', category: 'Operations & History', route: '/check-ins' },
+
+  // Analytics & Reports
+  { id: 'reporting', label: 'Sales Snapshot & Outbound Reporting', category: 'Analytics & Reports', route: '/sales-snapshot, /reports, /outbound-dialer-performance' },
+  { id: 'appointmentReporting', label: 'Appointment Reporting', category: 'Analytics & Reports', route: '/appointment-reporting' },
+  { id: 'inboundReporting', label: 'Inbound Reporting', category: 'Analytics & Reports', route: '/inbound-reporting' },
+  { id: 'missedCallsReport', label: 'Missed Calls Report', category: 'Analytics & Reports', route: '/reports/missed-calls' },
+  { id: 'posthogReporting', label: 'PostHog Analytics', category: 'Analytics & Reports', route: '/posthog-analytics' },
+  { id: 'multisiteReporting', label: 'MultiSite Reporting', category: 'Analytics & Reports', route: '/multisite-reporting' },
+  { id: 'amReporting', label: 'AM Reporting', category: 'Analytics & Reports', route: '/account-manager/reports' },
+  { id: 'revenueAnalysis', label: 'Revenue Analysis', category: 'Analytics & Reports', route: '/revenue-analysis' },
+  { id: 'fieldActivityReport', label: 'Field Activity Report', category: 'Analytics & Reports', route: '/field-activity-report' },
+  { id: 'deploymentHistory', label: 'Deployment History', category: 'Analytics & Reports', route: '/admin/deployments' },
+
+  // Network
+  { id: 'franchisees', label: 'Franchisees Directory & Operators', category: 'Network', route: '/admin/franchisees/directory, /admin/franchisees/presales' },
+  { id: 'franchiseeLeaveRegister', label: 'Franchisee Leave & Coverage', category: 'Network', route: '/franchisee/leave-register, /franchisee/leave-coverage' },
+  { id: 'territoryMap', label: 'Franchisee Territory Map', category: 'Network', route: '/admin/franchisees/territory-map' },
+];
+
+export interface DefaultMenuCatalogItem {
+  id: string;
+  defaultLabel: string;
+  defaultHref: string;
+  defaultGroup: string;
+  iconName: string;
+  featureId?: string;
+}
+
+export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
+  // Dashboards
+  { id: '/admin/dashboard', defaultLabel: 'Executive Dashboard', defaultHref: '/admin/dashboard', defaultGroup: 'dashboards', iconName: 'LayoutDashboard', featureId: 'executiveDashboard' },
+  { id: '/admin/mailbox', defaultLabel: 'AI Mailbox', defaultHref: '/admin/mailbox', defaultGroup: 'dashboards', iconName: 'Sparkles', featureId: 'aiMailbox' },
+
+  // Finance & Accounting
+  { id: '/admin/chart-of-accounts', defaultLabel: 'Chart of Accounts & GL', defaultHref: '/admin/chart-of-accounts', defaultGroup: 'finance-accounting', iconName: 'BookOpen', featureId: 'accountingAndFinance' },
+  { id: '/admin/franchisee-commission', defaultLabel: 'Franchisee Commission', defaultHref: '/admin/franchisee-commission', defaultGroup: 'finance-accounting', iconName: 'Receipt', featureId: 'franchiseeCommission' },
+  { id: '/financial-reporting', defaultLabel: 'Financial Management Report', defaultHref: '/financial-reporting', defaultGroup: 'finance-accounting', iconName: 'TrendingUp', featureId: 'financialReporting' },
+  { id: '/admin/debt-reporting', defaultLabel: 'Debt Collections Report', defaultHref: '/admin/debt-reporting', defaultGroup: 'finance-accounting', iconName: 'BarChart3', featureId: 'debtReporting' },
+  { id: '/admin/services', defaultLabel: 'Invoicing Services', defaultHref: '/admin/services', defaultGroup: 'finance-accounting', iconName: 'Package', featureId: 'accountingAndFinance' },
+  { id: '/admin/products', defaultLabel: 'Invoicing Products', defaultHref: '/admin/products', defaultGroup: 'finance-accounting', iconName: 'Box', featureId: 'accountingAndFinance' },
+  { id: '/admin/customer-invoicing', defaultLabel: 'Customer Invoicing', defaultHref: '/admin/customer-invoicing', defaultGroup: 'finance-accounting', iconName: 'FileText', featureId: 'customerInvoicing' },
+
+  // Debt Management
+  { id: '/admin/debt-management', defaultLabel: 'Debt Management & Collections', defaultHref: '/admin/debt-management', defaultGroup: 'debt-management', iconName: 'PhoneCall', featureId: 'debtManagement' },
+
+  // Search & AI
+  { id: '/account-lookup', defaultLabel: 'Universal Lookup', defaultHref: '/account-lookup', defaultGroup: 'search-ai', iconName: 'Search' },
+  { id: '/ask', defaultLabel: 'Ask Prospect+', defaultHref: '/ask', defaultGroup: 'search-ai', iconName: 'Sparkles', featureId: 'askProspectPlus' },
+
+  // Sales & CRM
+  { id: '/leads/new', defaultLabel: 'New Lead', defaultHref: '/leads/new', defaultGroup: 'sales-crm', iconName: 'PlusCircle', featureId: 'newLead' },
+  { id: '/leads', defaultLabel: 'Outbound Leads', defaultHref: '/leads', defaultGroup: 'sales-crm', iconName: 'Briefcase', featureId: 'outboundLeads' },
+  { id: '/inbound-leads', defaultLabel: 'Inbound Leads', defaultHref: '/inbound-leads', defaultGroup: 'sales-crm', iconName: 'Inbox', featureId: 'inboundLeads' },
+  { id: '/my-inbound-calls', defaultLabel: 'My Inbound Calls', defaultHref: '/my-inbound-calls', defaultGroup: 'sales-crm', iconName: 'PhoneIncoming' },
+  { id: '/admin/marketing/import-leads', defaultLabel: 'Import Leads', defaultHref: '/admin/marketing/import-leads', defaultGroup: 'sales-crm', iconName: 'PlusCircle', featureId: 'importLeads' },
+  { id: '/franchisee-lead-verification', defaultLabel: 'Franchisee Lead Review', defaultHref: '/franchisee-lead-verification', defaultGroup: 'sales-crm', iconName: 'UserCheck', featureId: 'franchiseeVerification' },
+  { id: '/admin/in-review-leads', defaultLabel: 'In Review Leads', defaultHref: '/admin/in-review-leads', defaultGroup: 'sales-crm', iconName: 'ClipboardCheck', featureId: 'inReviewLeads' },
+  { id: '/admin/mass-link-customers', defaultLabel: 'Mass Link Customers', defaultHref: '/admin/mass-link-customers', defaultGroup: 'sales-crm', iconName: 'Network' },
+  { id: '/admin/all-leads', defaultLabel: 'Master Leads Directory', defaultHref: '/admin/all-leads', defaultGroup: 'sales-crm', iconName: 'Layers' },
+  { id: '/admin/unassigned-leads', defaultLabel: 'Unassigned Leads', defaultHref: '/admin/unassigned-leads', defaultGroup: 'sales-crm', iconName: 'ListTodo', featureId: 'unassignedLeads' },
+  { id: '/leads/archive', defaultLabel: 'Archived Leads', defaultHref: '/leads/archive', defaultGroup: 'sales-crm', iconName: 'Archive', featureId: 'archivedLeads' },
+  { id: '/account-manager/pipeline', defaultLabel: 'AM Pipeline', defaultHref: '/account-manager/pipeline', defaultGroup: 'sales-crm', iconName: 'ListTodo', featureId: 'accountManagerPipeline' },
+  { id: '/multisites', defaultLabel: 'MultiSites', defaultHref: '/multisites', defaultGroup: 'sales-crm', iconName: 'Network', featureId: 'multisiteReporting' },
+  { id: '/signed-customers', defaultLabel: 'Signed Customers', defaultHref: '/signed-customers', defaultGroup: 'sales-crm', iconName: 'Star', featureId: 'signedCustomers' },
+  { id: '/lost-customers', defaultLabel: 'Lost Customers', defaultHref: '/lost-customers', defaultGroup: 'sales-crm', iconName: 'UserX', featureId: 'signedCustomers' },
+
+  // Customer Success
+  { id: '/customer-success/onboarding', defaultLabel: 'Onboarding Requests', defaultHref: '/customer-success/onboarding', defaultGroup: 'customer-success-group', iconName: 'CalendarCheck', featureId: 'customerSuccessOnboarding' },
+  { id: '/customer-success/pipeline', defaultLabel: 'CS Pipeline', defaultHref: '/customer-success/pipeline', defaultGroup: 'customer-success-group', iconName: 'ListTodo', featureId: 'customerSuccessPipeline' },
+  { id: '/customer-success/requests', defaultLabel: 'CS Requests', defaultHref: '/customer-success/requests', defaultGroup: 'customer-success-group', iconName: 'ListTodo', featureId: 'customerSuccessPipeline' },
+  { id: '/customer-success/reporting', defaultLabel: 'CS Reporting', defaultHref: '/customer-success/reporting', defaultGroup: 'customer-success-group', iconName: 'BarChart3', featureId: 'customerSuccessPipeline' },
+  { id: '/customer-success/cancellation-reporting', defaultLabel: 'Cancellation Reporting', defaultHref: '/customer-success/cancellation-reporting', defaultGroup: 'customer-success-group', iconName: 'TrendingDown', featureId: 'cancellationReporting' },
+
+  // Field & Logistics
+  { id: '/field-sales', defaultLabel: 'Door-to-Door', defaultHref: '/field-sales', defaultGroup: 'field-logistics', iconName: 'Briefcase', featureId: 'fieldSalesD2D' },
+  { id: '/capture-visit', defaultLabel: 'Capture Visit', defaultHref: '/capture-visit', defaultGroup: 'field-logistics', iconName: 'PlusCircle', featureId: 'captureVisit' },
+  { id: '/visit-notes', defaultLabel: 'Visit Notes', defaultHref: '/visit-notes', defaultGroup: 'field-logistics', iconName: 'FileText', featureId: 'visitNotes' },
+  { id: '/saved-routes', defaultLabel: 'Saved Routes', defaultHref: '/saved-routes', defaultGroup: 'field-logistics', iconName: 'Save', featureId: 'fieldSalesD2D' },
+  { id: '/prospecting-areas', defaultLabel: 'Prospecting Areas', defaultHref: '/prospecting-areas', defaultGroup: 'field-logistics', iconName: 'LayoutGrid', featureId: 'fieldSalesD2D' },
+  { id: '/field-sales/schedules', defaultLabel: 'Team Schedules', defaultHref: '/field-sales/schedules', defaultGroup: 'field-logistics', iconName: 'Clock', featureId: 'teamSchedules' },
+  { id: '/completed-routes', defaultLabel: 'Completed Routes', defaultHref: '/completed-routes', defaultGroup: 'field-logistics', iconName: 'CheckCircle2', featureId: 'fieldSalesD2D' },
+  { id: '/leads/map', defaultLabel: 'Route Planner Map', defaultHref: '/leads/map', defaultGroup: 'field-logistics', iconName: 'Map', featureId: 'routesCoverage' },
+
+  // Marketing
+  { id: '/admin/marketing/lead-campaigns', defaultLabel: 'Lead Campaigns', defaultHref: '/admin/marketing/lead-campaigns', defaultGroup: 'marketing-group', iconName: 'Tag', featureId: 'marketingGroup' },
+  { id: '/admin/marketing/campaigns', defaultLabel: 'Campaigns & Queues', defaultHref: '/admin/marketing/campaigns', defaultGroup: 'marketing-group', iconName: 'Mail', featureId: 'marketingGroup' },
+  { id: '/admin/marketing/nurture-journeys', defaultLabel: 'Nurture Journeys', defaultHref: '/admin/marketing/nurture-journeys', defaultGroup: 'marketing-group', iconName: 'Settings', featureId: 'marketingGroup' },
+  { id: '/admin/marketing/nurture-report', defaultLabel: 'Nurture Reporting', defaultHref: '/admin/marketing/nurture-report', defaultGroup: 'marketing-group', iconName: 'BarChart2', featureId: 'marketingGroup' },
+  { id: '/admin/marketing', defaultLabel: 'Templates & Library', defaultHref: '/admin/marketing', defaultGroup: 'marketing-group', iconName: 'FileText', featureId: 'marketingGroup' },
+  { id: '/admin/marketing/analytics', defaultLabel: 'Real-Time Analytics', defaultHref: '/admin/marketing/analytics', defaultGroup: 'marketing-group', iconName: 'BarChart3', featureId: 'marketingGroup' },
+  { id: '/admin/marketing/lists', defaultLabel: 'Marketing Lists', defaultHref: '/admin/marketing/lists', defaultGroup: 'marketing-group', iconName: 'ListFilter', featureId: 'marketingGroup' },
+  { id: '/admin/marketing/suppressions', defaultLabel: 'Opt-Outs & Suppressions', defaultHref: '/admin/marketing/suppressions', defaultGroup: 'marketing-group', iconName: 'ShieldAlert', featureId: 'marketingGroup' },
+  { id: '/admin/brand-bot', defaultLabel: 'Brand Bot', defaultHref: '/admin/brand-bot', defaultGroup: 'marketing-group', iconName: 'Settings', featureId: 'marketingGroup' },
+
+  // Partners
+  { id: '/lpo-leads', defaultLabel: 'Participating LPOs', defaultHref: '/lpo-leads', defaultGroup: 'partners-group', iconName: 'Building', featureId: 'lpoLeads' },
+  { id: '/lpo-opportunities', defaultLabel: 'Shared Opportunities', defaultHref: '/lpo-opportunities', defaultGroup: 'partners-group', iconName: 'ArrowUpRight', featureId: 'lpoLeads' },
+  { id: '/lpo-reporting', defaultLabel: 'LPO.Plus Reporting', defaultHref: '/lpo-reporting', defaultGroup: 'partners-group', iconName: 'BarChart3', featureId: 'lpoLeads' },
+
+  // Products & Usage
+  { id: '/scans', defaultLabel: 'Scan Events', defaultHref: '/scans', defaultGroup: 'products-usage', iconName: 'Package', featureId: 'scans' },
+  { id: '/scans/top-users', defaultLabel: 'Top Users', defaultHref: '/scans/top-users', defaultGroup: 'products-usage', iconName: 'Star', featureId: 'topBarcodesUsers' },
+  { id: '/scans/top-users/contact-report', defaultLabel: 'Top Users Contact Report', defaultHref: '/scans/top-users/contact-report', defaultGroup: 'products-usage', iconName: 'Phone', featureId: 'topBarcodesUsers' },
+
+  // Service Desk
+  { id: '/admin/tickets', defaultLabel: 'All Tickets', defaultHref: '/admin/tickets', defaultGroup: 'service-desk', iconName: 'Ticket', featureId: 'tickets' },
+  { id: '/admin/tickets/create', defaultLabel: 'Create Ticket', defaultHref: '/admin/tickets/create', defaultGroup: 'service-desk', iconName: 'PlusCircle', featureId: 'tickets' },
+  { id: '/admin/tickets/extract', defaultLabel: 'Barcode & Notes Extractor', defaultHref: '/admin/tickets/extract', defaultGroup: 'service-desk', iconName: 'Barcode', featureId: 'tickets' },
+  { id: '/admin/tickets/operations', defaultLabel: 'Operations Tickets', defaultHref: '/admin/tickets/operations', defaultGroup: 'service-desk', iconName: 'Settings', featureId: 'tickets' },
+  { id: '/admin/tickets/it', defaultLabel: 'IT Tickets', defaultHref: '/admin/tickets/it', defaultGroup: 'service-desk', iconName: 'Laptop', featureId: 'tickets' },
+  { id: '/admin/tickets/archived', defaultLabel: 'Archived Tickets', defaultHref: '/admin/tickets/archived', defaultGroup: 'service-desk', iconName: 'Archive', featureId: 'tickets' },
+
+  // Operations & History
+  { id: '/operations/run-schedules', defaultLabel: 'Customer Run Schedules', defaultHref: '/operations/run-schedules', defaultGroup: 'ops-history', iconName: 'Clock', featureId: 'runSchedules' },
+  { id: '/operations/training-appointments', defaultLabel: 'Franchisee Training', defaultHref: '/operations/training-appointments', defaultGroup: 'ops-history', iconName: 'CalendarCheck' },
+  { id: '/appointments', defaultLabel: 'All Appointments', defaultHref: '/appointments', defaultGroup: 'ops-history', iconName: 'Calendar', featureId: 'historyAppointments' },
+  { id: '/calls', defaultLabel: 'All Calls', defaultHref: '/calls', defaultGroup: 'ops-history', iconName: 'Phone', featureId: 'historyCallsTranscripts' },
+  { id: '/unassigned-calls', defaultLabel: 'Unassigned Calls', defaultHref: '/unassigned-calls', defaultGroup: 'ops-history', iconName: 'HelpCircle', featureId: 'historyCallsTranscripts' },
+  { id: '/transcripts', defaultLabel: 'All Transcripts', defaultHref: '/transcripts', defaultGroup: 'ops-history', iconName: 'FileText', featureId: 'historyCallsTranscripts' },
+  { id: '/check-ins', defaultLabel: 'Check-ins', defaultHref: '/check-ins', defaultGroup: 'ops-history', iconName: 'CheckSquare', featureId: 'checkIns' },
+
+  // Analytics & Reports
+  { id: '/sales-snapshot', defaultLabel: 'Sales Snapshot', defaultHref: '/sales-snapshot', defaultGroup: 'analytics-reports', iconName: 'Layers', featureId: 'reporting' },
+  { id: '/reports', defaultLabel: 'Outbound Reporting', defaultHref: '/reports', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'reporting' },
+  { id: '/outbound-dialer-performance', defaultLabel: 'Outbound Dialer Performance', defaultHref: '/outbound-dialer-performance', defaultGroup: 'analytics-reports', iconName: 'Users', featureId: 'reporting' },
+  { id: '/appointment-reporting', defaultLabel: 'Appointment Reporting', defaultHref: '/appointment-reporting', defaultGroup: 'analytics-reports', iconName: 'CalendarCheck', featureId: 'appointmentReporting' },
+  { id: '/inbound-reporting', defaultLabel: 'Inbound Reporting', defaultHref: '/inbound-reporting', defaultGroup: 'analytics-reports', iconName: 'Inbox', featureId: 'inboundReporting' },
+  { id: '/reports/missed-calls', defaultLabel: 'Missed Calls Report', defaultHref: '/reports/missed-calls', defaultGroup: 'analytics-reports', iconName: 'PhoneMissed', featureId: 'missedCallsReport' },
+  { id: '/posthog-analytics', defaultLabel: 'PostHog Analytics', defaultHref: '/posthog-analytics', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'posthogReporting' },
+  { id: '/multisite-reporting', defaultLabel: 'MultiSite Reporting', defaultHref: '/multisite-reporting', defaultGroup: 'analytics-reports', iconName: 'Network', featureId: 'multisiteReporting' },
+  { id: '/admin/lifecycle-dashboard', defaultLabel: 'Lifecycle Dashboard', defaultHref: '/admin/lifecycle-dashboard', defaultGroup: 'analytics-reports', iconName: 'Activity' },
+  { id: '/account-manager/reports', defaultLabel: 'AM Reporting', defaultHref: '/account-manager/reports', defaultGroup: 'analytics-reports', iconName: 'BarChart3', featureId: 'amReporting' },
+  { id: '/revenue-analysis', defaultLabel: 'Revenue Analysis', defaultHref: '/revenue-analysis', defaultGroup: 'analytics-reports', iconName: 'DollarSign', featureId: 'revenueAnalysis' },
+  { id: '/admin/tickets/reporting', defaultLabel: 'Ticket Reporting', defaultHref: '/admin/tickets/reporting', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'tickets' },
+  { id: '/scans/report', defaultLabel: 'Scan Reporting', defaultHref: '/scans/report', defaultGroup: 'analytics-reports', iconName: 'BarChart2', featureId: 'scans' },
+  { id: '/field-activity-report', defaultLabel: 'Field Activity', defaultHref: '/field-activity-report', defaultGroup: 'analytics-reports', iconName: 'BarChart3', featureId: 'fieldActivityReport' },
+  { id: '/admin/deployments', defaultLabel: 'Deployment History', defaultHref: '/admin/deployments', defaultGroup: 'analytics-reports', iconName: 'MapPin', featureId: 'deploymentHistory' },
+
+  // Network
+  { id: '/admin/partner-locations', defaultLabel: 'Partner Locations', defaultHref: '/admin/partner-locations', defaultGroup: 'network-group', iconName: 'MapPin' },
+  { id: '/admin/franchisees/directory', defaultLabel: 'Franchisees Directory', defaultHref: '/admin/franchisees/directory', defaultGroup: 'network-group', iconName: 'Building', featureId: 'franchisees' },
+  { id: '/admin/franchisees/presales', defaultLabel: 'Territory Presales', defaultHref: '/admin/franchisees/presales', defaultGroup: 'network-group', iconName: 'Tag', featureId: 'franchisees' },
+  { id: '/operations/franchise-prospects', defaultLabel: 'Franchise Prospects', defaultHref: '/operations/franchise-prospects', defaultGroup: 'network-group', iconName: 'UserCheck' },
+  { id: '/admin/franchisees/operators', defaultLabel: 'Operators Directory', defaultHref: '/admin/franchisees/operators', defaultGroup: 'network-group', iconName: 'Users', featureId: 'franchisees' },
+  { id: '/franchisee/leave-register', defaultLabel: 'Franchisee Leave Register', defaultHref: '/franchisee/leave-register', defaultGroup: 'network-group', iconName: 'CalendarOff', featureId: 'franchiseeLeaveRegister' },
+  { id: '/franchisee/leave-coverage', defaultLabel: 'Leave & Coverage Tracker', defaultHref: '/franchisee/leave-coverage', defaultGroup: 'network-group', iconName: 'ShieldCheck', featureId: 'franchiseeLeaveRegister' },
+  { id: '/admin/franchisees/territory-map', defaultLabel: 'Franchisee Territory Map', defaultHref: '/admin/franchisees/territory-map', defaultGroup: 'network-group', iconName: 'Map', featureId: 'territoryMap' },
+  { id: '/admin/franchisees/suburb-mapping', defaultLabel: 'Suburb & Lodgement Mapping', defaultHref: '/admin/franchisees/suburb-mapping', defaultGroup: 'network-group', iconName: 'MapPin', featureId: 'franchisees' },
+];
