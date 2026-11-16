@@ -396,10 +396,12 @@ function getScansReportCacheKey(
 export function ScansReportingClient({
   hideFilters = false,
   hideExtraCharts = false,
+  onlyTimelineCharts = false,
   externalDateRange
 }: {
   hideFilters?: boolean;
   hideExtraCharts?: boolean;
+  onlyTimelineCharts?: boolean;
   externalDateRange?: { from?: Date; to?: Date };
 } = {}) {
   const { userProfile } = useAuth()
@@ -652,6 +654,14 @@ export function ScansReportingClient({
   const uniqueFranchisees = filterOptions.uniqueFranchisees.length > 0 ? filterOptions.uniqueFranchisees : (reportData?.filtersOptions?.uniqueFranchisees || [])
 
   if (loading && !reportData) {
+    if (onlyTimelineCharts) {
+      return (
+        <div className="grid gap-6 md:grid-cols-1 lg:grid-cols-2">
+          <div className="h-[380px] rounded-2xl border border-slate-200/80 bg-white p-6 animate-pulse" />
+          <div className="h-[380px] rounded-2xl border border-slate-200/80 bg-white p-6 animate-pulse" />
+        </div>
+      )
+    }
     return (
       <PercentageLoader 
         label="Aggregating Scan Reports" 
@@ -878,6 +888,8 @@ export function ScansReportingClient({
         </Card>
       )}
 
+      {!onlyTimelineCharts && (
+        <>
       {/* KPI Stats */}
       <div id="step-report-metrics" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
@@ -1500,6 +1512,8 @@ export function ScansReportingClient({
           </DialogContent>
         </Dialog>
       </div>
+        </>
+      )}
 
       {/* Charts Row 1: Timeline */}
       <div id="step-report-charts" className="grid gap-6 md:grid-cols-1 lg:grid-cols-2">

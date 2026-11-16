@@ -2,15 +2,11 @@
 
 import ExecutiveDashboardClient from "@/components/executive-dashboard-client";
 import { useAuth } from '@/hooks/use-auth';
-import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
 import { usePermissions } from '@/hooks/use-permissions';
-import { Loader, FullScreenLoader } from '@/components/ui/loader';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 export default function AdminDashboardPage() {
-  const { userProfile, loading } = useAuth();
-  const router = useRouter();
-
+  const { loading } = useAuth();
   const { canView, loadingPermissions } = usePermissions();
   const hasAccess = canView('executiveDashboard');
 
@@ -20,15 +16,19 @@ export default function AdminDashboardPage() {
 
   if (!hasAccess) {
     return (
-      <div className="flex flex-col items-center justify-center h-[60vh] text-center space-y-4">
-        <h2 className="text-2xl font-bold text-destructive">Access Denied</h2>
-        <p className="text-muted-foreground">You do not have permission to view this page. Please contact Ankith Ravindran if you need access.</p>
+      <div className="min-h-screen bg-[#d0dfcd] flex flex-col items-center justify-center p-6 text-center space-y-3">
+        <div className="bg-white border border-slate-200/90 rounded-2xl shadow-sm p-8 max-w-md space-y-2">
+          <h2 className="text-xl font-bold text-rose-700">Access Denied</h2>
+          <p className="text-sm text-slate-600">
+            You do not have permission to view this page. Please contact Ankith Ravindran if you need access.
+          </p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="flex-1 space-y-4 p-8 pt-6">
+    <div className="min-h-screen bg-[#d0dfcd] flex-1 p-4 sm:p-6 lg:p-8">
       <ExecutiveDashboardClient />
     </div>
   );
