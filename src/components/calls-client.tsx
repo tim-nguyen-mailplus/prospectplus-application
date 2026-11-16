@@ -91,7 +91,7 @@ function cleanCallNotes(notes: string): string {
 export default function CallsClientPage() {
   const [allCalls, setAllCalls] = useState<CallActivity[]>([]);
   const [allTranscripts, setAllTranscripts] = useState<Transcript[]>([]);
-  const [allDialers, setAllDialers] = useState<UserProfile[]>([]);
+  const [allAircallUsers, setAllAircallUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedTranscript, setSelectedTranscript] = useState<Transcript | null>(null);
   const [isViewerOpen, setIsViewerOpen] = useState(false);
@@ -131,10 +131,13 @@ export default function CallsClientPage() {
         getAllUsers(),
       ]);
       setAllTranscripts(fetchedTranscripts);
-      const dialers = fetchedUsers
-        .filter(u => !u.assignedRoles?.includes('admin') && u.firstName && u.lastName)
-        .map(u => ({ ...u, displayName: `${u.firstName} ${u.lastName}`.trim() }));
-      setAllDialers(dialers);
+      const aircallUsers = fetchedUsers
+        .filter(u => !u.disabled && Boolean(u.aircallPhoneNumber && String(u.aircallPhoneNumber).trim()))
+        .map(u => ({
+          ...u,
+          displayName: u.displayName || `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email,
+        }));
+      setAllAircallUsers(aircallUsers);
     } catch (error) {
       console.error("Failed to fetch initial data:", error);
     }
@@ -505,9 +508,16 @@ export default function CallsClientPage() {
   const totalPages = Math.ceil(tabFilteredCalls.length / CALLS_PER_PAGE);
   
   const allUsersOptions: Option[] = useMemo(() => {
-      const users = new Set((allCalls || []).map(c => c.author || c.dialerAssigned).filter((x): x is string => !!x));
+      const users = new Set<string>();
+      (allCalls || []).forEach(c => {
+          const callUser = c.author || c.dialerAssigned;
+          if (callUser) users.add(callUser);
+      });
+      allAircallUsers.forEach(u => {
+          if (u.displayName) users.add(u.displayName);
+      });
       return Array.from(users).map(u => ({ value: u, label: u })).sort((a, b) => a.label.localeCompare(b.label));
-  }, [allCalls]);
+  }, [allCalls, allAircallUsers]);
 
   const allReviewersOptions: Option[] = useMemo(() => {
       const reviewers = new Set((allCalls || []).map(c => c.review?.reviewer).filter((x): x is string => !!x));
