@@ -31,6 +31,7 @@ export interface RawInvoiceData {
   companyStatus?: string;
   hasScheduledCancellation?: boolean;
   scheduledCancellationDate?: string;
+  cancellationDate?: string;
   includeFuelSurcharge?: boolean;
   fuelSurchargePercent?: number;
   fuelSurchargeAmount?: number;
@@ -200,6 +201,7 @@ export interface CustomerBreakdownRow {
   companyStatus?: string;
   hasScheduledCancellation?: boolean;
   scheduledCancellationDate?: string;
+  cancellationDate?: string;
   state: string;
   franchiseeName: string;
   invoicesCount: number;
@@ -2325,6 +2327,7 @@ export function computeFinancialReport(
     companyStatus?: string;
     hasScheduledCancellation?: boolean;
     scheduledCancellationDate?: string;
+    cancellationDate?: string;
     state: string;
     franchiseeName: string;
     invoicesCount: number;
@@ -2341,6 +2344,7 @@ export function computeFinancialReport(
     const cstatus = String(item.inv.companyStatus || '').trim() || undefined;
     const hasSchedCancel = Boolean(item.inv.hasScheduledCancellation);
     const schedCancelDate = String(item.inv.scheduledCancellationDate || '').trim() || undefined;
+    const cancelDate = String(item.inv.cancellationDate || '').trim() || undefined;
 
     const curr = customerMap.get(cid) || {
       customerId: cid,
@@ -2349,6 +2353,7 @@ export function computeFinancialReport(
       companyStatus: cstatus,
       hasScheduledCancellation: hasSchedCancel,
       scheduledCancellationDate: schedCancelDate,
+      cancellationDate: cancelDate,
       state: item.state,
       franchiseeName: fname,
       invoicesCount: 0,
@@ -2364,6 +2369,9 @@ export function computeFinancialReport(
     }
     if (!curr.scheduledCancellationDate && schedCancelDate) {
       curr.scheduledCancellationDate = schedCancelDate;
+    }
+    if (!curr.cancellationDate && cancelDate) {
+      curr.cancellationDate = cancelDate;
     }
     curr.invoicesCount++;
     curr.invoicedEx += item.subtotalExGst;
@@ -2383,6 +2391,7 @@ export function computeFinancialReport(
         companyStatus: c.companyStatus,
         hasScheduledCancellation: c.hasScheduledCancellation,
         scheduledCancellationDate: c.scheduledCancellationDate,
+        cancellationDate: c.cancellationDate,
         state: c.state,
         franchiseeName: c.franchiseeName,
         invoicesCount: c.invoicesCount,

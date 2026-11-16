@@ -413,13 +413,18 @@ function mapInvoiceDoc(
         rawCompStatus === 'Cancellation Requested' ||
         rawCompStatus === 'Cancellation Pending'
     );
+  const rawCancellationDate =
+    String(
+      comp.trueServiceCancellationDate ||
+        comp.cancellationDate ||
+        comp.cancellationdate ||
+        ''
+    ).trim() || undefined;
   const scheduledCancellationDate = hasScheduledCancellation
-    ? String(
-        comp.trueServiceCancellationDate ||
-          comp.cancellationDate ||
-          comp.cancellationdate ||
-          ''
-      ).trim() || undefined
+    ? rawCancellationDate
+    : undefined;
+  const cancellationDate = isAlreadyLost
+    ? rawCancellationDate
     : undefined;
 
   return {
@@ -448,6 +453,7 @@ function mapInvoiceDoc(
     companyStatus,
     hasScheduledCancellation,
     scheduledCancellationDate,
+    cancellationDate,
     items: data.items,
   };
 }

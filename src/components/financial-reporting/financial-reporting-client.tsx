@@ -105,6 +105,41 @@ import {
 const FIN_REPORT_CACHE_PREFIX = 'prospectplus_fin_report_v1:';
 const FIN_REPORT_CACHE_MAX_AGE_MS = 10 * 60 * 1000; // 10 minutes
 
+function isLostCustomerStatus(status?: string): boolean {
+  const normalized = String(status || '').trim().toLowerCase();
+  return normalized === 'lost' || normalized === 'lost customer';
+}
+
+function formatCancellationDate(raw?: string): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  // Parse YYYY-MM-DD cleanly without timezone shift
+  const ymdMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (ymdMatch) {
+    const year = Number(ymdMatch[1]);
+    const month = Number(ymdMatch[2]) - 1;
+    const day = Number(ymdMatch[3]);
+    const dt = new Date(year, month, day);
+    if (!Number.isNaN(dt.getTime())) {
+      return dt.toLocaleDateString('en-AU', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+    }
+  }
+  const parsed = new Date(trimmed);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toLocaleDateString('en-AU', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+  }
+  return trimmed;
+}
+
 function readCachedFinancialReport(cacheKey: string): FinancialReportPayload | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -265,6 +300,7 @@ export default function FinancialReportingClient() {
     | 'customerName'
     | 'companyStatus'
     | 'hasScheduledCancellation'
+    | 'cancellationDate'
     | 'state'
     | 'franchiseeName'
     | 'shareOfTotalPercent'
@@ -505,16 +541,25 @@ export default function FinancialReportingClient() {
     }
 
     // Complete Customer Ledger (Full un-truncated dataset)
+    const hasLostInExport = data.byCustomer.some((c) => isLostCustomerStatus(c.companyStatus));
     rows.push('--- COMPLETE CUSTOMER ACCOUNTS LEDGER ---');
-    rows.push('Customer ID,Customer Name,Status,Scheduled Cancellation,State,Franchisee,Invoices Count,Total Billed (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %');
+    rows.push(
+      hasLostInExport
+        ? 'Customer ID,Customer Name,Status,Scheduled Cancellation,Cancellation Date,State,Franchisee,Invoices Count,Total Billed (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %'
+        : 'Customer ID,Customer Name,Status,Scheduled Cancellation,State,Franchisee,Invoices Count,Total Billed (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %'
+    );
     data.byCustomer.forEach((c) => {
       const cancelCol = c.hasScheduledCancellation
         ? c.scheduledCancellationDate
           ? `Yes (${c.scheduledCancellationDate})`
           : 'Yes'
         : 'No';
+      const lostCancelDate = isLostCustomerStatus(c.companyStatus)
+        ? c.cancellationDate || c.scheduledCancellationDate || ''
+        : '';
+      const cancelDateCsv = hasLostInExport ? `,"${lostCancelDate.replace(/"/g, '""')}"` : '';
       rows.push(
-        `"${c.customerId}","${c.customerName.replace(/"/g, '""')}","${(c.companyStatus || '').replace(/"/g, '""')}","${cancelCol}",${c.state},"${c.franchiseeName.replace(/"/g, '""')}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
+        `"${c.customerId}","${c.customerName.replace(/"/g, '""')}","${(c.companyStatus || '').replace(/"/g, '""')}","${cancelCol}"${cancelDateCsv},${c.state},"${c.franchiseeName.replace(/"/g, '""')}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
       );
     });
 
@@ -538,7 +583,12 @@ export default function FinancialReportingClient() {
     rows.push(`MailPlus Customer Accounts Ledger - Period: ${formatMonthLabel(data.selectedMonth || 'all')}`);
     rows.push(`Exported: ${new Date().toLocaleString('en-AU')} | Total Records: ${data.byCustomer.length}`);
     rows.push('');
-    rows.push('Customer ID,Customer Name,Status,Scheduled Cancellation,State,Servicing Franchisee,Invoices Count,Total Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,National Share %');
+    const hasLostInExport = data.byCustomer.some((c) => isLostCustomerStatus(c.companyStatus));
+    rows.push(
+      hasLostInExport
+        ? 'Customer ID,Customer Name,Status,Scheduled Cancellation,Cancellation Date,State,Servicing Franchisee,Invoices Count,Total Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,National Share %'
+        : 'Customer ID,Customer Name,Status,Scheduled Cancellation,State,Servicing Franchisee,Invoices Count,Total Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,National Share %'
+    );
 
     data.byCustomer.forEach((c) => {
       const cancelCol = c.hasScheduledCancellation
@@ -546,8 +596,12 @@ export default function FinancialReportingClient() {
           ? `Yes (${c.scheduledCancellationDate})`
           : 'Yes'
         : 'No';
+      const lostCancelDate = isLostCustomerStatus(c.companyStatus)
+        ? c.cancellationDate || c.scheduledCancellationDate || ''
+        : '';
+      const cancelDateCsv = hasLostInExport ? `,"${lostCancelDate.replace(/"/g, '""')}"` : '';
       rows.push(
-        `"${c.customerId}","${c.customerName.replace(/"/g, '""')}","${(c.companyStatus || '').replace(/"/g, '""')}","${cancelCol}",${c.state},"${c.franchiseeName.replace(/"/g, '""')}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
+        `"${c.customerId}","${c.customerName.replace(/"/g, '""')}","${(c.companyStatus || '').replace(/"/g, '""')}","${cancelCol}"${cancelDateCsv},${c.state},"${c.franchiseeName.replace(/"/g, '""')}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
       );
     });
 
@@ -635,6 +689,7 @@ export default function FinancialReportingClient() {
           c.state.toLowerCase().includes(q) ||
           (c.companyStatus && c.companyStatus.toLowerCase().includes(q)) ||
           (c.scheduledCancellationDate && c.scheduledCancellationDate.toLowerCase().includes(q)) ||
+          (c.cancellationDate && c.cancellationDate.toLowerCase().includes(q)) ||
           (c.partnerChannel && c.partnerChannel.toLowerCase().includes(q))
       );
     }
@@ -648,6 +703,20 @@ export default function FinancialReportingClient() {
         }
         const aDate = String(a.scheduledCancellationDate || '');
         const bDate = String(b.scheduledCancellationDate || '');
+        return customerSortAsc ? aDate.localeCompare(bDate) : bDate.localeCompare(aDate);
+      }
+
+      if (customerSortField === 'cancellationDate') {
+        const aLost = isLostCustomerStatus(a.companyStatus);
+        const bLost = isLostCustomerStatus(b.companyStatus);
+        const aDate = aLost ? String(a.cancellationDate || a.scheduledCancellationDate || '') : '';
+        const bDate = bLost ? String(b.cancellationDate || b.scheduledCancellationDate || '') : '';
+        if (Boolean(aDate) !== Boolean(bDate)) {
+          return aDate ? -1 : 1;
+        }
+        if (aLost !== bLost) {
+          return aLost ? -1 : 1;
+        }
         return customerSortAsc ? aDate.localeCompare(bDate) : bDate.localeCompare(aDate);
       }
 
@@ -686,12 +755,17 @@ export default function FinancialReportingClient() {
     return viewScopeCustomers.slice(start, start + customerPageSize);
   }, [viewScopeCustomers, customerPage, customerPageSize]);
 
+  const hasLostCustomersInTable = useMemo(
+    () => sortedAndFilteredCustomers.some((c) => isLostCustomerStatus(c.companyStatus)),
+    [sortedAndFilteredCustomers]
+  );
+
   const handleSortCustomer = (field: typeof customerSortField) => {
     if (customerSortField === field) {
       setCustomerSortAsc(!customerSortAsc);
     } else {
       setCustomerSortField(field);
-      const defaultAscFields = ['customerName', 'companyStatus', 'state', 'franchiseeName'];
+      const defaultAscFields = ['customerName', 'companyStatus', 'state', 'franchiseeName', 'cancellationDate'];
       setCustomerSortAsc(defaultAscFields.includes(field));
     }
     setCustomerPage(1);
@@ -704,19 +778,26 @@ export default function FinancialReportingClient() {
   ) => (
     <TableHead
       key={field}
-      className={`${align === 'right' ? 'text-right ' : ''}text-xs font-semibold cursor-pointer hover:bg-slate-100/80 transition-colors select-none`}
+      aria-sort={
+        customerSortField === field
+          ? customerSortAsc
+            ? 'ascending'
+            : 'descending'
+          : 'none'
+      }
+      className={`${align === 'right' ? 'text-right ' : ''}text-[11px] uppercase tracking-wider font-semibold text-slate-600 whitespace-nowrap py-3 px-3 cursor-pointer hover:bg-slate-100/80 transition-colors select-none`}
       onClick={() => handleSortCustomer(field)}
     >
       <div className={`flex items-center ${align === 'right' ? 'justify-end ' : ''}gap-1`}>
         <span>{label}</span>
         {customerSortField === field ? (
           customerSortAsc ? (
-            <ArrowUp className="w-3 h-3 text-[#095c7b]" />
+            <ArrowUp className="w-3 h-3 text-[#095c7b] shrink-0" />
           ) : (
-            <ArrowDown className="w-3 h-3 text-[#095c7b]" />
+            <ArrowDown className="w-3 h-3 text-[#095c7b] shrink-0" />
           )
         ) : (
-          <ArrowUpDown className="w-3 h-3 text-slate-400" />
+          <ArrowUpDown className="w-3 h-3 text-slate-400/80 shrink-0" />
         )}
       </div>
     </TableHead>
@@ -3640,12 +3721,14 @@ export default function FinancialReportingClient() {
                 <CardContent className="p-0">
                   <div className="overflow-x-auto">
                     <Table>
-                      <TableHeader className="bg-slate-50/80">
-                        <TableRow>
-                          <TableHead className="w-12 text-center text-xs font-semibold">#</TableHead>
+                      <TableHeader className="bg-slate-50/95 border-b border-slate-200">
+                        <TableRow className="hover:bg-transparent">
+                          <TableHead className="w-12 text-center text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-3 px-3">#</TableHead>
                           {renderCustomerSortHead('Customer / Company', 'customerName', 'left')}
                           {renderCustomerSortHead('Status', 'companyStatus', 'left')}
                           {renderCustomerSortHead('Scheduled Cancellation', 'hasScheduledCancellation', 'left')}
+                          {hasLostCustomersInTable &&
+                            renderCustomerSortHead('Cancellation Date', 'cancellationDate', 'left')}
                           {renderCustomerSortHead('State', 'state', 'left')}
                           {renderCustomerSortHead('Servicing Franchisee', 'franchiseeName', 'left')}
                           {renderCustomerSortHead('Invoices', 'invoicesCount', 'right')}
@@ -3653,73 +3736,108 @@ export default function FinancialReportingClient() {
                           {renderCustomerSortHead('Commission Bills', 'totalCommissionExGst', 'right')}
                           {renderCustomerSortHead('Retained Margin', 'franchisorRetainedExGst', 'right')}
                           {renderCustomerSortHead('Spend Share', 'shareOfTotalPercent', 'right')}
-                          <TableHead className="text-center text-xs font-semibold w-24">Action</TableHead>
+                          <TableHead className="text-center text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-3 px-3 w-24">Action</TableHead>
                         </TableRow>
                       </TableHeader>
-                      <TableBody>
+                      <TableBody className="divide-y divide-slate-100">
                         {paginatedCustomers.length === 0 ? (
                           <TableRow>
-                            <TableCell colSpan={12} className="text-center py-8 text-sm text-slate-500">
+                            <TableCell
+                              colSpan={hasLostCustomersInTable ? 13 : 12}
+                              className="text-center py-10 text-sm text-slate-500"
+                            >
                               No customer accounts match search or filter criteria.
                             </TableCell>
                           </TableRow>
                         ) : (
                           paginatedCustomers.map((c, idx) => {
                             const globalIdx = (customerPage - 1) * (customerPageSize >= 999999 ? 0 : customerPageSize) + idx + 1;
+                            const isLost = isLostCustomerStatus(c.companyStatus);
+                            const rawLostDate = isLost ? c.cancellationDate || c.scheduledCancellationDate : undefined;
+                            const formattedLostDate = formatCancellationDate(rawLostDate);
+                            const formattedSchedDate = formatCancellationDate(c.scheduledCancellationDate);
+
                             return (
-                              <TableRow key={c.customerId} className="hover:bg-slate-50/80 transition-colors">
-                                <TableCell className="text-center text-xs font-semibold text-slate-500">
+                              <TableRow
+                                key={c.customerId}
+                                className={`transition-colors ${
+                                  isLost
+                                    ? 'bg-rose-50/25 hover:bg-rose-50/50'
+                                    : 'hover:bg-slate-50/80'
+                                }`}
+                              >
+                                <TableCell className="text-center text-xs font-medium text-slate-400 tabular-nums py-2.5 px-3">
                                   {globalIdx}
                                 </TableCell>
-                                <TableCell className="font-semibold text-slate-900 text-sm max-w-xs truncate" title={c.customerName}>
-                                  <div className="flex items-center gap-1.5">
-                                    <Building2 className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                                <TableCell className="font-semibold text-slate-900 text-sm max-w-[220px] py-2.5 px-3" title={c.customerName}>
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                                     <span className="truncate">{c.customerName}</span>
                                   </div>
                                 </TableCell>
-                                <TableCell>
+                                <TableCell className="py-2.5 px-3 whitespace-nowrap">
                                   {c.companyStatus ? (
                                     <LeadStatusBadge status={c.companyStatus as LeadStatus} />
                                   ) : (
-                                    <span className="text-xs text-slate-400">—</span>
+                                    <span className="text-xs text-slate-300">—</span>
                                   )}
                                 </TableCell>
-                                <TableCell>
+                                <TableCell className="py-2.5 px-3 whitespace-nowrap">
                                   {c.hasScheduledCancellation ? (
-                                    <Badge className="bg-rose-50 text-rose-800 border-rose-200 text-[11px] font-semibold flex items-center gap-1 w-fit">
-                                      <AlertTriangle className="w-3 h-3 text-rose-600" />
-                                      Yes{c.scheduledCancellationDate ? ` (${c.scheduledCancellationDate})` : ''}
-                                    </Badge>
+                                    <span
+                                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/80 text-xs font-medium tabular-nums"
+                                      title={c.scheduledCancellationDate || 'Scheduled Cancellation'}
+                                    >
+                                      <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
+                                      <span>{formattedSchedDate ? `Scheduled · ${formattedSchedDate}` : 'Scheduled'}</span>
+                                    </span>
                                   ) : (
-                                    <Badge variant="outline" className="text-slate-500 text-[11px] font-normal border-slate-200">
-                                      No
-                                    </Badge>
+                                    <span className="text-xs text-slate-300 select-none">—</span>
                                   )}
                                 </TableCell>
-                                <TableCell>
-                                  <Badge variant="outline" className="text-[11px] font-medium border-slate-200">
+                                {hasLostCustomersInTable && (
+                                  <TableCell className="py-2.5 px-3 whitespace-nowrap">
+                                    {isLost ? (
+                                      formattedLostDate ? (
+                                        <span
+                                          className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200/80 text-xs font-medium tabular-nums"
+                                          title={rawLostDate}
+                                        >
+                                          <Calendar className="w-3 h-3 text-rose-600 shrink-0" />
+                                          <span>{formattedLostDate}</span>
+                                        </span>
+                                      ) : (
+                                        <span className="text-xs text-slate-400 italic">Not recorded</span>
+                                      )
+                                    ) : (
+                                      <span className="text-xs text-slate-300 select-none">—</span>
+                                    )}
+                                  </TableCell>
+                                )}
+                                <TableCell className="py-2.5 px-3 whitespace-nowrap">
+                                  <Badge variant="outline" className="text-[11px] font-medium border-slate-200 text-slate-700 bg-white">
                                     {c.state}
                                   </Badge>
                                 </TableCell>
-                                <TableCell className="text-sm text-slate-700">
+                                <TableCell className="text-sm text-slate-700 py-2.5 px-3 whitespace-nowrap">
                                   {c.franchiseeName}
                                 </TableCell>
-                                <TableCell className="text-right text-sm text-slate-600">
+                                <TableCell className="text-right text-sm text-slate-600 tabular-nums py-2.5 px-3">
                                   {c.invoicesCount}
                                 </TableCell>
-                                <TableCell className="text-right font-bold text-slate-900 text-sm">
+                                <TableCell className="text-right font-semibold text-slate-900 text-sm tabular-nums py-2.5 px-3">
                                   ${c.totalInvoicedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </TableCell>
-                                <TableCell className="text-right font-semibold text-emerald-700 text-sm">
+                                <TableCell className="text-right font-semibold text-emerald-700 text-sm tabular-nums py-2.5 px-3">
                                   ${c.totalCommissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </TableCell>
-                                <TableCell className="text-right font-medium text-[#095c7b] text-sm">
+                                <TableCell className="text-right font-medium text-[#095c7b] text-sm tabular-nums py-2.5 px-3">
                                   ${c.franchisorRetainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </TableCell>
-                                <TableCell className="text-right text-xs font-semibold text-slate-700">
+                                <TableCell className="text-right text-xs font-semibold text-slate-700 tabular-nums py-2.5 px-3">
                                   {c.shareOfTotalPercent}%
                                 </TableCell>
-                                <TableCell className="text-center">
+                                <TableCell className="text-center py-2.5 px-3">
                                   <Button
                                     variant="ghost"
                                     size="sm"

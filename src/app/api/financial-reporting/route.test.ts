@@ -963,6 +963,7 @@ async function runTests() {
       customerName: 'Churned Customer Pty Ltd',
       companyStatus: 'Lost Customer',
       hasScheduledCancellation: false,
+      cancellationDate: '2026-10-15',
     },
   ];
   const statusReport = computeFinancialReport(statusInvoices, [], stateMap, { month: '2026-10' });
@@ -973,6 +974,7 @@ async function runTests() {
   assert.equal(activeRow?.scheduledCancellationDate, '2026-11-30');
   assert.equal(lostRow?.companyStatus, 'Lost Customer');
   assert.equal(lostRow?.hasScheduledCancellation, false);
+  assert.equal(lostRow?.cancellationDate, '2026-10-15');
 
   const wonOnlyReport = computeFinancialReport(statusInvoices, [], stateMap, {
     month: '2026-10',
