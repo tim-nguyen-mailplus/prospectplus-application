@@ -120,4 +120,63 @@ assert.ok(csvText.includes('Date'));
 assert.ok(csvText.includes('CM20104'));
 assert.ok(csvText.includes('Pick up and Delivery from PO'));
 
+// Explicit $0.00 tax rows should not be reported as skipped and should suppress 10% fallback
+const zeroTaxBcRows = [
+  {
+    'Internal ID': '5348732',
+    'Bill Credit Internal ID': '5348732',
+    'Bill Credit Document ID': '5348732',
+    Date: '16/11/2026',
+    'Invoice Internal ID': '5319243',
+    'Invoice Document ID': 'INV1321257',
+    'Credit Memo Internal ID': '5348731',
+    'Credit Memo Document ID': 'CM20105',
+    Memo: '-1 x GST-Free Service @ $50.00',
+    Amount: '-35.00',
+    'Tax Item': 'GST',
+  },
+  {
+    'Internal ID': '5348732',
+    'Bill Credit Internal ID': '5348732',
+    'Bill Credit Document ID': '5348732',
+    Date: '16/11/2026',
+    'Invoice Internal ID': '5319243',
+    'Invoice Document ID': 'INV1321257',
+    'Credit Memo Internal ID': '5348731',
+    'Credit Memo Document ID': 'CM20105',
+    Memo: 'Tax',
+    Amount: '0.00',
+    'Tax Item': 'GSTfr',
+  },
+];
+const zeroTaxBcResult = normalizeAndGroupBillCreditRows(zeroTaxBcRows, mapping);
+assert.equal(zeroTaxBcResult.skipped.length, 0);
+assert.equal(zeroTaxBcResult.groups.length, 1);
+assert.equal(zeroTaxBcResult.groups[0].amountExGst, 35);
+assert.equal(zeroTaxBcResult.groups[0].gstAmount, 0);
+assert.equal(zeroTaxBcResult.groups[0].amountIncGst, 35);
+
+// $0.00 service rows should also be preserved without skipping
+const zeroServiceBcRows = [
+  {
+    'Internal ID': '5134657',
+    'Bill Credit Internal ID': '5134657',
+    'Bill Credit Document ID': '5134657',
+    Date: '24/7/2025',
+    'Invoice Internal ID': '5129941',
+    'Invoice Document ID': 'INV1268053',
+    'Credit Memo Internal ID': '5134656',
+    'Credit Memo Document ID': 'CM19214',
+    Memo: '-1 x Credit Card Surcharge @ $2.55',
+    Amount: '.00',
+    'Tax Item': 'GSTfr',
+  },
+];
+const zeroServiceBcResult = normalizeAndGroupBillCreditRows(zeroServiceBcRows, mapping);
+assert.equal(zeroServiceBcResult.skipped.length, 0);
+assert.equal(zeroServiceBcResult.groups.length, 1);
+assert.equal(zeroServiceBcResult.groups[0].lines.length, 1);
+assert.equal(zeroServiceBcResult.groups[0].lines[0].billLineCreditExGst, 0);
+assert.equal(zeroServiceBcResult.groups[0].amountIncGst, 0);
+
 console.log('✅ bill-credit-import-utils.test.ts passed!');

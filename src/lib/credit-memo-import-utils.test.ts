@@ -113,4 +113,69 @@ const csvText = generateSampleCreditMemoCsv();
 assert.ok(csvText.includes('CM20104'));
 assert.ok(csvText.includes('Pick up and Delivery from PO'));
 
+// Explicit $0.00 tax rows (e.g. GSTfr or rounded $0.00 GST) should not be reported as skipped and should suppress 10% fallback
+const zeroTaxRows = [
+  {
+    'Internal ID': '5348731',
+    'Credit Memo Internal ID': '5348731',
+    'Credit Memo Document ID': 'CM20105',
+    Date: '14/4/2026',
+    'Invoice Internal ID': '5319243',
+    'Invoice Document ID': 'INV1321257',
+    'Customer Internal ID': '1666484',
+    'Company Name': 'Test Co Pty Ltd',
+    Amount: '-50.00',
+    Item: 'GST-Free Service',
+    'Item Rate': '50.00',
+    Quantity: '-1',
+    'Tax Item': 'GST',
+  },
+  {
+    'Internal ID': '5348731',
+    'Credit Memo Internal ID': '5348731',
+    'Credit Memo Document ID': 'CM20105',
+    Date: '14/4/2026',
+    'Invoice Internal ID': '5319243',
+    'Invoice Document ID': 'INV1321257',
+    'Customer Internal ID': '',
+    'Company Name': '',
+    Amount: '0.00',
+    Item: 'GSTfr',
+    'Item Rate': '0.00',
+    Quantity: '-1',
+    'Tax Item': 'GSTfr',
+  },
+];
+const zeroTaxResult = normalizeAndGroupCreditMemoRows(zeroTaxRows, mapping);
+assert.equal(zeroTaxResult.skipped.length, 0);
+assert.equal(zeroTaxResult.groups.length, 1);
+assert.equal(zeroTaxResult.groups[0].amountExGst, 50);
+assert.equal(zeroTaxResult.groups[0].gstAmount, 0);
+assert.equal(zeroTaxResult.groups[0].amountIncGst, 50);
+
+// $0.00 service rows (e.g. Quantity = 0) should also be preserved without skipping
+const zeroServiceRows = [
+  {
+    'Internal ID': '5527526',
+    'Credit Memo Internal ID': '5527526',
+    'Credit Memo Document ID': 'CM20939',
+    Date: '5/11/2026',
+    'Invoice Internal ID': '5523541',
+    'Invoice Document ID': 'INV1375772',
+    'Customer Internal ID': '4184',
+    'Company Name': 'World Animal Protection Limited',
+    Amount: '.00',
+    Item: 'Registered Mail Collected',
+    'Item Rate': '3.00',
+    Quantity: '0',
+    'Tax Item': 'GST',
+  },
+];
+const zeroServiceResult = normalizeAndGroupCreditMemoRows(zeroServiceRows, mapping);
+assert.equal(zeroServiceResult.skipped.length, 0);
+assert.equal(zeroServiceResult.groups.length, 1);
+assert.equal(zeroServiceResult.groups[0].lines.length, 1);
+assert.equal(zeroServiceResult.groups[0].lines[0].quantity, 0);
+assert.equal(zeroServiceResult.groups[0].amountIncGst, 0);
+
 console.log('✅ credit-memo-import-utils.test.ts passed!');

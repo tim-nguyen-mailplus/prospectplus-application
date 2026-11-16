@@ -1323,6 +1323,75 @@ async function runTests() {
   assert.equal(cmLine.unitRateExGst, -500);
   passed++;
 
+  // 37. Dynamic availableInvoiceTypes reflects actual invoice types (Service, MP Products, MP Shop, NeoPost)
+  const typeInvoices: RawInvoiceData[] = [
+    {
+      id: 'INV-T-1',
+      invoiceDocumentID: 'INV-T-1',
+      invoiceDate: '2026-10-15',
+      invoiceTotal: 110,
+      invoiceType: 'Service',
+      invoiceStatus: 'Paid',
+      franchiseeId: 'FRAN-1',
+      franchiseeName: 'Sydney',
+      state: 'NSW',
+      customerId: 'CUST-T-1',
+      customerName: 'Alpha Co',
+      items: [{ itemName: 'Courier', qty: 1, rate: 100, totalAmount: 100 }],
+    },
+    {
+      id: 'INV-T-2',
+      invoiceDocumentID: 'INV-T-2',
+      invoiceDate: '2026-10-16',
+      invoiceTotal: 220,
+      invoiceType: 'MP Products',
+      invoiceStatus: 'Paid',
+      franchiseeId: 'FRAN-1',
+      franchiseeName: 'Sydney',
+      state: 'NSW',
+      customerId: 'CUST-T-1',
+      customerName: 'Alpha Co',
+      items: [{ itemName: 'Satchels', qty: 1, rate: 200, totalAmount: 200 }],
+    },
+    {
+      id: 'INV-T-3',
+      invoiceDocumentID: 'INV-T-3',
+      invoiceDate: '2026-10-17',
+      invoiceTotal: 330,
+      invoiceType: 'MP Shop',
+      invoiceStatus: 'Paid',
+      franchiseeId: 'FRAN-1',
+      franchiseeName: 'Sydney',
+      state: 'NSW',
+      customerId: 'CUST-T-1',
+      customerName: 'Alpha Co',
+      items: [{ itemName: 'Shop Order', qty: 1, rate: 300, totalAmount: 300 }],
+    },
+    {
+      id: 'INV-T-4',
+      invoiceDocumentID: 'INV-T-4',
+      invoiceDate: '2026-10-18',
+      invoiceTotal: 440,
+      invoiceType: 'NeoPost',
+      invoiceStatus: 'Paid',
+      franchiseeId: 'FRAN-1',
+      franchiseeName: 'Sydney',
+      state: 'NSW',
+      customerId: 'CUST-T-1',
+      customerName: 'Alpha Co',
+      items: [{ itemName: 'NeoPost', qty: 1, rate: 400, totalAmount: 400 }],
+    },
+  ];
+  const allTypesReport = computeFinancialReport(typeInvoices, [], stateMap, {
+    month: '2026-10',
+    invoiceType: 'MP Shop',
+  });
+  assert.deepEqual(allTypesReport.availableInvoiceTypes, ['MP Products', 'MP Shop', 'NeoPost', 'Service']);
+  assert.equal(allTypesReport.invoicesLedger.length, 1);
+  assert.equal(allTypesReport.kpis.paidInvoicesCount, 1);
+  assert.equal(allTypesReport.invoicesLedger[0].invoiceType, 'MP Shop');
+  passed++;
+
   console.log(`✓ All ${passed} financial reporting helper and aggregation tests passed!`);
 }
 

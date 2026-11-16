@@ -206,7 +206,6 @@ export function normalizeAndGroupCreditMemoRows(
   }
 
   const groupMap = new Map<string, RawGroup>();
-  const explicitZeroTaxGroupKeys = new Set<string>();
 
   rows.forEach((row, idx) => {
     const rowIndex = idx + 1;
@@ -228,7 +227,8 @@ export function normalizeAndGroupCreditMemoRows(
     const amountMag = round2(Math.abs(rawAmount));
     const itemName = getVal('item') || 'Credit Adjustment';
     const itemRate = round2(Math.abs(parseCurrencyValue(getVal('itemRate'))));
-    const quantity = Math.abs(parseCurrencyValue(getVal('quantity'))) || 1;
+    const rawQtyStr = getVal('quantity');
+    const quantity = rawQtyStr === '' ? 1 : Math.abs(parseCurrencyValue(rawQtyStr));
     const taxItem = getVal('taxItem') || 'GST';
 
     if (!creditMemoInternalId && !creditMemoNumber) {
@@ -264,20 +264,11 @@ export function normalizeAndGroupCreditMemoRows(
     const groupKey = `${creditMemoInternalId || creditMemoNumber}::${invoiceInternalId || cleanInvoiceId}`;
     const lowerItem = itemName.trim().toLowerCase();
     const isExplicitTaxRow =
-      lowerItem === 'gst' || lowerItem === 'gstfr' || lowerItem === 'tax';
-
-    if (amountMag <= 0) {
-      if (isExplicitTaxRow) {
-        explicitZeroTaxGroupKeys.add(groupKey);
-      }
-      skipped.push({
-        rowIndex,
-        creditMemoNumber,
-        invoiceDocumentNumber,
-        reason: 'Zero Amount row',
-      });
-      return;
-    }
+      lowerItem === 'gst' ||
+      lowerItem === 'gstfr' ||
+      lowerItem === 'gst-free' ||
+      lowerItem === 'gst free' ||
+      lowerItem === 'tax';
 
     let group = groupMap.get(groupKey);
     if (!group) {
@@ -327,14 +318,6 @@ export function normalizeAndGroupCreditMemoRows(
       });
     }
   });
-
-  // Preserve explicit $0.00 tax rows (e.g. GSTfr or rounded $0.00 GST) so the 10% fallback does not fire
-  for (const groupKey of explicitZeroTaxGroupKeys) {
-    const group = groupMap.get(groupKey);
-    if (group) {
-      group.hasExplicitGstRow = true;
-    }
-  }
 
   const groups: CreditMemoImportGroup[] = [];
   for (const g of groupMap.values()) {

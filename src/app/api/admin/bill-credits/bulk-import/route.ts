@@ -395,7 +395,9 @@ export async function POST(req: NextRequest) {
           amountIncGst: group.amountIncGst,
           creditType,
           lines: group.lines,
-          linkedJournalEntryId: `JE-${group.deterministicId}`,
+          ...(group.amountIncGst > 0
+            ? { linkedJournalEntryId: `JE-${group.deterministicId}` }
+            : {}),
           source: 'csv_bill_credit_import',
           importedBy: auth.email || auth.uid || 'admin',
           createdAt: now,
@@ -436,26 +438,28 @@ export async function POST(req: NextRequest) {
           lines: group.lines,
         });
 
-        const je = buildBillCreditJournalEntry({
-          billCreditDocId: group.deterministicId,
-          billCreditNumber: group.billCreditNumber,
-          creditDate: resolvedDate,
-          creditMonth,
-          linkedInvoiceId: String(bData.linkedInvoiceId || group.cleanInvoiceId),
-          linkedBillId: bill.billId,
-          companyId: String(bData.linkedCompanyId || ''),
-          customerId: String(bData.customerId || ''),
-          customerName: String(bData.customerName || ''),
-          franchiseeId: String(bData.franchiseeId || ''),
-          franchiseeName: String(bData.franchiseeName || ''),
-          amountExGst: group.amountExGst,
-          gstAmount: group.gstAmount,
-          amountIncGst: group.amountIncGst,
-        });
-        batch.set(db.collection('gl_journal_entries').doc(je.id), je, {
-          merge: true,
-        });
-        glPostedCount++;
+        if (group.amountIncGst > 0) {
+          const je = buildBillCreditJournalEntry({
+            billCreditDocId: group.deterministicId,
+            billCreditNumber: group.billCreditNumber,
+            creditDate: resolvedDate,
+            creditMonth,
+            linkedInvoiceId: String(bData.linkedInvoiceId || group.cleanInvoiceId),
+            linkedBillId: bill.billId,
+            companyId: String(bData.linkedCompanyId || ''),
+            customerId: String(bData.customerId || ''),
+            customerName: String(bData.customerName || ''),
+            franchiseeId: String(bData.franchiseeId || ''),
+            franchiseeName: String(bData.franchiseeName || ''),
+            amountExGst: group.amountExGst,
+            gstAmount: group.gstAmount,
+            amountIncGst: group.amountIncGst,
+          });
+          batch.set(db.collection('gl_journal_entries').doc(je.id), je, {
+            merge: true,
+          });
+          glPostedCount++;
+        }
       }
 
       const mergedBCs = Array.from(bcMap.values());

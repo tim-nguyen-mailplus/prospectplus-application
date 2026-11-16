@@ -455,6 +455,7 @@ export interface FinancialReportPayload {
   availableCompanyStatuses?: string[];
   hasUnknownCompanyStatus?: boolean;
   availableCustomers?: Array<{ customerId: string; customerName: string }>;
+  availableInvoiceTypes?: string[];
   kpis: FinancialSummaryKPIs;
   periodComparison?: PeriodComparisonReport | null;
   fuelSurchargeMetrics: FuelSurchargeMetrics;
@@ -1933,6 +1934,7 @@ export function computeFinancialReport(
   const availableCompanyStatusesSet = new Set<string>();
   let hasUnknownCompanyStatus = false;
   const availableCustomersMap = new Map<string, { customerId: string; customerName: string }>();
+  const availableInvoiceTypesSet = new Set<string>();
 
   for (const b of bills) {
     const rawPeriod = (b as any).period || (b as any).date;
@@ -1973,6 +1975,11 @@ export function computeFinancialReport(
       availableCustomersMap.set(cidRaw, { customerId: cidRaw, customerName: cnameRaw });
     }
 
+    const normInvType = normalizeInvoiceType(inv.invoiceType);
+    if (normInvType) {
+      availableInvoiceTypesSet.add(normInvType);
+    }
+
     const fid = String(inv.franchiseeId || '').trim();
     const fname = String(inv.franchiseeName || '').trim();
     if (fid || fname) {
@@ -2003,6 +2010,8 @@ export function computeFinancialReport(
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const availableCustomers = Array.from(availableCustomersMap.values())
     .sort((a, b) => a.customerName.localeCompare(b.customerName, undefined, { numeric: true }));
+  const availableInvoiceTypes = Array.from(availableInvoiceTypesSet)
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
   // Period resolution: custom date range (startDate/endDate) takes precedence over multi/single month selection.
   const startDate = normalizeDateIso(options.startDate);
@@ -3131,6 +3140,7 @@ export function computeFinancialReport(
     availableCompanyStatuses,
     hasUnknownCompanyStatus,
     availableCustomers,
+    availableInvoiceTypes,
     kpis,
     periodComparison,
     fuelSurchargeMetrics,

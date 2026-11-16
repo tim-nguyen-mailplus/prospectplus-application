@@ -324,6 +324,25 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
       .sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
   }, [data?.availableFranchisees, data?.byFranchisee]);
 
+  const invoiceTypeOptions: MultiSelectOption[] = useMemo(() => {
+    if (data?.availableInvoiceTypes && data.availableInvoiceTypes.length > 0) {
+      return data.availableInvoiceTypes.map((type) => ({
+        value: type,
+        label: type,
+      }));
+    }
+    if (data?.byInvoiceType && data.byInvoiceType.length > 0) {
+      return [...data.byInvoiceType]
+        .map((t) => ({
+          value: t.invoiceType,
+          label: t.invoiceType,
+          count: t.invoicesCount,
+        }))
+        .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+    }
+    return [];
+  }, [data?.availableInvoiceTypes, data?.byInvoiceType]);
+
   // Daily Average Revenue Search & Sorting States
   const [dailySearch, setDailySearch] = useState<string>('');
   const [dailyCustomerSortField, setDailyCustomerSortField] = useState<
@@ -1745,11 +1764,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
             <CompactMultiSelect
               label="Invoice Type"
               placeholder="All Invoice Types"
-              options={[
-                { value: 'Service', label: 'Service (Postal, Courier, Runs)' },
-                { value: 'MP Products', label: 'MP Products & Consumables' },
-                { value: 'Standard', label: 'Standard / Other' },
-              ]}
+              options={invoiceTypeOptions}
               selected={draftFilters.selectedInvoiceTypes}
               onChange={(vals) => updateDraftFilter('selectedInvoiceTypes', vals)}
               searchable={true}

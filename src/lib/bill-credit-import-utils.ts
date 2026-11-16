@@ -216,7 +216,6 @@ export function normalizeAndGroupBillCreditRows(
   }
 
   const groupMap = new Map<string, RawGroup>();
-  const explicitZeroTaxGroupKeys = new Set<string>();
 
   rows.forEach((row, idx) => {
     const rowIndex = idx + 1;
@@ -261,19 +260,6 @@ export function normalizeAndGroupBillCreditRows(
     const groupKey = `${billCreditInternalId || billCreditNumber}::${invoiceInternalId || cleanInvoiceId}`;
     const parsed = parseBillCreditMemo(rawMemo);
 
-    if (amountMag <= 0) {
-      if (parsed.isTaxRow) {
-        explicitZeroTaxGroupKeys.add(groupKey);
-      }
-      skipped.push({
-        rowIndex,
-        billCreditNumber,
-        invoiceDocumentNumber,
-        reason: 'Zero Amount row',
-      });
-      return;
-    }
-
     let group = groupMap.get(groupKey);
     if (!group) {
       group = {
@@ -316,14 +302,6 @@ export function normalizeAndGroupBillCreditRows(
       });
     }
   });
-
-  // Preserve explicit $0.00 tax rows (e.g. GSTfr or rounded $0.00 Tax) so the 10% fallback does not fire
-  for (const groupKey of explicitZeroTaxGroupKeys) {
-    const group = groupMap.get(groupKey);
-    if (group) {
-      group.hasExplicitTaxRow = true;
-    }
-  }
 
   const groups: BillCreditImportGroup[] = [];
   for (const g of groupMap.values()) {
