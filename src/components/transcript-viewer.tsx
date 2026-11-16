@@ -8,7 +8,8 @@ import { cn } from '@/lib/utils';
 import { useEffect, useState } from 'react';
 import { Button } from './ui/button';
 import { Loader } from './ui/loader';
-import { Sparkles, Bot, ThumbsUp, ThumbsDown, CheckSquare, List, StickyNote } from 'lucide-react';
+import { Sparkles, Bot, ThumbsUp, ThumbsDown, CheckSquare, List, StickyNote, Download } from 'lucide-react';
+import { formatTranscriptAsText, triggerFileDownload } from '@/lib/transcript-export';
 import { analyzeTranscript } from '@/ai/flows/analyze-transcript-flow';
 import { useToast } from '@/hooks/use-toast';
 import { Badge } from './ui/badge';
@@ -152,6 +153,25 @@ export function TranscriptViewer({ transcript, leadId, leadName, onAnalysisCompl
         }
     };
     
+    const handleDownloadTranscript = () => {
+        const formattedText = formatTranscriptAsText(transcript.content, {
+            userMap,
+            leadName,
+            author: transcript.author,
+        });
+        const safeLead = (leadName || 'unknown').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        const safeCallId = (transcript.callId || transcript.id || 'call').replace(/[^a-zA-Z0-9_-]+/g, '_');
+        const header = [
+            `Lead: ${leadName || 'Unknown'}`,
+            `Call ID: ${transcript.callId || 'N/A'}`,
+            `Date: ${new Date(transcript.date).toLocaleString()}`,
+            `----------------------------------------`,
+            '',
+        ].join('\n');
+        const summary = analysis?.summary ? `\n\n[AI Summary]\n${analysis.summary}` : '';
+        triggerFileDownload(`${header}${formattedText}${summary}`, `transcript_${safeLead}_${safeCallId}.txt`, 'text/plain;charset=utf-8;');
+    };
+
     if (groupedUtterances.length === 0) {
         return <div className="text-center text-muted-foreground p-8">No valid transcript content available.</div>;
     }
@@ -195,6 +215,12 @@ export function TranscriptViewer({ transcript, leadId, leadName, onAnalysisCompl
                 </div>
             </ScrollArea>
             <div className="md:w-1/2 flex flex-col gap-4">
+                <div className="flex justify-end">
+                    <Button variant="outline" size="sm" onClick={handleDownloadTranscript}>
+                        <Download className="h-4 w-4 mr-2" />
+                        Download (.txt)
+                    </Button>
+                </div>
                 <Card>
                     <CardHeader>
                         <CardTitle className="flex items-center justify-between">

@@ -16,12 +16,14 @@ const GetTranscriptByCallIdInputSchema = z.object({
   leadAuthor: z.string().describe('The author to associate with the logged note.'),
   provider: z.string().optional().describe('Telephony provider: "dialpad" or "aircall"'),
   collectionType: z.enum(['leads', 'companies']).optional(),
+  skipRetry: z.boolean().optional().describe('Skip 404 retry sleeps for fast bulk fetching.'),
 });
 export type GetTranscriptByCallIdInput = z.infer<typeof GetTranscriptByCallIdInputSchema>;
 
 const GetTranscriptByCallIdOutputSchema = z.object({
   transcriptFound: z.boolean(),
   error: z.string().optional(),
+  statusCode: z.number().optional(),
 });
 export type GetTranscriptByCallIdOutput = z.infer<typeof GetTranscriptByCallIdOutputSchema>;
 
@@ -33,7 +35,7 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
     inputSchema: GetTranscriptByCallIdInputSchema,
     outputSchema: GetTranscriptByCallIdOutputSchema,
   },
-  async ({ callId, leadId, leadAuthor, provider, collectionType }) => {
+  async ({ callId, leadId, leadAuthor, provider, collectionType, skipRetry }) => {
     const targetCollection = collectionType || 'leads';
 
     // If provider is explicitly Dialpad, fetch directly from Dialpad API
@@ -72,13 +74,16 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
     const credentials = Buffer.from(`${apiId}:${apiToken}`).toString('base64');
     const headers = { 'Authorization': `Basic ${credentials}` };
     
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    const maxAttempts = skipRetry ? 1 : 3;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
         let response = await fetch(url, { headers });
 
         if (response.status === 404) {
-            if (attempt < 3) await sleep(3000);
-            continue;
+            if (attempt < maxAttempts) {
+                await sleep(3000);
+                continue;
+            }
         }
 
         // If direct /transcription endpoint returns 403 or other error, try fallback to call details endpoint /v1/calls/{id}
@@ -109,23 +114,26 @@ const getCallTranscriptByCallIdFlow = ai.defineFlow(
             if (response.status === 403) {
                 return { 
                     transcriptFound: false, 
+                    statusCode: 403,
                     error: 'AirCall AI / Transcriptions is not enabled on your AirCall account plan. Please contact your AirCall administrator to enable AirCall AI.' 
                 };
             }
             if (response.status === 401) {
                 return { 
                     transcriptFound: false, 
+                    statusCode: 401,
                     error: 'AirCall authentication failed (401). Please check your API ID and Token credentials.' 
                 };
             }
             if (response.status === 429) {
                 return { 
                     transcriptFound: false, 
+                    statusCode: 429,
                     error: 'AirCall API rate limit exceeded (429). Please try again in a few moments.' 
                 };
             }
 
-            return { transcriptFound: false, error: `AirCall API error (status ${response.status}).` };
+            return { transcriptFound: false, statusCode: response.status, error: `AirCall API error (status ${response.status}).` };
         }
 
         const data = await response.json() as any;
@@ -160,6 +168,7 @@ export async function getCallTranscriptByCallId(input: GetTranscriptByCallIdInpu
             leadAuthor: String(input.leadAuthor || ''),
             provider: input.provider ? String(input.provider) : undefined,
             collectionType: input.collectionType || 'leads',
+            skipRetry: Boolean(input.skipRetry),
         };
         const result = await getCallTranscriptByCallIdFlow(cleanInput);
         return result ?? { transcriptFound: false, error: 'No response returned from server.' };

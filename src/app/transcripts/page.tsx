@@ -48,11 +48,15 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Badge } from '@/components/ui/badge'
 import { useStagedFilters } from '@/hooks/use-staged-filters'
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { buildTranscriptsCsv, buildTranscriptsTxt, triggerFileDownload, type ExportableTranscriptItem } from '@/lib/transcript-export'
 
 export default function TranscriptsPage() {
   const [allTranscripts, setAllTranscripts] = useState<Transcript[]>([]);
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedTranscriptIds, setSelectedTranscriptIds] = useState<Set<string>>(new Set());
   const [isSyncing, setIsSyncing] = useState(false);
   const [selectedTranscript, setSelectedTranscript] = useState<Transcript | null>(null);
   const [isViewerOpen, setIsViewerOpen] = useState(false);
@@ -183,53 +187,57 @@ export default function TranscriptsPage() {
     }
   }
 
-  const escapeCsvCell = (cellData: any) => {
-    if (cellData === null || cellData === undefined) {
-        return '';
-    }
-    const stringData = String(cellData);
-    if (stringData.includes('"') || stringData.includes(',') || stringData.includes('\n')) {
-        return `"${stringData.replace(/"/g, '""')}"`;
-    }
-    return stringData;
+  const selectedTranscriptsList = useMemo(
+    () => filteredTranscripts.filter((t) => selectedTranscriptIds.has(t.id)),
+    [filteredTranscripts, selectedTranscriptIds]
+  );
+
+  const toggleSelectTranscript = (id: string, checked: boolean) => {
+    setSelectedTranscriptIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   };
 
-  const formatTranscriptContent = (content: string): string => {
-    try {
-        const utterances = JSON.parse(content);
-        if (Array.isArray(utterances)) {
-            return utterances.map(u => `${u.speaker || u.participant_type}: ${u.text}`).join('\n');
-        }
-        return content;
-    } catch (e) {
-        return content; // Return as is if not a valid JSON
+  const toggleSelectAllTranscripts = (checked: boolean) => {
+    if (checked) {
+      setSelectedTranscriptIds(new Set(filteredTranscripts.map((t) => t.id)));
+    } else {
+      setSelectedTranscriptIds(new Set());
     }
   };
 
-  const handleExport = () => {
-    const headers = ['Lead Name', 'Phone Number', 'User', 'Call ID', 'Date', 'Time', 'Transcript'];
-    const rows = filteredTranscripts.map(transcript => {
-        const lead = getLeadByPhoneNumber(transcript.phoneNumber || '');
-        return [
-            escapeCsvCell(lead?.companyName || 'Unknown'),
-            escapeCsvCell(transcript.phoneNumber),
-            escapeCsvCell(transcript.author),
-            escapeCsvCell(transcript.callId),
-            escapeCsvCell(new Date(transcript.date).toLocaleDateString()),
-            escapeCsvCell(new Date(transcript.date).toLocaleTimeString()),
-            escapeCsvCell(formatTranscriptContent(transcript.content)),
-        ];
+  const handleBulkExport = (targetList: Transcript[], formatType: 'csv' | 'txt') => {
+    const items: ExportableTranscriptItem[] = targetList.map((transcript) => {
+      const lead = getLeadByPhoneNumber(transcript.phoneNumber || '');
+      return {
+        leadName: lead?.companyName || 'Unknown',
+        callId: transcript.callId,
+        phoneNumber: transcript.phoneNumber,
+        user: lead?.dialerAssigned || transcript.author || 'Unassigned',
+        date: transcript.date,
+        content: transcript.content,
+        summary: transcript.analysis?.summary,
+        author: transcript.author,
+      };
     });
 
-    const csvContent = [headers.join(','), ...rows.map(row => row.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    const url = URL.createObjectURL(blob);
-    link.href = url;
-    link.setAttribute('download', `transcripts_export_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    const dateStamp = new Date().toISOString().split('T')[0];
+    if (formatType === 'csv') {
+      triggerFileDownload(
+        buildTranscriptsCsv(items),
+        `transcripts_export_${dateStamp}.csv`,
+        'text/csv;charset=utf-8;'
+      );
+    } else {
+      triggerFileDownload(
+        buildTranscriptsTxt(items),
+        `transcripts_export_${dateStamp}.txt`,
+        'text/plain;charset=utf-8;'
+      );
+    }
   };
   if (loading || authLoading) {
     return <FullScreenLoader />;
@@ -365,12 +373,39 @@ export default function TranscriptsPage() {
             <div className="flex items-center gap-4">
               <CardTitle>Call History</CardTitle>
               <Badge variant="secondary">{filteredTranscripts.length} transcript(s)</Badge>
+              {selectedTranscriptsList.length > 0 && (
+                <Badge variant="outline" className="bg-sky-50 text-[#095c7b] border-sky-200">
+                  {selectedTranscriptsList.length} selected
+                </Badge>
+              )}
             </div>
             {(userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Marketing Manager' || userProfile?.activeRole === 'Outbound Admin') && (
-                <Button onClick={handleExport} variant="outline" size="sm" disabled={filteredTranscripts.length === 0}>
-                    <Download className="mr-2 h-4 w-4" />
-                    Export
-                </Button>
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <Button variant="outline" size="sm" disabled={filteredTranscripts.length === 0}>
+                            <Download className="mr-2 h-4 w-4" />
+                            Export
+                        </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56">
+                        {selectedTranscriptsList.length > 0 && (
+                            <>
+                                <DropdownMenuItem onClick={() => handleBulkExport(selectedTranscriptsList, 'txt')} className="cursor-pointer">
+                                    Download Selected ({selectedTranscriptsList.length}) as .txt
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onClick={() => handleBulkExport(selectedTranscriptsList, 'csv')} className="cursor-pointer">
+                                    Download Selected ({selectedTranscriptsList.length}) as .csv
+                                </DropdownMenuItem>
+                            </>
+                        )}
+                        <DropdownMenuItem onClick={() => handleBulkExport(filteredTranscripts, 'txt')} className="cursor-pointer">
+                            Download All Filtered as .txt
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => handleBulkExport(filteredTranscripts, 'csv')} className="cursor-pointer">
+                            Download All Filtered as .csv
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
             )}
         </CardHeader>
         <CardContent>
@@ -378,6 +413,13 @@ export default function TranscriptsPage() {
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead className="w-[40px]">
+                    <Checkbox
+                      checked={filteredTranscripts.length > 0 && selectedTranscriptsList.length === filteredTranscripts.length}
+                      onCheckedChange={(checked) => toggleSelectAllTranscripts(Boolean(checked))}
+                      aria-label="Select all transcripts"
+                    />
+                  </TableHead>
                   <TableHead>Lead / Phone Number</TableHead>
                   <TableHead className="hidden md:table-cell">User</TableHead>
                   <TableHead className="hidden sm:table-cell">Call ID</TableHead>
@@ -389,13 +431,21 @@ export default function TranscriptsPage() {
               <TableBody>
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="text-center"><Loader /></TableCell>
+                    <TableCell colSpan={7} className="text-center"><Loader /></TableCell>
                   </TableRow>
                 ) : filteredTranscripts.length > 0 ? (
                   filteredTranscripts.map((transcript) => {
                     const lead = getLeadByPhoneNumber(transcript.phoneNumber || '');
+                    const isSelected = selectedTranscriptIds.has(transcript.id);
                     return (
-                    <TableRow key={transcript.id}>
+                    <TableRow key={transcript.id} data-state={isSelected ? 'selected' : undefined}>
+                      <TableCell className="w-[40px]">
+                        <Checkbox
+                          checked={isSelected}
+                          onCheckedChange={(checked) => toggleSelectTranscript(transcript.id, Boolean(checked))}
+                          aria-label={`Select transcript ${transcript.callId || transcript.id}`}
+                        />
+                      </TableCell>
                       <TableCell>
                         <div className="flex flex-col">
                             {lead ? (
@@ -455,7 +505,7 @@ export default function TranscriptsPage() {
                   )})
                 ) : (
                   <TableRow>
-                      <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
+                      <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
                           No transcripts found.
                       </TableCell>
                   </TableRow>
