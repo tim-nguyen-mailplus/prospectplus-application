@@ -20,6 +20,8 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Table, TableHeader, TableBody, TableRow, TableCell, TableHead } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import type { CompanyUnpaidInvoiceSummary } from '@/app/api/cs-requests/unpaid-invoices/route';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Textarea } from '@/components/ui/textarea';
@@ -74,7 +76,8 @@ import {
   ShieldAlert,
   Smile,
   FileText,
-  User
+  User,
+  Receipt
 } from 'lucide-react';
 
 const REASONS = ['Price too high', 'Competitor offer', 'Service Quality issues', 'No longer needed', 'Business closed', 'Other'];
@@ -97,7 +100,7 @@ export const SortableHeader = ({
   const isActive = currentField === field;
   return (
     <TableHead
-      className={`font-bold text-[#095c7b] text-xs cursor-pointer select-none transition-colors hover:bg-slate-100/90 group ${className}`}
+      className={`px-4 py-3.5 font-bold text-[#095c7b] text-[11px] uppercase tracking-wider cursor-pointer select-none transition-colors hover:bg-slate-100/90 group whitespace-nowrap ${className}`}
       onClick={() => onSort(field)}
       title={`Click to sort by ${typeof children === 'string' ? children : field}`}
     >
@@ -187,6 +190,11 @@ export default function CSRequestsDashboard() {
   const { toast } = useToast();
   const [requests, setRequests] = useState<CSRequest[]>([]);
   const [loading, setLoading] = useState(true);
+  const [unpaidInvoicesMap, setUnpaidInvoicesMap] = useState<Record<string, CompanyUnpaidInvoiceSummary>>({});
+  const [loadingUnpaidInvoices, setLoadingUnpaidInvoices] = useState(false);
+
+  const getRequestCompanyKey = (req: CSRequest): string =>
+    String(req.leadId || req.prospectPlusId || req.netsuiteId || req.companyName || req.id);
 
   // Filtering
   const [activeTab, setActiveTab] = useState<'all' | 'change_of_service' | 'cancellation'>('all');
@@ -553,6 +561,38 @@ export default function CSRequestsDashboard() {
     fetchHierarchy();
   }, []);
 
+  const fetchUnpaidInvoicesForRequests = async (reqs: CSRequest[]) => {
+    if (!reqs || reqs.length === 0) {
+      setUnpaidInvoicesMap({});
+      return;
+    }
+    setLoadingUnpaidInvoices(true);
+    try {
+      const companiesPayload = reqs.map((req) => ({
+        key: getRequestCompanyKey(req),
+        leadId: req.leadId,
+        prospectPlusId: req.prospectPlusId,
+        netsuiteId: req.netsuiteId,
+        companyName: req.companyName,
+      }));
+      const res = await fetch('/api/cs-requests/unpaid-invoices', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ companies: companiesPayload }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.success && data.unpaidByKey) {
+          setUnpaidInvoicesMap(data.unpaidByKey);
+        }
+      }
+    } catch (e) {
+      console.warn('[CS Requests Dashboard] Error checking unpaid invoices:', e);
+    } finally {
+      setLoadingUnpaidInvoices(false);
+    }
+  };
+
   const fetchRequests = async () => {
     setLoading(true);
     try {
@@ -642,6 +682,7 @@ export default function CSRequestsDashboard() {
       await batchResolveFranchisees(firestore, merged);
 
       setRequests(merged);
+      fetchUnpaidInvoicesForRequests(merged);
     } catch (e) {
       console.error('[CS Requests Dashboard] Error fetching requests:', e);
       toast({
@@ -821,6 +862,17 @@ export default function CSRequestsDashboard() {
           aVal = (a.status || '').toLowerCase();
           bVal = (b.status || '').toLowerCase();
           break;
+        case 'unpaidBalance':
+          aVal = unpaidInvoicesMap[getRequestCompanyKey(a)]?.totalUnpaidBalance ?? 0;
+          bVal = unpaidInvoicesMap[getRequestCompanyKey(b)]?.totalUnpaidBalance ?? 0;
+          break;
+        case 'estMRR': {
+          const aServices = a.updatedServices?.length ? a.updatedServices : (a.requestedServices?.length ? a.requestedServices : a.originalServices || []);
+          const bServices = b.updatedServices?.length ? b.updatedServices : (b.requestedServices?.length ? b.requestedServices : b.originalServices || []);
+          aVal = calculateTotalMRR(aServices);
+          bVal = calculateTotalMRR(bServices);
+          break;
+        }
         default:
           aVal = (a.companyName || '').toLowerCase();
           bVal = (b.companyName || '').toLowerCase();
@@ -834,7 +886,7 @@ export default function CSRequestsDashboard() {
       if (aVal > bVal) return sortDirection === 'asc' ? 1 : -1;
       return 0;
     });
-  }, [filteredRequests, sortField, sortDirection]);
+  }, [filteredRequests, sortField, sortDirection, unpaidInvoicesMap]);
 
   // Statistics
   const stats = useMemo(() => {
@@ -1894,7 +1946,7 @@ export default function CSRequestsDashboard() {
 
   return (
     <div className="min-h-screen bg-[#d0dfcd] p-4 sm:p-6 space-y-6">
-      <div className="max-w-7xl mx-auto space-y-6">
+      <div className="max-w-[1600px] mx-auto space-y-6">
         
         {/* Brand Executive Header */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white/95 backdrop-blur-sm p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs">
@@ -2338,19 +2390,21 @@ export default function CSRequestsDashboard() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader className="bg-slate-50/90 border-b border-slate-200">
-                    <TableRow>
-                      <SortableHeader field="requestedDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Requested Date</SortableHeader>
-                      <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company &amp; Account IDs</SortableHeader>
-                      <SortableHeader field="requestType" currentField={sortField} direction={sortDirection} onSort={handleSort}>Request Type &amp; Classification</SortableHeader>
-                      <SortableHeader field="details" currentField={sortField} direction={sortDirection} onSort={handleSort}>Details, Schedule &amp; MRR</SortableHeader>
-                      <SortableHeader field="contactPerson" currentField={sortField} direction={sortDirection} onSort={handleSort}>Contact &amp; Capturer</SortableHeader>
-                      <SortableHeader field="status" currentField={sortField} direction={sortDirection} onSort={handleSort}>Status</SortableHeader>
-                      <TableHead className="text-xs font-bold text-[#095c7b] text-right pr-5">Actions</TableHead>
+                <Table className="w-full">
+                  <TableHeader className="bg-slate-50/95 border-b border-slate-200">
+                    <TableRow className="hover:bg-transparent">
+                      <SortableHeader field="requestedDate" currentField={sortField} direction={sortDirection} onSort={handleSort} className="pl-5">Requested</SortableHeader>
+                      <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort} className="min-w-[240px]">Company &amp; Account</SortableHeader>
+                      <SortableHeader field="unpaidBalance" currentField={sortField} direction={sortDirection} onSort={handleSort} className="min-w-[155px]">Unpaid Invoices</SortableHeader>
+                      <SortableHeader field="requestType" currentField={sortField} direction={sortDirection} onSort={handleSort} className="min-w-[165px]">Request &amp; Class</SortableHeader>
+                      <SortableHeader field="details" currentField={sortField} direction={sortDirection} onSort={handleSort} className="min-w-[230px]">Reason &amp; Schedule</SortableHeader>
+                      <SortableHeader field="estMRR" currentField={sortField} direction={sortDirection} onSort={handleSort} className="text-right min-w-[110px]">Est. MRR</SortableHeader>
+                      <SortableHeader field="contactPerson" currentField={sortField} direction={sortDirection} onSort={handleSort} className="min-w-[200px]">Contact</SortableHeader>
+                      <SortableHeader field="status" currentField={sortField} direction={sortDirection} onSort={handleSort} className="min-w-[120px]">Status</SortableHeader>
+                      <TableHead className="px-4 py-3.5 text-[11px] font-bold uppercase tracking-wider text-[#095c7b] text-right pr-5">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
-                  <TableBody className="divide-y divide-slate-100">
+                  <TableBody className="divide-y divide-slate-100/90">
                     {sortedRequests.map((req) => {
                       const isServiceChange = req.requestType === 'change_of_service';
                       const isPending = req.status === 'Pending';
@@ -2361,46 +2415,54 @@ export default function CSRequestsDashboard() {
                         ? req.updatedServices
                         : (req.requestedServices?.length ? req.requestedServices : req.originalServices || []);
                       const estMRR = calculateTotalMRR(activeServicesList);
+                      const unpaidSummary = unpaidInvoicesMap[getRequestCompanyKey(req)];
+                      const hasUnpaid = Boolean(unpaidSummary && unpaidSummary.unpaidCount > 0);
+                      const hasOverdue = Boolean(unpaidSummary && unpaidSummary.overdueCount > 0);
 
                       return (
                         <TableRow
                           key={req.id}
-                          className={`transition-colors hover:bg-slate-50/90 ${
-                            isPending ? 'border-l-4 border-l-amber-400 bg-amber-50/10' : ''
+                          className={`transition-colors ${
+                            isPending ? 'bg-amber-50/20 hover:bg-amber-50/40' : 'hover:bg-slate-50/80'
                           }`}
                         >
                           
-                          {/* Date */}
-                          <TableCell className="text-xs font-semibold text-slate-700 whitespace-nowrap py-3.5">
-                            <div>{formattedDate}</div>
+                          {/* Requested Date */}
+                          <TableCell className="px-4 pl-5 py-4 align-top whitespace-nowrap">
+                            <div className="flex items-center gap-2">
+                              {isPending && (
+                                <span className="h-2 w-2 rounded-full bg-amber-500 shrink-0" title="Pending Action" aria-hidden="true" />
+                              )}
+                              <span className="text-xs font-semibold text-slate-800 tabular-nums">{formattedDate}</span>
+                            </div>
                             {req.processedAt && (
-                              <div className="text-[10.5px] font-normal text-slate-400 mt-0.5">
+                              <div className="text-[11px] font-normal text-slate-400 mt-1 tabular-nums">
                                 Proc: {new Date(req.processedAt).toLocaleDateString('en-AU', { day: '2-digit', month: 'short' })}
                               </div>
                             )}
                           </TableCell>
 
-                          {/* Company Name & IDs */}
-                          <TableCell className="py-3.5">
-                            <div className="flex flex-col gap-0.5">
+                          {/* Company Name, Franchisee & Account IDs */}
+                          <TableCell className="px-4 py-4 align-top">
+                            <div className="flex flex-col gap-1.5 max-w-[280px]">
                               <Link 
                                 href={`/leads/${req.leadId}`}
-                                className="font-bold text-slate-900 text-xs hover:text-[#095c7b] hover:underline inline-flex items-center gap-1 w-fit"
+                                className="font-bold text-slate-900 text-sm leading-snug hover:text-[#095c7b] hover:underline inline-flex items-start gap-1.5 w-fit"
                               >
-                                {req.companyName}
-                                <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+                                <span>{req.companyName}</span>
+                                <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
                               </Link>
-                              <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 {req.franchisee && req.franchisee !== 'Unassigned' && (
-                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 text-[#095c7b] border border-sky-200 text-[10px] font-semibold">
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-sky-50 text-[#095c7b] border border-sky-200/80 text-[10.5px] font-semibold">
                                     {req.franchisee}
                                   </span>
                                 )}
-                                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[10px] font-semibold tabular-nums">
+                                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10.5px] font-medium tabular-nums">
                                   P+ #{req.prospectPlusId || req.leadId}
                                 </span>
                                 {req.netsuiteId && (
-                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-50 text-[#095c7b] border border-sky-200/70 text-[10px] font-semibold tabular-nums">
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10.5px] font-medium tabular-nums">
                                     NS #{req.netsuiteId}
                                   </span>
                                 )}
@@ -2408,25 +2470,113 @@ export default function CSRequestsDashboard() {
                             </div>
                           </TableCell>
 
-                          {/* Request Type Badge */}
-                          <TableCell className="py-3.5">
+                          {/* Unpaid Invoices */}
+                          <TableCell className="px-4 py-4 align-top whitespace-nowrap">
+                            {loadingUnpaidInvoices && !unpaidSummary ? (
+                              <div className="space-y-1.5">
+                                <div className="h-5 w-24 rounded-md bg-slate-100 animate-pulse" />
+                                <div className="h-3 w-16 rounded bg-slate-100 animate-pulse" />
+                              </div>
+                            ) : hasUnpaid ? (
+                              <Popover>
+                                <PopoverTrigger asChild>
+                                  <button
+                                    type="button"
+                                    className={`group text-left rounded-lg border px-2.5 py-1.5 transition-colors cursor-pointer ${
+                                      hasOverdue
+                                        ? 'bg-rose-50/90 border-rose-200 hover:bg-rose-100/80 text-rose-900'
+                                        : 'bg-amber-50/90 border-amber-200 hover:bg-amber-100/80 text-amber-900'
+                                    }`}
+                                    title="Click to inspect unpaid invoices"
+                                  >
+                                    <div className="flex items-center gap-1.5 text-xs font-bold tabular-nums">
+                                      <Receipt className={`w-3.5 h-3.5 shrink-0 ${hasOverdue ? 'text-rose-600' : 'text-amber-600'}`} aria-hidden="true" />
+                                      <span>${unpaidSummary.totalUnpaidBalance.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                                    </div>
+                                    <div className={`text-[10.5px] font-medium mt-0.5 ${hasOverdue ? 'text-rose-700' : 'text-amber-700'}`}>
+                                      {unpaidSummary.unpaidCount} unpaid
+                                      {unpaidSummary.overdueCount > 0 ? ` · ${unpaidSummary.overdueCount} overdue` : ''}
+                                    </div>
+                                  </button>
+                                </PopoverTrigger>
+                                <PopoverContent align="start" className="w-80 p-3.5 shadow-lg border-slate-200">
+                                  <div className="space-y-2.5">
+                                    <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                                      <div>
+                                        <p className="text-xs font-bold text-slate-900">Unpaid Invoices</p>
+                                        <p className="text-[11px] text-slate-500 truncate max-w-[190px]">{req.companyName}</p>
+                                      </div>
+                                      <span className="text-xs font-extrabold text-rose-700 tabular-nums">
+                                        ${unpaidSummary.totalUnpaidBalance.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                      </span>
+                                    </div>
+                                    <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
+                                      {unpaidSummary.invoices.map((inv) => (
+                                        <div
+                                          key={inv.id}
+                                          className="flex items-center justify-between gap-2 rounded-md border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-[11px]"
+                                        >
+                                          <div className="min-w-0">
+                                            <div className="font-semibold text-slate-800 truncate">{inv.invoiceNumber}</div>
+                                            <div className="text-[10px] text-slate-500">
+                                              {inv.dueDate ? `Due ${inv.dueDate}` : 'No due date'}
+                                              {inv.isOverdue && (
+                                                <span className="ml-1.5 font-bold text-rose-600">
+                                                  ({inv.daysOverdue}d overdue)
+                                                </span>
+                                              )}
+                                            </div>
+                                          </div>
+                                          <div className="text-right shrink-0 font-bold text-slate-900 tabular-nums">
+                                            ${inv.balance.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                    <div className="pt-1 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                                      <Link
+                                        href={`/companies/${unpaidSummary.companyDocId || req.leadId}/invoices`}
+                                        className="font-semibold text-[#095c7b] hover:underline inline-flex items-center gap-1"
+                                      >
+                                        View Company Invoices <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                                      </Link>
+                                      <Link
+                                        href="/admin/debt-management"
+                                        className="font-medium text-slate-500 hover:text-slate-800 hover:underline"
+                                      >
+                                        Debt Mgmt
+                                      </Link>
+                                    </div>
+                                  </div>
+                                </PopoverContent>
+                              </Popover>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700/80">
+                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600/80" aria-hidden="true" />
+                                None
+                              </span>
+                            )}
+                          </TableCell>
+
+                          {/* Request Type & Classification */}
+                          <TableCell className="px-4 py-4 align-top">
                             <div className="flex flex-col gap-1.5 items-start">
                               {isServiceChange ? (
-                                <Badge className="bg-sky-100 text-[#095c7b] border border-sky-200 hover:bg-sky-100 text-[11px] font-bold gap-1 px-2 py-0.5">
-                                  <Wrench className="w-3 h-3" aria-hidden="true" /> Change of Service
+                                <Badge className="bg-sky-100/90 text-[#095c7b] border border-sky-200 hover:bg-sky-100 text-[11px] font-bold gap-1 px-2 py-0.5 whitespace-nowrap">
+                                  <Wrench className="w-3 h-3" aria-hidden="true" /> Service Change
                                 </Badge>
                               ) : (
-                                <Badge variant="destructive" className="bg-rose-100 text-rose-800 border border-rose-200 hover:bg-rose-100 text-[11px] font-bold gap-1 px-2 py-0.5">
+                                <Badge variant="destructive" className="bg-rose-100/90 text-rose-800 border border-rose-200 hover:bg-rose-100 text-[11px] font-bold gap-1 px-2 py-0.5 whitespace-nowrap">
                                   <UserMinus className="w-3 h-3" aria-hidden="true" /> Cancellation
                                 </Badge>
                               )}
                               <div className="flex flex-wrap gap-1 items-center">
-                                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-semibold border ${
                                   req.cancellationType === 'Franchisee' 
                                     ? 'bg-amber-50 text-amber-800 border-amber-300' 
                                     : req.cancellationType && req.cancellationType !== 'Customer'
                                       ? 'bg-slate-100 text-slate-700 border-slate-300'
-                                      : 'bg-rose-50/70 text-rose-700 border-rose-200'
+                                      : 'bg-slate-50 text-slate-700 border-slate-200'
                                 }`}>
                                   <span className={`h-1.5 w-1.5 rounded-full ${
                                     req.cancellationType === 'Franchisee'
@@ -2451,10 +2601,10 @@ export default function CSRequestsDashboard() {
                             </div>
                           </TableCell>
 
-                          {/* Details / Summary */}
-                          <TableCell className="max-w-[260px] py-3.5">
-                            <div className="space-y-1">
-                              <div className="text-xs font-medium text-slate-800 line-clamp-2" title={req.notes || req.cancellationReason || ''}>
+                          {/* Reason & Schedule */}
+                          <TableCell className="px-4 py-4 align-top max-w-[300px]">
+                            <div className="space-y-1.5">
+                              <div className="text-xs font-medium text-slate-800 leading-relaxed line-clamp-2" title={req.notes || req.cancellationReason || ''}>
                                 {isServiceChange ? (
                                   req.serviceChangeCategories && req.serviceChangeCategories.length > 0 
                                     ? req.serviceChangeCategories.map(c => c.replace(/_/g, ' ')).join(', ')
@@ -2463,37 +2613,45 @@ export default function CSRequestsDashboard() {
                                   req.cancellationReason || req.cancellationTheme || 'Cancellation requested'
                                 )}
                               </div>
-                              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                                {estMRR > 0 && (
-                                  <span className="inline-flex items-center font-bold text-[#095c7b] bg-sky-50 border border-sky-200/70 px-1.5 py-0.2 rounded tabular-nums">
-                                    ${estMRR.toFixed(2)}/mo
-                                  </span>
-                                )}
-                                {req.effectiveDate && (
-                                  <span className="text-slate-500 font-medium">
-                                    Eff: {req.effectiveDate}
-                                  </span>
-                                )}
-                                {(req as any).isScheduledFuture && (req.status === 'Completed' || req.status === 'Service Change Processed') && (
-                                  <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-amber-100 text-amber-800">
-                                    Future Scheduled
-                                  </span>
-                                )}
-                                {req.cancellationDate && !isServiceChange && (
-                                  <span className="text-rose-600 font-semibold">
-                                    Stop: {req.cancellationDate}
-                                  </span>
-                                )}
-                              </div>
+                              {(req.effectiveDate || (req.cancellationDate && !isServiceChange) || ((req as any).isScheduledFuture && (req.status === 'Completed' || req.status === 'Service Change Processed'))) && (
+                                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] tabular-nums">
+                                  {req.effectiveDate && (
+                                    <span className="text-slate-500 font-medium">
+                                      Eff: {req.effectiveDate}
+                                    </span>
+                                  )}
+                                  {req.cancellationDate && !isServiceChange && (
+                                    <span className="text-rose-600 font-semibold">
+                                      Stop: {req.cancellationDate}
+                                    </span>
+                                  )}
+                                  {(req as any).isScheduledFuture && (req.status === 'Completed' || req.status === 'Service Change Processed') && (
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">
+                                      Future Scheduled
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </TableCell>
 
+                          {/* Est. MRR */}
+                          <TableCell className="px-4 py-4 align-top text-right whitespace-nowrap">
+                            {estMRR > 0 ? (
+                              <span className="text-xs font-bold text-slate-900 tabular-nums">
+                                ${estMRR.toFixed(2)}<span className="text-[10.5px] font-medium text-slate-400">/mo</span>
+                              </span>
+                            ) : (
+                              <span className="text-xs text-slate-400">—</span>
+                            )}
+                          </TableCell>
+
                           {/* Contact Person */}
-                          <TableCell className="py-3.5">
-                            <div className="flex flex-col text-xs space-y-0.5">
+                          <TableCell className="px-4 py-4 align-top">
+                            <div className="flex flex-col text-xs space-y-1">
                               <span className="font-semibold text-slate-800">{req.contactName || 'Primary Contact'}</span>
                               {req.contactEmail && (
-                                <span className="text-slate-500 text-[11px] truncate max-w-[180px]" title={req.contactEmail}>
+                                <span className="text-slate-500 text-[11px] truncate max-w-[200px]" title={req.contactEmail}>
                                   {req.contactEmail}
                                 </span>
                               )}
@@ -2508,10 +2666,10 @@ export default function CSRequestsDashboard() {
                                   <span className="tabular-nums">{req.contactPhone}</span>
                                 </button>
                               ) : !req.contactEmail ? (
-                                <span className="text-slate-500 text-[11px]">N/A</span>
+                                <span className="text-slate-400 text-[11px]">N/A</span>
                               ) : null}
                               {(req.capturedBy || req.processedBy) && (
-                                <span className="text-[10px] text-slate-400">
+                                <span className="text-[10.5px] text-slate-400">
                                   By: {req.processedBy || req.capturedBy}
                                 </span>
                               )}
@@ -2519,7 +2677,7 @@ export default function CSRequestsDashboard() {
                           </TableCell>
 
                           {/* Status Badge */}
-                          <TableCell className="py-3.5">
+                          <TableCell className="px-4 py-4 align-top whitespace-nowrap">
                             <Badge 
                               variant={
                                 req.status === 'Pending' ? 'outline' : 
@@ -2539,7 +2697,7 @@ export default function CSRequestsDashboard() {
                           </TableCell>
 
                           {/* Action Buttons */}
-                          <TableCell className="text-right whitespace-nowrap py-3.5 pr-5">
+                          <TableCell className="px-4 py-4 align-top text-right whitespace-nowrap pr-5">
                             <div className="flex items-center justify-end gap-1.5">
                               
                               {/* Copy Public Link */}
@@ -2637,6 +2795,69 @@ export default function CSRequestsDashboard() {
 
             {/* Modal Body */}
             <div className="space-y-6 py-2">
+
+              {/* Unpaid Invoices Alert Banner (if any) */}
+              {(() => {
+                const modalUnpaid = unpaidInvoicesMap[getRequestCompanyKey(selectedRequest)];
+                if (!modalUnpaid || modalUnpaid.unpaidCount === 0) return null;
+                const hasOverdue = modalUnpaid.overdueCount > 0;
+                return (
+                  <div
+                    className={`rounded-xl border p-3.5 text-xs space-y-2.5 ${
+                      hasOverdue
+                        ? 'bg-rose-50/90 border-rose-200 text-rose-950'
+                        : 'bg-amber-50/90 border-amber-200 text-amber-950'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-bold">
+                        <Receipt className={`w-4 h-4 shrink-0 ${hasOverdue ? 'text-rose-600' : 'text-amber-600'}`} aria-hidden="true" />
+                        <span>
+                          {modalUnpaid.unpaidCount} Unpaid {modalUnpaid.unpaidCount === 1 ? 'Invoice' : 'Invoices'} Linked to Company
+                          {modalUnpaid.overdueCount > 0 ? ` (${modalUnpaid.overdueCount} Overdue)` : ''}
+                        </span>
+                      </div>
+                      <span className="font-extrabold tabular-nums text-sm">
+                        ${modalUnpaid.totalUnpaidBalance.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {modalUnpaid.invoices.slice(0, 4).map((inv) => (
+                        <div
+                          key={inv.id}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-white/90 border border-slate-200/80 px-2.5 py-1.5"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-semibold text-slate-900 truncate block">{inv.invoiceNumber}</span>
+                            <span className="text-[10.5px] text-slate-500">
+                              {inv.dueDate ? `Due ${inv.dueDate}` : 'No due date'}
+                              {inv.isOverdue && (
+                                <span className="ml-1 font-bold text-rose-600">({inv.daysOverdue}d overdue)</span>
+                              )}
+                            </span>
+                          </div>
+                          <span className="font-bold text-slate-900 tabular-nums shrink-0">
+                            ${inv.balance.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between pt-0.5 text-[11px]">
+                      {modalUnpaid.invoices.length > 4 && (
+                        <span className="text-slate-600 font-medium">
+                          +{modalUnpaid.invoices.length - 4} more unpaid invoice(s)
+                        </span>
+                      )}
+                      <Link
+                        href={`/companies/${modalUnpaid.companyDocId || selectedRequest.leadId}/invoices`}
+                        className="font-semibold text-[#095c7b] hover:underline inline-flex items-center gap-1 ml-auto"
+                      >
+                        Open Company Invoices <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Request Overview Card */}
               <div className="p-4 rounded-xl bg-gradient-to-br from-slate-50 to-sky-50/40 border border-slate-200/90 text-xs space-y-3 shadow-2xs">

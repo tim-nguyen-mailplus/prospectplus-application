@@ -192,11 +192,20 @@ export function getAgingBucket(daysOverdue: number): DebtAgingBucket {
  * Rule: Unpaid invoices show on the debt collection list ONLY strictly after their due date.
  * If the invoice is paid in any system (NetSuite, Accounting, or Manual), it NEVER appears on the page.
  */
-export function isInvoiceOverdue(invoice: any, asOfDateStr?: string): boolean {
-  if (!invoice) return false;
+/**
+ * Evaluates whether an invoice is unpaid (has an outstanding balance > $0.01 and is not paid/void/cancelled/credited).
+ */
+export function evaluateInvoiceUnpaid(invoice: any): {
+  unpaid: boolean;
+  total: number;
+  balance: number;
+  status: string;
+} {
+  if (!invoice) return { unpaid: false, total: 0, balance: 0, status: '' };
 
-  const rawStatus = String(invoice.status || invoice.invoiceStatus || '').trim().toLowerCase();
-  
+  const statusLabel = String(invoice.status || invoice.invoiceStatus || '').trim();
+  const rawStatus = statusLabel.toLowerCase();
+
   // Guard: 'unpaid' contains the substring 'paid', so we must explicitly check for unpaid first!
   const isExplicitlyUnpaid = rawStatus === 'unpaid' || rawStatus.includes('unpaid');
 
@@ -221,7 +230,7 @@ export function isInvoiceOverdue(invoice: any, asOfDateStr?: string): boolean {
     invoice.isPaid === 'Yes' ||
     invoice.accountingPaid === true
   ) {
-    return false;
+    return { unpaid: false, total: 0, balance: 0, status: statusLabel };
   }
 
   // If status is voided, cancelled, or fully credited, exclude
@@ -231,7 +240,7 @@ export function isInvoiceOverdue(invoice: any, asOfDateStr?: string): boolean {
     rawStatus === 'cancelled' ||
     rawStatus === 'credited'
   ) {
-    return false;
+    return { unpaid: false, total: 0, balance: 0, status: statusLabel };
   }
 
   // Check if invoice has positive balance or total (exclude $0 drafts or credit notes)
@@ -243,7 +252,7 @@ export function isInvoiceOverdue(invoice: any, asOfDateStr?: string): boolean {
     invoice.amountRemaining ?? invoice.balanceDue ?? invoice.balance ?? invoice.amountDue ?? fallbackBalance
   );
   if (total <= 0 || balance <= 0.01) {
-    return false;
+    return { unpaid: false, total, balance, status: statusLabel };
   }
 
   // If explicitly marked with $0 balance remaining on an invoice with a positive total, it has been paid off
@@ -253,8 +262,15 @@ export function isInvoiceOverdue(invoice: any, asOfDateStr?: string): boolean {
     (invoice.balance !== undefined && Number(invoice.balance) === 0);
 
   if (explicitZeroBalance && total > 0) {
-    return false;
+    return { unpaid: false, total, balance: 0, status: statusLabel };
   }
+
+  return { unpaid: true, total, balance, status: statusLabel || 'Open' };
+}
+
+export function isInvoiceOverdue(invoice: any, asOfDateStr?: string): boolean {
+  const { unpaid } = evaluateInvoiceUnpaid(invoice);
+  if (!unpaid) return false;
 
   const normDue = resolveInvoiceDueDate(invoice);
   if (!normDue) return false;
