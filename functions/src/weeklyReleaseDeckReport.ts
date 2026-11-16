@@ -3,9 +3,39 @@ import * as admin from 'firebase-admin';
 import fetch = require('node-fetch');
 import { sendAutomatedEmail, AutomatedEmailAttachment } from './services/emailDispatcher';
 
+function getSevenDayWindowSydney() {
+  const now = new Date();
+  const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+
+  const fmtShort = new Intl.DateTimeFormat('en-AU', {
+    timeZone: 'Australia/Sydney',
+    day: 'numeric',
+    month: 'short',
+  });
+  const fmtFull = new Intl.DateTimeFormat('en-AU', {
+    timeZone: 'Australia/Sydney',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+
+  const startStr = fmtShort.format(sevenDaysAgo);
+  const endStr = fmtFull.format(now);
+  const rangeLabel = `${startStr} – ${endStr}`;
+  const slug = `${startStr}-${endStr}`
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+
+  return {
+    rangeLabel,
+    attachmentName: `mailplus-weekly-release-deck-${slug}.html`,
+  };
+}
+
 /**
  * Scheduled Cloud Function that runs every Tuesday at 8:30 AM (Australia/Sydney)
- * and emails the MailPlus Digital Platforms Release Presentation Deck.
+ * and emails the MailPlus Digital Platforms 7-Day Release Presentation Deck.
  */
 export const sendWeeklyReleaseDeckReport = functions
   .region('australia-southeast1')
@@ -16,9 +46,12 @@ export const sendWeeklyReleaseDeckReport = functions
     functions.logger.info('Executing scheduled sendWeeklyReleaseDeckReport (Tuesday 8:30 AM Australia/Sydney)...');
 
     const db = admin.firestore();
+    const { rangeLabel, attachmentName } = getSevenDayWindowSydney();
+
     let recipients = ['ankith.ravindran@mailplus.com.au'];
-    let fileName = 'november-2026-release-deck.html';
+    let fileName = attachmentName;
     let deckHtml = '';
+    let customEmailHtml = '';
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
     const liveDeckUrl = `${appUrl}/november-2026-release-deck.html`;
 
@@ -40,13 +73,15 @@ export const sendWeeklyReleaseDeckReport = functions
           if (typeof data.deckHtml === 'string' && data.deckHtml.trim()) {
             deckHtml = data.deckHtml;
           }
+          if (typeof data.emailHtml === 'string' && data.emailHtml.trim()) {
+            customEmailHtml = data.emailHtml;
+          }
         }
       }
     } catch (err) {
       functions.logger.error('Failed to read settings/weekly_release_deck from Firestore:', err);
     }
 
-    // Fallback: fetch from live hosted URL if not stored in Firestore
     if (!deckHtml) {
       try {
         const resp = await fetch(liveDeckUrl);
@@ -58,16 +93,9 @@ export const sendWeeklyReleaseDeckReport = functions
       }
     }
 
-    const periodLabel = new Date().toLocaleDateString('en-AU', {
-      timeZone: 'Australia/Sydney',
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    });
+    const subject = `MailPlus Digital Platforms — Weekly Release Deck (${rangeLabel} • Last 7 Days)`;
 
-    const subject = `MailPlus Digital Platforms — Weekly Release & Engineering Deck (${periodLabel})`;
-
-    const emailHtml = `<!DOCTYPE html>
+    const emailHtml = customEmailHtml || `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
@@ -86,42 +114,19 @@ export const sendWeeklyReleaseDeckReport = functions
           </tr>
           <tr>
             <td style="padding: 32px 30px 24px; color: #1e293b; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-size: 15px; line-height: 1.6;">
+              <div style="display: inline-block; background-color: #e6f2f6; color: #095c7b; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; padding: 4px 10px; border-radius: 999px; margin-bottom: 10px;">
+                7-Day Sprint Window: ${rangeLabel}
+              </div>
               <h2 style="margin: 0 0 12px; font-size: 20px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
                 Weekly Platform Updates &amp; Management Presentation Deck
               </h2>
               <p style="margin: 0 0 18px; font-size: 14px; color: #475569; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                Hi Ankith, please find attached the latest <strong>MailPlus Digital Ecosystem Release Presentation Deck</strong> covering production updates across all four core repositories:
+                Hi Ankith, please find attached the <strong>MailPlus Digital Ecosystem Weekly Release Presentation Deck</strong> strictly covering production deployments from the <strong>last 7 days (${rangeLabel})</strong> across all four core repositories.
               </p>
-              <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 20px;">
-                <tr>
-                  <td width="32" valign="top" style="padding: 6px 0; font-size: 16px;">📊</td>
-                  <td valign="top" style="padding: 6px 0; font-size: 14px; color: #334155; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                    <strong style="color: #0f172a;">ProspectPlus CRM:</strong> Invoicing, Accounting Workbench, Bulk Invoice Importer, Ask Prospect+ AI Assistant, NetSuite sync, Customer Cancellations &amp; Loss Intelligence, Public T&amp;Cs, SCF sync, Marketing permissions, and 2FA/Security updates.
-                  </td>
-                </tr>
-                <tr>
-                  <td width="32" valign="top" style="padding: 6px 0; font-size: 16px;">🏤</td>
-                  <td valign="top" style="padding: 6px 0; font-size: 14px; color: #334155; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                    <strong style="color: #0f172a;">LPO Plus (LPO Connect):</strong> Two-way ProspectPlus CRM sub-customer integration, server-side sync safety net, Admin LPO Impersonation, and Service Area LPO filtering.
-                  </td>
-                </tr>
-                <tr>
-                  <td width="32" valign="top" style="padding: 6px 0; font-size: 16px;">🚚</td>
-                  <td valign="top" style="padding: 6px 0; font-size: 14px; color: #334155; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                    <strong style="color: #0f172a;">LocalMile Plus:</strong> Bulk Stop Schedules modal, scheduled <code>stopDate</code> support, and automated Franchisee &amp; Dispatcher schedule notifications.
-                  </td>
-                </tr>
-                <tr>
-                  <td width="32" valign="top" style="padding: 6px 0; font-size: 16px;">🌐</td>
-                  <td valign="top" style="padding: 6px 0; font-size: 14px; color: #334155; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                    <strong style="color: #0f172a;">MailPlus Corporate Website:</strong> Fuel &amp; Logistics Surcharge Terms (Clause 3o), 32.80% surcharge cap disclosure, and shipping surcharge rate updates.
-                  </td>
-                </tr>
-              </table>
               <table width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px; margin: 0 0 16px;">
                 <tr>
                   <td style="font-size: 13px; color: #334155; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                    📎 <strong>Attached File:</strong> <code>${fileName}</code><br />
+                    📎 <strong>Attached 7-Day Deck:</strong> <code>${fileName}</code><br />
                     <span style="color: #64748b; font-size: 12px;">Open the attached HTML deck in any browser and click <strong>Export PDF / Print Deck</strong> in the top-right corner to save a 16:9 PDF copy for management.</span>
                   </td>
                 </tr>
@@ -184,4 +189,3 @@ export const sendWeeklyReleaseDeckReport = functions
 
     return null;
   });
-

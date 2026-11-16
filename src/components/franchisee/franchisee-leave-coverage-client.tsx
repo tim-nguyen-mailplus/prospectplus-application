@@ -131,6 +131,7 @@ export default function FranchiseeLeaveCoverageClient() {
 
   // View & Filter States
   const [viewMode, setViewMode] = useState<ViewMode>('table');
+  const [triageFilter, setTriageFilter] = useState<TriageFilter>('ALL');
   const {
     draftFilters,
     appliedFilters,
@@ -140,13 +141,11 @@ export default function FranchiseeLeaveCoverageClient() {
     hasUnappliedFilters,
     hasActiveFilters,
   } = useStagedFilters<{
-    triageFilter: TriageFilter;
     searchQuery: string;
     stateFilter: string;
     cycleFilter: string;
     statusFilter: string;
   }>({
-    triageFilter: 'ALL',
     searchQuery: '',
     stateFilter: 'ALL',
     cycleFilter: 'ACTIVE',
@@ -397,19 +396,19 @@ export default function FranchiseeLeaveCoverageClient() {
       );
       const isUncovered = entryOps.length === 0 || entryOps.some((o) => !o.hasReliefDriver);
 
-      if (appliedFilters.triageFilter === 'GAPS') {
+      if (triageFilter === 'GAPS') {
         if (!isUncovered || entry.status === 'Cancelled') return false;
-      } else if (appliedFilters.triageFilter === 'COVERED') {
+      } else if (triageFilter === 'COVERED') {
         if (isUncovered || entry.status === 'Cancelled') return false;
-      } else if (appliedFilters.triageFilter === 'NOT_INFORMED') {
+      } else if (triageFilter === 'NOT_INFORMED') {
         if (entry.customersInformed || entry.status === 'Cancelled') return false;
-      } else if (appliedFilters.triageFilter === 'WORKING_NORMAL') {
+      } else if (triageFilter === 'WORKING_NORMAL') {
         return false;
       }
 
       return true;
     });
-  }, [entries, appliedFilters, activeCycle, getTerritoryState]);
+  }, [entries, appliedFilters, triageFilter, activeCycle, getTerritoryState]);
 
   // Filtered No-Leave Records
   const filteredNoLeave = useMemo(() => {
@@ -764,7 +763,7 @@ export default function FranchiseeLeaveCoverageClient() {
     }>();
 
     // 1. Populate leave entries if NOT filtering strictly for Working Normal
-    if (appliedFilters.triageFilter !== 'WORKING_NORMAL') {
+    if (triageFilter !== 'WORKING_NORMAL') {
       filteredEntries.forEach((entry) => {
         const id = entry.franchiseeId || entry.franchiseeName;
         if (!map.has(id)) {
@@ -780,7 +779,7 @@ export default function FranchiseeLeaveCoverageClient() {
     }
 
     // 2. Populate Working Normal records if filter is 'ALL' or 'WORKING_NORMAL'
-    if (appliedFilters.triageFilter === 'ALL' || appliedFilters.triageFilter === 'WORKING_NORMAL') {
+    if (triageFilter === 'ALL' || triageFilter === 'WORKING_NORMAL') {
       filteredNoLeave.forEach((rec) => {
         const id = rec.franchiseeId || rec.franchiseeName;
         if (!map.has(id)) {
@@ -801,7 +800,7 @@ export default function FranchiseeLeaveCoverageClient() {
       if (a.state !== b.state) return a.state.localeCompare(b.state);
       return a.franchiseeName.localeCompare(b.franchiseeName);
     });
-  }, [filteredEntries, filteredNoLeave, appliedFilters.triageFilter, getTerritoryState]);
+  }, [filteredEntries, filteredNoLeave, triageFilter, getTerritoryState]);
 
   // Loading screen
   if (authLoading || loading) {
@@ -957,10 +956,10 @@ export default function FranchiseeLeaveCoverageClient() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
           {/* Card 1: Network Health */}
           <Card
-            onClick={() => applyFilters((prev) => ({ ...prev, triageFilter: 'ALL' }))}
+            onClick={() => setTriageFilter('ALL')}
             className={cn(
               'bg-white border-slate-200/90 shadow-xs cursor-pointer transition-all hover:border-[#095c7b]/50 hover:shadow-sm',
-              appliedFilters.triageFilter === 'ALL' && 'ring-2 ring-[#095c7b]'
+              triageFilter === 'ALL' && 'ring-2 ring-[#095c7b]'
             )}
           >
             <CardContent className="p-4 space-y-2">
@@ -995,7 +994,8 @@ export default function FranchiseeLeaveCoverageClient() {
           {/* Card 2: Active on Leave */}
           <Card
             onClick={() => {
-              applyFilters((prev) => ({ ...prev, triageFilter: 'ALL', statusFilter: 'Active' }));
+              setTriageFilter('ALL');
+              applyFilters((prev) => ({ ...prev, statusFilter: 'Active' }));
             }}
             className={cn(
               'bg-white border-slate-200/90 shadow-xs cursor-pointer transition-all hover:border-sky-400 hover:shadow-sm',
@@ -1031,10 +1031,10 @@ export default function FranchiseeLeaveCoverageClient() {
 
           {/* Card 3: 🚨 Critical Gaps (No Relief) */}
           <Card
-            onClick={() => applyFilters((prev) => ({ ...prev, triageFilter: prev.triageFilter === 'GAPS' ? 'ALL' : 'GAPS' }))}
+            onClick={() => setTriageFilter((prev) => (prev === 'GAPS' ? 'ALL' : 'GAPS'))}
             className={cn(
               'bg-white border-slate-200/90 shadow-xs cursor-pointer transition-all hover:border-rose-400 hover:shadow-sm',
-              appliedFilters.triageFilter === 'GAPS' && 'ring-2 ring-rose-500 bg-rose-50/20'
+              triageFilter === 'GAPS' && 'ring-2 ring-rose-500 bg-rose-50/20'
             )}
           >
             <CardContent className="p-4 space-y-2">
@@ -1072,10 +1072,10 @@ export default function FranchiseeLeaveCoverageClient() {
 
           {/* Card 4: Customer Notices Pending */}
           <Card
-            onClick={() => applyFilters((prev) => ({ ...prev, triageFilter: prev.triageFilter === 'NOT_INFORMED' ? 'ALL' : 'NOT_INFORMED' }))}
+            onClick={() => setTriageFilter((prev) => (prev === 'NOT_INFORMED' ? 'ALL' : 'NOT_INFORMED'))}
             className={cn(
               'bg-white border-slate-200/90 shadow-xs cursor-pointer transition-all hover:border-amber-400 hover:shadow-sm',
-              appliedFilters.triageFilter === 'NOT_INFORMED' && 'ring-2 ring-amber-500 bg-amber-50/20'
+              triageFilter === 'NOT_INFORMED' && 'ring-2 ring-amber-500 bg-amber-50/20'
             )}
           >
             <CardContent className="p-4 space-y-2">
@@ -1153,49 +1153,9 @@ export default function FranchiseeLeaveCoverageClient() {
             <div className="flex items-center gap-2">
               <SlidersHorizontal className="h-4 w-4 text-[#095c7b]" />
               <span className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-                Filter &amp; Triage Registry
+                Filter Registry
               </span>
             </div>
-
-            {/* Smart Triage Tabs */}
-            <Tabs
-              value={draftFilters.triageFilter}
-              onValueChange={(val: any) => updateDraftFilter('triageFilter', val)}
-              className="w-auto"
-            >
-              <TabsList className="bg-slate-100 p-1 h-8">
-                <TabsTrigger
-                  value="ALL"
-                  className="text-xs font-semibold px-2.5 py-1 data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-2xs cursor-pointer"
-                >
-                  All ({telemetry.totalLeaves})
-                </TabsTrigger>
-                <TabsTrigger
-                  value="GAPS"
-                  className="text-xs font-semibold px-2.5 py-1 data-[state=active]:bg-rose-600 data-[state=active]:text-white data-[state=active]:shadow-2xs cursor-pointer text-rose-700"
-                >
-                  🚨 Gaps ({telemetry.criticalGaps})
-                </TabsTrigger>
-                <TabsTrigger
-                  value="COVERED"
-                  className="text-xs font-semibold px-2.5 py-1 data-[state=active]:bg-emerald-600 data-[state=active]:text-white data-[state=active]:shadow-2xs cursor-pointer text-emerald-800"
-                >
-                  Covered ({telemetry.totalLeaves - telemetry.criticalGaps})
-                </TabsTrigger>
-                <TabsTrigger
-                  value="WORKING_NORMAL"
-                  className="text-xs font-semibold px-2.5 py-1 data-[state=active]:bg-emerald-700 data-[state=active]:text-white data-[state=active]:shadow-2xs cursor-pointer text-slate-700 hover:text-slate-900"
-                >
-                  Working Normal ({telemetry.totalWorkingNormal})
-                </TabsTrigger>
-                <TabsTrigger
-                  value="NOT_INFORMED"
-                  className="text-xs font-semibold px-2.5 py-1 data-[state=active]:bg-amber-600 data-[state=active]:text-white data-[state=active]:shadow-2xs cursor-pointer text-amber-800"
-                >
-                  Notice Pending ({telemetry.customersPending})
-                </TabsTrigger>
-              </TabsList>
-            </Tabs>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
@@ -1267,9 +1227,53 @@ export default function FranchiseeLeaveCoverageClient() {
           </div>
         </div>
 
+        {/* SMART TRIAGE TABS (Outside Filter Region — switches table view immediately) */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="bg-white p-1.5 rounded-2xl border border-slate-200/90 shadow-xs inline-flex max-w-full overflow-x-auto">
+            <Tabs
+              value={triageFilter}
+              onValueChange={(val) => setTriageFilter(val as TriageFilter)}
+              className="w-auto"
+            >
+              <TabsList className="bg-slate-100 p-1 h-8 rounded-xl">
+                <TabsTrigger
+                  value="ALL"
+                  className="text-xs font-semibold px-2.5 py-1 rounded-lg data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-2xs cursor-pointer"
+                >
+                  All ({telemetry.totalLeaves})
+                </TabsTrigger>
+                <TabsTrigger
+                  value="GAPS"
+                  className="text-xs font-semibold px-2.5 py-1 rounded-lg data-[state=active]:bg-rose-600 data-[state=active]:text-white data-[state=active]:shadow-2xs cursor-pointer text-rose-700"
+                >
+                  🚨 Gaps ({telemetry.criticalGaps})
+                </TabsTrigger>
+                <TabsTrigger
+                  value="COVERED"
+                  className="text-xs font-semibold px-2.5 py-1 rounded-lg data-[state=active]:bg-emerald-600 data-[state=active]:text-white data-[state=active]:shadow-2xs cursor-pointer text-emerald-800"
+                >
+                  Covered ({telemetry.totalLeaves - telemetry.criticalGaps})
+                </TabsTrigger>
+                <TabsTrigger
+                  value="WORKING_NORMAL"
+                  className="text-xs font-semibold px-2.5 py-1 rounded-lg data-[state=active]:bg-emerald-700 data-[state=active]:text-white data-[state=active]:shadow-2xs cursor-pointer text-slate-700 hover:text-slate-900"
+                >
+                  Working Normal ({telemetry.totalWorkingNormal})
+                </TabsTrigger>
+                <TabsTrigger
+                  value="NOT_INFORMED"
+                  className="text-xs font-semibold px-2.5 py-1 rounded-lg data-[state=active]:bg-amber-600 data-[state=active]:text-white data-[state=active]:shadow-2xs cursor-pointer text-amber-800"
+                >
+                  Notice Pending ({telemetry.customersPending})
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </div>
+        </div>
+
         {/* MAIN VIEW CONTAINER: TABLE OR TIMELINE */}
         {viewMode === 'table' ? (
-          appliedFilters.triageFilter === 'WORKING_NORMAL' ? (
+          triageFilter === 'WORKING_NORMAL' ? (
             /* ======================== MODE A.2: WORKING AS NORMAL TABLE ======================== */
             <Card className="bg-white border-slate-200/90 shadow-sm overflow-hidden rounded-2xl">
               <CardHeader className="bg-slate-50/80 border-b border-slate-200/80 px-6 py-4 flex flex-row items-center justify-between">
