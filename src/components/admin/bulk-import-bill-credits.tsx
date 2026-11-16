@@ -458,6 +458,7 @@ export function BulkImportBillCredits() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>BC #</TableHead>
+                    <TableHead>Date</TableHead>
                     <TableHead>Linked CM #</TableHead>
                     <TableHead>Invoice #</TableHead>
                     <TableHead>Parsed Items</TableHead>
@@ -470,6 +471,7 @@ export function BulkImportBillCredits() {
                   {groups.slice(0, 5).map((g) => (
                     <TableRow key={g.deterministicId}>
                       <TableCell className="font-mono text-xs">{g.billCreditNumber}</TableCell>
+                      <TableCell className="text-xs">{g.creditDate || '—'}</TableCell>
                       <TableCell className="font-mono text-xs">
                         {g.linkedCreditMemoNumber || g.linkedCreditMemoInternalId || '—'}
                       </TableCell>
@@ -580,6 +582,7 @@ export function BulkImportBillCredits() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>BC #</TableHead>
+                    <TableHead>Date</TableHead>
                     <TableHead>Linked CM #</TableHead>
                     <TableHead>Bill #</TableHead>
                     <TableHead>Franchisee</TableHead>
@@ -593,6 +596,7 @@ export function BulkImportBillCredits() {
                   {previewRows.slice(0, 100).map((r) => (
                     <TableRow key={r.billCreditId}>
                       <TableCell className="font-mono text-xs">{r.billCreditNumber}</TableCell>
+                      <TableCell className="text-xs">{r.creditDate || '—'}</TableCell>
                       <TableCell className="font-mono text-xs">
                         {r.linkedCreditMemoNumber || '—'}
                       </TableCell>

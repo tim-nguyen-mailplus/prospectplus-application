@@ -27,6 +27,7 @@ const headers = [
   'Internal ID',
   'Bill Credit Internal ID',
   'Bill Credit Document ID',
+  'Date',
   'Invoice Internal ID',
   'Invoice Document ID',
   'Credit Memo Internal ID',
@@ -38,15 +39,20 @@ const headers = [
 
 const mapping = autoDetectBillCreditColumnMappings(headers);
 assert.equal(mapping.billCreditInternalId, 'Bill Credit Internal ID');
+assert.equal(mapping.creditDate, 'Date');
 assert.equal(mapping.linkedCreditMemoInternalId, 'Credit Memo Internal ID');
 assert.equal(mapping.linkedCreditMemoNumber, 'Credit Memo Document ID');
 assert.equal(mapping.memo, 'Memo');
+
+const aliasMapping = autoDetectBillCreditColumnMappings(['Transaction Date', 'Memo']);
+assert.equal(aliasMapping.creditDate, 'Transaction Date');
 
 const sampleRows = [
   {
     'Internal ID': '5348730',
     'Bill Credit Internal ID': '5348730',
     'Bill Credit Document ID': '5348730',
+    Date: '15/11/2026',
     'Invoice Internal ID': '5319242',
     'Invoice Document ID': 'INV1321256',
     'Credit Memo Internal ID': '5348729',
@@ -99,6 +105,8 @@ assert.equal(groups.length, 1);
 
 const bc = groups[0];
 assert.equal(bc.deterministicId, 'BC-5348730-1321256');
+assert.equal(bc.creditDate, '2026-11-15');
+assert.equal(bc.creditMonth, '2026-11');
 assert.equal(bc.linkedCreditMemoInternalId, '5348729');
 assert.equal(bc.linkedCreditMemoNumber, 'CM20104');
 assert.equal(bc.amountExGst, 76.14);
@@ -108,6 +116,7 @@ assert.equal(bc.lines.length, 3);
 assert.equal(bc.lines[0].effectiveCommissionPercent, 70);
 
 const csvText = generateSampleBillCreditCsv();
+assert.ok(csvText.includes('Date'));
 assert.ok(csvText.includes('CM20104'));
 assert.ok(csvText.includes('Pick up and Delivery from PO'));
 

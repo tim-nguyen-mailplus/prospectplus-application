@@ -52,6 +52,7 @@ export const STANDARD_BILL_CREDIT_FIELDS: Array<{
   { key: 'internalId', label: 'Internal ID' },
   { key: 'billCreditInternalId', label: 'Bill Credit Internal ID', required: true },
   { key: 'billCreditNumber', label: 'Bill Credit Document ID' },
+  { key: 'creditDate', label: 'Date' },
   { key: 'invoiceInternalId', label: 'Invoice Internal ID', required: true },
   { key: 'invoiceDocumentNumber', label: 'Invoice Document ID' },
   { key: 'linkedCreditMemoInternalId', label: 'Credit Memo Internal ID' },
@@ -59,7 +60,6 @@ export const STANDARD_BILL_CREDIT_FIELDS: Array<{
   { key: 'memo', label: 'Memo', required: true },
   { key: 'amount', label: 'Amount', required: true },
   { key: 'taxItem', label: 'Tax Item' },
-  { key: 'creditDate', label: 'Date (Optional)' },
 ];
 
 function round2(n: number): number {
@@ -170,7 +170,16 @@ export function autoDetectBillCreditColumnMappings(
   mapping.memo = findExact(['memo', 'description', 'linedescription']);
   mapping.amount = findExact(['amount', 'amountnet', 'linetotal']);
   mapping.taxItem = findExact(['taxitem', 'taxcode', 'tax']);
-  mapping.creditDate = findExact(['date', 'creditdate', 'billcreditdate']);
+  mapping.creditDate = findExact([
+    'date',
+    'creditdate',
+    'billcreditdate',
+    'trandate',
+    'transactiondate',
+    'bcdate',
+    'docdate',
+    'documentdate',
+  ]);
 
   return mapping;
 }
@@ -371,6 +380,7 @@ export function generateSampleBillCreditCsv(): string {
     'Internal ID',
     'Bill Credit Internal ID',
     'Bill Credit Document ID',
+    'Date',
     'Invoice Internal ID',
     'Invoice Document ID',
     'Credit Memo Internal ID',
@@ -384,6 +394,7 @@ export function generateSampleBillCreditCsv(): string {
       '5348730',
       '5348730',
       '5348730',
+      '15/11/2026',
       '5319242',
       'INV1321256',
       '5348729',
@@ -396,6 +407,7 @@ export function generateSampleBillCreditCsv(): string {
       '5348730',
       '5348730',
       '5348730',
+      '15/11/2026',
       '5319242',
       'INV1321256',
       '5348729',
@@ -408,6 +420,7 @@ export function generateSampleBillCreditCsv(): string {
       '5348730',
       '5348730',
       '5348730',
+      '15/11/2026',
       '5319242',
       'INV1321256',
       '5348729',
@@ -420,6 +433,7 @@ export function generateSampleBillCreditCsv(): string {
       '5348730',
       '5348730',
       '5348730',
+      '15/11/2026',
       '5319242',
       'INV1321256',
       '5348729',
