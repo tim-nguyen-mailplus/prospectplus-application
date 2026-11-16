@@ -1053,17 +1053,46 @@ export function canAccessFranchiseeCommission(
 
 /**
  * Checks whether a user is authorized to access the Financial Management Reporting page.
- * Authorized for Finance Managers, Admins, SuperAdmins, and Franchisees with Customer Invoicing enabled.
+ * Authorized for Finance, Managers (Sales, Account, Marketing, Operations, Finance, etc.),
+ * Admins, SuperAdmins, and Franchisees with Customer Invoicing enabled.
  */
 export function canAccessFinancialReporting(
   userProfile?: UserProfile | Partial<UserProfile> | null,
   isSuperAdmin: boolean = false,
   fallbackUid?: string | null
 ): boolean {
-  return (
+  if (
     canAccessAccountingAndFinance(userProfile, isSuperAdmin, fallbackUid) ||
     canAccessFranchiseeCommission(userProfile, isSuperAdmin, fallbackUid)
-  );
+  ) {
+    return true;
+  }
+
+  if (!userProfile) return false;
+
+  const activeRoleLower = String(
+    userProfile.activeRole || userProfile.defaultRole || userProfile.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  // If actively switched to Franchisee role, rely on franchisee commission/invoicing checks above
+  if (activeRoleLower === 'franchisee' || activeRoleLower.includes('franchisee')) {
+    return false;
+  }
+
+  const isManagerRoleToken = (r: string) =>
+    r === 'manager' || r.includes('manager') || r === 'am';
+
+  if (activeRoleLower && isManagerRoleToken(activeRoleLower)) {
+    return true;
+  }
+
+  const assignedRoles = Array.isArray(userProfile.assignedRoles)
+    ? userProfile.assignedRoles.map((r) => String(r).toLowerCase().trim())
+    : [];
+
+  return assignedRoles.some(isManagerRoleToken);
 }
 
 /**

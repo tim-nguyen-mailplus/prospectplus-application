@@ -93,6 +93,9 @@ const BILL_FIELDS = [
   'franchisorEffectiveMarginPercent',
   'status',
   'customerInvoiceStatus',
+  'billCreditTotalExGst',
+  'billCreditTotalIncGst',
+  'billCredits',
 ] as const;
 
 const INVOICE_FIELDS = [
@@ -128,6 +131,12 @@ const INVOICE_FIELDS = [
   'createdAt',
   'documentId',
   'invoiceDocumentID',
+  'creditMemos',
+  'creditAmountTotalExGst',
+  'creditAmountTotalIncGst',
+  'netInvoiceTotalIncGst',
+  'amountRemaining',
+  'accountingPaid',
 ] as const;
 
 export function invalidateFinancialReportingCache(): void {
@@ -429,7 +438,8 @@ function mapInvoiceDoc(
 
   return {
     id: doc.id,
-    documentId: data.documentId || data.invoiceDocumentID || doc.id,
+    invoiceDocumentID: data.invoiceDocumentID ? String(data.invoiceDocumentID).trim() : undefined,
+    documentId: String(data.invoiceDocumentID || data.documentId || '').trim(),
     invoiceDate: data.invoiceDate || data.rawInvoiceDate || data.createdAt || '',
     invoiceTotal: data.invoiceTotal,
     invoiceType: data.invoiceType || data.type,
@@ -455,7 +465,13 @@ function mapInvoiceDoc(
     scheduledCancellationDate,
     cancellationDate,
     items: data.items,
-  };
+    creditMemos: Array.isArray(data.creditMemos) ? data.creditMemos : undefined,
+    creditAmountTotalExGst: data.creditAmountTotalExGst,
+    creditAmountTotalIncGst: data.creditAmountTotalIncGst,
+    netInvoiceTotalIncGst: data.netInvoiceTotalIncGst,
+    amountRemaining: data.amountRemaining,
+    accountingPaid: data.accountingPaid,
+  } as RawInvoiceData;
 }
 
 async function getCachedInvoicesForSingleMonth(

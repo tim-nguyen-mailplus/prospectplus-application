@@ -213,7 +213,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (path.startsWith('/admin/franchisee-commission')) {
       return 'finance-accounting';
     }
-    if (path.startsWith('/admin/chart-of-accounts') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/admin/products') || path.startsWith('/financial-reporting') || path.startsWith('/admin/debt-reporting')) {
+    if (path.startsWith('/admin/chart-of-accounts') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/admin/products') || path.startsWith('/financial-reporting') || path.startsWith('/admin/debt-reporting') || path.startsWith('/admin/customer-invoicing')) {
       return 'finance-accounting';
     }
     if (path.startsWith('/admin/dashboard') || path.startsWith('/admin/mailbox')) {
@@ -223,7 +223,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       return 'search-ai';
     }
     if (path === '/leads/map') return 'field-logistics';
-    if (path.startsWith('/leads') || path.startsWith('/inbound-leads') || path.startsWith('/franchisee-leads') || path.startsWith('/admin/marketing/import-leads') || path.startsWith('/franchisee-lead-verification') || path.startsWith('/admin/in-review-leads') || path.startsWith('/admin/mass-link-customers') || path.startsWith('/admin/all-leads') || path.startsWith('/admin/unassigned-leads') || path.startsWith('/account-manager/pipeline') || path.startsWith('/multisites') || path.startsWith('/account-manager/multisites') || path.startsWith('/signed-customers') || path.startsWith('/lost-customers') || path.startsWith('/admin/customer-invoicing')) {
+    if (path.startsWith('/leads') || path.startsWith('/inbound-leads') || path.startsWith('/franchisee-leads') || path.startsWith('/admin/marketing/import-leads') || path.startsWith('/franchisee-lead-verification') || path.startsWith('/admin/in-review-leads') || path.startsWith('/admin/mass-link-customers') || path.startsWith('/admin/all-leads') || path.startsWith('/admin/unassigned-leads') || path.startsWith('/account-manager/pipeline') || path.startsWith('/multisites') || path.startsWith('/account-manager/multisites') || path.startsWith('/signed-customers') || path.startsWith('/lost-customers')) {
       return 'sales-crm';
     }
     if (path.startsWith('/customer-success') && !path.includes('/reporting')) {
@@ -520,6 +520,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/franchisee-commission': { label: 'Franchisee Commission', category: 'Finance & Accounting', icon: Receipt, href: '/admin/franchisee-commission' },
     '/financial-reporting': { label: 'Financial Management Report', category: 'Finance & Accounting', icon: TrendingUp, href: '/financial-reporting' },
     '/admin/debt-reporting': { label: 'Debt Collections Report', category: 'Finance & Accounting', icon: BarChart3, href: '/admin/debt-reporting' },
+    '/admin/customer-invoicing': { label: 'Customer Invoicing', category: 'Finance & Accounting', icon: DollarSign, href: '/admin/customer-invoicing' },
     '/admin/debt-management': { label: 'Debt Management & Collections', category: 'Debt Management', icon: PhoneCall, href: '/admin/debt-management' },
     '/admin/mailbox': { label: 'AI Mailbox', category: 'Dashboards', icon: Sparkles, href: '/admin/mailbox' },
 
@@ -547,7 +548,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/account-manager/multisites': { label: 'MultiSites', category: 'Sales & CRM', icon: Network, href: '/account-manager/multisites' },
     '/signed-customers': { label: 'Signed Customers', category: 'Sales & CRM', icon: Star, href: '/signed-customers' },
     '/lost-customers': { label: 'Lost Customers', category: 'Sales & CRM', icon: UserX, href: '/lost-customers' },
-    '/admin/customer-invoicing': { label: 'Customer Invoicing', category: 'Sales & CRM', icon: DollarSign, href: '/admin/customer-invoicing' },
 
     // Customer Success
     '/customer-success/onboarding': { label: 'Onboarding Requests', category: 'Customer Success', icon: CalendarCheck, href: '/customer-success/onboarding' },
@@ -670,7 +670,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       if (pathname.startsWith('/lpo-leads') || pathname.startsWith('/lpo-opportunities')) {
         setExpandedStates(prev => ({ ...prev, 'lpo-plus': true }));
       }
-      if (pathname.startsWith('/signed-customers') || pathname.startsWith('/lost-customers') || pathname.startsWith('/admin/customer-invoicing')) {
+      if (pathname.startsWith('/signed-customers') || pathname.startsWith('/lost-customers')) {
         setExpandedStates(prev => ({ ...prev, 'customers': true }));
       }
       if (pathname.startsWith('/sales-snapshot') || pathname.startsWith('/reports') || pathname.startsWith('/outbound-dialer-performance') || pathname.startsWith('/inbound-reporting') || pathname.startsWith('/multisite-reporting') || pathname.startsWith('/admin/lifecycle-dashboard')) {
@@ -1207,7 +1207,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           { href: '/admin/debt-management', label: 'Debt Management & Collections', icon: PhoneCall },
         ] : [];
       case 'finance-accounting': {
-        const financeItems: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        const financeItems: Array<{ href: string; label: string; icon: React.ElementType; badge?: string }> = [];
         if (canAccessAccounting) {
           financeItems.push({ href: '/admin/chart-of-accounts', label: 'Chart of Accounts & GL', icon: BookOpen });
         }
@@ -1223,7 +1223,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canAccessAccounting) {
           financeItems.push({ href: '/admin/services', label: 'Invoicing Services', icon: Package });
           financeItems.push({ href: '/admin/products', label: 'Invoicing Products', icon: Box });
-          financeItems.push({ href: '/admin/customer-invoicing', label: 'Customer Invoicing', icon: FileText });
+        }
+        if (canAccessAccounting || canViewCustomerInvoicing) {
+          financeItems.push({ href: '/admin/customer-invoicing', label: 'Customer Invoicing', icon: FileText, badge: hasPendingMonthlyInvoicing ? 'Pending' : undefined });
         }
         return financeItems;
       }
@@ -1256,9 +1258,6 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canViewCustomers) {
           items.push({ href: '/signed-customers', label: 'Signed Customers', icon: Star });
           items.push({ href: '/lost-customers', label: 'Lost Customers', icon: UserX });
-        }
-        if (canViewCustomerInvoicing) {
-          items.push({ href: '/admin/customer-invoicing', label: 'Customer Invoicing', icon: DollarSign, badge: hasPendingMonthlyInvoicing ? 'Pending' : undefined });
         }
         return items;
       }
@@ -1842,7 +1841,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 renderCollapsedFlyoutItem('dashboards', 'Dashboards', LayoutDashboard)}
 
               {/* Group 1B: FINANCE & ACCOUNTING */}
-              {(canAccessAccounting || canAccessCommission || canAccessFinReporting || canAccessDebtReport) &&
+              {(canAccessAccounting || canAccessCommission || canAccessFinReporting || canAccessDebtReport || canViewCustomerInvoicing) &&
                 renderCollapsedFlyoutItem('finance-accounting', 'Finance & Accounting', DollarSign)}
 
               {/* Group 1C: DEBT MANAGEMENT */}
@@ -1853,7 +1852,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               {renderCollapsedFlyoutItem('search-ai', 'Search & AI', Sparkles)}
 
               {/* Group 3: SALES & CRM */}
-              {(canViewLeadManagementGroup || canViewAccountManagerPipeline || canViewCustomers || canViewCustomerInvoicing) &&
+              {(canViewLeadManagementGroup || canViewAccountManagerPipeline || canViewCustomers) &&
                 renderCollapsedFlyoutItem('sales-crm', 'Sales & CRM', Briefcase)}
 
               {/* Group 4: CUSTOMER SUCCESS */}
@@ -2084,7 +2083,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               )}
 
               {/* Group 1B: FINANCE & ACCOUNTING (Accounting items for Admins/Finance; Franchisee Commission & Financial Reporting for authorized roles) */}
-              {(canAccessAccounting || canAccessCommission || canAccessFinReporting || canAccessDebtReport) && (
+              {(canAccessAccounting || canAccessCommission || canAccessFinReporting || canAccessDebtReport || canViewCustomerInvoicing) && (
                 <SidebarGroup>
                   {renderGroupHeader('finance-accounting', 'Finance & Accounting', DollarSign)}
                   {!isGroupCollapsed('finance-accounting') && (
@@ -2176,19 +2175,29 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                                 </Link>
                               </SidebarMenuButton>
                             </SidebarMenuItem>
-                            <SidebarMenuItem>
-                              <SidebarMenuButton
-                                asChild
-                                isActive={isActive("/admin/customer-invoicing")}
-                                tooltip="Customer Invoicing & Templates"
-                              >
-                                <Link href="/admin/customer-invoicing">
-                                  <FileText />
-                                  <span>Customer Invoicing</span>
-                                </Link>
-                              </SidebarMenuButton>
-                            </SidebarMenuItem>
                           </>
+                        )}
+                        {(canAccessAccounting || canViewCustomerInvoicing) && (
+                          <SidebarMenuItem>
+                            <SidebarMenuButton
+                              asChild
+                              isActive={isActive("/admin/customer-invoicing")}
+                              tooltip="Customer Invoicing & Templates"
+                            >
+                              <Link href="/admin/customer-invoicing" className="flex items-center justify-between w-full">
+                                <span className="flex items-center gap-2">
+                                  <FileText className="h-4 w-4 shrink-0" />
+                                  <span>Customer Invoicing</span>
+                                </span>
+                                {hasPendingMonthlyInvoicing && (
+                                  <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-300/40 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#eaf143]">
+                                    <span className="h-1.5 w-1.5 rounded-full bg-[#eaf143] animate-pulse" />
+                                    Pending
+                                  </span>
+                                )}
+                              </Link>
+                            </SidebarMenuButton>
+                          </SidebarMenuItem>
                         )}
                       </SidebarMenu>
                     </SidebarGroupContent>
@@ -2254,7 +2263,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               </SidebarGroup>
 
               {/* Group 3: SALES & CRM */}
-              {(canViewLeadManagementGroup || canViewAccountManagerPipeline || canViewCustomers || canViewCustomerInvoicing) && (
+              {(canViewLeadManagementGroup || canViewAccountManagerPipeline || canViewCustomers) && (
                 <SidebarGroup>
                   {renderGroupHeader('sales-crm', 'Sales & CRM', Briefcase)}
                   {!isGroupCollapsed('sales-crm') && (
@@ -2403,46 +2412,24 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuButton>
                           </SidebarMenuItem>
                         )}
-                        {(canViewCustomers || canViewCustomerInvoicing) && (
+                        {canViewCustomers && (
                           <>
-                            {canViewCustomers && (
-                              <>
-                                <SidebarMenuItem>
-                                  <SidebarMenuButton asChild isActive={isActive("/signed-customers")} tooltip="Signed Customers">
-                                    <Link href="/signed-customers">
-                                      <Star />
-                                      <span>Signed Customers</span>
-                                    </Link>
-                                  </SidebarMenuButton>
-                                </SidebarMenuItem>
-                                <SidebarMenuItem>
-                                  <SidebarMenuButton asChild isActive={isActive("/lost-customers")} tooltip="Lost Customers">
-                                    <Link href="/lost-customers">
-                                      <UserX />
-                                      <span>Lost Customers</span>
-                                    </Link>
-                                  </SidebarMenuButton>
-                                </SidebarMenuItem>
-                              </>
-                            )}
-                            {canViewCustomerInvoicing && (
-                              <SidebarMenuItem>
-                                <SidebarMenuButton asChild isActive={isActive("/admin/customer-invoicing")} tooltip="Customer Invoicing">
-                                  <Link href="/admin/customer-invoicing" className="flex items-center justify-between w-full">
-                                    <span className="flex items-center gap-2">
-                                      <DollarSign className="h-4 w-4 shrink-0" />
-                                      <span>Customer Invoicing</span>
-                                    </span>
-                                    {hasPendingMonthlyInvoicing && (
-                                      <span className="ml-auto inline-flex items-center gap-1 rounded-full bg-amber-400/20 border border-amber-300/40 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#eaf143]">
-                                        <span className="h-1.5 w-1.5 rounded-full bg-[#eaf143] animate-pulse" />
-                                        Pending
-                                      </span>
-                                    )}
-                                  </Link>
-                                </SidebarMenuButton>
-                              </SidebarMenuItem>
-                            )}
+                            <SidebarMenuItem>
+                              <SidebarMenuButton asChild isActive={isActive("/signed-customers")} tooltip="Signed Customers">
+                                <Link href="/signed-customers">
+                                  <Star />
+                                  <span>Signed Customers</span>
+                                </Link>
+                              </SidebarMenuButton>
+                            </SidebarMenuItem>
+                            <SidebarMenuItem>
+                              <SidebarMenuButton asChild isActive={isActive("/lost-customers")} tooltip="Lost Customers">
+                                <Link href="/lost-customers">
+                                  <UserX />
+                                  <span>Lost Customers</span>
+                                </Link>
+                              </SidebarMenuButton>
+                            </SidebarMenuItem>
                           </>
                         )}
                       </SidebarMenu>

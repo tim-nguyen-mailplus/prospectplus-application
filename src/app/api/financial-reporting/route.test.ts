@@ -1045,6 +1045,284 @@ async function runTests() {
   assert.equal(coreSvcRow?.uniqueCompaniesCount, 2);
   passed++;
 
+  // 32. Customer Ledger lastInvoiceDate, normalized cancellationDate, and invoices list
+  const ledgerInvoices: RawInvoiceData[] = [
+    {
+      id: 'INV-LDG-1',
+      documentId: 'INV-1001',
+      invoiceDate: '2026-10-03',
+      invoiceTotal: 550,
+      invoiceType: 'Service',
+      invoiceStatus: 'Paid',
+      franchiseeId: 'FRAN-SYD',
+      franchiseeName: 'Sydney',
+      state: 'NSW',
+      customerId: 'CUST-LDG-1',
+      customerName: 'Acme Logistics',
+      companyStatus: 'Lost Customer',
+      cancellationDate: '13/11/2026',
+    },
+    {
+      id: 'INV-LDG-2',
+      documentId: 'INV-1009',
+      invoiceDate: '21/10/2026',
+      invoiceTotal: 1100,
+      invoiceType: 'Product',
+      invoiceStatus: 'Awaiting Payment',
+      franchiseeId: 'FRAN-SYD',
+      franchiseeName: 'Sydney',
+      state: 'NSW',
+      customerId: 'CUST-LDG-1',
+      customerName: 'Acme Logistics',
+      companyStatus: 'Lost Customer',
+      cancellationDate: '13/11/2026',
+    },
+    {
+      id: 'INV-LDG-3',
+      documentId: 'INV-1010',
+      invoiceDate: '2026-10-15',
+      invoiceTotal: 330,
+      invoiceType: 'Service',
+      franchiseeId: 'FRAN-SYD',
+      franchiseeName: 'Sydney',
+      state: 'NSW',
+      customerId: 'CUST-LDG-2',
+      customerName: 'Beta Retail',
+      companyStatus: 'Won',
+      hasScheduledCancellation: true,
+      scheduledCancellationDate: '10 Sept 2026',
+    },
+  ];
+  const ledgerReport = computeFinancialReport(ledgerInvoices, [], stateMap, { month: '2026-10' });
+  const acmeRow = ledgerReport.byCustomer.find((c) => c.customerId === 'CUST-LDG-1');
+  assert.ok(acmeRow, 'Acme Logistics row should exist');
+  assert.equal(acmeRow.lastInvoiceDate, '2026-10-21');
+  assert.equal(acmeRow.cancellationDate, '2026-11-13');
+  assert.equal(acmeRow.invoices.length, 2);
+  assert.equal(acmeRow.invoices[0].documentId, 'INV-1009');
+  assert.equal(acmeRow.invoices[0].invoiceDate, '2026-10-21');
+  assert.equal(acmeRow.invoices[0].isPaid, false);
+  assert.equal(acmeRow.invoices[1].documentId, 'INV-1001');
+  assert.equal(acmeRow.invoices[1].invoiceDate, '2026-10-03');
+  assert.equal(acmeRow.invoices[1].isPaid, true);
+
+  const betaRow = ledgerReport.byCustomer.find((c) => c.customerId === 'CUST-LDG-2');
+  assert.ok(betaRow, 'Beta Retail row should exist');
+  assert.equal(betaRow.lastInvoiceDate, '2026-10-15');
+  assert.equal(betaRow.scheduledCancellationDate, '2026-09-10');
+  assert.equal(betaRow.invoices.length, 1);
+  passed++;
+
+  // 33. Invoice-Level Ledger & Line Items extraction (bill.lines + inv.items + fuel toggle)
+  const invLedgerInvoices: RawInvoiceData[] = [
+    {
+      id: 'INV-LINE-1',
+      documentId: 'INV-2001',
+      invoiceDate: '2026-10-05',
+      invoiceTotal: 550, // $500 ex GST
+      invoiceType: 'Service',
+      invoiceStatus: 'Paid',
+      franchiseeId: 'FRAN-SYD',
+      franchiseeName: 'Sydney',
+      state: 'NSW',
+      customerId: 'CUST-LINE-1',
+      customerName: 'Gamma Corp',
+      items: [
+        { itemName: 'Same Day Courier', qty: 10, rate: 40, totalAmount: 400 },
+        { itemName: 'Fuel Surcharge', qty: 1, rate: 100, totalAmount: 100 },
+      ],
+    },
+    {
+      id: 'INV-LINE-2',
+      documentId: 'INV-2002',
+      invoiceDate: '2026-10-18',
+      invoiceTotal: 660, // $600 ex GST
+      invoiceType: 'Product',
+      invoiceStatus: 'Awaiting Payment',
+      franchiseeId: 'FRAN-SYD',
+      franchiseeName: 'Sydney',
+      state: 'NSW',
+      customerId: 'CUST-LINE-2',
+      customerName: 'Delta Pty Ltd',
+    },
+  ];
+  const invLedgerBills: RawFranchiseeBillData[] = [
+    {
+      id: 'BILL-LINE-2',
+      linkedInvoiceId: 'INV-LINE-2',
+      franchiseeId: 'FRAN-SYD',
+      franchiseeName: 'Sydney',
+      customerInvoiceSubtotalExGst: 600,
+      customerInvoiceGstTotal: 60,
+      customerInvoiceTotalIncGst: 660,
+      billSubtotalExGst: 420,
+      billTotalIncGst: 462,
+      franchisorRetainedExGst: 180,
+      lines: [
+        {
+          itemName: 'Express Satchel 5kg',
+          itemCode: 'SAT-5KG',
+          qty: 20,
+          customerUnitRate: 30,
+          customerLineTotalExGst: 600,
+          billLineTotalExGst: 420,
+          franchisorRetainedExGst: 180,
+        },
+      ],
+    },
+  ];
+  const invLedgerWithFuel = computeFinancialReport(invLedgerInvoices, invLedgerBills, stateMap, {
+    month: '2026-10',
+    fuelSurchargeMode: 'with_fuel',
+  });
+  assert.equal(invLedgerWithFuel.invoicesLedger.length, 2);
+  // Newest-first ordering
+  assert.equal(invLedgerWithFuel.invoicesLedger[0].documentId, 'INV-2002');
+  assert.equal(invLedgerWithFuel.invoicesLedger[1].documentId, 'INV-2001');
+  // Bill lines extraction
+  assert.equal(invLedgerWithFuel.invoicesLedger[0].lineItemsCount, 1);
+  assert.equal(invLedgerWithFuel.invoicesLedger[0].lineItems[0].qty, 20);
+  assert.equal(invLedgerWithFuel.invoicesLedger[0].lineItems[0].unitRateExGst, 30);
+  assert.equal(invLedgerWithFuel.invoicesLedger[0].lineItems[0].lineTotalExGst, 600);
+  assert.equal(invLedgerWithFuel.invoicesLedger[0].lineItems[0].commissionTotalExGst, 420);
+  assert.equal(invLedgerWithFuel.invoicesLedger[0].lineItems[0].retainedExGst, 180);
+  // Invoice items extraction (with fuel)
+  assert.equal(invLedgerWithFuel.invoicesLedger[1].lineItemsCount, 2);
+  assert.equal(invLedgerWithFuel.invoicesLedger[1].lineItems[0].qty, 10);
+  assert.equal(invLedgerWithFuel.invoicesLedger[1].lineItems[0].unitRateExGst, 40);
+  assert.equal(invLedgerWithFuel.invoicesLedger[1].lineItems[0].lineTotalExGst, 400);
+
+  const invLedgerNoFuel = computeFinancialReport(invLedgerInvoices, invLedgerBills, stateMap, {
+    month: '2026-10',
+    fuelSurchargeMode: 'without_fuel',
+  });
+  assert.equal(invLedgerNoFuel.invoicesLedger[1].lineItemsCount, 1);
+  assert.equal(invLedgerNoFuel.invoicesLedger[1].lineItems[0].itemName, 'Same Day Courier');
+  passed++;
+
+  // 34. Multi-select months and custom date range filtering
+  const rangeInvoices: RawInvoiceData[] = [
+    {
+      id: 'INV-RNG-1',
+      documentId: 'INV-3001',
+      invoiceDate: '2026-09-20',
+      invoiceTotal: 220, // $200 ex GST
+      invoiceType: 'Service',
+      franchiseeId: 'FRAN-SYD',
+      franchiseeName: 'Sydney',
+      state: 'NSW',
+      customerId: 'CUST-RNG-1',
+    },
+    {
+      id: 'INV-RNG-2',
+      documentId: 'INV-3002',
+      invoiceDate: '2026-10-06',
+      invoiceTotal: 330, // $300 ex GST
+      invoiceType: 'Service',
+      franchiseeId: 'FRAN-SYD',
+      franchiseeName: 'Sydney',
+      state: 'NSW',
+      customerId: 'CUST-RNG-1',
+    },
+    {
+      id: 'INV-RNG-3',
+      documentId: 'INV-3003',
+      invoiceDate: '2026-10-25',
+      invoiceTotal: 550, // $500 ex GST
+      invoiceType: 'Service',
+      franchiseeId: 'FRAN-SYD',
+      franchiseeName: 'Sydney',
+      state: 'NSW',
+      customerId: 'CUST-RNG-1',
+    },
+  ];
+  const multiMonthReport = computeFinancialReport(rangeInvoices, [], stateMap, {
+    months: ['2026-09', '2026-10'],
+  });
+  assert.equal(multiMonthReport.selectedMonth, '2026-09,2026-10');
+  assert.equal(multiMonthReport.kpis.totalInvoicesCount, 3);
+  assert.equal(multiMonthReport.kpis.totalInvoicedExGst, 1000);
+
+  const customRangeReport = computeFinancialReport(rangeInvoices, [], stateMap, {
+    startDate: '2026-10-01',
+    endDate: '2026-10-15',
+  });
+  assert.equal(customRangeReport.selectedMonth, '2026-10-01..2026-10-15');
+  assert.equal(customRangeReport.kpis.totalInvoicesCount, 1);
+  assert.equal(customRangeReport.kpis.totalInvoicedExGst, 300);
+  passed++;
+
+  // 35. Lean overview payload (includeInvoices: false)
+  const leanReport = computeFinancialReport(rangeInvoices, [], stateMap, {
+    includeInvoices: false,
+  });
+  assert.equal(leanReport.kpis.totalInvoicesCount, 3);
+  assert.equal(leanReport.byCustomer[0].invoicesCount, 3);
+  assert.equal(leanReport.byCustomer[0].lastInvoiceDate, '2026-10-25');
+  assert.equal(leanReport.byCustomer[0].invoices.length, 0);
+  assert.equal(leanReport.invoicesLedger.length, 0);
+  passed++;
+
+  // 36. Paid In Full status recognition and negative Credit Memo line items
+  const cmInvoices: RawInvoiceData[] = [
+    {
+      id: 'INV-CM-PAID',
+      invoiceDocumentID: 'INV1373094',
+      invoiceDate: '2026-10-31',
+      invoiceTotal: 289.23,
+      invoiceType: 'Service',
+      invoiceStatus: 'Paid In Full',
+      franchiseeId: 'FRAN-WIL',
+      franchiseeName: 'Willoughby',
+      state: 'NSW',
+      customerId: 'CUST-CM-1',
+      customerName: '31 May Pty Ltd',
+      items: [{ itemName: 'Package: Pickup from PO', qty: 4, rate: 49.5, totalAmount: 198 }],
+    },
+    {
+      id: 'INV-CM-CREDITED',
+      invoiceDocumentID: 'INV1373095',
+      invoiceDate: '2026-10-30',
+      invoiceTotal: 550, // $500 ex GST
+      invoiceType: 'Service',
+      invoiceStatus: 'Credited',
+      franchiseeId: 'FRAN-WIL',
+      franchiseeName: 'Willoughby',
+      state: 'NSW',
+      customerId: 'CUST-CM-1',
+      customerName: '31 May Pty Ltd',
+      creditAmountTotalExGst: 500,
+      creditAmountTotalIncGst: 550,
+      creditMemos: [
+        {
+          documentNumber: 'CM-9001',
+          amountExGst: 500,
+          amountIncGst: 550,
+          reason: 'Service Cancelled',
+        },
+      ],
+      items: [{ itemName: 'Monthly Pickup', qty: 1, rate: 500, totalAmount: 500 }],
+    } as any,
+  ];
+  const cmReport = computeFinancialReport(cmInvoices, [], stateMap, {
+    month: '2026-10',
+  });
+  const paidRow = cmReport.invoicesLedger.find((r) => r.documentId === 'INV1373094');
+  assert.ok(paidRow, 'Paid In Full row should exist');
+  assert.equal(paidRow.isPaid, true);
+  assert.equal(paidRow.status, 'Paid In Full');
+
+  const creditedRow = cmReport.invoicesLedger.find((r) => r.documentId === 'INV1373095');
+  assert.ok(creditedRow, 'Credited row should exist');
+  assert.equal(creditedRow.isPaid, false);
+  assert.equal(creditedRow.lineItemsCount, 2);
+  const cmLine = creditedRow.lineItems.find((li) => li.isCreditMemo);
+  assert.ok(cmLine, 'Credit memo negative line item should exist');
+  assert.equal(cmLine.category, 'Credit Memo');
+  assert.equal(cmLine.lineTotalExGst, -500);
+  assert.equal(cmLine.unitRateExGst, -500);
+  passed++;
+
   console.log(`✓ All ${passed} financial reporting helper and aggregation tests passed!`);
 }
 

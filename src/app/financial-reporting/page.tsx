@@ -34,7 +34,7 @@ export default function FinancialReportingPage() {
           </div>
           <h2 className="text-xl font-bold text-slate-900">Access Restricted</h2>
           <p className="text-sm text-slate-600 leading-relaxed">
-            Financial Management Reporting is available to authorized Franchisees, Finance Managers, and System Administrators.
+            Financial Management Reporting is available to authorized Franchisees, Managers, Finance, and System Administrators.
           </p>
           <div className="pt-2">
             <Button asChild className="bg-[#095c7b] hover:bg-[#07475f] text-white">

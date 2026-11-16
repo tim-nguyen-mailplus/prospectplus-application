@@ -7,6 +7,7 @@ import { getAustralianPublicHolidays, type HolidayDetail, type AustralianState }
 
 export interface RawInvoiceData {
   id?: string;
+  invoiceDocumentID?: string;
   documentId?: string;
   invoiceDate?: string;
   invoiceTotal?: number | string;
@@ -194,6 +195,21 @@ export interface PartnerChannelBreakdownRow {
   shareOfTotalPercent: number;
 }
 
+export interface CustomerLedgerInvoiceRow {
+  id: string;
+  documentId: string;
+  invoiceDate: string; // normalized YYYY-MM-DD when parseable, else raw string
+  invoiceType: string;
+  status: string;
+  isPaid: boolean;
+  subtotalExGst: number;
+  gstAmount: number;
+  totalIncGst: number;
+  commissionExGst: number;
+  retainedExGst: number;
+  franchiseeName: string;
+}
+
 export interface CustomerBreakdownRow {
   customerId: string;
   customerName: string;
@@ -202,6 +218,7 @@ export interface CustomerBreakdownRow {
   hasScheduledCancellation?: boolean;
   scheduledCancellationDate?: string;
   cancellationDate?: string;
+  lastInvoiceDate?: string;
   state: string;
   franchiseeName: string;
   invoicesCount: number;
@@ -210,6 +227,40 @@ export interface CustomerBreakdownRow {
   franchisorRetainedExGst: number;
   marginPercent: number;
   shareOfTotalPercent: number;
+  invoices: CustomerLedgerInvoiceRow[];
+}
+
+export interface InvoiceLineItemDetail {
+  itemName: string;
+  itemCode?: string;
+  category: string;
+  qty: number;
+  unitRateExGst: number;
+  lineTotalExGst: number;
+  commissionTotalExGst: number;
+  retainedExGst: number;
+  isCreditMemo?: boolean;
+}
+
+export interface InvoiceLedgerRow {
+  id: string;
+  documentId: string;
+  invoiceDate: string; // normalized YYYY-MM-DD when parseable, else raw string
+  customerId: string;
+  customerName: string;
+  state: string;
+  franchiseeName: string;
+  invoiceType: string;
+  status: string;
+  isPaid: boolean;
+  subtotalExGst: number;
+  gstAmount: number;
+  totalIncGst: number;
+  commissionExGst: number;
+  retainedExGst: number;
+  marginPercent: number;
+  lineItemsCount: number;
+  lineItems: InvoiceLineItemDetail[];
 }
 
 export interface CustomerPortfolioSummary {
@@ -411,6 +462,7 @@ export interface FinancialReportPayload {
   byService: ServiceLineBreakdownRow[];
   byInvoiceType: InvoiceTypeBreakdownRow[];
   byCustomer: CustomerBreakdownRow[]; // FULL list of all customers without 50 truncation
+  invoicesLedger: InvoiceLedgerRow[];
   customerPortfolio: CustomerPortfolioSummary;
   byPartnerChannel: PartnerChannelBreakdownRow[];
   dailyRevenue: DailyRevenueRow[];
@@ -423,7 +475,10 @@ export interface FinancialReportPayload {
 }
 
 export interface FilterOptions {
-  month?: string; // 'YYYY-MM' or 'all'
+  month?: string; // 'YYYY-MM', comma-separated 'YYYY-MM,YYYY-MM', or 'all'
+  months?: string[]; // explicit multi-select months ['2026-09', '2026-10']
+  startDate?: string; // custom date range start ('YYYY-MM-DD')
+  endDate?: string; // custom date range end ('YYYY-MM-DD')
   state?: string | string[]; // 'all' or 'NSW' or ['NSW', 'VIC'] or 'NSW,VIC'
   franchiseeId?: string | string[]; // 'all' or id/name or ['FRAN-1', 'FRAN-2'] or 'FRAN-1,FRAN-2'
   customerId?: string; // 'all' or specific customerId / name
@@ -435,6 +490,7 @@ export interface FilterOptions {
   comparisonMode?: 'none' | 'mom' | 'qoq' | 'yoy'; // comparison mode for variance analysis
   fuelSurchargeMode?: 'with_fuel' | 'without_fuel';
   trendMonths?: string[]; // optional explicit list of YYYY-MM months to zero-fill in monthlyTrends
+  includeInvoices?: boolean; // when false, omits raw invoicesLedger & byCustomer[].invoices for lean overview payloads
 }
 
 /**
@@ -718,6 +774,91 @@ export function resolveCustomerPartnerChannel(
 }
 
 /**
+ * Normalizes a date string (YYYY-MM-DD, YYYY/MM/DD, DD/MM/YYYY, DD-MM-YYYY, or '10 Sept 2026')
+ * into ISO 'YYYY-MM-DD' format for reliable chronological sorting and display.
+ */
+export function normalizeDateIso(dateStr?: string): string {
+  if (!dateStr) return '';
+  const trimmed = String(dateStr).trim();
+  if (!trimmed) return '';
+
+  // ISO: YYYY-MM-DD or YYYY/MM/DD
+  const isoMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (isoMatch) {
+    const y = Number(isoMatch[1]);
+    const m = Number(isoMatch[2]);
+    const d = Number(isoMatch[3]);
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+
+  // AU: DD/MM/YYYY or DD-MM-YYYY
+  const auMatch = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (auMatch) {
+    const d = Number(auMatch[1]);
+    const m = Number(auMatch[2]);
+    const y = Number(auMatch[3]);
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+  }
+
+  // Fallback for textual dates like '10 Sept 2026' or '23 Oct 2026'
+  const normalizedText = trimmed.replace(/\bSept\b/i, 'Sep');
+  const parsed = new Date(normalizedText);
+  if (!Number.isNaN(parsed.getTime())) {
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  return '';
+}
+
+/**
+ * Determines whether an invoice is genuinely paid (e.g. 'Paid' or 'Paid In Full')
+ * and NOT fully credited by linked credit memos.
+ */
+export function isPaidStatusWithoutFullCredit(
+  inv: RawInvoiceData,
+  linkedBill?: RawFranchiseeBillData
+): boolean {
+  const statuses = [
+    inv.invoiceStatus,
+    inv.status,
+    linkedBill?.customerInvoiceStatus,
+    linkedBill?.status,
+  ]
+    .map((s) => String(s || '').trim().toLowerCase())
+    .filter(Boolean);
+
+  if (statuses.some((s) => s === 'credited' || s === 'void' || s === 'voided')) {
+    return false;
+  }
+
+  const totalInc = Number(inv.invoiceTotal || 0);
+  const creditMemoInc = Number((inv as any).creditAmountTotalIncGst || 0);
+  if (totalInc > 0 && creditMemoInc >= totalInc - 0.01) {
+    return false;
+  }
+
+  if (statuses.some((s) => s === 'paid' || s === 'paid in full')) {
+    return true;
+  }
+
+  if (
+    Boolean((inv as any).accountingPaid) &&
+    !statuses.some((s) => s === 'open' || s === 'awaiting payment' || s === 'unpaid')
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Extracts month 'YYYY-MM' from invoice or bill date.
  */
 export function extractBillingMonth(dateStr?: string): string {
@@ -742,6 +883,38 @@ export function extractBillingMonth(dateStr?: string): string {
 473:  */
 export function formatMonthLabel(monthIso: string): string {
   if (!monthIso || monthIso === 'all') return 'All Available Periods';
+
+  // Custom date range: 'YYYY-MM-DD..YYYY-MM-DD'
+  if (monthIso.includes('..')) {
+    const [rawStart, rawEnd] = monthIso.split('..');
+    const fmtDate = (iso: string) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+      const [y, m, d] = iso.split('-').map(Number);
+      return new Date(y, m - 1, d).toLocaleDateString('en-AU', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+      });
+    };
+    if (rawStart && rawEnd) return `${fmtDate(rawStart)} – ${fmtDate(rawEnd)}`;
+    if (rawStart) return `From ${fmtDate(rawStart)}`;
+    if (rawEnd) return `Until ${fmtDate(rawEnd)}`;
+    return 'Custom Date Range';
+  }
+
+  // Multi-select months: '2026-09,2026-10'
+  if (monthIso.includes(',')) {
+    const parts = monthIso
+      .split(',')
+      .map((p) => p.trim())
+      .filter((p) => /^\d{4}-\d{2}$/.test(p));
+    if (parts.length === 0) return monthIso;
+    if (parts.length <= 3) {
+      return parts.map((p) => formatMonthLabel(p)).join(', ');
+    }
+    return `${parts.length} Months (${formatMonthLabel(parts[0])} – ${formatMonthLabel(parts[parts.length - 1])})`;
+  }
+
   if (!/^\d{4}-\d{2}$/.test(monthIso)) return monthIso || 'All Available Periods';
   const [year, month] = monthIso.split('-');
   const date = new Date(parseInt(year, 10), parseInt(month, 10) - 1, 1);
@@ -1271,6 +1444,12 @@ export function computeDailyRevenue(
   let monthsToProcess: string[] = [];
   if (activeMonth !== 'all' && /^\d{4}-\d{2}$/.test(activeMonth)) {
     monthsToProcess = [activeMonth];
+  } else if (activeMonth.includes(',')) {
+    monthsToProcess = activeMonth
+      .split(',')
+      .map((m) => m.trim())
+      .filter((m) => /^\d{4}-\d{2}$/.test(m))
+      .sort();
   } else {
     const distinct = new Set<string>();
     for (const item of filteredInvoices) {
@@ -1717,6 +1896,7 @@ export function computeFinancialReport(
   const selectedStatus = options.status && options.status !== 'all' ? options.status.toLowerCase() : 'all';
   const selectedPartnerChannel = options.partnerChannel && options.partnerChannel !== 'all' ? options.partnerChannel.trim() : 'all';
   const selectedCustomerId = options.customerId && options.customerId !== 'all' ? options.customerId.trim().toLowerCase() : 'all';
+  const includeInvoices = options.includeInvoices !== false;
 
   // 1. Determine all available months & unique franchisees across dataset before filters
   const availableMonthsSet = new Set<string>();
@@ -1795,9 +1975,37 @@ export function computeFinancialReport(
   const availableCustomers = Array.from(availableCustomersMap.values())
     .sort((a, b) => a.customerName.localeCompare(b.customerName, undefined, { numeric: true }));
 
-  // If selectedMonth is 'all', activeMonth is 'all' (all available periods).
-  // If selectedMonth is a specific 'YYYY-MM', filter to that month.
-  const activeMonth = selectedMonth && selectedMonth !== 'all' ? selectedMonth : 'all';
+  // Period resolution: custom date range (startDate/endDate) takes precedence over multi/single month selection.
+  const startDate = normalizeDateIso(options.startDate);
+  const endDate = normalizeDateIso(options.endDate);
+  const hasCustomDateRange = Boolean(startDate || endDate);
+
+  const rawMonthsList = Array.isArray(options.months) && options.months.length > 0
+    ? options.months
+    : selectedMonth && selectedMonth !== 'all'
+      ? selectedMonth.split(',').map((m) => m.trim())
+      : [];
+  const selectedMonthsList = Array.from(
+    new Set(rawMonthsList.filter((m) => /^\d{4}-\d{2}$/.test(m)))
+  ).sort();
+  const selectedMonthsSet =
+    !hasCustomDateRange && selectedMonthsList.length > 0
+      ? new Set<string>(selectedMonthsList)
+      : null;
+
+  const activeMonth = hasCustomDateRange
+    ? `${startDate || ''}..${endDate || ''}`
+    : selectedMonthsList.length > 1
+      ? selectedMonthsList.join(',')
+      : selectedMonthsList.length === 1
+        ? selectedMonthsList[0]
+        : 'all';
+
+  const comparisonAnchorMonth = hasCustomDateRange
+    ? (endDate ? endDate.slice(0, 7) : startDate.slice(0, 7)) || 'all'
+    : selectedMonthsList.length > 0
+      ? selectedMonthsList[selectedMonthsList.length - 1]
+      : 'all';
 
   // Map bills by linkedInvoiceId for fast lookup
   const billsByInvoiceId = new Map<string, RawFranchiseeBillData>();
@@ -1892,7 +2100,7 @@ export function computeFinancialReport(
     }
 
     const linkedBill = inv.id ? billsByInvoiceId.get(inv.id) : undefined;
-    const isPaid = (inv.invoiceStatus === 'Paid' || inv.status === 'Paid' || linkedBill?.status === 'Paid');
+    const isPaid = isPaidStatusWithoutFullCredit(inv, linkedBill);
     if (selectedStatus === 'paid' && !isPaid) continue;
     if (selectedStatus === 'awaiting' && isPaid) continue;
 
@@ -1948,7 +2156,14 @@ export function computeFinancialReport(
       trendsMap.set(m, curr);
     }
 
-    if (activeMonth !== 'all' && m !== activeMonth) continue;
+    if (hasCustomDateRange) {
+      const invDateIso = normalizeDateIso(inv.invoiceDate);
+      if (!invDateIso) continue;
+      if (startDate && invDateIso < startDate) continue;
+      if (endDate && invDateIso > endDate) continue;
+    } else if (selectedMonthsSet) {
+      if (!m || !selectedMonthsSet.has(m)) continue;
+    }
 
     // Fuel surcharge extraction and accounting for service invoices in the active period
     const isService = normType === 'Service' || fuel.hasFuelSurcharge;
@@ -2328,12 +2543,14 @@ export function computeFinancialReport(
     hasScheduledCancellation?: boolean;
     scheduledCancellationDate?: string;
     cancellationDate?: string;
+    lastInvoiceDate: string;
     state: string;
     franchiseeName: string;
     invoicesCount: number;
     invoicedEx: number;
     commissionEx: number;
     retainedEx: number;
+    invoices: CustomerLedgerInvoiceRow[];
   }>();
 
   for (const item of filteredInvoices) {
@@ -2343,8 +2560,16 @@ export function computeFinancialReport(
     const ch = (item.inv.partnerChannel as CustomerPartnerChannel) || 'Standard (BAU)';
     const cstatus = String(item.inv.companyStatus || '').trim() || undefined;
     const hasSchedCancel = Boolean(item.inv.hasScheduledCancellation);
-    const schedCancelDate = String(item.inv.scheduledCancellationDate || '').trim() || undefined;
-    const cancelDate = String(item.inv.cancellationDate || '').trim() || undefined;
+    const rawSchedCancelDate = String(item.inv.scheduledCancellationDate || '').trim();
+    const schedCancelDate = rawSchedCancelDate
+      ? normalizeDateIso(rawSchedCancelDate) || rawSchedCancelDate
+      : undefined;
+    const rawCancelDate = String(item.inv.cancellationDate || '').trim();
+    const cancelDate = rawCancelDate
+      ? normalizeDateIso(rawCancelDate) || rawCancelDate
+      : undefined;
+    const rawInvDate = String(item.inv.invoiceDate || '').trim();
+    const invDateIso = normalizeDateIso(rawInvDate);
 
     const curr = customerMap.get(cid) || {
       customerId: cid,
@@ -2354,12 +2579,14 @@ export function computeFinancialReport(
       hasScheduledCancellation: hasSchedCancel,
       scheduledCancellationDate: schedCancelDate,
       cancellationDate: cancelDate,
+      lastInvoiceDate: '',
       state: item.state,
       franchiseeName: fname,
       invoicesCount: 0,
       invoicedEx: 0,
       commissionEx: 0,
       retainedEx: 0,
+      invoices: [],
     };
     if (!curr.companyStatus && cstatus) {
       curr.companyStatus = cstatus;
@@ -2373,10 +2600,31 @@ export function computeFinancialReport(
     if (!curr.cancellationDate && cancelDate) {
       curr.cancellationDate = cancelDate;
     }
+    if (invDateIso && (!curr.lastInvoiceDate || invDateIso > curr.lastInvoiceDate)) {
+      curr.lastInvoiceDate = invDateIso;
+    }
     curr.invoicesCount++;
     curr.invoicedEx += item.subtotalExGst;
     curr.commissionEx += item.commissionExGst;
     curr.retainedEx += item.retainedExGst;
+    if (includeInvoices) {
+      curr.invoices.push({
+        id: String(item.inv.id || '').trim(),
+        documentId: String(item.inv.invoiceDocumentID || item.inv.documentId || '').trim(),
+        invoiceDate: invDateIso || rawInvDate,
+        invoiceType: item.normalizedType,
+        status: item.isPaid
+          ? String(item.inv.invoiceStatus || item.inv.status || 'Paid').trim()
+          : String(item.inv.invoiceStatus || item.inv.status || 'Awaiting Payment').trim(),
+        isPaid: item.isPaid,
+        subtotalExGst: Math.round(item.subtotalExGst * 100) / 100,
+        gstAmount: Math.round(item.gstAmount * 100) / 100,
+        totalIncGst: Math.round(item.totalIncGst * 100) / 100,
+        commissionExGst: Math.round(item.commissionExGst * 100) / 100,
+        retainedExGst: Math.round(item.retainedExGst * 100) / 100,
+        franchiseeName: fname,
+      });
+    }
     customerMap.set(cid, curr);
   }
 
@@ -2384,6 +2632,11 @@ export function computeFinancialReport(
     .map((c) => {
       const marginPct = c.invoicedEx > 0 ? Math.round((c.retainedEx / c.invoicedEx) * 1000) / 10 : 0;
       const sharePct = totalInvoicedExGst > 0 ? Math.round((c.invoicedEx / totalInvoicedExGst) * 1000) / 10 : 0;
+      const sortedInvoices = [...c.invoices].sort((a, b) => {
+        const dateCmp = b.invoiceDate.localeCompare(a.invoiceDate);
+        if (dateCmp !== 0) return dateCmp;
+        return b.documentId.localeCompare(a.documentId, undefined, { numeric: true });
+      });
       return {
         customerId: c.customerId,
         customerName: c.customerName,
@@ -2392,6 +2645,7 @@ export function computeFinancialReport(
         hasScheduledCancellation: c.hasScheduledCancellation,
         scheduledCancellationDate: c.scheduledCancellationDate,
         cancellationDate: c.cancellationDate,
+        lastInvoiceDate: c.lastInvoiceDate || undefined,
         state: c.state,
         franchiseeName: c.franchiseeName,
         invoicesCount: c.invoicesCount,
@@ -2400,6 +2654,7 @@ export function computeFinancialReport(
         franchisorRetainedExGst: Math.round(c.retainedEx * 100) / 100,
         marginPercent: marginPct,
         shareOfTotalPercent: sharePct,
+        invoices: sortedInvoices,
       };
     })
     .sort((a, b) => b.totalInvoicedExGst - a.totalInvoicedExGst);
@@ -2464,7 +2719,7 @@ export function computeFinancialReport(
     invoices,
     bills,
     franchiseeStateMap,
-    activeMonth,
+    comparisonAnchorMonth,
     availableMonths,
     comparisonMode,
     options
@@ -2650,6 +2905,201 @@ export function computeFinancialReport(
     topFranchisee,
   };
 
+  // 10. Invoice-Level Ledger with Line Items (newest-first, omitted when includeInvoices === false)
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const invoicesLedger: InvoiceLedgerRow[] = !includeInvoices
+    ? []
+    : filteredInvoices
+    .map((item) => {
+      const invItems = item.inv.items || [];
+      const billLines = item.bill?.lines || [];
+      const lineItems: InvoiceLineItemDetail[] = [];
+
+      if (billLines.length > 0) {
+        for (const bl of billLines) {
+          if (fuelSurchargeMode === 'without_fuel' && isFuelSurchargeItem(bl)) {
+            continue;
+          }
+          const itemName = bl.itemName || bl.itemCode || 'General Postal Service';
+          const qty = Number(bl.qty || 1);
+          const lineTotalEx = Number(bl.customerLineTotalExGst || 0);
+          const commTotalEx = Number(bl.billLineTotalExGst || 0);
+          const unitRateEx =
+            bl.customerUnitRate !== undefined && bl.customerUnitRate !== null
+              ? Number(bl.customerUnitRate)
+              : qty > 0
+                ? lineTotalEx / qty
+                : lineTotalEx;
+          const retainedEx =
+            bl.franchisorRetainedExGst !== undefined && bl.franchisorRetainedExGst !== null
+              ? Number(bl.franchisorRetainedExGst)
+              : Math.max(0, lineTotalEx - commTotalEx);
+          lineItems.push({
+            itemName,
+            itemCode: bl.itemCode,
+            category: categorizeServiceLine(itemName),
+            qty,
+            unitRateExGst: round2(unitRateEx),
+            lineTotalExGst: round2(lineTotalEx),
+            commissionTotalExGst: round2(commTotalEx),
+            retainedExGst: round2(retainedEx),
+          });
+        }
+      } else if (invItems.length > 0) {
+        const itemsAreEx = areInvoiceItemsExGst(item.inv);
+        for (const ii of invItems) {
+          if (fuelSurchargeMode === 'without_fuel' && isFuelSurchargeItem(ii)) {
+            continue;
+          }
+          const itemName = ii.service || ii.item || ii.itemName || 'Standard Service';
+          const qty = Number(ii.qty || ii.quantity || 1);
+          const rawAmount = Number(ii.totalAmount || ii.amount || 0);
+          const lineTotalEx = itemsAreEx ? rawAmount : rawAmount > 0 ? rawAmount / 1.1 : 0;
+          const rawRate = ii.rate !== undefined && ii.rate !== null ? Number(ii.rate) : undefined;
+          const unitRateEx =
+            rawRate !== undefined
+              ? itemsAreEx
+                ? rawRate
+                : rawRate > 0
+                  ? rawRate / 1.1
+                  : 0
+              : qty > 0
+                ? lineTotalEx / qty
+                : lineTotalEx;
+          const commTotalEx = lineTotalEx * 0.7;
+          const retainedEx = Math.max(0, lineTotalEx - commTotalEx);
+          lineItems.push({
+            itemName,
+            itemCode: ii.itemCode,
+            category: categorizeServiceLine(itemName),
+            qty,
+            unitRateExGst: round2(unitRateEx),
+            lineTotalExGst: round2(lineTotalEx),
+            commissionTotalExGst: round2(commTotalEx),
+            retainedExGst: round2(retainedEx),
+          });
+        }
+
+        if (fuelSurchargeMode === 'with_fuel') {
+          const hasFuelInItems = invItems.some(isFuelSurchargeItem);
+          const fuelAmt = Number(item.inv.fuelSurchargeAmount || 0);
+          if (!hasFuelInItems && (item.inv.includeFuelSurcharge || fuelAmt > 0) && fuelAmt > 0) {
+            const commFuel = fuelAmt * 0.7;
+            lineItems.push({
+              itemName: 'Fuel Surcharge',
+              category: 'Fuel Surcharge',
+              qty: 1,
+              unitRateExGst: round2(fuelAmt),
+              lineTotalExGst: round2(fuelAmt),
+              commissionTotalExGst: round2(commFuel),
+              retainedExGst: round2(Math.max(0, fuelAmt - commFuel)),
+            });
+          }
+        }
+      } else {
+        const fallbackName =
+          item.normalizedType === 'MP Products'
+            ? 'MailPlus Consumables'
+            : 'Core Logistics Services';
+        lineItems.push({
+          itemName: fallbackName,
+          category: categorizeServiceLine(fallbackName),
+          qty: 1,
+          unitRateExGst: round2(item.subtotalExGst),
+          lineTotalExGst: round2(item.subtotalExGst),
+          commissionTotalExGst: round2(item.commissionExGst),
+          retainedExGst: round2(item.retainedExGst),
+        });
+      }
+
+      // Append linked Credit Memos as separate negative line items so they subtract cleanly
+      const rawCreditMemos = Array.isArray((item.inv as any).creditMemos)
+        ? ((item.inv as any).creditMemos as Array<Record<string, any>>)
+        : [];
+      const totalCreditEx = Number((item.inv as any).creditAmountTotalExGst || 0);
+      const totalBillCreditEx = Number((item.bill as any)?.billCreditTotalExGst || 0);
+
+      if (rawCreditMemos.length > 0) {
+        for (const cm of rawCreditMemos) {
+          const cmEx =
+            Number(cm.amountExGst ?? cm.creditAmountExGst ?? cm.subtotalExGst ?? 0) ||
+            (Number(cm.amountIncGst ?? cm.creditAmountIncGst ?? cm.totalAmount ?? 0) / 1.1);
+          if (!(cmEx > 0)) continue;
+          const share = totalCreditEx > 0 ? cmEx / totalCreditEx : 1 / rawCreditMemos.length;
+          const cmCommEx = totalBillCreditEx > 0 ? totalBillCreditEx * share : cmEx * 0.7;
+          const cmRetainedEx = cmEx - cmCommEx;
+          const cmNum = String(
+            cm.documentNumber || cm.creditMemoNumber || cm.creditMemoId || cm.id || ''
+          ).trim();
+          const cmReason = String(cm.reason || cm.memo || cm.description || '').trim();
+          lineItems.push({
+            itemName: `Credit Memo${cmNum ? ` #${cmNum}` : ''}${cmReason ? ` — ${cmReason}` : ''}`,
+            itemCode: cmNum || undefined,
+            category: 'Credit Memo',
+            qty: 1,
+            unitRateExGst: -round2(cmEx),
+            lineTotalExGst: -round2(cmEx),
+            commissionTotalExGst: -round2(cmCommEx),
+            retainedExGst: -round2(cmRetainedEx),
+            isCreditMemo: true,
+          });
+        }
+      } else if (totalCreditEx > 0) {
+        const cmCommEx = totalBillCreditEx > 0 ? totalBillCreditEx : totalCreditEx * 0.7;
+        const cmRetainedEx = totalCreditEx - cmCommEx;
+        lineItems.push({
+          itemName: 'Credit Memo Applied',
+          category: 'Credit Memo',
+          qty: 1,
+          unitRateExGst: -round2(totalCreditEx),
+          lineTotalExGst: -round2(totalCreditEx),
+          commissionTotalExGst: -round2(cmCommEx),
+          retainedExGst: -round2(cmRetainedEx),
+          isCreditMemo: true,
+        });
+      }
+
+      const rawInvDate = String(item.inv.invoiceDate || '').trim();
+      const invDateIso = normalizeDateIso(rawInvDate) || rawInvDate;
+      const docId = String(item.inv.invoiceDocumentID || item.inv.documentId || '').trim();
+      const id = String(item.inv.id || '').trim();
+      const cid = String(item.inv.customerId || item.inv.companyId || 'unassigned');
+      const cname = String(item.inv.customerName || item.inv.companyName || 'Corporate Client').trim();
+      const fname = String(item.inv.franchiseeName || item.bill?.franchiseeName || 'MailPlus').trim();
+      const marginPct =
+        item.subtotalExGst > 0
+          ? Math.round((item.retainedExGst / item.subtotalExGst) * 1000) / 10
+          : 0;
+
+      return {
+        id,
+        documentId: docId,
+        invoiceDate: invDateIso,
+        customerId: cid,
+        customerName: cname,
+        state: item.state,
+        franchiseeName: fname,
+        invoiceType: item.normalizedType,
+        status: item.isPaid
+          ? String(item.inv.invoiceStatus || item.inv.status || 'Paid').trim()
+          : String(item.inv.invoiceStatus || item.inv.status || 'Awaiting Payment').trim(),
+        isPaid: item.isPaid,
+        subtotalExGst: round2(item.subtotalExGst),
+        gstAmount: round2(item.gstAmount),
+        totalIncGst: round2(item.totalIncGst),
+        commissionExGst: round2(item.commissionExGst),
+        retainedExGst: round2(item.retainedExGst),
+        marginPercent: marginPct,
+        lineItemsCount: lineItems.length,
+        lineItems,
+      };
+    })
+    .sort((a, b) => {
+      const dateCmp = b.invoiceDate.localeCompare(a.invoiceDate);
+      if (dateCmp !== 0) return dateCmp;
+      return b.documentId.localeCompare(a.documentId, undefined, { numeric: true });
+    });
+
   return {
     selectedMonth: activeMonth,
     availableMonths,
@@ -2666,6 +3116,7 @@ export function computeFinancialReport(
     byService,
     byInvoiceType,
     byCustomer,
+    invoicesLedger,
     customerPortfolio,
     byPartnerChannel,
     dailyRevenue,

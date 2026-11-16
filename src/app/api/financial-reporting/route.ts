@@ -32,7 +32,23 @@ function getRollingMonths(anchorMonth: string, count = 12): string[] {
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const month = (searchParams.get('month') || 'all').trim();
+    const rawMonthsParam =
+      searchParams.getAll('months').length > 0
+        ? searchParams.getAll('months').join(',')
+        : searchParams.getAll('month').length > 1
+          ? searchParams.getAll('month').join(',')
+          : (searchParams.get('month') || 'all').trim();
+    const month = rawMonthsParam || 'all';
+    const parsedMonths = Array.from(
+      new Set(
+        month
+          .split(',')
+          .map((m) => m.trim())
+          .filter((m) => /^\d{4}-\d{2}$/.test(m))
+      )
+    ).sort();
+    const startDate = (searchParams.get('startDate') || '').trim();
+    const endDate = (searchParams.get('endDate') || '').trim();
     const rawState =
       searchParams.getAll('state').length > 1
         ? searchParams.getAll('state')
@@ -156,24 +172,54 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Determine exact 12-month rolling window + any comparison baseline month
-    const anchorMonth =
-      month && month !== 'all' && /^\d{4}-\d{2}$/.test(month)
-        ? month
+    // Determine exact 12-month rolling window + any selected/custom-range months + comparison baseline month
+    const hasCustomRange = Boolean(
+      (startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate)) ||
+        (endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate))
+    );
+    const anchorMonth = hasCustomRange
+      ? (endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate)
+          ? endDate.slice(0, 7)
+          : startDate.slice(0, 7))
+      : parsedMonths.length > 0
+        ? parsedMonths[parsedMonths.length - 1]
         : new Date().toISOString().slice(0, 7);
     const rolling12Months = getRollingMonths(anchorMonth, 12);
     const targetMonthsSet = new Set<string>(rolling12Months);
 
-    if (month && month !== 'all' && /^\d{4}-\d{2}$/.test(month)) {
+    for (const pm of parsedMonths) {
+      targetMonthsSet.add(pm);
+    }
+
+    if (hasCustomRange) {
+      const rangeStartMonth =
+        startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate)
+          ? startDate.slice(0, 7)
+          : anchorMonth;
+      const rangeEndMonth =
+        endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate)
+          ? endDate.slice(0, 7)
+          : anchorMonth;
+      let cursor = rangeStartMonth;
+      let guard = 0;
+      while (cursor <= rangeEndMonth && guard < 36) {
+        targetMonthsSet.add(cursor);
+        cursor = getOffsetMonth(cursor, 1);
+        guard++;
+      }
+    }
+
+    if (!hasCustomRange && parsedMonths.length === 1) {
+      const singleMonth = parsedMonths[0];
       let baselineMonth = '';
       if (comparisonMode === 'mom') {
-        baselineMonth = getOffsetMonth(month, -1);
+        baselineMonth = getOffsetMonth(singleMonth, -1);
       } else if (comparisonMode === 'qoq') {
-        baselineMonth = getOffsetMonth(month, -3);
+        baselineMonth = getOffsetMonth(singleMonth, -3);
       } else if (comparisonMode === 'yoy') {
-        baselineMonth = getOffsetMonth(month, -12);
+        baselineMonth = getOffsetMonth(singleMonth, -12);
       }
-      if (baselineMonth && baselineMonth !== month) {
+      if (baselineMonth && baselineMonth !== singleMonth) {
         targetMonthsSet.add(baselineMonth);
       }
     }
@@ -181,6 +227,9 @@ export async function GET(req: NextRequest) {
 
     const filters: FilterOptions = {
       month,
+      months: parsedMonths.length > 0 ? parsedMonths : undefined,
+      startDate: startDate || undefined,
+      endDate: endDate || undefined,
       state: effectiveState,
       franchiseeId: effectiveFranchisee,
       customerId,
@@ -192,6 +241,7 @@ export async function GET(req: NextRequest) {
       comparisonMode,
       fuelSurchargeMode,
       trendMonths: rolling12Months,
+      includeInvoices: searchParams.get('includeInvoices') === '1',
     };
 
     // 1. Fetch cached master lookups, franchisee bills, and uncached invoice months concurrently

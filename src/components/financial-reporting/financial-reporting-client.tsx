@@ -25,6 +25,7 @@ import {
   ArrowDown,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Search,
   Building2,
   Store,
@@ -86,11 +87,22 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Loader2 } from 'lucide-react';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
-import type { FinancialReportPayload } from '@/lib/financial-reporting-helper';
+import type {
+  CustomerBreakdownRow,
+  FinancialReportPayload,
+  InvoiceLedgerRow,
+} from '@/lib/financial-reporting-helper';
 import { formatMonthLabel } from '@/lib/financial-reporting-helper';
 import { resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import { CompactMultiSelect, type MultiSelectOption } from '@/components/ui/compact-multi-select';
@@ -102,7 +114,7 @@ import {
   isFranchiseeRole,
 } from '@/lib/lead-permissions';
 
-const FIN_REPORT_CACHE_PREFIX = 'prospectplus_fin_report_v1:';
+const FIN_REPORT_CACHE_PREFIX = 'prospectplus_fin_report_v2:';
 const FIN_REPORT_CACHE_MAX_AGE_MS = 10 * 60 * 1000; // 10 minutes
 
 function isLostCustomerStatus(status?: string): boolean {
@@ -110,33 +122,53 @@ function isLostCustomerStatus(status?: string): boolean {
   return normalized === 'lost' || normalized === 'lost customer';
 }
 
+function getInvoiceStatusBadgeClass(status: string, isPaid: boolean): string {
+  if (isPaid) {
+    return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  }
+  const lower = String(status || '').toLowerCase();
+  if (lower.includes('credit')) {
+    return 'bg-rose-50 text-rose-700 border-rose-200';
+  }
+  return 'bg-amber-50 text-amber-800 border-amber-200';
+}
+
+function formatSignedAud(value: number): string {
+  const abs = Math.abs(value).toLocaleString('en-AU', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return value < 0 ? `-$${abs}` : `$${abs}`;
+}
+
 function formatCancellationDate(raw?: string): string {
   if (!raw) return '';
   const trimmed = raw.trim();
   if (!trimmed) return '';
-  // Parse YYYY-MM-DD cleanly without timezone shift
-  const ymdMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (ymdMatch) {
-    const year = Number(ymdMatch[1]);
-    const month = Number(ymdMatch[2]) - 1;
-    const day = Number(ymdMatch[3]);
-    const dt = new Date(year, month, day);
-    if (!Number.isNaN(dt.getTime())) {
-      return dt.toLocaleDateString('en-AU', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      });
-    }
-  }
-  const parsed = new Date(trimmed);
-  if (!Number.isNaN(parsed.getTime())) {
-    return parsed.toLocaleDateString('en-AU', {
+  const fmt = (dt: Date) =>
+    dt.toLocaleDateString('en-AU', {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
     });
+
+  // Parse YYYY-MM-DD or YYYY/MM/DD cleanly without timezone shift
+  const ymdMatch = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (ymdMatch) {
+    const dt = new Date(Number(ymdMatch[1]), Number(ymdMatch[2]) - 1, Number(ymdMatch[3]));
+    if (!Number.isNaN(dt.getTime())) return fmt(dt);
   }
+
+  // Parse DD/MM/YYYY or DD-MM-YYYY cleanly
+  const dmyMatch = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (dmyMatch) {
+    const dt = new Date(Number(dmyMatch[3]), Number(dmyMatch[2]) - 1, Number(dmyMatch[1]));
+    if (!Number.isNaN(dt.getTime())) return fmt(dt);
+  }
+
+  // Normalize 'Sept' -> 'Sep' so Date.parse handles '10 Sept 2026'
+  const parsed = new Date(trimmed.replace(/\bSept\b/i, 'Sep'));
+  if (!Number.isNaN(parsed.getTime())) return fmt(parsed);
   return trimmed;
 }
 
@@ -210,7 +242,7 @@ export default function FinancialReportingClient() {
   // Active analytical tab (defaults to Financial Overview)
   const [activeTab, setActiveTab] = useState<string>('executive');
 
-  // Filter States - Defaults to the latest completed billing month with complete invoices (2026-10)
+  // Filter States - Defaults to All Billing Months (fast lean overview payload; row-level invoices load on demand)
   const {
     draftFilters,
     appliedFilters,
@@ -220,7 +252,10 @@ export default function FinancialReportingClient() {
     hasUnappliedFilters,
     hasActiveFilters,
   } = useStagedFilters({
-    selectedMonth: '2026-10',
+    periodMode: 'months' as 'months' | 'custom',
+    selectedMonths: [] as string[],
+    startDate: '',
+    endDate: '',
     selectedStates: [] as string[],
     selectedFranchisees: [] as string[],
     selectedCustomer: 'all',
@@ -234,6 +269,15 @@ export default function FinancialReportingClient() {
     comparisonMode: 'mom' as 'none' | 'mom' | 'qoq' | 'yoy',
   });
   const [useGstInc, setUseGstInc] = useState<boolean>(false);
+
+  // Month Options for Multi-Select
+  const monthOptions: MultiSelectOption[] = useMemo(() => {
+    const months = data?.availableMonths || [];
+    return months.map((m) => ({
+      value: m,
+      label: `${formatMonthLabel(m)} (${m})`,
+    }));
+  }, [data?.availableMonths]);
 
   // State Options for Multi-Select
   const stateOptions: MultiSelectOption[] = useMemo(
@@ -297,6 +341,7 @@ export default function FinancialReportingClient() {
     | 'franchisorRetainedExGst'
     | 'marginPercent'
     | 'invoicesCount'
+    | 'lastInvoiceDate'
     | 'customerName'
     | 'companyStatus'
     | 'hasScheduledCancellation'
@@ -306,11 +351,62 @@ export default function FinancialReportingClient() {
     | 'shareOfTotalPercent'
   >('totalInvoicedExGst');
   const [customerSortAsc, setCustomerSortAsc] = useState<boolean>(false);
+  const [selectedCustomerForInvoices, setSelectedCustomerForInvoices] =
+    useState<CustomerBreakdownRow | null>(null);
 
   // Search States for Tables
   const [franchiseeSearch, setFranchiseeSearch] = useState('');
   const [serviceSearch, setServiceSearch] = useState('');
   const [customerSearch, setCustomerSearch] = useState('');
+
+  // Invoice-Level Ledger Tab States
+  const [invoiceSearch, setInvoiceSearch] = useState('');
+  const [invoicePage, setInvoicePage] = useState<number>(1);
+  const [invoicePageSize, setInvoicePageSize] = useState<number>(25);
+  const [invoiceSortField, setInvoiceSortField] = useState<
+    | 'invoiceDate'
+    | 'id'
+    | 'documentId'
+    | 'customerName'
+    | 'state'
+    | 'franchiseeName'
+    | 'invoiceType'
+    | 'status'
+    | 'lineItemsCount'
+    | 'subtotalExGst'
+    | 'totalIncGst'
+    | 'commissionExGst'
+    | 'retainedExGst'
+  >('invoiceDate');
+  const [invoiceSortAsc, setInvoiceSortAsc] = useState<boolean>(false);
+  const [expandedInvoiceIds, setExpandedInvoiceIds] = useState<Set<string>>(() => new Set());
+
+  // On-demand server-paginated Invoices tab state
+  const [remoteInvoices, setRemoteInvoices] = useState<InvoiceLedgerRow[]>([]);
+  const [remoteInvoicesTotal, setRemoteInvoicesTotal] = useState<number>(0);
+  const [remoteInvoicesTotalPages, setRemoteInvoicesTotalPages] = useState<number>(1);
+  const [remoteInvoicesTotals, setRemoteInvoicesTotals] = useState<{
+    subtotalExGst: number;
+    gstAmount: number;
+    totalIncGst: number;
+    commissionExGst: number;
+    retainedExGst: number;
+    lineItemsCount: number;
+  }>({
+    subtotalExGst: 0,
+    gstAmount: 0,
+    totalIncGst: 0,
+    commissionExGst: 0,
+    retainedExGst: 0,
+    lineItemsCount: 0,
+  });
+  const [remoteInvoicesLoading, setRemoteInvoicesLoading] = useState<boolean>(false);
+
+  // On-demand Customer Ledger modal invoices state
+  const [customerModalInvoices, setCustomerModalInvoices] = useState<
+    CustomerBreakdownRow['invoices']
+  >([]);
+  const [customerModalLoading, setCustomerModalLoading] = useState<boolean>(false);
 
   // Fetch Report Data (depends exclusively on appliedFilters)
   const fetchReport = useCallback(
@@ -318,7 +414,10 @@ export default function FinancialReportingClient() {
       if (authLoading) return;
       if (isFranchiseeView && franchiseeScopeValues.length === 0) return;
 
-      const m = appliedFilters.selectedMonth;
+      const periodMode = appliedFilters.periodMode;
+      const selectedMonths = appliedFilters.selectedMonths;
+      const startDate = appliedFilters.startDate;
+      const endDate = appliedFilters.endDate;
       const c = appliedFilters.selectedCustomer;
       const states = isFranchiseeView ? [] : appliedFilters.selectedStates;
       const frans = isFranchiseeView
@@ -327,7 +426,12 @@ export default function FinancialReportingClient() {
       const fuel = appliedFilters.fuelSurchargeMode;
 
       const queryParams = new URLSearchParams();
-      if (m && m !== 'all') queryParams.set('month', m);
+      if (periodMode === 'custom' && (startDate || endDate)) {
+        if (startDate) queryParams.set('startDate', startDate);
+        if (endDate) queryParams.set('endDate', endDate);
+      } else if (selectedMonths.length > 0) {
+        queryParams.set('month', selectedMonths.join(','));
+      }
       if (c && c !== 'all') queryParams.set('customerId', c);
       if (states.length > 0) queryParams.set('state', states.join(','));
       if (frans.length > 0) queryParams.set('franchiseeId', frans.join(','));
@@ -410,7 +514,12 @@ export default function FinancialReportingClient() {
     if (!hasAttemptedInitialHydrationRef.current) {
       hasAttemptedInitialHydrationRef.current = true;
       const initialParams = new URLSearchParams();
-      if (appliedFilters.selectedMonth && appliedFilters.selectedMonth !== 'all') initialParams.set('month', appliedFilters.selectedMonth);
+      if (appliedFilters.periodMode === 'custom' && (appliedFilters.startDate || appliedFilters.endDate)) {
+        if (appliedFilters.startDate) initialParams.set('startDate', appliedFilters.startDate);
+        if (appliedFilters.endDate) initialParams.set('endDate', appliedFilters.endDate);
+      } else if (appliedFilters.selectedMonths.length > 0) {
+        initialParams.set('month', appliedFilters.selectedMonths.join(','));
+      }
       if (isFranchiseeView && franchiseeScopeKey) initialParams.set('franchiseeId', franchiseeScopeKey);
       if (appliedFilters.comparisonMode) initialParams.set('compare', appliedFilters.comparisonMode);
       if (user?.uid) initialParams.set('uid', user.uid);
@@ -545,8 +654,8 @@ export default function FinancialReportingClient() {
     rows.push('--- COMPLETE CUSTOMER ACCOUNTS LEDGER ---');
     rows.push(
       hasLostInExport
-        ? 'Customer ID,Customer Name,Status,Scheduled Cancellation,Cancellation Date,State,Franchisee,Invoices Count,Total Billed (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %'
-        : 'Customer ID,Customer Name,Status,Scheduled Cancellation,State,Franchisee,Invoices Count,Total Billed (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %'
+        ? 'Customer ID,Customer Name,Status,Scheduled Cancellation,Cancellation Date,State,Franchisee,Last Invoice Date,Invoices Count,Total Billed (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %'
+        : 'Customer ID,Customer Name,Status,Scheduled Cancellation,State,Franchisee,Last Invoice Date,Invoices Count,Total Billed (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %'
     );
     data.byCustomer.forEach((c) => {
       const cancelCol = c.hasScheduledCancellation
@@ -558,8 +667,9 @@ export default function FinancialReportingClient() {
         ? c.cancellationDate || c.scheduledCancellationDate || ''
         : '';
       const cancelDateCsv = hasLostInExport ? `,"${lostCancelDate.replace(/"/g, '""')}"` : '';
+      const lastInvDateCsv = c.lastInvoiceDate || '';
       rows.push(
-        `"${c.customerId}","${c.customerName.replace(/"/g, '""')}","${(c.companyStatus || '').replace(/"/g, '""')}","${cancelCol}"${cancelDateCsv},${c.state},"${c.franchiseeName.replace(/"/g, '""')}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
+        `"${c.customerId}","${c.customerName.replace(/"/g, '""')}","${(c.companyStatus || '').replace(/"/g, '""')}","${cancelCol}"${cancelDateCsv},${c.state},"${c.franchiseeName.replace(/"/g, '""')}","${lastInvDateCsv}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
       );
     });
 
@@ -586,8 +696,8 @@ export default function FinancialReportingClient() {
     const hasLostInExport = data.byCustomer.some((c) => isLostCustomerStatus(c.companyStatus));
     rows.push(
       hasLostInExport
-        ? 'Customer ID,Customer Name,Status,Scheduled Cancellation,Cancellation Date,State,Servicing Franchisee,Invoices Count,Total Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,National Share %'
-        : 'Customer ID,Customer Name,Status,Scheduled Cancellation,State,Servicing Franchisee,Invoices Count,Total Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,National Share %'
+        ? 'Customer ID,Customer Name,Status,Scheduled Cancellation,Cancellation Date,State,Servicing Franchisee,Last Invoice Date,Invoices Count,Total Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,National Share %'
+        : 'Customer ID,Customer Name,Status,Scheduled Cancellation,State,Servicing Franchisee,Last Invoice Date,Invoices Count,Total Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,National Share %'
     );
 
     data.byCustomer.forEach((c) => {
@@ -600,8 +710,9 @@ export default function FinancialReportingClient() {
         ? c.cancellationDate || c.scheduledCancellationDate || ''
         : '';
       const cancelDateCsv = hasLostInExport ? `,"${lostCancelDate.replace(/"/g, '""')}"` : '';
+      const lastInvDateCsv = c.lastInvoiceDate || '';
       rows.push(
-        `"${c.customerId}","${c.customerName.replace(/"/g, '""')}","${(c.companyStatus || '').replace(/"/g, '""')}","${cancelCol}"${cancelDateCsv},${c.state},"${c.franchiseeName.replace(/"/g, '""')}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
+        `"${c.customerId}","${c.customerName.replace(/"/g, '""')}","${(c.companyStatus || '').replace(/"/g, '""')}","${cancelCol}"${cancelDateCsv},${c.state},"${c.franchiseeName.replace(/"/g, '""')}","${lastInvDateCsv}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
       );
     });
 
@@ -613,6 +724,241 @@ export default function FinancialReportingClient() {
     link.click();
     document.body.removeChild(link);
   }, [data]);
+
+  const buildAppliedFilterParams = useCallback(() => {
+    const periodMode = appliedFilters.periodMode;
+    const selectedMonths = appliedFilters.selectedMonths;
+    const startDate = appliedFilters.startDate;
+    const endDate = appliedFilters.endDate;
+    const c = appliedFilters.selectedCustomer;
+    const states = isFranchiseeView ? [] : appliedFilters.selectedStates;
+    const frans = isFranchiseeView
+      ? franchiseeScopeValues
+      : appliedFilters.selectedFranchisees;
+    const fuel = appliedFilters.fuelSurchargeMode;
+
+    const queryParams = new URLSearchParams();
+    if (periodMode === 'custom' && (startDate || endDate)) {
+      if (startDate) queryParams.set('startDate', startDate);
+      if (endDate) queryParams.set('endDate', endDate);
+    } else if (selectedMonths.length > 0) {
+      queryParams.set('month', selectedMonths.join(','));
+    }
+    if (c && c !== 'all') queryParams.set('customerId', c);
+    if (states.length > 0) queryParams.set('state', states.join(','));
+    if (frans.length > 0) queryParams.set('franchiseeId', frans.join(','));
+    if (appliedFilters.selectedInvoiceType && appliedFilters.selectedInvoiceType !== 'all') queryParams.set('invoiceType', appliedFilters.selectedInvoiceType);
+    if (appliedFilters.selectedStatus && appliedFilters.selectedStatus !== 'all') queryParams.set('status', appliedFilters.selectedStatus);
+    if (appliedFilters.selectedPartnerChannel && appliedFilters.selectedPartnerChannel !== 'all') queryParams.set('partnerChannel', appliedFilters.selectedPartnerChannel);
+    if (appliedFilters.selectedCompanyStatus && appliedFilters.selectedCompanyStatus !== 'all') queryParams.set('companyStatus', appliedFilters.selectedCompanyStatus);
+    if (appliedFilters.selectedScheduledCancellation && appliedFilters.selectedScheduledCancellation !== 'all') queryParams.set('scheduledCancellation', appliedFilters.selectedScheduledCancellation);
+    if (appliedFilters.comparisonMode) queryParams.set('compare', appliedFilters.comparisonMode);
+    if (user?.uid) queryParams.set('uid', user.uid);
+    queryParams.set('fuel', fuel);
+    return queryParams;
+  }, [appliedFilters, user?.uid, isFranchiseeView, franchiseeScopeValues]);
+
+  // Fetch on-demand paginated invoices when Invoices tab is active
+  useEffect(() => {
+    if (activeTab !== 'invoices' || authLoading) return;
+    if (isFranchiseeView && franchiseeScopeValues.length === 0) return;
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setRemoteInvoicesLoading(true);
+      try {
+        const params = buildAppliedFilterParams();
+        params.set('page', String(invoicePage));
+        params.set('pageSize', String(invoicePageSize));
+        params.set('sortField', invoiceSortField);
+        params.set('sortAsc', invoiceSortAsc ? '1' : '0');
+        if (invoiceSearch.trim()) {
+          params.set('search', invoiceSearch.trim());
+        }
+        const res = await fetch(`/api/financial-reporting/invoices?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        const json = await res.json();
+        if (json.success) {
+          setRemoteInvoices(json.invoices || []);
+          setRemoteInvoicesTotal(Number(json.totalCount || 0));
+          setRemoteInvoicesTotalPages(Number(json.totalPages || 1));
+          if (json.totals) {
+            setRemoteInvoicesTotals(json.totals);
+          }
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          console.error('Failed to load invoices page:', err);
+        }
+      } finally {
+        setRemoteInvoicesLoading(false);
+      }
+    }, invoiceSearch.trim() ? 220 : 0);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [
+    activeTab,
+    authLoading,
+    isFranchiseeView,
+    franchiseeScopeValues.length,
+    buildAppliedFilterParams,
+    invoicePage,
+    invoicePageSize,
+    invoiceSortField,
+    invoiceSortAsc,
+    invoiceSearch,
+  ]);
+
+  // Fetch on-demand customer invoices when Customer Ledger modal opens
+  const handleOpenCustomerInvoicesModal = useCallback(
+    async (customer: CustomerBreakdownRow) => {
+      setSelectedCustomerForInvoices(customer);
+      if (customer.invoices && customer.invoices.length > 0) {
+        setCustomerModalInvoices(customer.invoices);
+        setCustomerModalLoading(false);
+        return;
+      }
+      setCustomerModalInvoices([]);
+      setCustomerModalLoading(true);
+      try {
+        const params = buildAppliedFilterParams();
+        params.set('customerId', customer.customerId);
+        params.set('page', '1');
+        params.set('pageSize', '500');
+        const res = await fetch(`/api/financial-reporting/invoices?${params.toString()}`);
+        const json = await res.json();
+        if (json.success && Array.isArray(json.invoices)) {
+          setCustomerModalInvoices(
+            json.invoices.map((inv: InvoiceLedgerRow) => ({
+              id: inv.id,
+              documentId: inv.documentId,
+              invoiceDate: inv.invoiceDate,
+              invoiceType: inv.invoiceType,
+              status: inv.status,
+              isPaid: inv.isPaid,
+              subtotalExGst: inv.subtotalExGst,
+              gstAmount: inv.gstAmount,
+              totalIncGst: inv.totalIncGst,
+              commissionExGst: inv.commissionExGst,
+              retainedExGst: inv.retainedExGst,
+              franchiseeName: inv.franchiseeName,
+            }))
+          );
+        }
+      } catch (err) {
+        console.error('Failed to fetch customer invoices:', err);
+      } finally {
+        setCustomerModalLoading(false);
+      }
+    },
+    [buildAppliedFilterParams]
+  );
+
+  // Filtered, Sorted, and Paginated Invoice-Level Ledger (backed by server pagination)
+  const paginatedInvoices = remoteInvoices;
+  const totalInvoicePages = remoteInvoicesTotalPages;
+  const totalInvoicesMatchingCount =
+    activeTab === 'invoices' ? remoteInvoicesTotal : (data?.kpis?.totalInvoicesCount ?? 0);
+
+  const handleSortInvoice = (field: typeof invoiceSortField) => {
+    if (invoiceSortField === field) {
+      setInvoiceSortAsc(!invoiceSortAsc);
+    } else {
+      setInvoiceSortField(field);
+      setInvoiceSortAsc(
+        field === 'id' ||
+          field === 'documentId' ||
+          field === 'customerName' ||
+          field === 'state' ||
+          field === 'franchiseeName' ||
+          field === 'invoiceType' ||
+          field === 'status'
+      );
+    }
+    setInvoicePage(1);
+  };
+
+  const renderInvoiceSortHead = (
+    label: string,
+    field: typeof invoiceSortField,
+    align: 'left' | 'right' = 'left'
+  ) => (
+    <TableHead
+      onClick={() => handleSortInvoice(field)}
+      className={`cursor-pointer select-none whitespace-nowrap text-[11px] uppercase tracking-wider font-semibold text-slate-600 hover:text-slate-900 py-3 px-3 ${
+        align === 'right' ? 'text-right' : 'text-left'
+      } ${invoiceSortField === field ? 'text-[#095c7b] bg-slate-100/70' : ''}`}
+    >
+      <div className={`flex items-center gap-1 ${align === 'right' ? 'justify-end' : ''}`}>
+        <span>{label}</span>
+        {invoiceSortField === field ? (
+          invoiceSortAsc ? (
+            <ArrowUp className="w-3 h-3 text-[#095c7b]" />
+          ) : (
+            <ArrowDown className="w-3 h-3 text-[#095c7b]" />
+          )
+        ) : (
+          <ArrowUpDown className="w-3 h-3 opacity-30" />
+        )}
+      </div>
+    </TableHead>
+  );
+
+  const toggleInvoiceExpanded = useCallback((rowKey: string) => {
+    setExpandedInvoiceIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(rowKey)) {
+        next.delete(rowKey);
+      } else {
+        next.add(rowKey);
+      }
+      return next;
+    });
+  }, []);
+
+  const allVisibleInvoicesExpanded =
+    paginatedInvoices.length > 0 &&
+    paginatedInvoices.every((inv, idx) =>
+      expandedInvoiceIds.has(inv.id || inv.documentId || String(idx))
+    );
+
+  const handleToggleExpandAllInvoices = useCallback(() => {
+    setExpandedInvoiceIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleInvoicesExpanded) {
+        paginatedInvoices.forEach((inv, idx) =>
+          next.delete(inv.id || inv.documentId || String(idx))
+        );
+      } else {
+        paginatedInvoices.forEach((inv, idx) =>
+          next.add(inv.id || inv.documentId || String(idx))
+        );
+      }
+      return next;
+    });
+  }, [allVisibleInvoicesExpanded, paginatedInvoices]);
+
+  const handleExportInvoicesCsv = useCallback(() => {
+    const params = buildAppliedFilterParams();
+    params.set('export', 'invoices');
+    params.set('sortField', invoiceSortField);
+    params.set('sortAsc', invoiceSortAsc ? '1' : '0');
+    if (invoiceSearch.trim()) params.set('search', invoiceSearch.trim());
+    window.location.href = `/api/financial-reporting/invoices?${params.toString()}`;
+  }, [buildAppliedFilterParams, invoiceSortField, invoiceSortAsc, invoiceSearch]);
+
+  const handleExportInvoiceLineItemsCsv = useCallback(() => {
+    const params = buildAppliedFilterParams();
+    params.set('export', 'lineItems');
+    params.set('sortField', invoiceSortField);
+    params.set('sortAsc', invoiceSortAsc ? '1' : '0');
+    if (invoiceSearch.trim()) params.set('search', invoiceSearch.trim());
+    window.location.href = `/api/financial-reporting/invoices?${params.toString()}`;
+  }, [buildAppliedFilterParams, invoiceSortField, invoiceSortAsc, invoiceSearch]);
 
   // Executive Print View
   const handlePrint = useCallback(() => {
@@ -690,11 +1036,21 @@ export default function FinancialReportingClient() {
           (c.companyStatus && c.companyStatus.toLowerCase().includes(q)) ||
           (c.scheduledCancellationDate && c.scheduledCancellationDate.toLowerCase().includes(q)) ||
           (c.cancellationDate && c.cancellationDate.toLowerCase().includes(q)) ||
+          (c.lastInvoiceDate && c.lastInvoiceDate.toLowerCase().includes(q)) ||
           (c.partnerChannel && c.partnerChannel.toLowerCase().includes(q))
       );
     }
 
     return [...list].sort((a, b) => {
+      if (customerSortField === 'lastInvoiceDate') {
+        const aDate = String(a.lastInvoiceDate || '');
+        const bDate = String(b.lastInvoiceDate || '');
+        if (Boolean(aDate) !== Boolean(bDate)) {
+          return aDate ? -1 : 1;
+        }
+        return customerSortAsc ? aDate.localeCompare(bDate) : bDate.localeCompare(aDate);
+      }
+
       if (customerSortField === 'hasScheduledCancellation') {
         const aBool = a.hasScheduledCancellation ? 1 : 0;
         const bBool = b.hasScheduledCancellation ? 1 : 0;
@@ -1113,9 +1469,102 @@ export default function FinancialReportingClient() {
       {/* Filter Bar Controls */}
       <div className="bg-white/95 backdrop-blur-sm p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4 no-print">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-            <Filter className="w-3.5 h-3.5 text-[#095c7b]" />
-            Report Filters &amp; Dimensions
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <Filter className="w-3.5 h-3.5 text-[#095c7b]" />
+              Report Filters &amp; Dimensions
+            </div>
+            {/* 1-Click Finance Manager Period Presets */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(() => {
+                const avail = data?.availableMonths || [];
+                const latestMonth = avail[0] || new Date().toISOString().slice(0, 7);
+                const prevMonth = avail[1] || avail[0] || '';
+                const last3Months = avail.slice(0, 3);
+                const isAllActive =
+                  appliedFilters.periodMode === 'months' &&
+                  appliedFilters.selectedMonths.length === 0;
+                const isLatestActive =
+                  appliedFilters.periodMode === 'months' &&
+                  appliedFilters.selectedMonths.length === 1 &&
+                  appliedFilters.selectedMonths[0] === latestMonth;
+                const isPrevActive =
+                  Boolean(prevMonth) &&
+                  appliedFilters.periodMode === 'months' &&
+                  appliedFilters.selectedMonths.length === 1 &&
+                  appliedFilters.selectedMonths[0] === prevMonth;
+                const isLast3Active =
+                  last3Months.length > 1 &&
+                  appliedFilters.periodMode === 'months' &&
+                  appliedFilters.selectedMonths.length === last3Months.length &&
+                  last3Months.every((m) => appliedFilters.selectedMonths.includes(m));
+
+                const applyPreset = (months: string[]) => {
+                  applyFilters((prev) => ({
+                    ...prev,
+                    periodMode: 'months',
+                    selectedMonths: months,
+                    startDate: '',
+                    endDate: '',
+                  }));
+                };
+
+                return (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => applyPreset([])}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                        isAllActive
+                          ? 'bg-[#095c7b] text-white border-[#095c7b]'
+                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      All Billing Months
+                    </button>
+                    {latestMonth && (
+                      <button
+                        type="button"
+                        onClick={() => applyPreset([latestMonth])}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                          isLatestActive
+                            ? 'bg-[#095c7b] text-white border-[#095c7b]'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {formatMonthLabel(latestMonth)}
+                      </button>
+                    )}
+                    {prevMonth && prevMonth !== latestMonth && (
+                      <button
+                        type="button"
+                        onClick={() => applyPreset([prevMonth])}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                          isPrevActive
+                            ? 'bg-[#095c7b] text-white border-[#095c7b]'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {formatMonthLabel(prevMonth)}
+                      </button>
+                    )}
+                    {last3Months.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => applyPreset(last3Months)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                          isLast3Active
+                            ? 'bg-[#095c7b] text-white border-[#095c7b]'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        Last {last3Months.length} Months
+                      </button>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             {/* Segmented GST Switch: Ex GST vs Inc GST */}
@@ -1161,27 +1610,70 @@ export default function FinancialReportingClient() {
           </div>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
-          {/* Month Selector */}
+          {/* Billing Period: Multi-Select Months or Custom Date Range */}
           <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5 text-slate-400" />
-              Billing Month
-            </label>
-            <SearchableSelect
-              value={draftFilters.selectedMonth}
-              onValueChange={(val) => updateDraftFilter('selectedMonth', val)}
-              placeholder="Select Month"
-              searchPlaceholder="Search month..."
-              sortAlphabetically={false}
-              triggerClassName="bg-white border-slate-200 h-9 text-sm"
-            >
-              <SearchableSelectItem value="all">All Available Periods</SearchableSelectItem>
-              {data?.availableMonths?.map((m) => (
-                <SearchableSelectItem key={m} value={m}>
-                  {formatMonthLabel(m)} ({m})
-                </SearchableSelectItem>
-              ))}
-            </SearchableSelect>
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                {draftFilters.periodMode === 'custom' ? 'Custom Date Range' : 'Billing Month(s)'}
+              </label>
+              <div className="inline-flex items-center rounded-md bg-slate-100 p-0.5 text-[11px] font-medium">
+                <button
+                  type="button"
+                  onClick={() => updateDraftFilter('periodMode', 'months')}
+                  className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                    draftFilters.periodMode === 'months'
+                      ? 'bg-white text-[#095c7b] shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Months
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateDraftFilter('periodMode', 'custom')}
+                  className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                    draftFilters.periodMode === 'custom'
+                      ? 'bg-white text-[#095c7b] shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Custom Dates
+                </button>
+              </div>
+            </div>
+
+            {draftFilters.periodMode === 'months' ? (
+              <CompactMultiSelect
+                label="Month"
+                placeholder="All Available Periods"
+                options={monthOptions}
+                selected={draftFilters.selectedMonths}
+                onChange={(vals) => updateDraftFilter('selectedMonths', vals)}
+                triggerClassName="w-full h-9 text-sm bg-white border-slate-200"
+                popoverWidth="w-64"
+                searchable={true}
+              />
+            ) : (
+              <div className="grid grid-cols-2 gap-1.5">
+                <Input
+                  type="date"
+                  aria-label="Start date"
+                  value={draftFilters.startDate}
+                  max={draftFilters.endDate || undefined}
+                  onChange={(e) => updateDraftFilter('startDate', e.target.value)}
+                  className="h-9 text-xs bg-white border-slate-200 px-2"
+                />
+                <Input
+                  type="date"
+                  aria-label="End date"
+                  value={draftFilters.endDate}
+                  min={draftFilters.startDate || undefined}
+                  onChange={(e) => updateDraftFilter('endDate', e.target.value)}
+                  className="h-9 text-xs bg-white border-slate-200 px-2"
+                />
+              </div>
+            )}
           </div>
 
           {!isFranchiseeView && (
@@ -1704,6 +2196,10 @@ export default function FinancialReportingClient() {
               <TabsTrigger value="customer" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
                 <Users className="w-3.5 h-3.5 mr-1.5" />
                 Customer Ledger ({data.byCustomer.length})
+              </TabsTrigger>
+              <TabsTrigger value="invoices" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
+                <FileText className="w-3.5 h-3.5 mr-1.5" />
+                Invoices ({data.kpis.totalInvoicesCount})
               </TabsTrigger>
               <TabsTrigger value="variance" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
                 <TrendingUp className="w-3.5 h-3.5 mr-1.5" />
@@ -3731,6 +4227,7 @@ export default function FinancialReportingClient() {
                             renderCustomerSortHead('Cancellation Date', 'cancellationDate', 'left')}
                           {renderCustomerSortHead('State', 'state', 'left')}
                           {renderCustomerSortHead('Servicing Franchisee', 'franchiseeName', 'left')}
+                          {renderCustomerSortHead('Last Invoice Date', 'lastInvoiceDate', 'left')}
                           {renderCustomerSortHead('Invoices', 'invoicesCount', 'right')}
                           {renderCustomerSortHead('Total Invoiced (Ex GST)', 'totalInvoicedExGst', 'right')}
                           {renderCustomerSortHead('Commission Bills', 'totalCommissionExGst', 'right')}
@@ -3743,7 +4240,7 @@ export default function FinancialReportingClient() {
                         {paginatedCustomers.length === 0 ? (
                           <TableRow>
                             <TableCell
-                              colSpan={hasLostCustomersInTable ? 13 : 12}
+                              colSpan={hasLostCustomersInTable ? 14 : 13}
                               className="text-center py-10 text-sm text-slate-500"
                             >
                               No customer accounts match search or filter criteria.
@@ -3822,8 +4319,28 @@ export default function FinancialReportingClient() {
                                 <TableCell className="text-sm text-slate-700 py-2.5 px-3 whitespace-nowrap">
                                   {c.franchiseeName}
                                 </TableCell>
+                                <TableCell className="text-sm text-slate-600 py-2.5 px-3 whitespace-nowrap tabular-nums">
+                                  {c.lastInvoiceDate ? (
+                                    <span title={c.lastInvoiceDate}>
+                                      {formatCancellationDate(c.lastInvoiceDate)}
+                                    </span>
+                                  ) : (
+                                    <span className="text-xs text-slate-300 select-none">—</span>
+                                  )}
+                                </TableCell>
                                 <TableCell className="text-right text-sm text-slate-600 tabular-nums py-2.5 px-3">
-                                  {c.invoicesCount}
+                                  {c.invoicesCount > 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenCustomerInvoicesModal(c)}
+                                      className="inline-flex items-center justify-end px-2 py-0.5 rounded-md font-semibold text-[#095c7b] bg-[#095c7b]/10 hover:bg-[#095c7b]/20 hover:underline tabular-nums transition-colors cursor-pointer"
+                                      title={`View ${c.invoicesCount} invoice${c.invoicesCount === 1 ? '' : 's'} for ${c.customerName}`}
+                                    >
+                                      {c.invoicesCount}
+                                    </button>
+                                  ) : (
+                                    0
+                                  )}
                                 </TableCell>
                                 <TableCell className="text-right font-semibold text-slate-900 text-sm tabular-nums py-2.5 px-3">
                                   ${c.totalInvoicedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
@@ -3902,6 +4419,443 @@ export default function FinancialReportingClient() {
                           size="sm"
                           onClick={() => setCustomerPage((p) => Math.min(totalCustomerPages, p + 1))}
                           disabled={customerPage >= totalCustomerPages}
+                          className="h-8 text-xs bg-white text-slate-700 border-slate-200"
+                        >
+                          Next
+                          <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
+            </TabsContent>
+
+            {/* TAB: Invoice-Level Ledger & Line Items */}
+            <TabsContent value="invoices" className="space-y-4">
+              <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl overflow-hidden">
+                <CardHeader className="p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <CardTitle className="text-lg font-bold text-slate-900">
+                        Invoice-Level Ledger &amp; Line Items
+                      </CardTitle>
+                      <Badge className="bg-slate-100 text-slate-700 text-xs tabular-nums">
+                        {totalInvoicesMatchingCount.toLocaleString()} Invoices
+                      </Badge>
+                      {remoteInvoicesLoading && (
+                        <Loader2 className="w-4 h-4 animate-spin text-[#095c7b]" />
+                      )}
+                    </div>
+                    <CardDescription className="text-xs text-slate-500">
+                      Click any invoice row to inspect its line items, quantities, unit rates, and totals. Click column headers to sort.
+                    </CardDescription>
+                  </div>
+
+                  {/* Table Controls */}
+                  <div className="flex flex-wrap items-center gap-2 no-print">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleToggleExpandAllInvoices}
+                      disabled={paginatedInvoices.length === 0}
+                      className="h-8 text-xs bg-white text-slate-700 hover:bg-slate-50 border-slate-200"
+                    >
+                      {allVisibleInvoicesExpanded ? (
+                        <>
+                          <ChevronDown className="w-3.5 h-3.5 mr-1" />
+                          Collapse All
+                        </>
+                      ) : (
+                        <>
+                          <ChevronRight className="w-3.5 h-3.5 mr-1" />
+                          Expand All
+                        </>
+                      )}
+                    </Button>
+
+                    <div className="flex items-center gap-1 text-xs text-slate-500">
+                      <span>Show:</span>
+                      <Select
+                        value={String(invoicePageSize)}
+                        onValueChange={(val) => {
+                          setInvoicePageSize(Number(val));
+                          setInvoicePage(1);
+                        }}
+                      >
+                        <SelectTrigger className="h-8 w-16 text-xs bg-white border-slate-200">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="10">10</SelectItem>
+                          <SelectItem value="25">25</SelectItem>
+                          <SelectItem value="50">50</SelectItem>
+                          <SelectItem value="100">100</SelectItem>
+                          <SelectItem value="999999">All</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleExportInvoicesCsv}
+                      disabled={totalInvoicesMatchingCount === 0}
+                      className="h-8 text-xs bg-white text-slate-700 hover:bg-slate-50 border-slate-200"
+                    >
+                      <Download className="w-3.5 h-3.5 mr-1" />
+                      Export Invoices
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleExportInvoiceLineItemsCsv}
+                      disabled={totalInvoicesMatchingCount === 0}
+                      className="h-8 text-xs bg-[#095c7b]/5 text-[#095c7b] hover:bg-[#095c7b]/15 border-[#095c7b]/25 font-medium"
+                    >
+                      <Download className="w-3.5 h-3.5 mr-1" />
+                      Export Line Items
+                    </Button>
+
+                    <div className="relative w-full sm:w-56">
+                      <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
+                      <Input
+                        placeholder="Search invoice #, customer, item..."
+                        value={invoiceSearch}
+                        onChange={(e) => {
+                          setInvoiceSearch(e.target.value);
+                          setInvoicePage(1);
+                        }}
+                        className="pl-8 h-8 text-xs border-slate-200"
+                      />
+                    </div>
+                  </div>
+                </CardHeader>
+
+                <CardContent className="p-0">
+                  <div className="overflow-x-auto">
+                    <Table>
+                      <TableHeader className="bg-slate-50/95 border-b border-slate-200">
+                        <TableRow className="hover:bg-transparent">
+                          <TableHead className="w-10 py-3 px-2" />
+                          {renderInvoiceSortHead('Invoice ID', 'id', 'left')}
+                          {renderInvoiceSortHead('Document ID', 'documentId', 'left')}
+                          {renderInvoiceSortHead('Invoice Date', 'invoiceDate', 'left')}
+                          {renderInvoiceSortHead('Customer', 'customerName', 'left')}
+                          {renderInvoiceSortHead('State', 'state', 'left')}
+                          {renderInvoiceSortHead('Franchisee', 'franchiseeName', 'left')}
+                          {renderInvoiceSortHead('Type', 'invoiceType', 'left')}
+                          {renderInvoiceSortHead('Status', 'status', 'left')}
+                          {renderInvoiceSortHead('Lines', 'lineItemsCount', 'right')}
+                          {renderInvoiceSortHead('Subtotal (Ex GST)', 'subtotalExGst', 'right')}
+                          <TableHead className="text-right text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-3 px-3 whitespace-nowrap">
+                            GST
+                          </TableHead>
+                          {renderInvoiceSortHead('Total (Inc GST)', 'totalIncGst', 'right')}
+                          {renderInvoiceSortHead('Commission (Ex GST)', 'commissionExGst', 'right')}
+                          {renderInvoiceSortHead('Retained Margin', 'retainedExGst', 'right')}
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody className="divide-y divide-slate-100">
+                        {remoteInvoicesLoading && paginatedInvoices.length === 0 ? (
+                          <TableRow>
+                            <TableCell colSpan={15} className="text-center py-12 text-sm text-slate-500">
+                              <div className="inline-flex items-center gap-2">
+                                <Loader2 className="w-4 h-4 animate-spin text-[#095c7b]" />
+                                <span>Loading invoices &amp; line items...</span>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        ) : paginatedInvoices.length === 0 ? (
+                          <TableRow>
+                            <TableCell
+                              colSpan={15}
+                              className="text-center py-10 text-sm text-slate-500"
+                            >
+                              No invoices match your search or filter criteria.
+                            </TableCell>
+                          </TableRow>
+                        ) : (
+                          paginatedInvoices.map((inv: InvoiceLedgerRow, idx: number) => {
+                            const rowKey = inv.id || inv.documentId || String(idx);
+                            const isExpanded = expandedInvoiceIds.has(rowKey);
+                            const sumQty = inv.lineItems.reduce((acc, li) => acc + li.qty, 0);
+                            const sumLinesEx = inv.lineItems.reduce((acc, li) => acc + li.lineTotalExGst, 0);
+                            const sumCommEx = inv.lineItems.reduce((acc, li) => acc + li.commissionTotalExGst, 0);
+                            const sumRetainedEx = inv.lineItems.reduce((acc, li) => acc + li.retainedExGst, 0);
+
+                            return (
+                              <React.Fragment key={rowKey}>
+                                <TableRow
+                                  onClick={() => toggleInvoiceExpanded(rowKey)}
+                                  className={`cursor-pointer transition-colors ${
+                                    isExpanded ? 'bg-[#095c7b]/[0.04]' : 'hover:bg-slate-50/80'
+                                  }`}
+                                >
+                                  <TableCell className="py-2.5 px-2 text-center">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        toggleInvoiceExpanded(rowKey);
+                                      }}
+                                      aria-label={isExpanded ? 'Collapse line items' : 'Expand line items'}
+                                      className="p-1 rounded-md text-slate-500 hover:text-[#095c7b] hover:bg-slate-100 transition-colors"
+                                    >
+                                      {isExpanded ? (
+                                        <ChevronDown className="w-4 h-4 text-[#095c7b]" />
+                                      ) : (
+                                        <ChevronRight className="w-4 h-4" />
+                                      )}
+                                    </button>
+                                  </TableCell>
+                                  <TableCell className="font-mono text-xs text-slate-600 py-2.5 px-3 whitespace-nowrap">
+                                    {inv.id || '—'}
+                                  </TableCell>
+                                  <TableCell className="font-semibold text-slate-900 text-sm py-2.5 px-3 whitespace-nowrap tabular-nums">
+                                    {inv.documentId || '—'}
+                                  </TableCell>
+                                  <TableCell className="text-sm text-slate-600 py-2.5 px-3 whitespace-nowrap tabular-nums">
+                                    {inv.invoiceDate ? formatCancellationDate(inv.invoiceDate) : '—'}
+                                  </TableCell>
+                                  <TableCell className="font-medium text-slate-900 text-sm max-w-[220px] py-2.5 px-3" title={inv.customerName}>
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      <Building2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                      <span className="truncate">{inv.customerName}</span>
+                                    </div>
+                                  </TableCell>
+                                  <TableCell className="py-2.5 px-3 whitespace-nowrap">
+                                    <Badge variant="outline" className="text-[11px] font-medium border-slate-200 text-slate-700 bg-white">
+                                      {inv.state}
+                                    </Badge>
+                                  </TableCell>
+                                  <TableCell className="text-sm text-slate-700 py-2.5 px-3 whitespace-nowrap">
+                                    {inv.franchiseeName}
+                                  </TableCell>
+                                  <TableCell className="py-2.5 px-3 whitespace-nowrap">
+                                    <Badge variant="outline" className="text-[11px] font-medium border-slate-200 text-slate-700 bg-white">
+                                      {inv.invoiceType}
+                                    </Badge>
+                                  </TableCell>
+                                  <TableCell className="py-2.5 px-3 whitespace-nowrap">
+                                    <Badge
+                                      variant="outline"
+                                      className={`text-[11px] font-medium ${getInvoiceStatusBadgeClass(inv.status, inv.isPaid)}`}
+                                    >
+                                      {inv.status}
+                                    </Badge>
+                                  </TableCell>
+                                  <TableCell className="text-right py-2.5 px-3 tabular-nums">
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-[#095c7b]/10 text-[#095c7b]">
+                                      {inv.lineItemsCount}
+                                    </span>
+                                  </TableCell>
+                                  <TableCell className="text-right font-semibold text-slate-900 text-sm tabular-nums py-2.5 px-3 whitespace-nowrap">
+                                    ${inv.subtotalExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </TableCell>
+                                  <TableCell className="text-right text-slate-600 text-sm tabular-nums py-2.5 px-3 whitespace-nowrap">
+                                    ${inv.gstAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </TableCell>
+                                  <TableCell className="text-right font-medium text-slate-800 text-sm tabular-nums py-2.5 px-3 whitespace-nowrap">
+                                    ${inv.totalIncGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </TableCell>
+                                  <TableCell className="text-right font-semibold text-emerald-700 text-sm tabular-nums py-2.5 px-3 whitespace-nowrap">
+                                    ${inv.commissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </TableCell>
+                                  <TableCell className="text-right font-medium text-[#095c7b] text-sm tabular-nums py-2.5 px-3 whitespace-nowrap">
+                                    ${inv.retainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </TableCell>
+                                </TableRow>
+
+                                {isExpanded && (
+                                  <TableRow className="bg-slate-50/70 hover:bg-slate-50/70">
+                                    <TableCell colSpan={15} className="p-3 sm:px-6 sm:py-3">
+                                      <div className="rounded-lg border border-slate-200/80 bg-white overflow-hidden shadow-xs">
+                                        <Table>
+                                          <TableHeader className="bg-slate-50 border-b border-slate-200/80">
+                                            <TableRow className="hover:bg-transparent">
+                                              <TableHead className="w-10 text-center text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">#</TableHead>
+                                              <TableHead className="text-left text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">Item / Service</TableHead>
+                                              <TableHead className="text-left text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">Category</TableHead>
+                                              <TableHead className="text-right text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">Qty</TableHead>
+                                              <TableHead className="text-right text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">Unit Rate (Ex GST)</TableHead>
+                                              <TableHead className="text-right text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">Line Total (Ex GST)</TableHead>
+                                              <TableHead className="text-right text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">Commission (Ex GST)</TableHead>
+                                              <TableHead className="text-right text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">Retained Margin</TableHead>
+                                            </TableRow>
+                                          </TableHeader>
+                                          <TableBody className="divide-y divide-slate-100">
+                                            {inv.lineItems.map((li, liIdx) => (
+                                              <TableRow
+                                                key={`${rowKey}-li-${liIdx}`}
+                                                className={
+                                                  li.isCreditMemo
+                                                    ? 'bg-rose-50/40 hover:bg-rose-50/60'
+                                                    : 'hover:bg-slate-50/60'
+                                                }
+                                              >
+                                                <TableCell className="text-center text-xs text-slate-400 tabular-nums py-2 px-3">
+                                                  {liIdx + 1}
+                                                </TableCell>
+                                                <TableCell
+                                                  className={`text-xs font-medium py-2 px-3 ${
+                                                    li.isCreditMemo ? 'text-rose-700' : 'text-slate-800'
+                                                  }`}
+                                                >
+                                                  <span>{li.itemName}</span>
+                                                  {li.itemCode ? (
+                                                    <span className="ml-1.5 text-[11px] text-slate-400">
+                                                      ({li.itemCode})
+                                                    </span>
+                                                  ) : null}
+                                                </TableCell>
+                                                <TableCell className="py-2 px-3 whitespace-nowrap">
+                                                  <Badge
+                                                    variant="outline"
+                                                    className={`text-[10px] font-medium ${
+                                                      li.isCreditMemo
+                                                        ? 'border-rose-200 text-rose-700 bg-rose-50'
+                                                        : 'border-slate-200 text-slate-600 bg-slate-50'
+                                                    }`}
+                                                  >
+                                                    {li.category}
+                                                  </Badge>
+                                                </TableCell>
+                                                <TableCell className="text-right text-xs text-slate-700 tabular-nums py-2 px-3">
+                                                  {li.qty.toLocaleString('en-AU')}
+                                                </TableCell>
+                                                <TableCell
+                                                  className={`text-right text-xs tabular-nums py-2 px-3 whitespace-nowrap ${
+                                                    li.isCreditMemo ? 'text-rose-700' : 'text-slate-600'
+                                                  }`}
+                                                >
+                                                  {formatSignedAud(li.unitRateExGst)}
+                                                </TableCell>
+                                                <TableCell
+                                                  className={`text-right text-xs font-semibold tabular-nums py-2 px-3 whitespace-nowrap ${
+                                                    li.isCreditMemo ? 'text-rose-700' : 'text-slate-900'
+                                                  }`}
+                                                >
+                                                  {formatSignedAud(li.lineTotalExGst)}
+                                                </TableCell>
+                                                <TableCell
+                                                  className={`text-right text-xs font-medium tabular-nums py-2 px-3 whitespace-nowrap ${
+                                                    li.isCreditMemo ? 'text-rose-700' : 'text-emerald-700'
+                                                  }`}
+                                                >
+                                                  {formatSignedAud(li.commissionTotalExGst)}
+                                                </TableCell>
+                                                <TableCell
+                                                  className={`text-right text-xs font-medium tabular-nums py-2 px-3 whitespace-nowrap ${
+                                                    li.isCreditMemo ? 'text-rose-700' : 'text-[#095c7b]'
+                                                  }`}
+                                                >
+                                                  {formatSignedAud(li.retainedExGst)}
+                                                </TableCell>
+                                              </TableRow>
+                                            ))}
+                                            {(inv.lineItems.length > 1 ||
+                                              inv.lineItems.some((li) => li.isCreditMemo)) && (
+                                              <TableRow className="bg-slate-50/90 font-semibold border-t border-slate-200">
+                                                <TableCell colSpan={3} className="text-right text-[11px] uppercase tracking-wider text-slate-500 py-2 px-3">
+                                                  Line Items Total
+                                                </TableCell>
+                                                <TableCell className="text-right text-xs text-slate-800 tabular-nums py-2 px-3">
+                                                  {sumQty.toLocaleString('en-AU')}
+                                                </TableCell>
+                                                <TableCell className="py-2 px-3" />
+                                                <TableCell className="text-right text-xs text-slate-900 tabular-nums py-2 px-3 whitespace-nowrap">
+                                                  {formatSignedAud(sumLinesEx)}
+                                                </TableCell>
+                                                <TableCell className="text-right text-xs text-emerald-700 tabular-nums py-2 px-3 whitespace-nowrap">
+                                                  {formatSignedAud(sumCommEx)}
+                                                </TableCell>
+                                                <TableCell className="text-right text-xs text-[#095c7b] tabular-nums py-2 px-3 whitespace-nowrap">
+                                                  {formatSignedAud(sumRetainedEx)}
+                                                </TableCell>
+                                              </TableRow>
+                                            )}
+                                          </TableBody>
+                                        </Table>
+                                      </div>
+                                    </TableCell>
+                                  </TableRow>
+                                )}
+                              </React.Fragment>
+                            );
+                          })
+                        )}
+                        {paginatedInvoices.length > 0 && (
+                          <TableRow className="bg-slate-50/95 hover:bg-slate-50/95 border-t-2 border-slate-200 font-bold">
+                            <TableCell colSpan={9} className="text-right text-xs uppercase tracking-wider text-slate-600 py-3 px-3">
+                              Total ({totalInvoicesMatchingCount.toLocaleString()} Invoice{totalInvoicesMatchingCount === 1 ? '' : 's'})
+                            </TableCell>
+                            <TableCell className="text-right text-slate-700 text-xs tabular-nums py-3 px-3 whitespace-nowrap">
+                              {remoteInvoicesTotals.lineItemsCount.toLocaleString('en-AU')} lines
+                            </TableCell>
+                            <TableCell className="text-right text-slate-900 text-sm tabular-nums py-3 px-3 whitespace-nowrap">
+                              ${remoteInvoicesTotals.subtotalExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </TableCell>
+                            <TableCell className="text-right text-slate-700 text-sm tabular-nums py-3 px-3 whitespace-nowrap">
+                              ${remoteInvoicesTotals.gstAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </TableCell>
+                            <TableCell className="text-right text-slate-900 text-sm tabular-nums py-3 px-3 whitespace-nowrap">
+                              ${remoteInvoicesTotals.totalIncGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </TableCell>
+                            <TableCell className="text-right text-emerald-700 text-sm tabular-nums py-3 px-3 whitespace-nowrap">
+                              ${remoteInvoicesTotals.commissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </TableCell>
+                            <TableCell className="text-right text-[#095c7b] text-sm tabular-nums py-3 px-3 whitespace-nowrap">
+                              ${remoteInvoicesTotals.retainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </TableCell>
+                          </TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
+                  </div>
+
+                  {/* Invoice Ledger Pagination Bar */}
+                  {totalInvoicesMatchingCount > 0 && invoicePageSize < 999999 && (
+                    <div className="flex flex-col sm:flex-row items-center justify-between p-4 border-t border-slate-100 gap-3 no-print bg-slate-50/50">
+                      <p className="text-xs text-slate-500">
+                        Showing{' '}
+                        <span className="font-semibold text-slate-800">
+                          {(invoicePage - 1) * invoicePageSize + 1}
+                        </span>{' '}
+                        to{' '}
+                        <span className="font-semibold text-slate-800">
+                          {Math.min(invoicePage * invoicePageSize, totalInvoicesMatchingCount)}
+                        </span>{' '}
+                        of{' '}
+                        <span className="font-semibold text-slate-800">
+                          {totalInvoicesMatchingCount.toLocaleString()}
+                        </span>{' '}
+                        invoices
+                      </p>
+
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setInvoicePage((p) => Math.max(1, p - 1))}
+                          disabled={invoicePage <= 1}
+                          className="h-8 text-xs bg-white text-slate-700 border-slate-200"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                          Previous
+                        </Button>
+                        <span className="text-xs text-slate-600 px-2 font-medium">
+                          Page {invoicePage} of {totalInvoicePages}
+                        </span>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setInvoicePage((p) => Math.min(totalInvoicePages, p + 1))}
+                          disabled={invoicePage >= totalInvoicePages}
                           className="h-8 text-xs bg-white text-slate-700 border-slate-200"
                         >
                           Next
@@ -4853,6 +5807,131 @@ export default function FinancialReportingClient() {
           </Tabs>
         </>
       ) : null}
+
+      {/* Customer Invoices Drill-Down Modal */}
+      <Dialog
+        open={Boolean(selectedCustomerForInvoices)}
+        onOpenChange={(open) => {
+          if (!open) setSelectedCustomerForInvoices(null);
+        }}
+      >
+        <DialogContent className="bg-white max-w-4xl max-h-[85vh] flex flex-col p-0 overflow-hidden">
+          {selectedCustomerForInvoices && (
+            <>
+              <DialogHeader className="p-5 border-b border-slate-100 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
+                  <div>
+                    <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
+                      <Building2 className="w-4 h-4 text-[#095c7b]" />
+                      <span>{selectedCustomerForInvoices.customerName} — Invoices</span>
+                    </DialogTitle>
+                    <DialogDescription className="text-xs text-slate-500 mt-1">
+                      {selectedCustomerForInvoices.franchiseeName} &middot; {selectedCustomerForInvoices.state} &middot; Period: {formatMonthLabel(data?.selectedMonth || 'all')}
+                    </DialogDescription>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200 tabular-nums">
+                      {selectedCustomerForInvoices.invoicesCount} Invoice{selectedCustomerForInvoices.invoicesCount === 1 ? '' : 's'}
+                    </Badge>
+                    <Badge variant="outline" className="bg-slate-50 text-slate-900 border-slate-200 font-semibold tabular-nums">
+                      Invoiced Ex GST: ${selectedCustomerForInvoices.totalInvoicedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </Badge>
+                    <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold tabular-nums">
+                      Commission: ${selectedCustomerForInvoices.totalCommissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </Badge>
+                    <Badge variant="outline" className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20 font-semibold tabular-nums">
+                      Retained: ${selectedCustomerForInvoices.franchisorRetainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </Badge>
+                  </div>
+                </div>
+              </DialogHeader>
+
+              <div className="flex-1 overflow-auto">
+                <Table>
+                  <TableHeader className="bg-slate-50/95 border-b border-slate-200 sticky top-0 z-10">
+                    <TableRow className="hover:bg-transparent">
+                      <TableHead className="w-10 text-center text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">#</TableHead>
+                      <TableHead className="text-left text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Invoice ID</TableHead>
+                      <TableHead className="text-left text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Document ID</TableHead>
+                      <TableHead className="text-left text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Invoice Date</TableHead>
+                      <TableHead className="text-left text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Type</TableHead>
+                      <TableHead className="text-left text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Status</TableHead>
+                      <TableHead className="text-right text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Invoiced (Ex GST)</TableHead>
+                      <TableHead className="text-right text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">GST</TableHead>
+                      <TableHead className="text-right text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Total (Inc GST)</TableHead>
+                      <TableHead className="text-right text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Commission (Ex GST)</TableHead>
+                      <TableHead className="text-right text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Retained Margin</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody className="divide-y divide-slate-100">
+                    {customerModalLoading ? (
+                      <TableRow>
+                        <TableCell colSpan={11} className="text-center py-10 text-sm text-slate-500">
+                          <div className="inline-flex items-center gap-2">
+                            <Loader2 className="w-4 h-4 animate-spin text-[#095c7b]" />
+                            <span>Loading customer invoices...</span>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ) : customerModalInvoices.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={11} className="text-center py-8 text-sm text-slate-500">
+                          No invoice records available for this account in the selected period.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      customerModalInvoices.map((inv, idx) => (
+                        <TableRow key={inv.id || inv.documentId || idx} className="hover:bg-slate-50/80">
+                          <TableCell className="text-center text-xs text-slate-400 tabular-nums py-2.5 px-3">
+                            {idx + 1}
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-slate-600 py-2.5 px-3 whitespace-nowrap">
+                            {inv.id || '—'}
+                          </TableCell>
+                          <TableCell className="font-medium text-slate-900 text-xs py-2.5 px-3 whitespace-nowrap">
+                            {inv.documentId || '—'}
+                          </TableCell>
+                          <TableCell className="text-xs text-slate-600 py-2.5 px-3 whitespace-nowrap tabular-nums">
+                            {inv.invoiceDate ? formatCancellationDate(inv.invoiceDate) : '—'}
+                          </TableCell>
+                          <TableCell className="text-xs text-slate-600 py-2.5 px-3 whitespace-nowrap">
+                            <Badge variant="outline" className="text-[11px] font-medium border-slate-200 text-slate-700 bg-white">
+                              {inv.invoiceType}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="py-2.5 px-3 whitespace-nowrap">
+                            <Badge
+                              variant="outline"
+                              className={`text-[11px] font-medium ${getInvoiceStatusBadgeClass(inv.status, inv.isPaid)}`}
+                            >
+                              {inv.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-right font-semibold text-slate-900 text-xs tabular-nums py-2.5 px-3">
+                            ${inv.subtotalExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </TableCell>
+                          <TableCell className="text-right text-slate-600 text-xs tabular-nums py-2.5 px-3">
+                            ${inv.gstAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </TableCell>
+                          <TableCell className="text-right font-medium text-slate-800 text-xs tabular-nums py-2.5 px-3">
+                            ${inv.totalIncGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </TableCell>
+                          <TableCell className="text-right font-semibold text-emerald-700 text-xs tabular-nums py-2.5 px-3">
+                            ${inv.commissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </TableCell>
+                          <TableCell className="text-right font-medium text-[#095c7b] text-xs tabular-nums py-2.5 px-3">
+                            ${inv.retainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
