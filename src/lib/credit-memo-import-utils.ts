@@ -65,6 +65,15 @@ function round2(n: number): number {
   return Number((Number.isFinite(n) ? n : 0).toFixed(2));
 }
 
+export function isTaxableGstCode(taxItem: string): boolean {
+  const upper = String(taxItem || '').trim().toUpperCase();
+  if (!upper) return false;
+  if (upper === 'GSTFR' || upper.includes('FREE') || upper === 'EXEMPT' || upper === 'N/T') {
+    return false;
+  }
+  return upper.includes('GST');
+}
+
 export function cleanInvoiceDocNumber(raw: unknown): string {
   return String(raw || '')
     .trim()
@@ -197,6 +206,7 @@ export function normalizeAndGroupCreditMemoRows(
   }
 
   const groupMap = new Map<string, RawGroup>();
+  const explicitZeroTaxGroupKeys = new Set<string>();
 
   rows.forEach((row, idx) => {
     const rowIndex = idx + 1;
@@ -251,7 +261,15 @@ export function normalizeAndGroupCreditMemoRows(
       return;
     }
 
+    const groupKey = `${creditMemoInternalId || creditMemoNumber}::${invoiceInternalId || cleanInvoiceId}`;
+    const lowerItem = itemName.trim().toLowerCase();
+    const isExplicitTaxRow =
+      lowerItem === 'gst' || lowerItem === 'gstfr' || lowerItem === 'tax';
+
     if (amountMag <= 0) {
+      if (isExplicitTaxRow) {
+        explicitZeroTaxGroupKeys.add(groupKey);
+      }
       skipped.push({
         rowIndex,
         creditMemoNumber,
@@ -261,7 +279,6 @@ export function normalizeAndGroupCreditMemoRows(
       return;
     }
 
-    const groupKey = `${creditMemoInternalId || creditMemoNumber}::${invoiceInternalId || cleanInvoiceId}`;
     let group = groupMap.get(groupKey);
     if (!group) {
       group = {
@@ -296,8 +313,7 @@ export function normalizeAndGroupCreditMemoRows(
 
     group.sourceRowIndices.push(rowIndex);
 
-    const lowerItem = itemName.trim().toLowerCase();
-    if (lowerItem === 'gst' || lowerItem === 'tax') {
+    if (isExplicitTaxRow) {
       group.hasExplicitGstRow = true;
       group.gstRowsTotal = round2(group.gstRowsTotal + amountMag);
     } else {
@@ -312,6 +328,14 @@ export function normalizeAndGroupCreditMemoRows(
     }
   });
 
+  // Preserve explicit $0.00 tax rows (e.g. GSTfr or rounded $0.00 GST) so the 10% fallback does not fire
+  for (const groupKey of explicitZeroTaxGroupKeys) {
+    const group = groupMap.get(groupKey);
+    if (group) {
+      group.hasExplicitGstRow = true;
+    }
+  }
+
   const groups: CreditMemoImportGroup[] = [];
   for (const g of groupMap.values()) {
     const amountExGst = round2(
@@ -323,8 +347,7 @@ export function normalizeAndGroupCreditMemoRows(
       // Fallback: compute 10% GST for GST-taxed lines if NetSuite didn't include a separate GST row
       gstAmount = round2(
         g.serviceRows.reduce((sum, line) => {
-          const isGst = line.taxItem.trim().toUpperCase().includes('GST');
-          return sum + (isGst ? line.amountExGst * 0.1 : 0);
+          return sum + (isTaxableGstCode(line.taxItem) ? line.amountExGst * 0.1 : 0);
         }, 0)
       );
     }

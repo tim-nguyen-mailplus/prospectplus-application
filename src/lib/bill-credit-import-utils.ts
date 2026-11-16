@@ -1,6 +1,7 @@
 import type { FranchiseeBillCreditLine } from '@/lib/accounting-types';
 import {
   cleanInvoiceDocNumber,
+  isTaxableGstCode,
   normalizeDateIso,
   parseCurrencyValue,
 } from '@/lib/credit-memo-import-utils';
@@ -83,7 +84,7 @@ export interface ParsedBillCreditMemo {
 export function parseBillCreditMemo(rawMemo: unknown): ParsedBillCreditMemo {
   const memo = String(rawMemo || '').trim();
   const lower = memo.toLowerCase();
-  if (lower === 'tax' || lower === 'gst') {
+  if (lower === 'tax' || lower === 'gst' || lower === 'gstfr') {
     return {
       isTaxRow: true,
       quantity: 1,
@@ -215,6 +216,7 @@ export function normalizeAndGroupBillCreditRows(
   }
 
   const groupMap = new Map<string, RawGroup>();
+  const explicitZeroTaxGroupKeys = new Set<string>();
 
   rows.forEach((row, idx) => {
     const rowIndex = idx + 1;
@@ -256,7 +258,13 @@ export function normalizeAndGroupBillCreditRows(
       return;
     }
 
+    const groupKey = `${billCreditInternalId || billCreditNumber}::${invoiceInternalId || cleanInvoiceId}`;
+    const parsed = parseBillCreditMemo(rawMemo);
+
     if (amountMag <= 0) {
+      if (parsed.isTaxRow) {
+        explicitZeroTaxGroupKeys.add(groupKey);
+      }
       skipped.push({
         rowIndex,
         billCreditNumber,
@@ -266,7 +274,6 @@ export function normalizeAndGroupBillCreditRows(
       return;
     }
 
-    const groupKey = `${billCreditInternalId || billCreditNumber}::${invoiceInternalId || cleanInvoiceId}`;
     let group = groupMap.get(groupKey);
     if (!group) {
       group = {
@@ -297,7 +304,6 @@ export function normalizeAndGroupBillCreditRows(
 
     group.sourceRowIndices.push(rowIndex);
 
-    const parsed = parseBillCreditMemo(rawMemo);
     if (parsed.isTaxRow) {
       group.hasExplicitTaxRow = true;
       group.taxRowsTotal = round2(group.taxRowsTotal + amountMag);
@@ -311,6 +317,14 @@ export function normalizeAndGroupBillCreditRows(
     }
   });
 
+  // Preserve explicit $0.00 tax rows (e.g. GSTfr or rounded $0.00 Tax) so the 10% fallback does not fire
+  for (const groupKey of explicitZeroTaxGroupKeys) {
+    const group = groupMap.get(groupKey);
+    if (group) {
+      group.hasExplicitTaxRow = true;
+    }
+  }
+
   const groups: BillCreditImportGroup[] = [];
   for (const g of groupMap.values()) {
     const amountExGst = round2(
@@ -321,8 +335,7 @@ export function normalizeAndGroupBillCreditRows(
     if (!g.hasExplicitTaxRow) {
       gstAmount = round2(
         g.serviceRows.reduce((sum, s) => {
-          const isGst = s.taxItem.trim().toUpperCase().includes('GST');
-          return sum + (isGst ? s.billLineCreditExGst * 0.1 : 0);
+          return sum + (isTaxableGstCode(s.taxItem) ? s.billLineCreditExGst * 0.1 : 0);
         }, 0)
       );
     }

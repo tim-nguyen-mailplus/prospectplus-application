@@ -381,11 +381,18 @@ export function BulkImportBillCredits() {
               <p className="text-sm font-semibold text-slate-900">
                 File: {fileName} ({rawRows.length} CSV rows → {groups.length} grouped Bill Credits)
               </p>
-              {skipped.length > 0 && (
-                <p className="text-xs text-amber-700">
-                  {skipped.length} row(s) skipped due to missing IDs or zero amount.
-                </p>
-              )}
+              {skipped.length > 0 && (() => {
+                const zeroCount = skipped.filter((r) => r.reason === 'Zero Amount row').length;
+                const otherCount = skipped.length - zeroCount;
+                const parts: string[] = [];
+                if (zeroCount > 0) parts.push(`${zeroCount} zero-amount ($0.00) row(s)`);
+                if (otherCount > 0) parts.push(`${otherCount} row(s) with missing IDs`);
+                return (
+                  <p className="text-xs text-amber-700">
+                    {skipped.length} row(s) skipped ({parts.join(', ')}).
+                  </p>
+                );
+              })()}
             </div>
             <div className="flex items-center gap-2">
               <Button variant="outline" size="sm" onClick={resetAll}>
