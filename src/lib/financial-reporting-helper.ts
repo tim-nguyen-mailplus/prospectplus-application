@@ -573,13 +573,13 @@ export function isFuelSurchargeItem(item: any): boolean {
   const code = String(item.itemCode || item.code || '').toLowerCase().trim();
   const name = String(
     item.service ||
-      item.itemName ||
-      item.item ||
-      item.name ||
-      item.description ||
-      item.memo ||
-      item.serviceName ||
-      ''
+    item.itemName ||
+    item.item ||
+    item.name ||
+    item.description ||
+    item.memo ||
+    item.serviceName ||
+    ''
   )
     .toLowerCase()
     .trim();
@@ -663,6 +663,8 @@ export function categorizeServiceLine(serviceName: string): string {
   return 'Other Services';
 }
 
+const IRON_MOUNTAIN_COMPANY_IDS = new Set(['1868658']);
+
 /**
  * Resolves the partner program / customer channel for an account or invoice:
  * - Secure Cash
@@ -675,6 +677,23 @@ export function resolveCustomerPartnerChannel(
   company: any = {},
   invoiceData: any = {}
 ): CustomerPartnerChannel {
+  const candidateCompanyIds = [
+    company.id,
+    company.companyId,
+    company.customerId,
+    company.internalId,
+    company.internalid,
+    company.customerEntityId,
+    company.entityId,
+    invoiceData.companyId,
+    invoiceData.customerId,
+    invoiceData.parentCompanyId,
+  ]
+    .map((v) => String(v || '').trim())
+    .filter(Boolean);
+  const isIronMountainCompanyId = candidateCompanyIds.some((id) =>
+    IRON_MOUNTAIN_COMPANY_IDS.has(id)
+  );
   const compName = String(
     company.companyName || company.name || invoiceData.companyName || invoiceData.customerName || ''
   )
@@ -692,7 +711,15 @@ export function resolveCustomerPartnerChannel(
     .toLowerCase()
     .replace(/_/g, ' ')
     .trim();
-  const source = String(company.source || company.leadSource || '')
+  const source = String(
+    company.source || company.leadSource || invoiceData.source || invoiceData.leadSource || ''
+  )
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .trim();
+  const campaign = String(
+    company.campaign || company.campaignName || invoiceData.campaign || invoiceData.campaignName || ''
+  )
     .toLowerCase()
     .replace(/_/g, ' ')
     .trim();
@@ -723,6 +750,8 @@ export function resolveCustomerPartnerChannel(
     bucket === 'securecash' ||
     source.includes('secure cash') ||
     source.includes('securecash') ||
+    campaign.includes('secure cash') ||
+    campaign.includes('securecash') ||
     compName.startsWith('sc -') ||
     compName.startsWith('sc-') ||
     compName.startsWith('[sc]') ||
@@ -740,6 +769,7 @@ export function resolveCustomerPartnerChannel(
     rawType === 'neopost' ||
     bucket === 'neopost' ||
     source.includes('neopost') ||
+    campaign.includes('neopost') ||
     compName.startsWith('neo -') ||
     compName.startsWith('neo-') ||
     compName.startsWith('neopost') ||
@@ -756,6 +786,7 @@ export function resolveCustomerPartnerChannel(
 
   // 3. Iron Mountain Check
   if (
+    isIronMountainCompanyId ||
     specType === 'iron mountain' ||
     rawType === 'iron mountain' ||
     rawType === 'ironmountain' ||
@@ -764,6 +795,8 @@ export function resolveCustomerPartnerChannel(
     bucket === 'ironmountain' ||
     source.includes('iron mountain') ||
     source.includes('ironmountain') ||
+    campaign.includes('iron mountain') ||
+    campaign.includes('ironmountain') ||
     compName.startsWith('im -') ||
     compName.startsWith('im-') ||
     compName.startsWith('[im]') ||
@@ -780,6 +813,7 @@ export function resolveCustomerPartnerChannel(
     rawType === 'dashback' ||
     bucket === 'dashback' ||
     source.includes('dashback') ||
+    campaign.includes('dashback') ||
     compName.startsWith('dashback -') ||
     compName.startsWith('dashback-') ||
     compName.startsWith('[dashback]')
@@ -2956,196 +2990,196 @@ export function computeFinancialReport(
   const invoicesLedger: InvoiceLedgerRow[] = !includeInvoices
     ? []
     : filteredInvoices
-    .map((item) => {
-      const invItems = item.inv.items || [];
-      const billLines = item.bill?.lines || [];
-      const lineItems: InvoiceLineItemDetail[] = [];
+      .map((item) => {
+        const invItems = item.inv.items || [];
+        const billLines = item.bill?.lines || [];
+        const lineItems: InvoiceLineItemDetail[] = [];
 
-      if (billLines.length > 0) {
-        for (const bl of billLines) {
-          if (fuelSurchargeMode === 'without_fuel' && isFuelSurchargeItem(bl)) {
-            continue;
-          }
-          const itemName = bl.itemName || bl.itemCode || 'General Postal Service';
-          const qty = Number(bl.qty || 1);
-          const lineTotalEx = Number(bl.customerLineTotalExGst || 0);
-          const commTotalEx = Number(bl.billLineTotalExGst || 0);
-          const unitRateEx =
-            bl.customerUnitRate !== undefined && bl.customerUnitRate !== null
-              ? Number(bl.customerUnitRate)
-              : qty > 0
-                ? lineTotalEx / qty
-                : lineTotalEx;
-          const retainedEx =
-            bl.franchisorRetainedExGst !== undefined && bl.franchisorRetainedExGst !== null
-              ? Number(bl.franchisorRetainedExGst)
-              : Math.max(0, lineTotalEx - commTotalEx);
-          lineItems.push({
-            itemName,
-            itemCode: bl.itemCode,
-            category: categorizeServiceLine(itemName),
-            qty,
-            unitRateExGst: round2(unitRateEx),
-            lineTotalExGst: round2(lineTotalEx),
-            commissionTotalExGst: round2(commTotalEx),
-            retainedExGst: round2(retainedEx),
-          });
-        }
-      } else if (invItems.length > 0) {
-        const itemsAreEx = areInvoiceItemsExGst(item.inv);
-        for (const ii of invItems) {
-          if (fuelSurchargeMode === 'without_fuel' && isFuelSurchargeItem(ii)) {
-            continue;
-          }
-          const itemName = ii.service || ii.item || ii.itemName || 'Standard Service';
-          const qty = Number(ii.qty || ii.quantity || 1);
-          const rawAmount = Number(ii.totalAmount || ii.amount || 0);
-          const lineTotalEx = itemsAreEx ? rawAmount : rawAmount > 0 ? rawAmount / 1.1 : 0;
-          const rawRate = ii.rate !== undefined && ii.rate !== null ? Number(ii.rate) : undefined;
-          const unitRateEx =
-            rawRate !== undefined
-              ? itemsAreEx
-                ? rawRate
-                : rawRate > 0
-                  ? rawRate / 1.1
-                  : 0
-              : qty > 0
-                ? lineTotalEx / qty
-                : lineTotalEx;
-          const commTotalEx = lineTotalEx * 0.7;
-          const retainedEx = Math.max(0, lineTotalEx - commTotalEx);
-          lineItems.push({
-            itemName,
-            itemCode: ii.itemCode,
-            category: categorizeServiceLine(itemName),
-            qty,
-            unitRateExGst: round2(unitRateEx),
-            lineTotalExGst: round2(lineTotalEx),
-            commissionTotalExGst: round2(commTotalEx),
-            retainedExGst: round2(retainedEx),
-          });
-        }
-
-        if (fuelSurchargeMode === 'with_fuel') {
-          const hasFuelInItems = invItems.some(isFuelSurchargeItem);
-          const fuelAmt = Number(item.inv.fuelSurchargeAmount || 0);
-          if (!hasFuelInItems && (item.inv.includeFuelSurcharge || fuelAmt > 0) && fuelAmt > 0) {
-            const commFuel = fuelAmt * 0.7;
+        if (billLines.length > 0) {
+          for (const bl of billLines) {
+            if (fuelSurchargeMode === 'without_fuel' && isFuelSurchargeItem(bl)) {
+              continue;
+            }
+            const itemName = bl.itemName || bl.itemCode || 'General Postal Service';
+            const qty = Number(bl.qty || 1);
+            const lineTotalEx = Number(bl.customerLineTotalExGst || 0);
+            const commTotalEx = Number(bl.billLineTotalExGst || 0);
+            const unitRateEx =
+              bl.customerUnitRate !== undefined && bl.customerUnitRate !== null
+                ? Number(bl.customerUnitRate)
+                : qty > 0
+                  ? lineTotalEx / qty
+                  : lineTotalEx;
+            const retainedEx =
+              bl.franchisorRetainedExGst !== undefined && bl.franchisorRetainedExGst !== null
+                ? Number(bl.franchisorRetainedExGst)
+                : Math.max(0, lineTotalEx - commTotalEx);
             lineItems.push({
-              itemName: 'Fuel Surcharge',
-              category: 'Fuel Surcharge',
-              qty: 1,
-              unitRateExGst: round2(fuelAmt),
-              lineTotalExGst: round2(fuelAmt),
-              commissionTotalExGst: round2(commFuel),
-              retainedExGst: round2(Math.max(0, fuelAmt - commFuel)),
+              itemName,
+              itemCode: bl.itemCode,
+              category: categorizeServiceLine(itemName),
+              qty,
+              unitRateExGst: round2(unitRateEx),
+              lineTotalExGst: round2(lineTotalEx),
+              commissionTotalExGst: round2(commTotalEx),
+              retainedExGst: round2(retainedEx),
             });
           }
-        }
-      } else {
-        const fallbackName =
-          item.normalizedType === 'MP Products'
-            ? 'MailPlus Consumables'
-            : 'Core Logistics Services';
-        lineItems.push({
-          itemName: fallbackName,
-          category: categorizeServiceLine(fallbackName),
-          qty: 1,
-          unitRateExGst: round2(item.subtotalExGst),
-          lineTotalExGst: round2(item.subtotalExGst),
-          commissionTotalExGst: round2(item.commissionExGst),
-          retainedExGst: round2(item.retainedExGst),
-        });
-      }
+        } else if (invItems.length > 0) {
+          const itemsAreEx = areInvoiceItemsExGst(item.inv);
+          for (const ii of invItems) {
+            if (fuelSurchargeMode === 'without_fuel' && isFuelSurchargeItem(ii)) {
+              continue;
+            }
+            const itemName = ii.service || ii.item || ii.itemName || 'Standard Service';
+            const qty = Number(ii.qty || ii.quantity || 1);
+            const rawAmount = Number(ii.totalAmount || ii.amount || 0);
+            const lineTotalEx = itemsAreEx ? rawAmount : rawAmount > 0 ? rawAmount / 1.1 : 0;
+            const rawRate = ii.rate !== undefined && ii.rate !== null ? Number(ii.rate) : undefined;
+            const unitRateEx =
+              rawRate !== undefined
+                ? itemsAreEx
+                  ? rawRate
+                  : rawRate > 0
+                    ? rawRate / 1.1
+                    : 0
+                : qty > 0
+                  ? lineTotalEx / qty
+                  : lineTotalEx;
+            const commTotalEx = lineTotalEx * 0.7;
+            const retainedEx = Math.max(0, lineTotalEx - commTotalEx);
+            lineItems.push({
+              itemName,
+              itemCode: ii.itemCode,
+              category: categorizeServiceLine(itemName),
+              qty,
+              unitRateExGst: round2(unitRateEx),
+              lineTotalExGst: round2(lineTotalEx),
+              commissionTotalExGst: round2(commTotalEx),
+              retainedExGst: round2(retainedEx),
+            });
+          }
 
-      // Append linked Credit Memos as separate negative line items so they subtract cleanly
-      const rawCreditMemos = Array.isArray((item.inv as any).creditMemos)
-        ? ((item.inv as any).creditMemos as Array<Record<string, any>>)
-        : [];
-      const totalCreditEx = Number((item.inv as any).creditAmountTotalExGst || 0);
-      const totalBillCreditEx = Number((item.bill as any)?.billCreditTotalExGst || 0);
-
-      if (rawCreditMemos.length > 0) {
-        for (const cm of rawCreditMemos) {
-          const cmEx =
-            Number(cm.amountExGst ?? cm.creditAmountExGst ?? cm.subtotalExGst ?? 0) ||
-            (Number(cm.amountIncGst ?? cm.creditAmountIncGst ?? cm.totalAmount ?? 0) / 1.1);
-          if (!(cmEx > 0)) continue;
-          const share = totalCreditEx > 0 ? cmEx / totalCreditEx : 1 / rawCreditMemos.length;
-          const cmCommEx = totalBillCreditEx > 0 ? totalBillCreditEx * share : cmEx * 0.7;
-          const cmRetainedEx = cmEx - cmCommEx;
-          const cmNum = String(
-            cm.documentNumber || cm.creditMemoNumber || cm.creditMemoId || cm.id || ''
-          ).trim();
-          const cmReason = String(cm.reason || cm.memo || cm.description || '').trim();
+          if (fuelSurchargeMode === 'with_fuel') {
+            const hasFuelInItems = invItems.some(isFuelSurchargeItem);
+            const fuelAmt = Number(item.inv.fuelSurchargeAmount || 0);
+            if (!hasFuelInItems && (item.inv.includeFuelSurcharge || fuelAmt > 0) && fuelAmt > 0) {
+              const commFuel = fuelAmt * 0.7;
+              lineItems.push({
+                itemName: 'Fuel Surcharge',
+                category: 'Fuel Surcharge',
+                qty: 1,
+                unitRateExGst: round2(fuelAmt),
+                lineTotalExGst: round2(fuelAmt),
+                commissionTotalExGst: round2(commFuel),
+                retainedExGst: round2(Math.max(0, fuelAmt - commFuel)),
+              });
+            }
+          }
+        } else {
+          const fallbackName =
+            item.normalizedType === 'MP Products'
+              ? 'MailPlus Consumables'
+              : 'Core Logistics Services';
           lineItems.push({
-            itemName: `Credit Memo${cmNum ? ` #${cmNum}` : ''}${cmReason ? ` — ${cmReason}` : ''}`,
-            itemCode: cmNum || undefined,
+            itemName: fallbackName,
+            category: categorizeServiceLine(fallbackName),
+            qty: 1,
+            unitRateExGst: round2(item.subtotalExGst),
+            lineTotalExGst: round2(item.subtotalExGst),
+            commissionTotalExGst: round2(item.commissionExGst),
+            retainedExGst: round2(item.retainedExGst),
+          });
+        }
+
+        // Append linked Credit Memos as separate negative line items so they subtract cleanly
+        const rawCreditMemos = Array.isArray((item.inv as any).creditMemos)
+          ? ((item.inv as any).creditMemos as Array<Record<string, any>>)
+          : [];
+        const totalCreditEx = Number((item.inv as any).creditAmountTotalExGst || 0);
+        const totalBillCreditEx = Number((item.bill as any)?.billCreditTotalExGst || 0);
+
+        if (rawCreditMemos.length > 0) {
+          for (const cm of rawCreditMemos) {
+            const cmEx =
+              Number(cm.amountExGst ?? cm.creditAmountExGst ?? cm.subtotalExGst ?? 0) ||
+              (Number(cm.amountIncGst ?? cm.creditAmountIncGst ?? cm.totalAmount ?? 0) / 1.1);
+            if (!(cmEx > 0)) continue;
+            const share = totalCreditEx > 0 ? cmEx / totalCreditEx : 1 / rawCreditMemos.length;
+            const cmCommEx = totalBillCreditEx > 0 ? totalBillCreditEx * share : cmEx * 0.7;
+            const cmRetainedEx = cmEx - cmCommEx;
+            const cmNum = String(
+              cm.documentNumber || cm.creditMemoNumber || cm.creditMemoId || cm.id || ''
+            ).trim();
+            const cmReason = String(cm.reason || cm.memo || cm.description || '').trim();
+            lineItems.push({
+              itemName: `Credit Memo${cmNum ? ` #${cmNum}` : ''}${cmReason ? ` — ${cmReason}` : ''}`,
+              itemCode: cmNum || undefined,
+              category: 'Credit Memo',
+              qty: 1,
+              unitRateExGst: -round2(cmEx),
+              lineTotalExGst: -round2(cmEx),
+              commissionTotalExGst: -round2(cmCommEx),
+              retainedExGst: -round2(cmRetainedEx),
+              isCreditMemo: true,
+            });
+          }
+        } else if (totalCreditEx > 0) {
+          const cmCommEx = totalBillCreditEx > 0 ? totalBillCreditEx : totalCreditEx * 0.7;
+          const cmRetainedEx = totalCreditEx - cmCommEx;
+          lineItems.push({
+            itemName: 'Credit Memo Applied',
             category: 'Credit Memo',
             qty: 1,
-            unitRateExGst: -round2(cmEx),
-            lineTotalExGst: -round2(cmEx),
+            unitRateExGst: -round2(totalCreditEx),
+            lineTotalExGst: -round2(totalCreditEx),
             commissionTotalExGst: -round2(cmCommEx),
             retainedExGst: -round2(cmRetainedEx),
             isCreditMemo: true,
           });
         }
-      } else if (totalCreditEx > 0) {
-        const cmCommEx = totalBillCreditEx > 0 ? totalBillCreditEx : totalCreditEx * 0.7;
-        const cmRetainedEx = totalCreditEx - cmCommEx;
-        lineItems.push({
-          itemName: 'Credit Memo Applied',
-          category: 'Credit Memo',
-          qty: 1,
-          unitRateExGst: -round2(totalCreditEx),
-          lineTotalExGst: -round2(totalCreditEx),
-          commissionTotalExGst: -round2(cmCommEx),
-          retainedExGst: -round2(cmRetainedEx),
-          isCreditMemo: true,
-        });
-      }
 
-      const rawInvDate = String(item.inv.invoiceDate || '').trim();
-      const invDateIso = normalizeDateIso(rawInvDate) || rawInvDate;
-      const docId = String(item.inv.invoiceDocumentID || item.inv.documentId || '').trim();
-      const id = String(item.inv.id || '').trim();
-      const cid = String(item.inv.customerId || item.inv.companyId || 'unassigned');
-      const cname = String(item.inv.customerName || item.inv.companyName || 'Corporate Client').trim();
-      const fname = String(item.inv.franchiseeName || item.bill?.franchiseeName || 'MailPlus').trim();
-      const marginPct =
-        item.subtotalExGst > 0
-          ? Math.round((item.retainedExGst / item.subtotalExGst) * 1000) / 10
-          : 0;
+        const rawInvDate = String(item.inv.invoiceDate || '').trim();
+        const invDateIso = normalizeDateIso(rawInvDate) || rawInvDate;
+        const docId = String(item.inv.invoiceDocumentID || item.inv.documentId || '').trim();
+        const id = String(item.inv.id || '').trim();
+        const cid = String(item.inv.customerId || item.inv.companyId || 'unassigned');
+        const cname = String(item.inv.customerName || item.inv.companyName || 'Corporate Client').trim();
+        const fname = String(item.inv.franchiseeName || item.bill?.franchiseeName || 'MailPlus').trim();
+        const marginPct =
+          item.subtotalExGst > 0
+            ? Math.round((item.retainedExGst / item.subtotalExGst) * 1000) / 10
+            : 0;
 
-      return {
-        id,
-        documentId: docId,
-        invoiceDate: invDateIso,
-        customerId: cid,
-        customerName: cname,
-        state: item.state,
-        franchiseeName: fname,
-        invoiceType: item.normalizedType,
-        status: item.isPaid
-          ? String(item.inv.invoiceStatus || item.inv.status || 'Paid').trim()
-          : String(item.inv.invoiceStatus || item.inv.status || 'Awaiting Payment').trim(),
-        isPaid: item.isPaid,
-        subtotalExGst: round2(item.subtotalExGst),
-        gstAmount: round2(item.gstAmount),
-        totalIncGst: round2(item.totalIncGst),
-        commissionExGst: round2(item.commissionExGst),
-        retainedExGst: round2(item.retainedExGst),
-        marginPercent: marginPct,
-        lineItemsCount: lineItems.length,
-        lineItems,
-      };
-    })
-    .sort((a, b) => {
-      if (a.invoiceDate !== b.invoiceDate) {
-        return a.invoiceDate > b.invoiceDate ? -1 : 1;
-      }
-      return fastNumericCollator.compare(b.documentId, a.documentId);
-    });
+        return {
+          id,
+          documentId: docId,
+          invoiceDate: invDateIso,
+          customerId: cid,
+          customerName: cname,
+          state: item.state,
+          franchiseeName: fname,
+          invoiceType: item.normalizedType,
+          status: item.isPaid
+            ? String(item.inv.invoiceStatus || item.inv.status || 'Paid').trim()
+            : String(item.inv.invoiceStatus || item.inv.status || 'Awaiting Payment').trim(),
+          isPaid: item.isPaid,
+          subtotalExGst: round2(item.subtotalExGst),
+          gstAmount: round2(item.gstAmount),
+          totalIncGst: round2(item.totalIncGst),
+          commissionExGst: round2(item.commissionExGst),
+          retainedExGst: round2(item.retainedExGst),
+          marginPercent: marginPct,
+          lineItemsCount: lineItems.length,
+          lineItems,
+        };
+      })
+      .sort((a, b) => {
+        if (a.invoiceDate !== b.invoiceDate) {
+          return a.invoiceDate > b.invoiceDate ? -1 : 1;
+        }
+        return fastNumericCollator.compare(b.documentId, a.documentId);
+      });
 
   return {
     selectedMonth: activeMonth,

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo, useRef } from "react";
+import { getAustralianTimezoneFromAddress } from "@/lib/australian-timezones";
 import { useAuth } from "@/hooks/use-auth";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useRouter, useParams } from "next/navigation";
@@ -123,46 +124,7 @@ const formatToDDMMYYYY = (dateVal: string | number | Date | null | undefined) =>
 };
 
 const parseLocationFromAddress = (address?: string, state?: string) => {
-  const stateUpper = state?.trim().toUpperCase();
-  if (stateUpper) {
-    if (stateUpper === 'WA') return { zone: 'Australia/Perth', label: 'Perth, WA', state: 'WA' };
-    if (stateUpper === 'SA') return { zone: 'Australia/Adelaide', label: 'Adelaide, SA', state: 'SA' };
-    if (stateUpper === 'NT') return { zone: 'Australia/Darwin', label: 'Darwin, NT', state: 'NT' };
-    if (stateUpper === 'QLD') return { zone: 'Australia/Brisbane', label: 'Brisbane, QLD', state: 'QLD' };
-    if (stateUpper === 'TAS') return { zone: 'Australia/Hobart', label: 'Hobart, TAS', state: 'TAS' };
-    if (stateUpper === 'VIC') return { zone: 'Australia/Melbourne', label: 'Melbourne, VIC', state: 'VIC' };
-    if (stateUpper === 'ACT') return { zone: 'Australia/Canberra', label: 'Canberra, ACT', state: 'ACT' };
-    if (stateUpper === 'NSW') return { zone: 'Australia/Sydney', label: 'Sydney, NSW', state: 'NSW' };
-  }
-
-  if (!address) return { zone: 'Australia/Sydney', label: 'Sydney, NSW', state: 'NSW' };
-  const addr = address.toUpperCase();
-  
-  const hasWord = (word: string) => new RegExp(`\\b${word}\\b`).test(addr);
-
-  if (hasWord('WA') || addr.includes('WESTERN AUSTRALIA') || addr.includes('PERTH')) {
-    return { zone: 'Australia/Perth', label: 'Perth, WA', state: 'WA' };
-  }
-  if (hasWord('SA') || addr.includes('SOUTH AUSTRALIA') || addr.includes('ADELAIDE')) {
-    return { zone: 'Australia/Adelaide', label: 'Adelaide, SA', state: 'SA' };
-  }
-  if (hasWord('NT') || addr.includes('NORTHERN TERRITORY') || addr.includes('DARWIN')) {
-    return { zone: 'Australia/Darwin', label: 'Darwin, NT', state: 'NT' };
-  }
-  if (hasWord('QLD') || addr.includes('QUEENSLAND') || addr.includes('BRISBANE')) {
-    return { zone: 'Australia/Brisbane', label: 'Brisbane, QLD', state: 'QLD' };
-  }
-  if (hasWord('TAS') || addr.includes('TASMANIA') || addr.includes('HOBART')) {
-    return { zone: 'Australia/Hobart', label: 'Hobart, TAS', state: 'TAS' };
-  }
-  if (hasWord('VIC') || addr.includes('VICTORIA') || addr.includes('MELBOURNE')) {
-    return { zone: 'Australia/Melbourne', label: 'Melbourne, VIC', state: 'VIC' };
-  }
-  if (hasWord('ACT') || addr.includes('CANBERRA')) {
-    return { zone: 'Australia/Canberra', label: 'Canberra, ACT', state: 'ACT' };
-  }
-  
-  return { zone: 'Australia/Sydney', label: 'Sydney, NSW', state: 'NSW' };
+  return getAustralianTimezoneFromAddress(address, state);
 };
 
 const getLocalTimeDetails = (zone: string) => {

@@ -6,12 +6,19 @@ import { addMinutes, format } from 'date-fns';
 import { Lead, UserProfile } from '@/lib/types';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { formatInTimezone } from '@/lib/utils';
+import {
+  formatWallClockInTimezone,
+  getAustralianTimezoneFromAddress,
+  getAustralianTzAbbreviation,
+  IANA_TO_MS_GRAPH,
+  isValidAustralianTimezone,
+} from '@/lib/australian-timezones';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
-    const { bookingUrlId, amId, slot, meetingType, rescheduleAppointmentId, firstName, lastName, phone, email, additionalEmails } = await req.json();
+    const { bookingUrlId, amId, slot, meetingType, rescheduleAppointmentId, firstName, lastName, phone, email, additionalEmails, customerTimezone } = await req.json();
 
     if (!bookingUrlId || !amId || !slot || !meetingType) {
       return NextResponse.json({ error: 'Missing required parameters' }, { status: 400 });
@@ -22,7 +29,7 @@ export async function POST(req: NextRequest) {
     const leadsRef = db.collection('leads');
     let snap = await leadsRef.where('bookingUrlId', '==', bookingUrlId).get();
     let isGeneralBooking = false;
-    
+
     if (snap.empty) {
       snap = await leadsRef.where('generalBookingUrlId', '==', bookingUrlId).get();
       if (snap.empty) {
@@ -33,7 +40,7 @@ export async function POST(req: NextRequest) {
     const leadDoc = snap.docs[0];
     const lead = leadDoc.data() as Lead;
     const leadId = leadDoc.id;
-    
+
     let contactName = lead.companyName;
     let contactEmail = lead.customerServiceEmail || '';
 
@@ -44,7 +51,7 @@ export async function POST(req: NextRequest) {
       const contactsRef = db.collection('leads').doc(leadId).collection('contacts');
       const cleanEmail = email.trim().toLowerCase();
       const existingContactSnap = await contactsRef.where('email', '==', cleanEmail).limit(1).get();
-      
+
       if (!existingContactSnap.empty) {
         const contactData = existingContactSnap.docs[0].data();
         contactName = contactData.name || `${firstName} ${lastName}`.trim();
@@ -134,6 +141,9 @@ export async function POST(req: NextRequest) {
       }))
     ];
 
+    const amTz = amUser.timezone || 'Australia/Sydney';
+    const msGraphTz = IANA_TO_MS_GRAPH[amTz] || 'AUS Eastern Standard Time';
+
     const event = {
       subject: meetingSubject,
       body: {
@@ -141,12 +151,12 @@ export async function POST(req: NextRequest) {
         content: `Booking scheduled via ProspectPlus.<br>Lead: ${lead.companyName}<br>Meeting Type: ${meetingType === 'teams' ? 'Microsoft Teams' : 'Phone Call'}${parsedAdditionalEmails.length > 0 ? `<br>Additional Attendees: ${parsedAdditionalEmails.join(', ')}` : ''}`
       },
       start: {
-        dateTime: startDate.toISOString(),
-        timeZone: 'UTC'
+        dateTime: formatWallClockInTimezone(startDate, amTz),
+        timeZone: msGraphTz
       },
       end: {
-        dateTime: endDate.toISOString(),
-        timeZone: 'UTC'
+        dateTime: formatWallClockInTimezone(endDate, amTz),
+        timeZone: msGraphTz
       },
       attendees: attendeesList,
       isOnlineMeeting: meetingType === 'teams',
@@ -155,13 +165,18 @@ export async function POST(req: NextRequest) {
 
     const createdEvent = await client.api('/me/events').post(event);
 
-    const amTz = amUser.timezone || 'Australia/Sydney';
-    const formattedDate = formatInTimezone(startDate, amTz, { dateStyle: 'long', timeStyle: 'short' });
-    const tzName = new Intl.DateTimeFormat('en-AU', {
-      timeZone: amTz,
-      timeZoneName: 'short'
-    }).formatToParts(startDate).find(p => p.type === 'timeZoneName')?.value || '';
-    const formattedDateTimeStr = `${formattedDate} ${tzName}`.trim();
+    const customerTz = isValidAustralianTimezone(customerTimezone)
+      ? customerTimezone
+      : getAustralianTimezoneFromAddress(lead.address).zone;
+
+    const customerFormattedDate = formatInTimezone(startDate, customerTz, { dateStyle: 'long', timeStyle: 'short' });
+    const customerTzAbbr = getAustralianTzAbbreviation(startDate, customerTz);
+    const customerDateTimeStr = `${customerFormattedDate} ${customerTzAbbr}`.trim();
+
+    const amFormattedDate = formatInTimezone(startDate, amTz, { dateStyle: 'long', timeStyle: 'short' });
+    const amTzAbbr = getAustralianTzAbbreviation(startDate, amTz);
+    const amDateTimeStr = `${amFormattedDate} ${amTzAbbr}`.trim();
+    const hasDifferentTimezones = customerTz !== amTz && customerDateTimeStr !== amDateTimeStr;
 
     const origin = req.headers.get('origin') || process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
     const newAppointmentId = `apt-${Date.now()}`;
@@ -186,7 +201,8 @@ export async function POST(req: NextRequest) {
           <p style="margin-top: 20px;">Hi ${contactName},</p>
           <p>This email is to confirm your upcoming appointment with <strong>${amUserDisplayName}</strong>.</p>
           <div style="background-color: #f9f9f9; padding: 15px; border-left: 4px solid #005A9C; margin: 20px 0;">
-            <p style="margin: 0 0 10px 0;"><strong>Date & Time:</strong> ${formattedDateTimeStr}</p>
+            <p style="margin: 0 0 10px 0;"><strong>Date & Time:</strong> ${customerDateTimeStr}</p>
+            ${hasDifferentTimezones ? `<p style="margin: 0 0 10px 0; font-size: 12px; color: #555;"><strong>Account Manager Local Time:</strong> ${amDateTimeStr}</p>` : ''}
             <p style="margin: 0;"><strong>Meeting Type:</strong> ${meetingType === 'teams' ? 'Microsoft Teams' : 'Phone Call'}</p>
           </div>
           ${meetingType === 'teams' && createdEvent.onlineMeeting?.joinUrl ? `<p><a href="${createdEvent.onlineMeeting.joinUrl}" style="background-color: #005A9C; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px; display: inline-block; margin-top: 10px;">Join Microsoft Teams Meeting</a></p>` : ''}
@@ -229,6 +245,7 @@ export async function POST(req: NextRequest) {
       additionalEmails: parsedAdditionalEmails,
       createdAt: new Date().toISOString(),
       timezone: amTz,
+      customerTimezone: customerTz,
       notes: ''
     };
 
@@ -262,7 +279,7 @@ export async function POST(req: NextRequest) {
       id: `act-${Date.now()}`,
       type: 'outcome',
       outcome: rescheduleAppointmentId ? 'Appointment Rescheduled' : 'Appointment Booked',
-      notes: `Appointment ${rescheduleAppointmentId ? 'rescheduled' : 'scheduled'} via ProspectPlus for ${formattedDateTimeStr} (${meetingType})`,
+      notes: `Appointment ${rescheduleAppointmentId ? 'rescheduled' : 'scheduled'} via ProspectPlus for ${customerDateTimeStr}${hasDifferentTimezones ? ` (${amDateTimeStr} AM time)` : ''} (${meetingType})`,
       timestamp: new Date().toISOString(),
       userDisplayName: 'ProspectPlus Booking',
     };

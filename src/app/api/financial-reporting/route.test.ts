@@ -292,6 +292,26 @@ async function runTests() {
     'Iron Mountain'
   );
   assert.equal(
+    resolveCustomerPartnerChannel({ id: '1868658', companyName: 'Example Company' }, {}),
+    'Iron Mountain'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel({}, { companyId: '1868658', companyName: 'Example Company' }),
+    'Iron Mountain'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel({ companyName: 'Acme Corp', source: 'Iron Mountain' }, {}),
+    'Iron Mountain'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel({ companyName: 'Acme Corp', campaign: 'Iron Mountain' }, {}),
+    'Iron Mountain'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel({ companyName: 'Acme Corp', source: 'Iron Mountain', campaign: 'Iron Mountain' }, {}),
+    'Iron Mountain'
+  );
+  assert.equal(
     resolveCustomerPartnerChannel({ companyName: 'Dashback - Hilton Sydney' }, {}),
     'Dashback'
   );

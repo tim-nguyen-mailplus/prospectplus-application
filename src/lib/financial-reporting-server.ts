@@ -51,6 +51,16 @@ const COMPANY_FIELDS = [
   'partnerProgram',
   'partnerChannel',
   'customerChannel',
+  'specialCustomerType',
+  'accountType',
+  'bucket',
+  'leadBucket',
+  'source',
+  'leadSource',
+  'campaign',
+  'campaignName',
+  'scfNumber',
+  'signedScfNumber',
   'isCustomer',
   'billingAddress',
   'address',
@@ -408,7 +418,10 @@ function mapInvoiceDoc(
     (parentCompanyId ? `Customer #${parentCompanyId}` : 'Valued Customer');
 
   const commRate = matchedFran?.commissionRate || comp.commissionRate || 70;
-  const partnerChannel = resolveCustomerPartnerChannel(comp, data);
+  const partnerChannel = resolveCustomerPartnerChannel(comp, {
+    ...data,
+    companyId: data.companyId || parentCompanyId,
+  });
   const companyStatus =
     String(comp.status || comp.customerStatus || comp.stage || '').trim() || undefined;
   const rawCompStatus = String(comp.status || comp.customerStatus || '').trim();

@@ -4,6 +4,8 @@ import { adminApp } from '@/lib/firebase-admin';
 import { addDays, addMinutes, format, isAfter, isBefore, parseISO, startOfDay, endOfDay } from 'date-fns';
 import { Lead, UserProfile } from '@/lib/types';
 import { isWeekendOrPublicHoliday } from '@/lib/australian-holidays';
+import { getAustralianTimezoneFromAddress, IANA_TO_MS_GRAPH } from '@/lib/australian-timezones';
+import { formatInTimezone } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
 
@@ -94,6 +96,8 @@ export async function GET(req: NextRequest) {
 
       const amUser = matchedUserDoc.data() as UserProfile;
       const amUserId = matchedUserDoc.id;
+      const amTz = amUser.timezone || 'Australia/Sydney';
+      const customerTzInfo = getAustralianTimezoneFromAddress(lead.address);
 
       return NextResponse.json({
         leadName: lead.companyName,
@@ -105,7 +109,11 @@ export async function GET(req: NextRequest) {
         amMobile: amUser.mobileNumber || amUser.phoneNumber || '',
         defaultMeetingType: amUser.defaultMeetingType || 'phone',
         isGeneralBooking,
-        timezone: 'Australia/Sydney'
+        timezone: customerTzInfo.zone,
+        customerTimezone: customerTzInfo.zone,
+        customerTimezoneLabel: customerTzInfo.label,
+        customerState: customerTzInfo.state,
+        amTimezone: amTz
       });
     }
 
@@ -180,16 +188,6 @@ export async function GET(req: NextRequest) {
       }
 
       const amTz = amUser?.timezone || 'Australia/Sydney';
-      const IANA_TO_MS_GRAPH: Record<string, string> = {
-        'Australia/Sydney': 'AUS Eastern Standard Time',
-        'Australia/Melbourne': 'AUS Eastern Standard Time',
-        'Australia/Canberra': 'AUS Eastern Standard Time',
-        'Australia/Brisbane': 'E. Australia Standard Time',
-        'Australia/Adelaide': 'Cen. Australia Standard Time',
-        'Australia/Darwin': 'AUS Central Standard Time',
-        'Australia/Perth': 'W. Australia Standard Time',
-        'Australia/Hobart': 'Tasmania Standard Time'
-      };
       const msGraphTz = IANA_TO_MS_GRAPH[amTz] || 'AUS Eastern Standard Time';
 
       // Helper to compute timezone offset
@@ -266,7 +264,7 @@ export async function GET(req: NextRequest) {
             (emailParam && data.assignedTo && data.assignedTo.toLowerCase().includes('aleyna'));
 
           if (isAleyna && data.duedate) {
-            const apptDateStr = format(new Date(data.duedate), 'yyyy-MM-dd');
+            const apptDateStr = formatInTimezone(data.duedate, amTz, 'yyyy-MM-dd');
             if (apptDateStr === dateStr) {
               const apptStart = new Date(data.duedate);
               const apptEnd = addMinutes(apptStart, 30);
@@ -332,7 +330,7 @@ export async function GET(req: NextRequest) {
         currentSlot = slotEnd;
       }
 
-      return NextResponse.json({ slots, timezone: 'Australia/Sydney' });
+      return NextResponse.json({ slots, timezone: amTz, amTimezone: amTz });
     }
 
     return NextResponse.json({ error: 'Invalid parameters' }, { status: 400 });

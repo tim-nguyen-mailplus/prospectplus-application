@@ -12,21 +12,30 @@ import { toast } from 'sonner';
 import { format, isBefore, startOfDay } from 'date-fns';
 import { formatInTimezone } from '@/lib/utils';
 import { isWeekendOrPublicHoliday } from '@/lib/australian-holidays';
+import {
+  AUSTRALIAN_TIMEZONES,
+  getAustralianTzAbbreviation,
+  isValidAustralianTimezone,
+} from '@/lib/australian-timezones';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Phone, Video, Calendar as CalendarIcon, CheckCircle2, Clock, Globe, Mail, Smartphone } from 'lucide-react';
 
-const SYDNEY_TIMEZONE = 'Australia/Sydney';
-
-function getSydneyTimezoneName(dateInput?: Date | string | null): string {
-  try {
-    const d = dateInput ? (typeof dateInput === 'string' ? new Date(dateInput) : dateInput) : new Date();
-    const parts = new Intl.DateTimeFormat('en-AU', {
-      timeZone: SYDNEY_TIMEZONE,
-      timeZoneName: 'short'
-    }).formatToParts(d);
-    return parts.find(p => p.type === 'timeZoneName')?.value || 'AEDT';
-  } catch {
-    return 'AEDT';
+function normalizeToSelectableAustralianTimezone(tz?: string | null): string {
+  if (!tz || !isValidAustralianTimezone(tz)) return 'Australia/Sydney';
+  if (tz === 'Australia/Melbourne' || tz === 'Australia/Hobart' || tz === 'Australia/Canberra') {
+    return 'Australia/Sydney';
   }
+  return tz;
+}
+
+function getTimezoneShortLabel(tz: string): string {
+  return AUSTRALIAN_TIMEZONES.find((t) => t.value === tz)?.shortLabel || tz.replace('Australia/', '').replace('_', ' ');
 }
 
 interface AvailableSlot {
@@ -63,13 +72,14 @@ export default function BookingPage() {
   const [availableSlots, setAvailableSlots] = useState<AvailableSlot[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
-  
+
   const [meetingType, setMeetingType] = useState<'phone' | 'teams'>('phone');
   const [additionalEmails, setAdditionalEmails] = useState('');
   const [isBooking, setIsBooking] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [isCancelled, setIsCancelled] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
+  const [customerTimezone, setCustomerTimezone] = useState<string>('Australia/Sydney');
 
   // Fetch lead and AM info
   useEffect(() => {
@@ -89,6 +99,13 @@ export default function BookingPage() {
         setIsGeneralBooking(!!data.isGeneralBooking);
         if (data.defaultMeetingType) {
           setMeetingType(data.defaultMeetingType);
+        }
+        const apiTz = data.customerTimezone || data.timezone;
+        if (apiTz && isValidAustralianTimezone(apiTz)) {
+          setCustomerTimezone(normalizeToSelectableAustralianTimezone(apiTz));
+        } else {
+          const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+          setCustomerTimezone(normalizeToSelectableAustralianTimezone(browserTz));
         }
       } catch (err: any) {
         setError(err.message);
@@ -112,7 +129,7 @@ export default function BookingPage() {
         const dateStr = `${y}-${m}-${d}`;
         const res = await fetch(`/api/calendar/availability?amId=${amId}&date=${dateStr}`);
         const data = await res.json();
-        
+
         if (!res.ok) throw new Error(data.error || 'Failed to fetch slots');
         setAvailableSlots(data.slots || []);
       } catch (err: any) {
@@ -145,6 +162,7 @@ export default function BookingPage() {
           meetingType,
           rescheduleAppointmentId,
           additionalEmails,
+          customerTimezone,
           ...(isGeneralBooking ? { firstName, lastName, phone, email } : {})
         })
       });
@@ -240,16 +258,16 @@ export default function BookingPage() {
                   <p className="text-slate-900 font-medium text-lg">Discussion with {amName}</p>
                 </div>
                 <div>
-                  <p className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-1">When (Sydney Time)</p>
+                  <p className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-1">When ({getTimezoneShortLabel(customerTimezone)})</p>
                   <div className="text-slate-900 font-medium space-y-1">
                     <div className="flex items-center gap-2">
                       <CalendarIcon className="h-4 w-4 text-[#095c7b]" />
-                      <span>{formatInTimezone(selectedSlot, SYDNEY_TIMEZONE, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</span>
+                      <span>{formatInTimezone(selectedSlot, customerTimezone, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</span>
                     </div>
                     <div className="flex items-center gap-2 text-slate-700 pl-6">
                       <Clock className="h-4 w-4 text-slate-400" />
                       <span className="font-semibold text-base text-[#095c7b]">
-                        {formatInTimezone(selectedSlot, SYDNEY_TIMEZONE, { hour: 'numeric', minute: '2-digit', hour12: true })} {getSydneyTimezoneName(selectedSlot)} (Sydney Time)
+                        {formatInTimezone(selectedSlot, customerTimezone, { hour: 'numeric', minute: '2-digit', hour12: true })} {getAustralianTzAbbreviation(selectedSlot, customerTimezone)} ({getTimezoneShortLabel(customerTimezone)})
                       </span>
                     </div>
                   </div>
@@ -273,15 +291,15 @@ export default function BookingPage() {
     <div className={isEmbed ? "w-full h-full bg-background" : "min-h-screen bg-background py-12 px-4 sm:px-6 lg:px-8 flex items-center justify-center text-[#2c5046]"}>
       <div className={isEmbed ? "w-full max-w-full" : "max-w-[1100px] w-full"}>
         <div className={isEmbed ? "w-full" : "bg-card shadow-xl rounded-2xl overflow-hidden border border-slate-200 flex flex-col md:flex-row min-h-[600px]"}>
-          
+
           {/* Left Panel: Meeting Details */}
           <div className="w-full md:w-[350px] bg-background p-8 border-b md:border-b-0 md:border-r border-slate-200 flex flex-col">
             <h1 className="text-3xl font-bold text-[#2c5046] mb-4 leading-tight">
-              {rescheduleAppointmentId 
-                ? `Reschedule Appointment with: ${amName || 'Account Manager'}` 
+              {rescheduleAppointmentId
+                ? `Reschedule Appointment with: ${amName || 'Account Manager'}`
                 : `Quick Discovery Call with: ${amName || 'Account Manager'}`}
             </h1>
-            
+
             {(amEmail || amMobile) && (
               <div className="mb-6 space-y-2 text-slate-600 font-medium text-sm">
                 {amEmail && (
@@ -315,7 +333,9 @@ export default function BookingPage() {
               </div>
               <div className="flex items-center text-slate-600 font-medium">
                 <Globe className="h-5 w-5 mr-3 text-[#095c7b] shrink-0" />
-                <span className="text-[#095c7b] font-semibold">Sydney Time ({getSydneyTimezoneName(selectedDate)})</span>
+                <span className="text-[#095c7b] font-semibold">
+                  {getTimezoneShortLabel(customerTimezone)} ({getAustralianTzAbbreviation(selectedDate || new Date(), customerTimezone)})
+                </span>
               </div>
               <div className="flex items-center text-slate-600 font-medium">
                 {meetingType === 'teams' ? (
@@ -338,8 +358,8 @@ export default function BookingPage() {
             {rescheduleAppointmentId && (
               <div className="mt-8 pt-6 border-t border-slate-200">
                 <p className="text-sm text-slate-500 mb-3">No longer need to meet?</p>
-                <Button 
-                  variant="outline" 
+                <Button
+                  variant="outline"
                   className="w-full text-red-600 hover:text-red-700 hover:bg-red-50 border-red-200 hover:border-red-300 font-semibold"
                   disabled={isCancelling}
                   onClick={handleCancel}
@@ -353,7 +373,7 @@ export default function BookingPage() {
           {/* Right Panel: Calendar & Selection */}
           <div className="flex-1 p-8">
             <div className={`flex flex-col lg:flex-row gap-8 ${selectedSlot ? 'lg:justify-between' : 'lg:justify-center'}`}>
-              
+
               {/* Calendar Section */}
               <div className="flex-1 max-w-[400px] mx-auto">
                 <h3 className="text-xl font-semibold text-[#2c5046] mb-6 text-center lg:text-left">Select a Date & Time</h3>
@@ -387,25 +407,36 @@ export default function BookingPage() {
                 <div className="w-full lg:w-[320px] flex flex-col h-full animate-in slide-in-from-right-4 duration-300 fade-in">
                   <div className="mb-5 text-center lg:text-left">
                     <h3 className="text-lg font-bold text-slate-800">
-                      {formatInTimezone(selectedDate, SYDNEY_TIMEZONE, { weekday: 'long', month: 'long', day: 'numeric' })}
+                      {formatInTimezone(selectedDate, customerTimezone, { weekday: 'long', month: 'long', day: 'numeric' })}
                     </h3>
-                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-[#095c7b]/10 text-[#095c7b] mt-1.5">
-                      <Globe className="h-3.5 w-3.5 shrink-0" />
-                      <span>Times shown in Sydney Time ({getSydneyTimezoneName(selectedDate)})</span>
+                    <div className="mt-2 flex items-center justify-center lg:justify-start gap-1.5">
+                      <Globe className="h-3.5 w-3.5 shrink-0 text-[#095c7b]" />
+                      <Select value={customerTimezone} onValueChange={setCustomerTimezone}>
+                        <SelectTrigger className="h-8 w-auto min-w-[230px] text-xs font-semibold bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20 rounded-full px-3">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {AUSTRALIAN_TIMEZONES.map((tz) => (
+                            <SelectItem key={tz.value} value={tz.value} className="text-xs">
+                              {tz.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </div>
                   </div>
-                  
+
                   <div className="flex-1 max-h-[380px] overflow-y-auto pr-3 space-y-2.5 scrollbar-thin scrollbar-thumb-slate-200 pb-4">
                     {loadingSlots ? (
-                       <div className="flex justify-center py-12"><Loader /></div>
+                      <div className="flex justify-center py-12"><Loader /></div>
                     ) : availableSlots.length === 0 ? (
                       <div className="bg-slate-50 border border-slate-200 rounded-lg p-6 text-center text-slate-500">
                         No available times on this date.
                       </div>
                     ) : (
                       availableSlots.map((slot) => {
-                        const timeString = formatInTimezone(slot.start, SYDNEY_TIMEZONE, { hour: 'numeric', minute: '2-digit', hour12: true });
-                        const tzAbbr = getSydneyTimezoneName(slot.start);
+                        const timeString = formatInTimezone(slot.start, customerTimezone, { hour: 'numeric', minute: '2-digit', hour12: true });
+                        const tzAbbr = getAustralianTzAbbreviation(slot.start, customerTimezone);
                         const isSelected = selectedSlot === slot.start;
                         return (
                           <Button
@@ -416,7 +447,7 @@ export default function BookingPage() {
                           >
                             <span>{timeString}</span>
                             <span className={`text-xs font-medium px-2 py-0.5 rounded ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'}`}>
-                              {tzAbbr} (Sydney)
+                              {tzAbbr}
                             </span>
                           </Button>
                         );
@@ -434,13 +465,13 @@ export default function BookingPage() {
                   <div>
                     <p className="text-xs uppercase tracking-wider text-slate-500 font-bold mb-0.5">Selected Appointment Time</p>
                     <p className="font-bold text-slate-900 text-base">
-                      {formatInTimezone(selectedSlot, SYDNEY_TIMEZONE, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} at {formatInTimezone(selectedSlot, SYDNEY_TIMEZONE, { hour: 'numeric', minute: '2-digit', hour12: true })}
+                      {formatInTimezone(selectedSlot, customerTimezone, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })} at {formatInTimezone(selectedSlot, customerTimezone, { hour: 'numeric', minute: '2-digit', hour12: true })}
                     </p>
                   </div>
                   <div className="shrink-0">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-[#095c7b] text-white shadow-sm">
                       <Globe className="h-3.5 w-3.5" />
-                      Sydney Time ({getSydneyTimezoneName(selectedSlot)})
+                      {getTimezoneShortLabel(customerTimezone)} ({getAustralianTzAbbreviation(selectedSlot, customerTimezone)})
                     </span>
                   </div>
                 </div>
@@ -503,7 +534,7 @@ export default function BookingPage() {
 
                 <h3 className="text-lg font-bold text-[#2c5046] mb-4">How would you like to meet?</h3>
                 <RadioGroup value={meetingType} onValueChange={(val: any) => setMeetingType(val)} className="flex flex-col sm:flex-row gap-4 mb-8">
-                  <div 
+                  <div
                     className={`flex-1 flex items-center p-4 rounded-xl border-2 cursor-pointer transition-all ${meetingType === 'phone' ? 'border-[#095c7b] bg-slate-50' : 'border-slate-200 hover:border-[#095c7b]/50 bg-white'}`}
                     onClick={() => setMeetingType('phone')}
                   >
@@ -515,7 +546,7 @@ export default function BookingPage() {
                       Phone Call
                     </Label>
                   </div>
-                  <div 
+                  <div
                     className={`flex-1 flex items-center p-4 rounded-xl border-2 cursor-pointer transition-all ${meetingType === 'teams' ? 'border-[#095c7b] bg-slate-50' : 'border-slate-200 hover:border-[#095c7b]/50 bg-white'}`}
                     onClick={() => setMeetingType('teams')}
                   >
@@ -548,7 +579,7 @@ export default function BookingPage() {
                   </div>
                 )}
 
-                <Button 
+                <Button
                   className="w-full h-14 text-lg font-bold bg-[#095c7b] hover:bg-[#095c7b]/90 text-white rounded-xl shadow-lg hover:shadow-xl transition-all"
                   onClick={handleBook}
                   disabled={isBooking}
@@ -556,7 +587,7 @@ export default function BookingPage() {
                   {isBooking ? (
                     <Loader className="h-6 w-6 text-white" />
                   ) : (
-                    `Confirm Booking for ${formatInTimezone(selectedSlot, SYDNEY_TIMEZONE, { hour: 'numeric', minute: '2-digit', hour12: true })} Sydney Time`
+                    `Confirm Booking for ${formatInTimezone(selectedSlot, customerTimezone, { hour: 'numeric', minute: '2-digit', hour12: true })} ${getAustralianTzAbbreviation(selectedSlot, customerTimezone)}`
                   )}
                 </Button>
               </div>
