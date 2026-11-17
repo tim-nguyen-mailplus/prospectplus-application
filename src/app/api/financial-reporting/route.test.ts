@@ -341,6 +341,13 @@ async function runTests() {
     'Iron Mountain'
   );
   assert.equal(
+    resolveCustomerPartnerChannel(
+      { companyName: 'Dept of Tourism, Fair Trading & Wine Industry Development' },
+      { companyName: 'IM - Office of Fair Trading', customerName: 'IM - Office of Fair Trading' }
+    ),
+    'Iron Mountain'
+  );
+  assert.equal(
     resolveCustomerPartnerChannel({ companyName: 'Dashback - Hilton Sydney' }, {}),
     'Dashback'
   );

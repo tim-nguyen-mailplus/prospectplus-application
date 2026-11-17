@@ -699,6 +699,9 @@ export function resolveCustomerPartnerChannel(
   )
     .toLowerCase()
     .trim();
+  const invName = String(invoiceData.companyName || invoiceData.customerName || '')
+    .toLowerCase()
+    .trim();
   const rawType = String(company.accountType || invoiceData.accountType || '')
     .toLowerCase()
     .replace(/_/g, ' ')
@@ -775,6 +778,11 @@ export function resolveCustomerPartnerChannel(
     compName.startsWith('[im]') ||
     compName.includes('iron mountain') ||
     compName.includes('ironmountain') ||
+    invName.startsWith('im -') ||
+    invName.startsWith('im-') ||
+    invName.startsWith('[im]') ||
+    invName.includes('iron mountain') ||
+    invName.includes('ironmountain') ||
     hasIronMountainService
   ) {
     return 'Iron Mountain';
