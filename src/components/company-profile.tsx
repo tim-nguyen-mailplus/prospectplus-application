@@ -106,6 +106,7 @@ import { logActivity, getAllUsers, getCompanyFromFirebase, deleteAdditionalAddre
 import { initiateOutboundCall, resolveUserTelephonyProvider } from '@/lib/telephony'
 import { formatInTimezone, parseDateString, safeFormatDate, getLeadDisplayDateValue, getLeadDisplayDateLabel, getInvoiceLineItems } from '@/lib/utils'
 import { getMergedCancellationHierarchy, autoMapLostOutcome, getCancellationTypeInfo } from '@/lib/cancellation-reasons-mapper'
+import { extractCancellationAttachments, getScheduledCancellationFinishInfo, isScheduledCancellationActive } from '@/lib/scheduled-cancellation-helper'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './ui/dialog'
 import { Label } from './ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
@@ -323,13 +324,20 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
       company.status?.toLowerCase().includes('lost') ||
       company.customerStatus?.toLowerCase().includes('lost');
 
+    const procReq = processedCancellationRecord || {};
+    const sched = (company as any).scheduledCancellation || {};
+    const isScheduled = !isLostStatus && isScheduledCancellationActive(company, processedCancellationRecord);
+
     const activeHierarchy = getMergedCancellationHierarchy(cancellationThemes);
-    const autoMatch = autoMapLostOutcome(company.statusReason || company.status || company.customerStatus || '');
+    const autoMatch = isLostStatus
+      ? autoMapLostOutcome(company.statusReason || company.status || company.customerStatus || '')
+      : null;
 
     // 1. Theme
-    let themeName = company.cancellationTheme || '';
-    if (!themeName && company.cancellationThemeId) {
-      const foundTheme = activeHierarchy.find((t: any) => String(t.id) === String(company.cancellationThemeId));
+    let themeName = company.cancellationTheme || sched.cancellationTheme || procReq.cancellationTheme || '';
+    const resolvedThemeId = company.cancellationThemeId || sched.cancellationThemeId || procReq.cancellationThemeId || '';
+    if (!themeName && resolvedThemeId) {
+      const foundTheme = activeHierarchy.find((t: any) => String(t.id) === String(resolvedThemeId));
       if (foundTheme) themeName = foundTheme.name;
     }
     if (!themeName && autoMatch) {
@@ -337,10 +345,11 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     }
 
     // 2. Category / Why
-    let categoryName = company.cancellationCategory || '';
-    if (!categoryName && company.cancellationWhyId) {
+    let categoryName = company.cancellationCategory || sched.cancellationCategory || procReq.cancellationWhy || procReq.cancellationCategory || '';
+    const resolvedWhyId = company.cancellationWhyId || sched.cancellationWhyId || procReq.cancellationWhyId || '';
+    if (!categoryName && resolvedWhyId) {
       for (const t of activeHierarchy) {
-        const foundWhy = t.whys?.find((w: any) => String(w.id) === String(company.cancellationWhyId));
+        const foundWhy = t.whys?.find((w: any) => String(w.id) === String(resolvedWhyId));
         if (foundWhy) {
           categoryName = foundWhy.name;
           if (!themeName) themeName = t.name;
@@ -353,11 +362,12 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     }
 
     // 3. Reason
-    let reasonName = company.cancellationReason || '';
-    if (!reasonName && company.cancellationReasonId) {
+    let reasonName = company.cancellationReason || sched.cancellationReason || procReq.cancellationReason || '';
+    const resolvedReasonId = company.cancellationReasonId || sched.cancellationReasonId || procReq.cancellationReasonId || '';
+    if (!reasonName && resolvedReasonId) {
       for (const t of activeHierarchy) {
         for (const w of t.whys || []) {
-          const foundReason = w.reasons?.find((r: any) => String(r.id) === String(company.cancellationReasonId));
+          const foundReason = w.reasons?.find((r: any) => String(r.id) === String(resolvedReasonId));
           if (foundReason) {
             reasonName = foundReason.name;
             if (!categoryName) categoryName = w.name;
@@ -370,7 +380,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     if (!reasonName && autoMatch) {
       reasonName = autoMatch.reasonName;
     }
-    if (!reasonName && company.statusReason) {
+    if (!reasonName && isLostStatus && company.statusReason) {
       reasonName = company.statusReason;
     }
 
@@ -383,20 +393,21 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
       company.cancellationReasonId ||
       themeName ||
       categoryName ||
-      reasonName
+      reasonName ||
+      isScheduled
     );
 
-    if (!isLostStatus) return null;
+    if (!isLostStatus && !isScheduled) return null;
     if (!hasSpecificDetails) return null;
 
     const cancellationDateStr =
+      sched.cancellationDate ||
+      sched.effectiveDate ||
       company.cancellationdate ||
       (company as any).cancellationDate ||
-      processedCancellationRecord?.trueServiceCancellationDate ||
-      processedCancellationRecord?.cancellationDate ||
+      procReq.trueServiceCancellationDate ||
+      procReq.cancellationDate ||
       null;
-
-    const procReq = processedCancellationRecord || {};
     let processedAt: any =
       procReq.processedAt ||
       procReq.cancelledAt ||
@@ -456,20 +467,29 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
     const typeInfo = getCancellationTypeInfo({
       cancellationReason: reasonName,
-      cancellationType: (company as any).cancellationType || procReq.cancellationType,
-      cancelledByFranchisee: (company as any).cancelledByFranchisee ?? procReq.cancelledByFranchisee,
-      isFranchiseeCancelled: (company as any).isFranchiseeCancelled ?? procReq.isFranchiseeCancelled
+      cancellationType: (company as any).cancellationType || sched.cancellationType || procReq.cancellationType,
+      cancelledByFranchisee: (company as any).cancelledByFranchisee ?? sched.cancelledByFranchisee ?? procReq.cancelledByFranchisee,
+      isFranchiseeCancelled: (company as any).isFranchiseeCancelled ?? sched.isFranchiseeCancelled ?? procReq.isFranchiseeCancelled
     });
+
+    const finishInfo = isScheduled
+      ? getScheduledCancellationFinishInfo(cancellationDateStr)
+      : null;
+
+    const attachments = extractCancellationAttachments(procReq, sched, company);
 
     return {
       isLost: isLostStatus,
+      isScheduled,
+      finishInfo,
+      attachments,
       themeName: themeName || 'Uncategorized Theme',
       categoryName: categoryName || 'Uncategorized Category',
       reasonName: reasonName || 'No specific reason specified',
       cancellationDate: cancellationDateStr,
       processedAt,
       processedBy,
-      statusReason: company.statusReason || procReq.notes || company.cancellationNotes || '',
+      statusReason: company.statusReason || sched.notes || procReq.notes || company.cancellationNotes || '',
       typeInfo,
     };
   }, [company, cancellationThemes, processedCancellationRecord]);
@@ -2397,7 +2417,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
         <main className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 flex flex-col gap-6">
-            {resolvedCancellation && resolvedCancellation.isLost && (
+            {resolvedCancellation && (resolvedCancellation.isLost || resolvedCancellation.isScheduled) && (
               <Card className="border-rose-200 bg-gradient-to-br from-rose-50/70 via-slate-50/50 to-amber-50/30 dark:from-rose-950/20 dark:via-slate-900/30 dark:to-amber-950/10 shadow-sm overflow-hidden">
                 <CardHeader className="pb-3 border-b border-rose-100 dark:border-rose-900/40 flex flex-row items-center justify-between flex-wrap gap-2 bg-white/60 dark:bg-slate-900/60">
                   <div className="flex items-center gap-2">
@@ -2406,20 +2426,43 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     </div>
                     <div>
                       <CardTitle className="text-base font-bold text-rose-950 dark:text-rose-200 flex items-center gap-2">
-                        Loss &amp; Cancellation Details
+                        {resolvedCancellation.isScheduled ? 'Scheduled Cancellation Details' : 'Loss & Cancellation Details'}
                       </CardTitle>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                        Recorded loss reason and classification parameters
+                        {resolvedCancellation.isScheduled
+                          ? 'Cancellation processed — customer remains active until their final service date'
+                          : 'Recorded loss reason and classification parameters'}
                       </p>
                     </div>
                   </div>
-                  {resolvedCancellation.typeInfo && (
-                    <Badge className={`text-xs font-semibold px-2.5 py-1 border ${resolvedCancellation.typeInfo.badgeClass}`}>
-                      {resolvedCancellation.typeInfo.label}
-                    </Badge>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {resolvedCancellation.isScheduled && (
+                      <Badge className="text-xs font-semibold px-2.5 py-1 border bg-amber-100 text-amber-900 border-amber-300">
+                        Scheduled
+                      </Badge>
+                    )}
+                    {resolvedCancellation.typeInfo && (
+                      <Badge className={`text-xs font-semibold px-2.5 py-1 border ${resolvedCancellation.typeInfo.badgeClass}`}>
+                        {resolvedCancellation.typeInfo.label}
+                      </Badge>
+                    )}
+                  </div>
                 </CardHeader>
                 <CardContent className="pt-5 pb-5">
+                  {resolvedCancellation.isScheduled && (
+                    <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/90 p-3.5 flex items-start gap-2.5">
+                      <Calendar className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                      <div className="text-xs text-amber-950">
+                        <p className="font-bold">
+                          Finishing Up{resolvedCancellation.finishInfo?.formattedDate ? `: ${resolvedCancellation.finishInfo.formattedDate}` : ''}
+                          {resolvedCancellation.finishInfo?.countdownLabel ? ` (${resolvedCancellation.finishInfo.countdownLabel})` : ''}
+                        </p>
+                        <p className="text-amber-900/85 mt-0.5">
+                          This cancellation has been processed. Customer status remains active until the day before the final service date, when it will automatically update to Lost Customer.
+                        </p>
+                      </div>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 
                     {/* Cancellation Theme */}
@@ -2510,6 +2553,29 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                           </div>
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {resolvedCancellation.attachments && resolvedCancellation.attachments.length > 0 && (
+                    <div className="mt-4 rounded-xl border border-slate-200/80 bg-white/80 dark:bg-slate-900/80 p-4 text-xs">
+                      <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block mb-2">
+                        Supporting Attachments ({resolvedCancellation.attachments.length})
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {resolvedCancellation.attachments.map((att, idx) => (
+                          <a
+                            key={idx}
+                            href={att.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-800 hover:bg-rose-50 font-semibold text-xs shadow-2xs transition-colors"
+                          >
+                            <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                            <span className="truncate max-w-[220px]">{att.name}</span>
+                            <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
+                          </a>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </CardContent>

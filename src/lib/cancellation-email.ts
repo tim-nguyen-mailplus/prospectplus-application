@@ -1,3 +1,4 @@
+import { adminDb } from '@/services/firebase-server';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { ServiceSelection } from '@/lib/types';
 import { resolveCancellationHierarchy } from '@/lib/cancellation-reasons-mapper';
@@ -269,13 +270,44 @@ export async function sendCSRequestNotificationEmail(data: CSRequestNotification
 </body>
 </html>`;
 
-    return await sendPhysicalEmail({
+    const sendRes = await sendPhysicalEmail({
       to,
       cc,
       subject,
       html,
       leadId,
     });
+
+    if (sendRes.success && leadId) {
+      try {
+        const nowIso = new Date().toISOString();
+        const emailLogRecord = {
+          subject,
+          bodyHtml: html,
+          sentAt: nowIso,
+          sender: processedBy || 'ProspectPlus Customer Success System',
+          recipient: to,
+          status: sendRes.simulated ? 'simulated' : 'sent',
+          ...(attachments && attachments.length > 0 ? { attachments } : {}),
+        };
+
+        const compRef = adminDb.collection('companies').doc(leadId);
+        const leadRef = adminDb.collection('leads').doc(leadId);
+        const [compSnap, leadSnap] = await Promise.all([
+          compRef.get(),
+          leadRef.get(),
+        ]);
+
+        await Promise.all([
+          compSnap.exists ? compRef.collection('emails').add(emailLogRecord) : Promise.resolve(),
+          leadSnap.exists ? leadRef.collection('emails').add(emailLogRecord) : Promise.resolve(),
+        ]);
+      } catch (logErr) {
+        console.error('[CS Request Email Log Error] Failed to save EmailRecord:', logErr);
+      }
+    }
+
+    return sendRes;
   } catch (error) {
     console.error('[CS Request Email Error] Failed to send notification email:', error);
     return { success: false, simulated: false, error: (error as any).message };

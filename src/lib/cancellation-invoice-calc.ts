@@ -22,6 +22,7 @@ export interface InvoiceMrrSummary {
   creditMemosCount: number;
   isSignedCustomer: boolean;
   source: 'invoice_net' | 'no_invoices';
+  customerId?: string;
 }
 
 const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;

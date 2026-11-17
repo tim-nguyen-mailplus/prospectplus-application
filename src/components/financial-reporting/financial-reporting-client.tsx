@@ -1309,6 +1309,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
       'Secure Cash': '#10b981',
       'NeoPost': '#3b82f6',
       'Iron Mountain': '#f59e0b',
+      'Dashback': '#8b5cf6',
     }),
     []
   );
@@ -1807,6 +1808,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                 { value: 'Secure Cash', label: 'Secure Cash' },
                 { value: 'NeoPost', label: 'NeoPost' },
                 { value: 'Iron Mountain', label: 'Iron Mountain' },
+                { value: 'Dashback', label: 'Dashback' },
                 { value: 'Standard (BAU)', label: 'Standard / Direct (BAU)' },
               ]}
               selected={draftFilters.selectedPartnerChannels}
@@ -2256,7 +2258,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
               </TabsTrigger>
               <TabsTrigger value="partnerPrograms" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
                 <ShieldCheck className="w-3.5 h-3.5 mr-1.5" />
-                Partner Programs ({data.byPartnerChannel?.length || 4})
+                Partner Programs ({data.byPartnerChannel?.length || 5})
               </TabsTrigger>
               <TabsTrigger value="trends" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
                 <TrendingUp className="w-3.5 h-3.5 mr-1.5" />
@@ -4934,7 +4936,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
               </Card>
             </TabsContent>
 
-            {/* TAB: Partner Programs (Secure Cash, NeoPost, Iron Mountain, Standard BAU) */}
+            {/* TAB: Partner Programs (Secure Cash, NeoPost, Iron Mountain, Dashback, Standard BAU) */}
             <TabsContent value="partnerPrograms" className="space-y-4">
               {/* Visual Analytics Grid for Partner Programs */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -5026,7 +5028,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
               </div>
 
               {/* Partner Channel Overview Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
                 {/* 1. Secure Cash */}
                 {(() => {
                   const sc = data.byPartnerChannel?.find((p) => p.channel === 'Secure Cash');
@@ -5180,7 +5182,58 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                   );
                 })()}
 
-                {/* 4. Standard / Direct (BAU) */}
+                {/* 4. Dashback */}
+                {(() => {
+                  const db = data.byPartnerChannel?.find((p) => p.channel === 'Dashback');
+                  return (
+                    <Card className="bg-white border-purple-200 shadow-sm rounded-xl overflow-hidden hover:shadow-md transition-shadow">
+                      <div className="h-1.5 bg-purple-500 w-full" />
+                      <CardHeader className="pb-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold uppercase tracking-wider text-purple-800 flex items-center gap-1.5">
+                            <Briefcase className="w-4 h-4 text-purple-600" />
+                            Dashback
+                          </span>
+                          <Badge className="bg-purple-100 text-purple-900 border-purple-200 text-[10px] font-semibold">
+                            Lost Property
+                          </Badge>
+                        </div>
+                        <CardTitle className="text-2xl font-extrabold text-slate-900 mt-2">
+                          ${(useGstInc ? (db?.totalInvoicedIncGst || 0) : (db?.totalInvoicedExGst || 0)).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </CardTitle>
+                        <CardDescription className="text-xs text-slate-500">
+                          {db?.shareOfTotalPercent || 0}% of national billing &bull; {db?.invoicesCount || 0} invoices
+                        </CardDescription>
+                      </CardHeader>
+                      <CardContent className="pt-2 border-t border-slate-100 space-y-1.5 text-xs">
+                        <div className="flex justify-between items-center text-slate-600">
+                          <span>Active Clients:</span>
+                          <span className="font-semibold text-slate-900">{db?.customersCount || 0}</span>
+                        </div>
+                        <div className="flex justify-between items-center text-slate-600">
+                          <span>Commission Bills:</span>
+                          <span className="font-semibold text-emerald-700">
+                            ${(db?.totalCommissionExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center text-slate-600">
+                          <span>Retained Margin:</span>
+                          <span className="font-semibold text-[#095c7b]">
+                            ${(db?.franchisorRetainedExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                        <div className="flex justify-between items-center text-slate-600 pt-1 border-t border-slate-100">
+                          <span>Effective Margin:</span>
+                          <Badge className="bg-purple-50 text-purple-800 text-[11px] font-semibold">
+                            {db?.marginPercent || 0}%
+                          </Badge>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  );
+                })()}
+
+                {/* 5. Standard / Direct (BAU) */}
                 {(() => {
                   const std = data.byPartnerChannel?.find((p) => p.channel === 'Standard (BAU)');
                   return (
@@ -5239,7 +5292,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                     Partner Program Financial Performance Matrix
                   </CardTitle>
                   <CardDescription className="text-xs text-slate-500">
-                    Comparison of Secure Cash, NeoPost, Iron Mountain, and Standard customer invoicing and franchisee commission settlements.
+                    Comparison of Secure Cash, NeoPost, Iron Mountain, Dashback, and Standard customer invoicing and franchisee commission settlements.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="p-0">
@@ -5282,6 +5335,10 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                                     <span className="p-1.5 rounded-lg bg-amber-100 text-amber-800">
                                       <Mountain className="w-4 h-4" />
                                     </span>
+                                  ) : p.channel === 'Dashback' ? (
+                                    <span className="p-1.5 rounded-lg bg-purple-100 text-purple-800">
+                                      <Briefcase className="w-4 h-4" />
+                                    </span>
                                   ) : (
                                     <span className="p-1.5 rounded-lg bg-slate-100 text-slate-700">
                                       <Building2 className="w-4 h-4" />
@@ -5296,7 +5353,9 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                                           ? 'Postage equipment, franking meters & supplies'
                                           : p.channel === 'Iron Mountain'
                                             ? 'Document archive, shredding & record storage'
-                                            : 'Standard business express mail & courier runs'}
+                                            : p.channel === 'Dashback'
+                                              ? 'Lost property & item return logistics'
+                                              : 'Standard business express mail & courier runs'}
                                     </p>
                                   </div>
                                 </div>
@@ -5334,7 +5393,9 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                                           ? 'bg-blue-500'
                                           : p.channel === 'Iron Mountain'
                                             ? 'bg-amber-500'
-                                            : 'bg-[#095c7b]'
+                                            : p.channel === 'Dashback'
+                                              ? 'bg-purple-500'
+                                              : 'bg-[#095c7b]'
                                         }`}
                                       style={{ width: `${Math.min(100, p.shareOfTotalPercent)}%` }}
                                     />
@@ -5361,7 +5422,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                     Partner Channel Identification &amp; Margin Rules
                   </p>
                   <p>
-                    Invoices are automatically tagged based on customer profile tags (<code className="bg-slate-100 px-1 py-0.5 rounded text-[11px]">specialCustomerType</code>), company name prefixes (<code className="bg-slate-100 px-1 py-0.5 rounded text-[11px]">SC -</code>, <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px]">NP -</code>, <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px]">IM -</code>), and specific billing line item classifications. Use the Partner Program filter in the top toolbar to isolate any partner channel across all dashboard views.
+                    Invoices are automatically tagged based on customer profile tags (<code className="bg-slate-100 px-1 py-0.5 rounded text-[11px]">specialCustomerType</code>), company name prefixes (<code className="bg-slate-100 px-1 py-0.5 rounded text-[11px]">SC -</code>, <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px]">NP -</code>, <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px]">IM -</code>, <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px]">Dashback -</code>), and specific billing line item classifications. Use the Partner Program filter in the top toolbar to isolate any partner channel across all dashboard views.
                   </p>
                 </div>
               </div>

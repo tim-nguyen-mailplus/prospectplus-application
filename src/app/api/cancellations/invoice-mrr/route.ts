@@ -20,8 +20,14 @@ const RequestBodySchema = z.object({
   items: z.array(RequestItemSchema).max(500),
 });
 
-async function resolveDocIdsAdmin(candidateIds: string[]): Promise<string[]> {
+async function resolveDocIdsAdmin(candidateIds: string[]): Promise<{ docIds: string[]; customerId?: string }> {
   const resolved = new Set<string>();
+  let customerId = '';
+
+  const pickCustomerId = (data: Record<string, any> | undefined) => {
+    if (!data) return '';
+    return String(data.entityId || data.customerEntityId || '').trim();
+  };
 
   for (const rawId of candidateIds) {
     if (!rawId || typeof rawId !== 'string') continue;
@@ -34,8 +40,14 @@ async function resolveDocIdsAdmin(candidateIds: string[]): Promise<string[]> {
       db.collection('leads').doc(cleanId).get().catch(() => null),
     ]);
 
-    if (compSnap?.exists) resolved.add(compSnap.id);
-    if (leadSnap?.exists) resolved.add(leadSnap.id);
+    if (compSnap?.exists) {
+      resolved.add(compSnap.id);
+      if (!customerId) customerId = pickCustomerId(compSnap.data());
+    }
+    if (leadSnap?.exists) {
+      resolved.add(leadSnap.id);
+      if (!customerId) customerId = pickCustomerId(leadSnap.data());
+    }
 
     // 2. Query companies & leads by alternate IDs if not yet resolved
     if (resolved.size === 0) {
@@ -53,6 +65,7 @@ async function resolveDocIdsAdmin(candidateIds: string[]): Promise<string[]> {
             .catch(() => null);
           if (snapStr && !snapStr.empty) {
             resolved.add(snapStr.docs[0].id);
+            if (!customerId) customerId = pickCustomerId(snapStr.docs[0].data());
           }
 
           if (numericId !== null) {
@@ -64,6 +77,7 @@ async function resolveDocIdsAdmin(candidateIds: string[]): Promise<string[]> {
               .catch(() => null);
             if (snapNum && !snapNum.empty) {
               resolved.add(snapNum.docs[0].id);
+              if (!customerId) customerId = pickCustomerId(snapNum.docs[0].data());
             }
           }
         }
@@ -71,7 +85,10 @@ async function resolveDocIdsAdmin(candidateIds: string[]): Promise<string[]> {
     }
   }
 
-  return Array.from(resolved);
+  return {
+    docIds: Array.from(resolved),
+    customerId: customerId || undefined,
+  };
 }
 
 async function computeForCustomer(item: z.infer<typeof RequestItemSchema>): Promise<InvoiceMrrSummary> {
@@ -83,7 +100,7 @@ async function computeForCustomer(item: z.infer<typeof RequestItemSchema>): Prom
     return computeNetInvoiceMRR([], { referenceDate: item.referenceDate, isSignedCustomer: false });
   }
 
-  const docIds = await resolveDocIdsAdmin(candidateIds);
+  const { docIds, customerId } = await resolveDocIdsAdmin(candidateIds);
   const targetIds = docIds.length > 0 ? docIds : candidateIds;
   const isSignedCustomer = docIds.length > 0;
 
@@ -168,10 +185,13 @@ async function computeForCustomer(item: z.infer<typeof RequestItemSchema>): Prom
     }
   }
 
-  return computeNetInvoiceMRR(rawInvoices, {
-    referenceDate: item.referenceDate,
-    isSignedCustomer,
-  });
+  return {
+    ...computeNetInvoiceMRR(rawInvoices, {
+      referenceDate: item.referenceDate,
+      isSignedCustomer,
+    }),
+    ...(customerId ? { customerId } : {}),
+  };
 }
 
 export async function POST(request: Request) {

@@ -231,6 +231,7 @@ export const getCustomerKey = (r: { leadId?: string; companyName?: string; id?: 
 export interface CustomerSummaryGroup {
   customerKey: string;
   leadId: string;
+  customerId?: string;
   companyName: string;
   contactName?: string;
   contactEmail?: string;
@@ -331,6 +332,13 @@ export const groupRequestsByCustomer = (
     const key = getCustomerKey(req);
     const existing = map.get(key);
     const lostInfo = getLostMRRWithSource(req, invoiceMrrMap);
+    const resolvedCustomerId = String(
+      (req as any).entityId ||
+      (req as any).customerId ||
+      (req as any).customerEntityId ||
+      invoiceMrrMap?.[key]?.customerId ||
+      ''
+    ).trim();
 
     const rawSubmissions: CancellationRequest[] = (req as any).customerAllSubmissions || [req];
     const mirroredCount = Math.max(
@@ -348,6 +356,7 @@ export const groupRequestsByCustomer = (
       map.set(key, {
         customerKey: key,
         leadId: req.leadId || '',
+        customerId: resolvedCustomerId || undefined,
         companyName: req.companyName || 'Unknown Company',
         contactName: req.contactName,
         contactEmail: req.contactEmail,
@@ -395,6 +404,9 @@ export const groupRequestsByCustomer = (
         existing.dualType = dual;
         existing.effectiveCancellationType = normalizeCancellationType(req.cancellationType, dual);
       }
+      if (!existing.customerId && resolvedCustomerId) {
+        existing.customerId = resolvedCustomerId;
+      }
       if (lostInfo.source === 'invoice_net') {
         existing.mrrLost = lostInfo.amount;
         existing.lostMrrSource = lostInfo.source;
@@ -437,6 +449,10 @@ export const sortCustomerGroups = (
       case 'franchisee':
         aVal = (a.franchisee || '').toLowerCase();
         bVal = (b.franchisee || '').toLowerCase();
+        break;
+      case 'customerId':
+        aVal = (a.customerId || '').toLowerCase();
+        bVal = (b.customerId || '').toLowerCase();
         break;
       case 'companyName':
         aVal = (a.companyName || '').toLowerCase();
@@ -1333,6 +1349,14 @@ export default function CancellationReportingClient() {
       // Search
       if (appliedFilters.searchQuery.trim()) {
         const q = appliedFilters.searchQuery.toLowerCase();
+        const resolvedCid = String(
+          (req as any).entityId ||
+          (req as any).customerId ||
+          (req as any).customerEntityId ||
+          invoiceMrrMap[getCustomerKey(req)]?.customerId ||
+          ''
+        ).toLowerCase();
+        const matchCustomerId = resolvedCid.includes(q);
         const matchName = req.companyName?.toLowerCase().includes(q);
         const matchContact = req.contactName?.toLowerCase().includes(q);
         const matchReason = req.cancellationReason?.toLowerCase().includes(q);
@@ -1341,7 +1365,7 @@ export default function CancellationReportingClient() {
         const matchNotes = req.notes?.toLowerCase().includes(q);
         const matchBy = req.processedBy?.toLowerCase().includes(q);
         const matchFran = req.franchisee?.toLowerCase().includes(q);
-        if (!matchName && !matchContact && !matchReason && !matchTheme && !matchWhy && !matchNotes && !matchBy && !matchFran) {
+        if (!matchCustomerId && !matchName && !matchContact && !matchReason && !matchTheme && !matchWhy && !matchNotes && !matchBy && !matchFran) {
           return false;
         }
       }
@@ -1461,7 +1485,7 @@ export default function CancellationReportingClient() {
 
       return true;
     });
-  }, [requests, appliedFilters]);
+  }, [requests, appliedFilters, invoiceMrrMap]);
 
   // Comprehensive Metrics, Charts, & Tallies (Grouped by Unique Customers)
   const metrics = useMemo(() => {
@@ -2020,6 +2044,7 @@ export default function CancellationReportingClient() {
 
     const headers = [
       'Franchisee',
+      'Customer ID',
       'Company Name',
       'Contact Name',
       'Contact Email',
@@ -2064,9 +2089,17 @@ export default function CancellationReportingClient() {
         : 0;
       const services = r.updatedServices?.length ? r.updatedServices : r.originalServices;
       const resolvedFranchisee = r.franchisee && r.franchisee !== 'Unassigned' ? r.franchisee : 'Unassigned';
+      const resolvedCustomerId = String(
+        (r as any).entityId ||
+        (r as any).customerId ||
+        (r as any).customerEntityId ||
+        invoiceMrrMap[getCustomerKey(r)]?.customerId ||
+        ''
+      ).trim();
 
       return [
         `"${resolvedFranchisee.replace(/"/g, '""')}"`,
+        `"${resolvedCustomerId.replace(/"/g, '""')}"`,
         `"${(r.companyName || '').replace(/"/g, '""')}"`,
         `"${(r.contactName || '').replace(/"/g, '""')}"`,
         `"${(r.contactEmail || '').replace(/"/g, '""')}"`,
@@ -3346,6 +3379,7 @@ export default function CancellationReportingClient() {
                     <SortableHeader field="processedAt" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Processed</SortableHeader>
                     <SortableHeader field="effectiveDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Effective Date</SortableHeader>
                     <SortableHeader field="franchisee" currentField={sortField} direction={sortDirection} onSort={handleSort}>Franchisee</SortableHeader>
+                    <SortableHeader field="customerId" currentField={sortField} direction={sortDirection} onSort={handleSort}>Customer ID</SortableHeader>
                     <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company & Contact</SortableHeader>
                     <SortableHeader field="cancellationType" currentField={sortField} direction={sortDirection} onSort={handleSort}>Cancellation Type</SortableHeader>
                     <SortableHeader field="cancellationTheme" currentField={sortField} direction={sortDirection} onSort={handleSort}>Theme & Category</SortableHeader>
@@ -3357,7 +3391,7 @@ export default function CancellationReportingClient() {
                 <TableBody>
                   {sortedCancelledGroups.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={10} className="text-center py-12 text-slate-400 italic text-sm">
+                      <TableCell colSpan={11} className="text-center py-12 text-slate-400 italic text-sm">
                         No cancelled customer records match the selected filters.
                       </TableCell>
                     </TableRow>
@@ -3394,6 +3428,15 @@ export default function CancellationReportingClient() {
                               </Badge>
                             ) : (
                               <span className="text-slate-400 italic text-[11px]">Unassigned</span>
+                            )}
+                          </TableCell>
+
+                          {/* Customer ID */}
+                          <TableCell className="text-xs font-mono text-slate-600 whitespace-nowrap">
+                            {group.customerId ? (
+                              <span className="font-semibold text-slate-700">{group.customerId}</span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
                             )}
                           </TableCell>
 
@@ -3576,6 +3619,7 @@ export default function CancellationReportingClient() {
                     <SortableHeader field="requestedDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Request Created</SortableHeader>
                     <SortableHeader field="processedAt" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Processed</SortableHeader>
                     <SortableHeader field="effectiveDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Effective</SortableHeader>
+                    <SortableHeader field="customerId" currentField={sortField} direction={sortDirection} onSort={handleSort}>Customer ID</SortableHeader>
                     <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company Name</SortableHeader>
                     <SortableHeader field="franchisee" currentField={sortField} direction={sortDirection} onSort={handleSort}>Franchisee</SortableHeader>
                     <SortableHeader field="saveStrategy" currentField={sortField} direction={sortDirection} onSort={handleSort}>Retention Strategy</SortableHeader>
@@ -3590,7 +3634,7 @@ export default function CancellationReportingClient() {
                 <TableBody>
                   {sortedSavedGroups.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={12} className="text-center py-12 text-slate-400 italic text-sm">
+                      <TableCell colSpan={13} className="text-center py-12 text-slate-400 italic text-sm">
                         No saved customer records found in the selected date range.
                       </TableCell>
                     </TableRow>
@@ -3617,6 +3661,15 @@ export default function CancellationReportingClient() {
                           {/* Date Effective */}
                           <TableCell className="text-xs font-medium text-slate-800 whitespace-nowrap">
                             {safeFormatDate(r.effectiveDate || r.savedDate || r.trueServiceCancellationDate || r.cancellationDate, 'dd MMM yyyy')}
+                          </TableCell>
+
+                          {/* Customer ID */}
+                          <TableCell className="text-xs font-mono text-slate-600 whitespace-nowrap">
+                            {group.customerId ? (
+                              <span className="font-semibold text-slate-700">{group.customerId}</span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
                           </TableCell>
 
                           {/* Company Name & Multi-request Popover */}
@@ -3791,6 +3844,7 @@ export default function CancellationReportingClient() {
                     <SortableHeader field="processedAt" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Processed</SortableHeader>
                     <SortableHeader field="effectiveDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Effective Date</SortableHeader>
                     <SortableHeader field="franchisee" currentField={sortField} direction={sortDirection} onSort={handleSort}>Franchisee</SortableHeader>
+                    <SortableHeader field="customerId" currentField={sortField} direction={sortDirection} onSort={handleSort}>Customer ID</SortableHeader>
                     <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company & Contact</SortableHeader>
                     <SortableHeader field="cancellationType" currentField={sortField} direction={sortDirection} onSort={handleSort}>Classification Type</SortableHeader>
                     <SortableHeader field="cancellationTheme" currentField={sortField} direction={sortDirection} onSort={handleSort}>Theme & Category</SortableHeader>
@@ -3802,7 +3856,7 @@ export default function CancellationReportingClient() {
                 <TableBody>
                   {sortedServiceChangeGroups.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={10} className="text-center py-12 text-slate-400 italic text-sm">
+                      <TableCell colSpan={11} className="text-center py-12 text-slate-400 italic text-sm">
                         No processed service changes match the selected filters.
                       </TableCell>
                     </TableRow>
@@ -3831,6 +3885,13 @@ export default function CancellationReportingClient() {
                               </Badge>
                             ) : (
                               <span className="text-slate-400 italic text-[11px]">Unassigned</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-xs font-mono text-slate-600 whitespace-nowrap">
+                            {group.customerId ? (
+                              <span className="font-semibold text-slate-700">{group.customerId}</span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
                             )}
                           </TableCell>
                           <TableCell className="text-xs">
@@ -3946,6 +4007,7 @@ export default function CancellationReportingClient() {
                     <SortableHeader field="processedAt" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Processed</SortableHeader>
                     <SortableHeader field="effectiveDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Effective Date</SortableHeader>
                     <SortableHeader field="franchisee" currentField={sortField} direction={sortDirection} onSort={handleSort}>Franchisee</SortableHeader>
+                    <SortableHeader field="customerId" currentField={sortField} direction={sortDirection} onSort={handleSort}>Customer ID</SortableHeader>
                     <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company & Contact</SortableHeader>
                     <SortableHeader field="cancellationType" currentField={sortField} direction={sortDirection} onSort={handleSort}>Classification Type</SortableHeader>
                     <SortableHeader field="cancellationTheme" currentField={sortField} direction={sortDirection} onSort={handleSort}>Theme & Category</SortableHeader>
@@ -3957,7 +4019,7 @@ export default function CancellationReportingClient() {
                 <TableBody>
                   {sortedAllGroups.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={10} className="text-center py-12 text-slate-400 italic text-sm">
+                      <TableCell colSpan={11} className="text-center py-12 text-slate-400 italic text-sm">
                         No cancellation records match the selected filters.
                       </TableCell>
                     </TableRow>
@@ -3988,6 +4050,13 @@ export default function CancellationReportingClient() {
                               </Badge>
                             ) : (
                               <span className="text-slate-400 italic text-[11px]">Unassigned</span>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-xs font-mono text-slate-600 whitespace-nowrap">
+                            {group.customerId ? (
+                              <span className="font-semibold text-slate-700">{group.customerId}</span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
                             )}
                           </TableCell>
                           <TableCell className="text-xs">

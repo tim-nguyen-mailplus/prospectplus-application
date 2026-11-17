@@ -393,9 +393,17 @@ export async function sendFranchiseeCancellationOutcomeEmail(
     });
 
     if (sendRes.success) {
-      // Log activity to company/lead timeline
+      // Log email record and activity to company/lead timeline
       const nowIso = new Date().toISOString();
       const outcomeLabel = isSaved ? 'Customer Retained' : isServiceChange ? 'Service Change Processed' : 'Service Cancellation';
+      const emailLogRecord = {
+        subject,
+        bodyHtml: html,
+        sentAt: nowIso,
+        sender: effectiveSenderEmail,
+        recipient: to,
+        status: sendRes.simulated ? 'simulated' : 'sent',
+      };
       const activityPayload = {
         type: 'Email',
         date: nowIso,
@@ -403,17 +411,19 @@ export async function sendFranchiseeCancellationOutcomeEmail(
         author: processedBy || 'Customer Success System',
       };
 
+      const compRef = adminDb.collection('companies').doc(leadId);
+      const leadRef = adminDb.collection('leads').doc(leadId);
       const [compSnap, leadSnap] = await Promise.all([
-        adminDb.collection('companies').doc(leadId).get(),
-        adminDb.collection('leads').doc(leadId).get(),
+        compRef.get(),
+        leadRef.get(),
       ]);
 
-      if (compSnap.exists) {
-        await adminDb.collection('companies').doc(leadId).collection('activity').add(activityPayload);
-      }
-      if (leadSnap.exists) {
-        await adminDb.collection('leads').doc(leadId).collection('activity').add(activityPayload);
-      }
+      await Promise.all([
+        compSnap.exists ? compRef.collection('emails').add(emailLogRecord) : Promise.resolve(),
+        compSnap.exists ? compRef.collection('activity').add(activityPayload) : Promise.resolve(),
+        leadSnap.exists ? leadRef.collection('emails').add(emailLogRecord) : Promise.resolve(),
+        leadSnap.exists ? leadRef.collection('activity').add(activityPayload) : Promise.resolve(),
+      ]);
     }
 
     return {

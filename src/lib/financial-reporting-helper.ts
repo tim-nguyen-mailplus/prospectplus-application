@@ -183,7 +183,7 @@ export interface InvoiceTypeBreakdownRow {
   shareOfTotalPercent: number;
 }
 
-export type CustomerPartnerChannel = 'Secure Cash' | 'NeoPost' | 'Iron Mountain' | 'Standard (BAU)';
+export type CustomerPartnerChannel = 'Secure Cash' | 'NeoPost' | 'Iron Mountain' | 'Dashback' | 'Standard (BAU)';
 
 export interface PartnerChannelBreakdownRow {
   channel: CustomerPartnerChannel;
@@ -487,7 +487,7 @@ export interface FilterOptions {
   customerId?: string | string[]; // 'all' or specific customerId(s) / name(s)
   invoiceType?: string | string[]; // 'all' or 'Service', 'MP Products', etc.
   status?: string | string[]; // 'all', 'paid', 'awaiting'
-  partnerChannel?: string | string[]; // 'all' or 'Secure Cash', 'NeoPost', 'Iron Mountain', 'Standard (BAU)'
+  partnerChannel?: string | string[]; // 'all' or 'Secure Cash', 'NeoPost', 'Iron Mountain', 'Dashback', 'Standard (BAU)'
   companyStatus?: string | string[]; // 'all', '__unknown__', or specific company status(es)
   scheduledCancellation?: string | string[]; // 'all', 'scheduled', 'none'
   comparisonMode?: 'none' | 'mom' | 'qoq' | 'yoy'; // comparison mode for variance analysis
@@ -668,6 +668,7 @@ export function categorizeServiceLine(serviceName: string): string {
  * - Secure Cash
  * - NeoPost
  * - Iron Mountain
+ * - Dashback
  * - Standard (BAU)
  */
 export function resolveCustomerPartnerChannel(
@@ -771,6 +772,19 @@ export function resolveCustomerPartnerChannel(
     hasIronMountainService
   ) {
     return 'Iron Mountain';
+  }
+
+  // 4. Dashback Check
+  if (
+    specType === 'dashback' ||
+    rawType === 'dashback' ||
+    bucket === 'dashback' ||
+    source.includes('dashback') ||
+    compName.startsWith('dashback -') ||
+    compName.startsWith('dashback-') ||
+    compName.startsWith('[dashback]')
+  ) {
+    return 'Dashback';
   }
 
   return 'Standard (BAU)';
@@ -2757,7 +2771,7 @@ export function computeFinancialReport(
     options
   );
 
-  // 10. Group by Partner Channel (Secure Cash, NeoPost, Iron Mountain, Standard BAU)
+  // 10. Group by Partner Channel (Secure Cash, NeoPost, Iron Mountain, Dashback, Standard BAU)
   const partnerChannelMap = new Map<CustomerPartnerChannel, {
     customers: Set<string>;
     invoicesCount: number;
@@ -2767,7 +2781,7 @@ export function computeFinancialReport(
     retainedEx: number;
   }>();
 
-  const channels: CustomerPartnerChannel[] = ['Secure Cash', 'NeoPost', 'Iron Mountain', 'Standard (BAU)'];
+  const channels: CustomerPartnerChannel[] = ['Secure Cash', 'NeoPost', 'Iron Mountain', 'Dashback', 'Standard (BAU)'];
   for (const ch of channels) {
     partnerChannelMap.set(ch, {
       customers: new Set<string>(),

@@ -292,6 +292,14 @@ async function runTests() {
     'Iron Mountain'
   );
   assert.equal(
+    resolveCustomerPartnerChannel({ companyName: 'Dashback - Hilton Sydney' }, {}),
+    'Dashback'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel({ specialCustomerType: 'dashback' }, {}),
+    'Dashback'
+  );
+  assert.equal(
     resolveCustomerPartnerChannel({ companyName: 'General Logistics Co' }, {}),
     'Standard (BAU)'
   );
@@ -339,6 +347,19 @@ async function runTests() {
       billingAddress: { state: 'VIC' },
     },
     {
+      id: 'INV-DB-01',
+      invoiceDate: '2026-10-04',
+      invoiceTotal: 165, // 150 ex GST
+      invoiceType: 'Service',
+      invoiceStatus: 'Paid',
+      customerId: 'CUST-DB-01',
+      customerName: 'Dashback - Hilton Sydney',
+      partnerChannel: 'Dashback',
+      franchiseeId: 'FRAN-ALEX',
+      franchiseeName: 'MailPlus Alexandria',
+      billingAddress: { state: 'NSW' },
+    },
+    {
       id: 'INV-STD-01',
       invoiceDate: '2026-10-05',
       invoiceTotal: 220, // 200 ex GST
@@ -354,7 +375,7 @@ async function runTests() {
   ];
 
   const partnerReport = computeFinancialReport(partnerInvoices, [], stateMap, { month: '2026-10' });
-  assert.equal(partnerReport.byPartnerChannel.length, 4);
+  assert.equal(partnerReport.byPartnerChannel.length, 5);
   const scRow = partnerReport.byPartnerChannel.find((p) => p.channel === 'Secure Cash');
   assert.ok(scRow);
   assert.equal(scRow.totalInvoicedExGst, 1000);
@@ -369,6 +390,10 @@ async function runTests() {
   assert.ok(imRow);
   assert.equal(imRow.totalInvoicedExGst, 300);
 
+  const dbRow = partnerReport.byPartnerChannel.find((p) => p.channel === 'Dashback');
+  assert.ok(dbRow);
+  assert.equal(dbRow.totalInvoicedExGst, 150);
+
   const stdRow = partnerReport.byPartnerChannel.find((p) => p.channel === 'Standard (BAU)');
   assert.ok(stdRow);
   assert.equal(stdRow.totalInvoicedExGst, 200);
@@ -382,6 +407,16 @@ async function runTests() {
   assert.equal(scFilteredReport.kpis.totalInvoicedExGst, 1000);
   assert.equal(scFilteredReport.byCustomer[0].customerName, 'SC - Westpac Sydney');
   assert.equal(scFilteredReport.byCustomer[0].partnerChannel, 'Secure Cash');
+
+  // Test filtering specifically by Dashback channel
+  const dbFilteredReport = computeFinancialReport(partnerInvoices, [], stateMap, {
+    month: '2026-10',
+    partnerChannel: 'Dashback',
+  });
+  assert.equal(dbFilteredReport.kpis.totalInvoicesCount, 1);
+  assert.equal(dbFilteredReport.kpis.totalInvoicedExGst, 150);
+  assert.equal(dbFilteredReport.byCustomer[0].customerName, 'Dashback - Hilton Sydney');
+  assert.equal(dbFilteredReport.byCustomer[0].partnerChannel, 'Dashback');
   passed++;
 
   // 14. Full Customer Ledger test (> 50 customers without truncation) & Portfolio KPIs

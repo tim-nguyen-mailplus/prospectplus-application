@@ -8,6 +8,7 @@ import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-r
 import { usePathname, useRouter } from 'next/navigation'
 import { SpecialCustomerBanner } from '@/components/special-customer-banner'
 import { isSpecialCustomer, resolveSpecialCustomerInfo, getSpecialCustomerPrefix } from '@/lib/special-customer-utils'
+import { extractCancellationAttachments, getScheduledCancellationFinishInfo, isScheduledCancellationActive } from '@/lib/scheduled-cancellation-helper'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts'
 import Link from 'next/link'
 import {
@@ -581,13 +582,20 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       isLostLeadStatus(lead.status) ||
       isLostLeadStatus(lead.customerStatus);
 
+    const procReq = processedCancellationRecord || {};
+    const sched = (lead as any).scheduledCancellation || {};
+    const isScheduled = !isLostStatus && isScheduledCancellationActive(lead, processedCancellationRecord);
+
     const activeHierarchy = getMergedCancellationHierarchy(cancellationThemes);
-    const autoMatch = autoMapLostOutcome(lead.statusReason || lead.status || lead.customerStatus || '');
+    const autoMatch = isLostStatus
+      ? autoMapLostOutcome(lead.statusReason || lead.status || lead.customerStatus || '')
+      : null;
 
     // 1. Theme
-    let themeName = lead.cancellationTheme || '';
-    if (!themeName && lead.cancellationThemeId) {
-      const foundTheme = activeHierarchy.find((t: any) => String(t.id) === String(lead.cancellationThemeId));
+    let themeName = lead.cancellationTheme || sched.cancellationTheme || procReq.cancellationTheme || '';
+    const resolvedThemeId = lead.cancellationThemeId || sched.cancellationThemeId || procReq.cancellationThemeId || '';
+    if (!themeName && resolvedThemeId) {
+      const foundTheme = activeHierarchy.find((t: any) => String(t.id) === String(resolvedThemeId));
       if (foundTheme) themeName = foundTheme.name;
     }
     if (!themeName && autoMatch) {
@@ -595,10 +603,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     }
 
     // 2. Category / Why
-    let categoryName = lead.cancellationCategory || '';
-    if (!categoryName && lead.cancellationWhyId) {
+    let categoryName = lead.cancellationCategory || sched.cancellationCategory || procReq.cancellationWhy || procReq.cancellationCategory || '';
+    const resolvedWhyId = lead.cancellationWhyId || sched.cancellationWhyId || procReq.cancellationWhyId || '';
+    if (!categoryName && resolvedWhyId) {
       for (const t of activeHierarchy) {
-        const foundWhy = t.whys?.find((w: any) => String(w.id) === String(lead.cancellationWhyId));
+        const foundWhy = t.whys?.find((w: any) => String(w.id) === String(resolvedWhyId));
         if (foundWhy) {
           categoryName = foundWhy.name;
           if (!themeName) themeName = t.name;
@@ -611,11 +620,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     }
 
     // 3. Reason
-    let reasonName = lead.cancellationReason || '';
-    if (!reasonName && lead.cancellationReasonId) {
+    let reasonName = lead.cancellationReason || sched.cancellationReason || procReq.cancellationReason || '';
+    const resolvedReasonId = lead.cancellationReasonId || sched.cancellationReasonId || procReq.cancellationReasonId || '';
+    if (!reasonName && resolvedReasonId) {
       for (const t of activeHierarchy) {
         for (const w of t.whys || []) {
-          const foundReason = w.reasons?.find((r: any) => String(r.id) === String(lead.cancellationReasonId));
+          const foundReason = w.reasons?.find((r: any) => String(r.id) === String(resolvedReasonId));
           if (foundReason) {
             reasonName = foundReason.name;
             if (!categoryName) categoryName = w.name;
@@ -628,7 +638,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     if (!reasonName && autoMatch) {
       reasonName = autoMatch.reasonName;
     }
-    if (!reasonName && lead.statusReason) {
+    if (!reasonName && isLostStatus && lead.statusReason) {
       reasonName = lead.statusReason;
     }
 
@@ -641,20 +651,21 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       lead.cancellationReasonId ||
       themeName ||
       categoryName ||
-      reasonName
+      reasonName ||
+      isScheduled
     );
 
-    if (!isLostStatus) return null;
+    if (!isLostStatus && !isScheduled) return null;
     if (!hasSpecificDetails) return null;
 
     const cancellationDateStr =
+      sched.cancellationDate ||
+      sched.effectiveDate ||
       lead.cancellationdate ||
       (lead as any).cancellationDate ||
-      processedCancellationRecord?.trueServiceCancellationDate ||
-      processedCancellationRecord?.cancellationDate ||
+      procReq.trueServiceCancellationDate ||
+      procReq.cancellationDate ||
       null;
-
-    const procReq = processedCancellationRecord || {};
     let processedAt: any =
       procReq.processedAt ||
       procReq.cancelledAt ||
@@ -714,25 +725,34 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
     const typeInfo = getCancellationTypeInfo({
       cancellationReason: reasonName,
-      cancellationType: (lead as any).cancellationType || procReq.cancellationType,
-      cancelledByFranchisee: (lead as any).cancelledByFranchisee ?? procReq.cancelledByFranchisee,
-      isFranchiseeCancelled: (lead as any).isFranchiseeCancelled ?? procReq.isFranchiseeCancelled
+      cancellationType: (lead as any).cancellationType || sched.cancellationType || procReq.cancellationType,
+      cancelledByFranchisee: (lead as any).cancelledByFranchisee ?? sched.cancelledByFranchisee ?? procReq.cancelledByFranchisee,
+      isFranchiseeCancelled: (lead as any).isFranchiseeCancelled ?? sched.isFranchiseeCancelled ?? procReq.isFranchiseeCancelled
     });
+
+    const finishInfo = isScheduled
+      ? getScheduledCancellationFinishInfo(cancellationDateStr)
+      : null;
+
+    const attachments = extractCancellationAttachments(procReq, sched, lead);
 
     return {
       isLost: isLostStatus,
+      isScheduled,
+      finishInfo,
+      attachments,
       themeName: themeName || 'Uncategorized Theme',
       categoryName: categoryName || 'Uncategorized Category',
       reasonName: reasonName || 'No specific reason specified',
       cancellationDate: cancellationDateStr,
       processedAt,
       processedBy,
-      statusReason: lead.statusReason || procReq.notes || lead.cancellationNotes || '',
+      statusReason: lead.statusReason || sched.notes || procReq.notes || lead.cancellationNotes || '',
       typeInfo,
       raw: {
-        themeId: lead.cancellationThemeId || procReq.cancellationThemeId || '',
-        whyId: lead.cancellationWhyId || procReq.cancellationWhyId || '',
-        reasonId: lead.cancellationReasonId || procReq.cancellationReasonId || ''
+        themeId: resolvedThemeId,
+        whyId: resolvedWhyId,
+        reasonId: resolvedReasonId
       }
     };
   }, [lead, cancellationThemes, processedCancellationRecord]);
@@ -7482,16 +7502,35 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         }
 
         {
-          resolvedCancellation && resolvedCancellation.isLost && (
-            <Alert className="bg-rose-50/90 border-rose-200 text-rose-950 shadow-sm">
-              <AlertCircle className="h-4 w-4 !text-rose-700" />
-              <AlertTitle className="font-bold flex items-center justify-between">
-                <span>This {isCompanyProfile ? 'Company' : 'Lead'} is marked as Lost</span>
-                <Badge className={cn("text-[10px] font-bold px-2 py-0.5 border", resolvedCancellation.typeInfo.badgeClass)}>
-                  {resolvedCancellation.typeInfo.label}
-                </Badge>
+          resolvedCancellation && (resolvedCancellation.isLost || resolvedCancellation.isScheduled) && (
+            <Alert className={cn(
+              "shadow-sm",
+              resolvedCancellation.isScheduled
+                ? "bg-amber-50/95 border-amber-300 text-amber-950"
+                : "bg-rose-50/90 border-rose-200 text-rose-950"
+            )}>
+              <AlertCircle className={cn("h-4 w-4", resolvedCancellation.isScheduled ? "!text-amber-700" : "!text-rose-700")} />
+              <AlertTitle className="font-bold flex items-center justify-between flex-wrap gap-2">
+                <span>
+                  {resolvedCancellation.isScheduled
+                    ? `Cancellation Processed — Finishing Up${resolvedCancellation.finishInfo?.formattedDate ? ` on ${resolvedCancellation.finishInfo.formattedDate}` : ''}${resolvedCancellation.finishInfo?.countdownLabel ? ` (${resolvedCancellation.finishInfo.countdownLabel})` : ''}`
+                    : `This ${isCompanyProfile ? 'Company' : 'Lead'} is marked as Lost`}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {resolvedCancellation.isScheduled && (
+                    <Badge className="text-[10px] font-bold px-2 py-0.5 border bg-amber-100 text-amber-900 border-amber-300">
+                      Scheduled Termination
+                    </Badge>
+                  )}
+                  <Badge className={cn("text-[10px] font-bold px-2 py-0.5 border", resolvedCancellation.typeInfo.badgeClass)}>
+                    {resolvedCancellation.typeInfo.label}
+                  </Badge>
+                </div>
               </AlertTitle>
-              <AlertDescription className="text-xs text-rose-900/90 mt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <AlertDescription className={cn(
+                "text-xs mt-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2",
+                resolvedCancellation.isScheduled ? "text-amber-900/90" : "text-rose-900/90"
+              )}>
                 <div>
                   <span className="font-bold">Theme:</span> {resolvedCancellation.themeName} &bull; <span className="font-bold">Category:</span> {resolvedCancellation.categoryName} &bull; <span className="font-bold">Reason:</span> {resolvedCancellation.reasonName}
                   {resolvedCancellation.processedAt && (
@@ -7511,9 +7550,14 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   size="sm"
                   variant="outline"
                   onClick={() => setActiveTab('cancellation-request')}
-                  className="h-7 text-xs font-semibold border-rose-300 bg-white/80 text-rose-900 hover:bg-rose-100 shrink-0 self-start sm:self-auto"
+                  className={cn(
+                    "h-7 text-xs font-semibold bg-white/80 shrink-0 self-start sm:self-auto",
+                    resolvedCancellation.isScheduled
+                      ? "border-amber-300 text-amber-950 hover:bg-amber-100"
+                      : "border-rose-300 text-rose-900 hover:bg-rose-100"
+                  )}
                 >
-                  <FileX className="w-3.5 h-3.5 mr-1.5 text-rose-600" />
+                  <FileX className={cn("w-3.5 h-3.5 mr-1.5", resolvedCancellation.isScheduled ? "text-amber-700" : "text-rose-600")} />
                   View Cancellation Details
                 </Button>
               </AlertDescription>
@@ -7697,7 +7741,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     <Building className="w-3.5 h-3.5 shrink-0" />
                     <span>Profile</span>
                   </TabsTrigger>
-                  {(pendingCancellationRequest || (resolvedCancellation && resolvedCancellation.isLost)) && (
+                  {(pendingCancellationRequest || (resolvedCancellation && (resolvedCancellation.isLost || resolvedCancellation.isScheduled))) && (
                     <TabsTrigger
                       id="step-tab-cancellation-request"
                       value="cancellation-request"
@@ -7711,8 +7755,13 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       )}
                       <FileX className="w-3.5 h-3.5 shrink-0 text-rose-600 group-data-[state=active]:text-white" />
                       <span>{pendingCancellationRequest ? 'Cancellation Request' : 'Cancellation'}</span>
-                      <span className="ml-0.5 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide rounded-full bg-rose-200/80 text-rose-900 group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white">
-                        {pendingCancellationRequest ? 'Pending' : 'Processed'}
+                      <span className={cn(
+                        "ml-0.5 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide rounded-full group-data-[state=active]:bg-white/20 group-data-[state=active]:text-white",
+                        resolvedCancellation?.isScheduled && !pendingCancellationRequest
+                          ? "bg-amber-200/90 text-amber-950"
+                          : "bg-rose-200/80 text-rose-900"
+                      )}>
+                        {pendingCancellationRequest ? 'Pending' : resolvedCancellation?.isScheduled ? 'Scheduled' : 'Processed'}
                       </span>
                     </TabsTrigger>
                   )}
@@ -12334,9 +12383,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 </Card>
               </TabsContent>
 
-              {(pendingCancellationRequest || (resolvedCancellation && resolvedCancellation.isLost)) && (
+              {(pendingCancellationRequest || (resolvedCancellation && (resolvedCancellation.isLost || resolvedCancellation.isScheduled))) && (
                 <TabsContent value="cancellation-request" className="flex flex-col gap-5 mt-0">
-                  {resolvedCancellation && resolvedCancellation.isLost && (
+                  {resolvedCancellation && (resolvedCancellation.isLost || resolvedCancellation.isScheduled) && (
                     <Card className="border-rose-200 bg-gradient-to-br from-rose-50/70 via-slate-50/50 to-amber-50/30 dark:from-rose-950/20 dark:via-slate-900/30 dark:to-amber-950/10 shadow-sm overflow-hidden">
                       <CardHeader className="pb-3 border-b border-rose-100 dark:border-rose-900/40 flex flex-row items-center justify-between flex-wrap gap-2 bg-white/60 dark:bg-slate-900/60">
                         <div className="flex items-center gap-2">
@@ -12345,14 +12394,21 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           </div>
                           <div>
                             <CardTitle className="text-base font-bold text-rose-950 dark:text-rose-200 flex items-center gap-2">
-                              Loss &amp; Cancellation Details
+                              {resolvedCancellation.isScheduled ? 'Scheduled Cancellation Details' : 'Loss & Cancellation Details'}
                             </CardTitle>
                             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                              Recorded loss reason and classification parameters
+                              {resolvedCancellation.isScheduled
+                                ? 'Cancellation processed — customer remains active until their final service date'
+                                : 'Recorded loss reason and classification parameters'}
                             </p>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
+                          {resolvedCancellation.isScheduled && (
+                            <Badge className="text-xs font-semibold px-2.5 py-1 border bg-amber-100 text-amber-900 border-amber-300">
+                              Scheduled
+                            </Badge>
+                          )}
                           {resolvedCancellation.typeInfo && (
                             <Badge className={cn("text-xs font-semibold px-2.5 py-1 border", resolvedCancellation.typeInfo.badgeClass)}>
                               {resolvedCancellation.typeInfo.label}
@@ -12375,6 +12431,22 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         </div>
                       </CardHeader>
                       <CardContent className="pt-5 pb-5">
+                        {resolvedCancellation.isScheduled && (
+                          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/90 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="flex items-start gap-2.5">
+                              <Calendar className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                              <div className="text-xs text-amber-950">
+                                <p className="font-bold">
+                                  Finishing Up{resolvedCancellation.finishInfo?.formattedDate ? `: ${resolvedCancellation.finishInfo.formattedDate}` : ''}
+                                  {resolvedCancellation.finishInfo?.countdownLabel ? ` (${resolvedCancellation.finishInfo.countdownLabel})` : ''}
+                                </p>
+                                <p className="text-amber-900/85 mt-0.5">
+                                  This cancellation has been processed. Customer status remains active until the day before the final service date, when it will automatically update to Lost Customer.
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        )}
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
 
                           {/* Cancellation Theme */}
@@ -12465,6 +12537,29 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                 </div>
                               </div>
                             )}
+                          </div>
+                        )}
+
+                        {resolvedCancellation.attachments && resolvedCancellation.attachments.length > 0 && (
+                          <div className="mt-4 rounded-xl border border-slate-200/80 bg-white/80 dark:bg-slate-900/80 p-4 text-xs">
+                            <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block mb-2">
+                              Supporting Attachments ({resolvedCancellation.attachments.length})
+                            </span>
+                            <div className="flex flex-wrap gap-2">
+                              {resolvedCancellation.attachments.map((att, idx) => (
+                                <a
+                                  key={idx}
+                                  href={att.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-800 hover:bg-rose-50 font-semibold text-xs shadow-2xs transition-colors"
+                                >
+                                  <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                  <span className="truncate max-w-[220px]">{att.name}</span>
+                                  <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
+                                </a>
+                              ))}
+                            </div>
                           </div>
                         )}
                       </CardContent>
