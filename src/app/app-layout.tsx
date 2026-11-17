@@ -208,7 +208,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   };
 
   const getActiveGroupForPath = (path: string): string | null => {
-    if (path.startsWith('/admin/debt-management')) {
+    if (path.startsWith('/admin/debt-management') || path.startsWith('/admin/accounts-enquiries')) {
       return 'debt-management';
     }
     if (path.startsWith('/admin/franchisee-commission')) {
@@ -523,6 +523,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/debt-reporting': { label: 'Debt Collections Report', category: 'Finance & Accounting', icon: BarChart3, href: '/admin/debt-reporting' },
     '/admin/customer-invoicing': { label: 'Customer Invoicing', category: 'Finance & Accounting', icon: DollarSign, href: '/admin/customer-invoicing' },
     '/admin/debt-management': { label: 'Debt Management & Collections', category: 'Debt Management', icon: PhoneCall, href: '/admin/debt-management' },
+    '/admin/accounts-enquiries': { label: 'Accounts Enquiries', category: 'Debt Management', icon: Mail, href: '/admin/accounts-enquiries' },
     '/admin/mailbox': { label: 'AI Mailbox', category: 'Dashboards', icon: Sparkles, href: '/admin/mailbox' },
 
     // Sales & CRM
@@ -1148,6 +1149,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       case 'debt-management':
         return canDebt ? [
           { href: '/admin/debt-management', label: 'Debt Management & Collections', icon: PhoneCall },
+          { href: '/admin/accounts-enquiries', label: 'Accounts Enquiries', icon: Mail },
         ] : [];
       case 'finance-accounting': {
         const financeItems: Array<{ href: string; label: string; icon: React.ElementType; badge?: string }> = [];
@@ -3010,6 +3012,7 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/financial-reporting') return 'Financial Management Report';
   if (path === '/admin/debt-reporting') return 'Debt Collections Report';
   if (path === '/admin/debt-management') return 'Debt Management & Collections';
+  if (path === '/admin/accounts-enquiries') return 'Accounts Enquiries';
   if (path === '/admin/services') return 'Invoicing Services Catalog';
   if (path === '/admin/products') return 'Invoicing Products Catalog';
   if (path === '/leads/archive') return 'Archived Leads';

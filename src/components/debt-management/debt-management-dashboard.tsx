@@ -70,6 +70,7 @@ import { DebtActionDrawer } from './debt-action-drawer';
 import { DebtActionWorkbench } from './debt-action-workbench';
 import { DebtAnalyticsSection } from './debt-analytics-section';
 import { SplitWorkloadDialog } from './split-workload-dialog';
+import { LogEnquiryDialog } from '@/components/accounts-enquiries/log-enquiry-dialog';
 import { canManageDebtAllocations } from '@/lib/lead-permissions';
 import { useToast } from '@/hooks/use-toast';
 
@@ -119,6 +120,7 @@ export default function DebtManagementDashboard() {
 
   // Multi-selection
   const [selectedCompanyIds, setSelectedCompanyIds] = useState<string[]>([]);
+  const [isLogEnquiryOpen, setIsLogEnquiryOpen] = useState(false);
 
   // Modals & Drawer & Workbench View
   const [activeAccount, setActiveAccount] = useState<DebtAccount | null>(null);
@@ -869,6 +871,16 @@ export default function DebtManagementDashboard() {
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
             Refresh
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setIsLogEnquiryOpen(true)}
+            className="bg-white hover:bg-slate-50 text-[#095c7b] text-xs gap-1.5 border-[#095c7b]/30 shadow-xs font-semibold active:scale-95 transition-all"
+          >
+            Log Enquiry
           </Button>
 
           <Button
@@ -1935,6 +1947,11 @@ export default function DebtManagementDashboard() {
           }}
         />
       )}
+
+      <LogEnquiryDialog
+        open={isLogEnquiryOpen}
+        onOpenChange={setIsLogEnquiryOpen}
+      />
     </div>
   );
 }

@@ -70,6 +70,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { DebtCancellationDialog } from './debt-cancellation-dialog';
+import { LogEnquiryDialog } from '@/components/accounts-enquiries/log-enquiry-dialog';
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
 import { DebtEmailInvoicesDialog } from './debt-email-invoices-dialog';
 import { doc, getDoc, collection, query, where, orderBy, getDocs, limit } from 'firebase/firestore';
@@ -226,6 +227,7 @@ export function DebtActionDrawer({
 
   // Cancellation Modal State
   const [showCancelModal, setShowCancelModal] = useState(false);
+  const [showLogEnquiryModal, setShowLogEnquiryModal] = useState(false);
 
   // View Invoice Details Dialog State
   const [viewingInvoice, setViewingInvoice] = useState<any | null>(null);
@@ -1905,15 +1907,25 @@ ${refText}` : refText));
                       </div>
 
                       <div className="flex flex-wrap justify-between items-center gap-3 pt-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => setShowCancelModal(true)}
-                          className="border border-rose-200 bg-rose-50/80 text-rose-700 hover:bg-rose-100 hover:text-rose-800 hover:border-rose-300 text-xs font-semibold rounded-xl px-4 py-2 h-9 gap-2 shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
-                        >
-                          <ShieldAlert className="w-4 h-4 text-rose-600" />
-                          Escalate to Sarah (Cancel)
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setShowCancelModal(true)}
+                            className="border border-rose-200 bg-rose-50/80 text-rose-700 hover:bg-rose-100 hover:text-rose-800 hover:border-rose-300 text-xs font-semibold rounded-xl px-4 py-2 h-9 gap-2 shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
+                          >
+                            <ShieldAlert className="w-4 h-4 text-rose-600" />
+                            Escalate to Sarah (Cancel)
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setShowLogEnquiryModal(true)}
+                            className="border border-[#095c7b]/30 bg-white text-[#095c7b] hover:bg-[#095c7b]/5 text-xs font-semibold rounded-xl px-4 py-2 h-9 gap-2 shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
+                          >
+                            Log Enquiry
+                          </Button>
+                        </div>
 
                         <Button
                           type="button"
@@ -2364,6 +2376,24 @@ ${refText}` : refText));
           onOpenChange(false);
         }}
         currentUser={currentUser}
+      />
+
+      <LogEnquiryDialog
+        open={showLogEnquiryModal}
+        onOpenChange={setShowLogEnquiryModal}
+        preselectedCustomer={{
+          leadId: account.companyId,
+          netsuiteId: account.accountNumber,
+          companyName: account.companyName,
+          franchisee: account.franchiseeName,
+          contactName: account.contactName,
+          contactEmail: account.email,
+          contactPhone: account.customerPhone || account.phone,
+          monthlySpend: account.totalOverdueBalance,
+          currentFuelSurchargeRate: account.serviceFuelSurchargeValue
+            ? Number(account.serviceFuelSurchargeValue)
+            : undefined,
+        }}
       />
 
       {/* View Full Invoice Details & Printable Dialog */}

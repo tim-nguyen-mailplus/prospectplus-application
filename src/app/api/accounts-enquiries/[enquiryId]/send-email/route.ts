@@ -1,0 +1,37 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { sendEnquiryTemplateEmail } from '@/lib/accounts-enquiry-server';
+
+export const dynamic = 'force-dynamic';
+
+export async function POST(
+  req: NextRequest,
+  context: { params: Promise<{ enquiryId: string }> }
+) {
+  try {
+    const { enquiryId } = await context.params;
+    const body = await req.json();
+    if (!body?.template || !body?.to) {
+      return NextResponse.json(
+        { success: false, error: 'template and to are required' },
+        { status: 400 }
+      );
+    }
+
+    const enquiry = await sendEnquiryTemplateEmail(enquiryId, {
+      template: body.template,
+      to: body.to,
+      cc: body.cc,
+      subject: body.subject,
+      customMessage: body.customMessage,
+      actor: body.actor || 'accounts@mailplus.com.au',
+    });
+
+    return NextResponse.json({ success: true, enquiry });
+  } catch (error: any) {
+    console.error('[POST /api/accounts-enquiries/send-email] Error:', error);
+    return NextResponse.json(
+      { success: false, error: error?.message || 'Failed to send email' },
+      { status: 400 }
+    );
+  }
+}

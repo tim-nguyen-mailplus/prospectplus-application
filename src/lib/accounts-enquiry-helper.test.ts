@@ -1,0 +1,159 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateWeeklyEnquiryMetrics,
+  estimateMonthlyConcessionDollars,
+  evaluateStraightToSarah,
+  getStatusMetadata,
+} from './accounts-enquiry-helper';
+import { AccountsEnquiry } from './accounts-enquiry-types';
+
+test('evaluateStraightToSarah triggers on $500+ monthly spend and explicit reasons', () => {
+  const lowSpend = evaluateStraightToSarah({
+    monthlySpend: 499.99,
+    enquiryType: 'fuel_surcharge',
+    explicitReasons: [],
+  });
+  assert.equal(lowSpend.isStraightToSarah, false);
+  assert.equal(lowSpend.isHighValue500Plus, false);
+  assert.deepEqual(lowSpend.reasons, []);
+
+  const highSpend = evaluateStraightToSarah({
+    monthlySpend: 500,
+    enquiryType: 'fuel_surcharge',
+    explicitReasons: [],
+  });
+  assert.equal(highSpend.isStraightToSarah, true);
+  assert.equal(highSpend.isHighValue500Plus, true);
+  assert.ok(highSpend.reasons.includes('high_value_500_plus'));
+
+  const competitor = evaluateStraightToSarah({
+    monthlySpend: 150,
+    enquiryType: 'fuel_surcharge',
+    explicitReasons: ['competitor'],
+  });
+  assert.equal(competitor.isStraightToSarah, true);
+  assert.deepEqual(competitor.reasons, ['competitor']);
+});
+
+test('getStatusMetadata returns expected owner and colour codes', () => {
+  assert.equal(getStatusMetadata('resolved_full_rate').colorCode, 'green');
+  assert.equal(getStatusMetadata('resolved_full_rate').owner, 'Accounts');
+
+  assert.equal(getStatusMetadata('offer_applied').colorCode, 'green');
+  assert.equal(getStatusMetadata('saved').colorCode, 'green');
+
+  assert.equal(getStatusMetadata('sarah_cancellation_risk').colorCode, 'red');
+  assert.equal(getStatusMetadata('sarah_cancellation_risk').owner, 'Sarah');
+  assert.equal(getStatusMetadata('cancelled').colorCode, 'red');
+
+  const followUp2 = getStatusMetadata('sarah_followup', 2);
+  assert.equal(followUp2.colorCode, 'amber');
+  assert.equal(followUp2.owner, 'Sarah');
+  assert.equal(followUp2.label, 'Sarah Follow-up (2/3)');
+
+  const franchisee = getStatusMetadata('franchisee_followup');
+  assert.equal(franchisee.owner, 'Franchisee');
+  assert.equal(franchisee.colorCode, 'amber');
+});
+
+test('estimateMonthlyConcessionDollars calculates 10% point difference accurately', () => {
+  assert.equal(estimateMonthlyConcessionDollars(400, 32.8, 22.8), 40);
+  assert.equal(estimateMonthlyConcessionDollars(250, 32.8, 22.8), 25);
+  assert.equal(estimateMonthlyConcessionDollars(250, 22.8, 22.8), 0);
+});
+
+test('calculateWeeklyEnquiryMetrics summarizes received, conceded, and at-risk enquiries', () => {
+  const baseEnquiry: Omit<AccountsEnquiry, 'id' | 'status' | 'owner' | 'colorCode'> = {
+    companyName: 'Test Co',
+    franchisee: 'Sydney CBD',
+    contactName: 'Jane Doe',
+    contactEmail: 'jane@test.co',
+    contactPhone: '0400000000',
+    enquiryType: 'fuel_surcharge',
+    channel: 'phone',
+    summary: 'Asked about surcharge',
+    monthlySpend: 400,
+    isHighValue500Plus: false,
+    currentFuelSurchargeRate: 32.8,
+    offeredFuelSurchargeRate: 22.8,
+    discountPercentagePoints: 10,
+    straightToSarahReasons: [],
+    isStraightToSarah: false,
+    sarahFollowUpAttempts: [],
+    loggedBy: 'accounts@mailplus.com.au',
+    createdAt: '2026-11-16T02:00:00.000Z',
+    updatedAt: '2026-11-16T02:00:00.000Z',
+    timeline: [],
+  };
+
+  const items: AccountsEnquiry[] = [
+    {
+      ...baseEnquiry,
+      id: '1',
+      status: 'resolved_full_rate',
+      owner: 'Accounts',
+      colorCode: 'green',
+      monthlySpend: 300,
+    },
+    {
+      ...baseEnquiry,
+      id: '2',
+      channel: 'email',
+      status: 'offer_applied',
+      owner: 'Accounts',
+      colorCode: 'green',
+      monthlySpend: 400,
+    },
+    {
+      ...baseEnquiry,
+      id: '3',
+      enquiryType: 'invoicing_general',
+      status: 'sarah_cancellation_risk',
+      owner: 'Sarah',
+      colorCode: 'red',
+      monthlySpend: 650,
+      isHighValue500Plus: true,
+      isStraightToSarah: true,
+      straightToSarahReasons: ['high_value_500_plus'],
+    },
+    {
+      ...baseEnquiry,
+      id: '4',
+      status: 'saved',
+      owner: 'Sarah',
+      colorCode: 'green',
+      monthlySpend: 200,
+    },
+    {
+      ...baseEnquiry,
+      id: '5',
+      createdAt: '2026-10-01T00:00:00.000Z', // Outside window
+      status: 'resolved_full_rate',
+      owner: 'Accounts',
+      colorCode: 'green',
+      monthlySpend: 999,
+    },
+  ];
+
+  const report = calculateWeeklyEnquiryMetrics(
+    items,
+    '2026-11-11T00:00:00.000Z',
+    '2026-11-18T23:59:59.999Z'
+  );
+
+  assert.equal(report.totalReceived, 4);
+  assert.equal(report.byChannel.phone, 3);
+  assert.equal(report.byChannel.email, 1);
+  assert.equal(report.byType.fuelSurcharge, 3);
+  assert.equal(report.byType.otherInvoicing, 1);
+  assert.equal(report.resolvedAtFullRate.count, 1);
+  assert.equal(report.resolvedAtFullRate.monthlyRevenueRetained, 300);
+  assert.equal(report.conceded.count, 1);
+  assert.equal(report.conceded.estimatedMonthlyConcession, 40);
+  assert.equal(report.atRisk.count, 1);
+  assert.equal(report.atRisk.totalMonthlySpendAtRisk, 650);
+  assert.equal(report.atRisk.straightToSarahCount, 1);
+  assert.equal(report.outcomes.savedCount, 1);
+  assert.equal(report.outcomes.savedMonthlyRevenue, 200);
+});

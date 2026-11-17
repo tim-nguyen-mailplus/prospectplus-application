@@ -157,6 +157,7 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { PostCallOutcomeDialog } from './post-call-outcome-dialog'
 import { LossReasonPicker } from './loss-reason-picker'
 import { CancelCustomerDialog } from '@/components/cancel-customer-dialog'
+import { LogEnquiryDialog } from '@/components/accounts-enquiries/log-enquiry-dialog'
 import { isContactEmpty } from '@/lib/contact-utils'
 import { NotifyUpsellDialog } from '@/components/notify-upsell-dialog'
 import { CallAttemptBadge } from './call-attempt-badge'
@@ -1864,6 +1865,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
   // Cancellation Request Dialog State
   const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false);
+  const [isLogEnquiryDialogOpen, setIsLogEnquiryDialogOpen] = useState(false);
   const [cancelMode, setCancelMode] = useState<'request' | 'cancel'>('request');
   const [isEditNoteOpen, setIsEditNoteOpen] = useState(false);
   const [noteToEdit, setNoteToEdit] = useState<Note | null>(null);
@@ -12763,9 +12765,13 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   Quick Actions
                 </CardTitle>
               </CardHeader>
-              <CardContent className="pt-3.5 space-y-2">
+              <CardContent className="pt-3.5 space-y-3">
                 {(isCompanyProfile || isSignedCustomer(lead)) && (
                   <>
+                    <div className="space-y-1.5">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block px-1">
+                        Sales &amp; Billing
+                      </span>
                     {(isCompanyProfile && !isFranchiseeRole(userProfile) && ((lead.status as string) === 'Quote Accepted' || (lead.customerStatus as string) === 'Quote Accepted')) && (
                       <Button
                         className="w-full justify-start font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs h-9 text-xs"
@@ -12829,53 +12835,72 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         <Plus className="mr-2 h-3.5 w-3.5" />Create Customer Invoice
                       </Button>
                     )}
-                    <Button className="w-full justify-start font-medium bg-white hover:bg-emerald-50/60 text-emerald-700 border-emerald-200 h-9 text-xs" variant="outline" onClick={() => setIsOnboardingDialogOpen(true)}>
-                      <CalendarCheck className="mr-2 h-3.5 w-3.5 text-emerald-600" />Organise Onboarding Request
-                    </Button>
-                    {activeCsRequest ? (
-                      <Button
-                        className="w-full justify-between font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 hover:border-amber-400 shadow-2xs transition-all h-9 text-xs"
-                        variant="outline"
-                        onClick={() => setIsActiveCsDialogOpen(true)}
-                        title="Click to view, edit, or cancel this active service change request"
-                      >
-                        <div className="flex items-center gap-2 truncate">
-                          <Wrench className="h-3.5 w-3.5 text-amber-700 shrink-0" />
-                          <span className="truncate">Service Change Request</span>
-                        </div>
-                        <Badge variant="outline" className="bg-amber-200/90 text-amber-900 border-amber-400 text-[10px] uppercase font-bold shrink-0">
-                          Pending
-                        </Badge>
+                    </div>
+                    <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block px-1">
+                        Account Enquiries &amp; Requests
+                      </span>
+                      <Button className="w-full justify-start font-medium bg-white hover:bg-emerald-50/60 text-emerald-700 border-emerald-200 h-9 text-xs" variant="outline" onClick={() => setIsOnboardingDialogOpen(true)}>
+                        <CalendarCheck className="mr-2 h-3.5 w-3.5 text-emerald-600" />Organise Onboarding Request
                       </Button>
-                    ) : (
-                      <Button
-                        className="w-full justify-start font-medium bg-white hover:bg-slate-50 text-slate-700 border-slate-200 h-9 text-xs"
-                        variant="outline"
-                        onClick={() => window.open(`/customer-request/${lead.id}`, '_blank')}
-                      >
-                        <Wrench className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />Request Service Change
-                      </Button>
-                    )}
-                    {pendingCancellationRequest && (
-                      <Button
-                        className="w-full justify-between font-semibold bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-300 hover:border-rose-400 shadow-2xs transition-all h-9 text-xs"
-                        variant="outline"
-                        onClick={() => {
-                          setActiveTab('cancellation-request');
-                        }}
-                        title="Click to open the Cancellation Request tab"
-                      >
-                        <div className="flex items-center gap-2 truncate">
-                          <FileX className="h-3.5 w-3.5 text-rose-600 shrink-0" />
-                          <span className="truncate">Cancellation Request</span>
-                        </div>
-                        <Badge variant="outline" className="bg-rose-200/80 text-rose-900 border-rose-300 text-[10px] uppercase font-bold shrink-0">
-                          Pending
-                        </Badge>
-                      </Button>
-                    )}
+                      {isCompanyProfile && lead.status !== 'Lost Customer' && (
+                        <Button
+                          className="w-full justify-start font-semibold bg-sky-50/70 hover:bg-sky-100/80 text-[#095c7b] border-[#095c7b]/30 h-9 text-xs transition-colors"
+                          variant="outline"
+                          onClick={() => setIsLogEnquiryDialogOpen(true)}
+                        >
+                          <Mail className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />Log Accounts Enquiry
+                        </Button>
+                      )}
+                      {activeCsRequest ? (
+                        <Button
+                          className="w-full justify-between font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 hover:border-amber-400 shadow-2xs transition-all h-9 text-xs"
+                          variant="outline"
+                          onClick={() => setIsActiveCsDialogOpen(true)}
+                          title="Click to view, edit, or cancel this active service change request"
+                        >
+                          <div className="flex items-center gap-2 truncate">
+                            <Wrench className="h-3.5 w-3.5 text-amber-700 shrink-0" />
+                            <span className="truncate">Service Change Request</span>
+                          </div>
+                          <Badge variant="outline" className="bg-amber-200/90 text-amber-900 border-amber-400 text-[10px] uppercase font-bold shrink-0">
+                            Pending
+                          </Badge>
+                        </Button>
+                      ) : (
+                        <Button
+                          className="w-full justify-start font-medium bg-white hover:bg-slate-50 text-slate-700 border-slate-200 h-9 text-xs"
+                          variant="outline"
+                          onClick={() => window.open(`/customer-request/${lead.id}`, '_blank')}
+                        >
+                          <Wrench className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />Request Service Change
+                        </Button>
+                      )}
+                      {pendingCancellationRequest && (
+                        <Button
+                          className="w-full justify-between font-semibold bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-300 hover:border-rose-400 shadow-2xs transition-all h-9 text-xs"
+                          variant="outline"
+                          onClick={() => {
+                            setActiveTab('cancellation-request');
+                          }}
+                          title="Click to open the Cancellation Request tab"
+                        >
+                          <div className="flex items-center gap-2 truncate">
+                            <FileX className="h-3.5 w-3.5 text-rose-600 shrink-0" />
+                            <span className="truncate">Cancellation Request</span>
+                          </div>
+                          <Badge variant="outline" className="bg-rose-200/80 text-rose-900 border-rose-300 text-[10px] uppercase font-bold shrink-0">
+                            Pending
+                          </Badge>
+                        </Button>
+                      )}
+                    </div>
                   </>
                 )}
+                <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block px-1">
+                    Activity &amp; Notes
+                  </span>
                 {(!isCompanyProfile && !isSignedCustomer(lead) && (showCall || showProcessLead) && lead.bucket !== 'lpo_network' && !isLpoLeadProcess) && (
                   <TooltipProvider>
                     <Tooltip>
@@ -12906,6 +12931,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     <ClipboardEdit className="mr-2 h-3.5 w-3.5 text-slate-500" />Log a Note
                   </Button>
                 )}
+                </div>
                 {isFranchiseeRole(userProfile) && (
                   <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
                     <Button
@@ -13412,6 +13438,21 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             setLead(prev => prev ? { ...prev, ...updates } : prev);
           }
         }}
+      />
+      <LogEnquiryDialog
+        open={isLogEnquiryDialogOpen}
+        onOpenChange={setIsLogEnquiryDialogOpen}
+        preselectedCustomer={lead ? {
+          leadId: lead.id,
+          netsuiteId: (lead as any).netsuiteId,
+          companyName: lead.companyName,
+          franchisee: (lead as any).franchisee || (lead as any).franchiseeName,
+          contactName: lead.contacts?.[0]?.name,
+          contactEmail: lead.customerServiceEmail || lead.contacts?.[0]?.email,
+          contactPhone: lead.customerPhone || lead.contacts?.[0]?.phone,
+          monthlySpend: Number((lead as any).monthlySpend || (lead as any).mrr || 0),
+          currentFuelSurchargeRate: Number((lead as any).serviceFuelSurchargeValue || 32.8),
+        } : null}
       />
       <NotifyUpsellDialog
         company={lead as any}
