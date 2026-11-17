@@ -101,7 +101,8 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // 1. Collect unique Customer Internal IDs and batch verify existence in `companies`
+    // 1. Collect unique Customer Internal IDs and batch verify existence in `companies`,
+    // falling back to `leads` if not found in `companies`.
     const uniqueCustomerIds = Array.from(
       new Set(
         invoices
@@ -110,9 +111,61 @@ export async function POST(req: NextRequest) {
       )
     );
 
-    const companyResolveMap = new Map<string, { exists: boolean; docId: string; data: any }>();
+    const targetResolveMap = new Map<
+      string,
+      { exists: boolean; collectionName: 'companies' | 'leads'; docId: string; data: any }
+    >();
 
-    // Batch check direct document ID in chunks of 100
+    // Helper to query a collection by internalid / internalId (string or numeric)
+    const findByInternalId = async (
+      collectionName: 'companies' | 'leads',
+      custId: string
+    ): Promise<{ docId: string; data: any } | null> => {
+      try {
+        let querySnap = await db
+          .collection(collectionName)
+          .where('internalid', '==', custId)
+          .limit(1)
+          .get();
+
+        if (querySnap.empty && !isNaN(Number(custId))) {
+          querySnap = await db
+            .collection(collectionName)
+            .where('internalid', '==', Number(custId))
+            .limit(1)
+            .get();
+        }
+
+        if (querySnap.empty) {
+          querySnap = await db
+            .collection(collectionName)
+            .where('internalId', '==', custId)
+            .limit(1)
+            .get();
+        }
+
+        if (querySnap.empty && !isNaN(Number(custId))) {
+          querySnap = await db
+            .collection(collectionName)
+            .where('internalId', '==', Number(custId))
+            .limit(1)
+            .get();
+        }
+
+        if (!querySnap.empty) {
+          const foundDoc = querySnap.docs[0];
+          return {
+            docId: foundDoc.id,
+            data: foundDoc.data() || {}
+          };
+        }
+      } catch {
+        // Ignore query errors and treat as not found
+      }
+      return null;
+    };
+
+    // Step 1a: Batch check direct document ID in `companies` in chunks of 100
     for (let i = 0; i < uniqueCustomerIds.length; i += 100) {
       const chunk = uniqueCustomerIds.slice(i, i + 100);
       const refs = chunk.map((id) => db.collection('companies').doc(id));
@@ -122,8 +175,9 @@ export async function POST(req: NextRequest) {
         const snap = snaps[j];
         const custId = chunk[j];
         if (snap.exists) {
-          companyResolveMap.set(custId, {
+          targetResolveMap.set(custId, {
             exists: true,
+            collectionName: 'companies',
             docId: snap.id,
             data: snap.data() || {}
           });
@@ -131,49 +185,57 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Fallback: For customer IDs not found as direct doc ID, check if any company has internalid == custId
+    // Step 1b: Fallback query in `companies` by internalid / internalId
     for (const custId of uniqueCustomerIds) {
-      if (!companyResolveMap.has(custId)) {
-        try {
-          let querySnap = await db
-            .collection('companies')
-            .where('internalid', '==', custId)
-            .limit(1)
-            .get();
+      if (!targetResolveMap.has(custId)) {
+        const companyMatch = await findByInternalId('companies', custId);
+        if (companyMatch) {
+          targetResolveMap.set(custId, {
+            exists: true,
+            collectionName: 'companies',
+            docId: companyMatch.docId,
+            data: companyMatch.data
+          });
+        }
+      }
+    }
 
-          if (querySnap.empty && !isNaN(Number(custId))) {
-            querySnap = await db
-              .collection('companies')
-              .where('internalid', '==', Number(custId))
-              .limit(1)
-              .get();
-          }
+    // Step 1c: For IDs not found in `companies`, batch check direct document ID in `leads`
+    const unresolvedAfterCompanies = uniqueCustomerIds.filter((id) => !targetResolveMap.has(id));
+    for (let i = 0; i < unresolvedAfterCompanies.length; i += 100) {
+      const chunk = unresolvedAfterCompanies.slice(i, i + 100);
+      const refs = chunk.map((id) => db.collection('leads').doc(id));
+      const snaps = await db.getAll(...refs);
 
-          if (querySnap.empty) {
-            querySnap = await db
-              .collection('companies')
-              .where('internalId', '==', custId)
-              .limit(1)
-              .get();
-          }
+      for (let j = 0; j < snaps.length; j++) {
+        const snap = snaps[j];
+        const custId = chunk[j];
+        if (snap.exists) {
+          targetResolveMap.set(custId, {
+            exists: true,
+            collectionName: 'leads',
+            docId: snap.id,
+            data: snap.data() || {}
+          });
+        }
+      }
+    }
 
-          if (!querySnap.empty) {
-            const foundDoc = querySnap.docs[0];
-            companyResolveMap.set(custId, {
-              exists: true,
-              docId: foundDoc.id,
-              data: foundDoc.data() || {}
-            });
-          } else {
-            companyResolveMap.set(custId, {
-              exists: false,
-              docId: custId,
-              data: null
-            });
-          }
-        } catch {
-          companyResolveMap.set(custId, {
+    // Step 1d: Fallback query in `leads` by internalid / internalId, then mark remaining as missing
+    for (const custId of unresolvedAfterCompanies) {
+      if (!targetResolveMap.has(custId)) {
+        const leadMatch = await findByInternalId('leads', custId);
+        if (leadMatch) {
+          targetResolveMap.set(custId, {
+            exists: true,
+            collectionName: 'leads',
+            docId: leadMatch.docId,
+            data: leadMatch.data
+          });
+        } else {
+          targetResolveMap.set(custId, {
             exists: false,
+            collectionName: 'companies',
             docId: custId,
             data: null
           });
@@ -186,8 +248,9 @@ export async function POST(req: NextRequest) {
     const validInvoices: {
       inv: GroupedInvoiceImportPayload;
       targetDocId: string;
-      companyDocId: string;
-      companyData: any;
+      collectionName: 'companies' | 'leads';
+      parentDocId: string;
+      parentData: any;
       docRef: FirebaseFirestore.DocumentReference;
     }[] = [];
 
@@ -204,12 +267,12 @@ export async function POST(req: NextRequest) {
         continue;
       }
 
-      const companyInfo = companyResolveMap.get(custId);
-      if (!companyInfo || !companyInfo.exists) {
+      const targetInfo = targetResolveMap.get(custId);
+      if (!targetInfo || !targetInfo.exists) {
         skippedCompanies.push({
           customerInternalId: custId,
           documentNumber: docNum,
-          reason: `Company with ID '${custId}' does not exist in CRM database`
+          reason: `Company or Lead with ID '${custId}' does not exist in CRM database`
         });
         continue;
       }
@@ -217,16 +280,17 @@ export async function POST(req: NextRequest) {
       // User Requirement: Document ID needs to be the Internal ID from the column of the CSV.
       const targetDocId = String(inv.docId || inv.invoiceInternalId || inv.documentNumber).trim();
       const docRef = db
-        .collection('companies')
-        .doc(companyInfo.docId)
+        .collection(targetInfo.collectionName)
+        .doc(targetInfo.docId)
         .collection('invoices')
         .doc(targetDocId);
 
       validInvoices.push({
         inv,
         targetDocId,
-        companyDocId: companyInfo.docId,
-        companyData: companyInfo.data,
+        collectionName: targetInfo.collectionName,
+        parentDocId: targetInfo.docId,
+        parentData: targetInfo.data,
         docRef
       });
     }
@@ -243,8 +307,8 @@ export async function POST(req: NextRequest) {
       // Check Document Number as alternate path if it differs from targetDocId
       if (docNum && docNum !== item.targetDocId) {
         const altRef = db
-          .collection('companies')
-          .doc(item.companyDocId)
+          .collection(item.collectionName)
+          .doc(item.parentDocId)
           .collection('invoices')
           .doc(docNum);
         refsToCheck.push(altRef);
@@ -252,8 +316,8 @@ export async function POST(req: NextRequest) {
       // Check internalId as alternate path if it differs from targetDocId
       if (internalId && internalId !== item.targetDocId) {
         const altRef2 = db
-          .collection('companies')
-          .doc(item.companyDocId)
+          .collection(item.collectionName)
+          .doc(item.parentDocId)
           .collection('invoices')
           .doc(internalId);
         refsToCheck.push(altRef2);
@@ -281,7 +345,7 @@ export async function POST(req: NextRequest) {
     let currentBatchCount = 0;
 
     for (const item of validInvoices) {
-      const { inv, targetDocId, companyDocId, companyData, docRef } = item;
+      const { inv, targetDocId, collectionName, parentDocId, parentData, docRef } = item;
       const internalId = String(inv.invoiceInternalId || '').trim();
       const docNum = String(inv.documentNumber || '').trim();
 
@@ -289,13 +353,13 @@ export async function POST(req: NextRequest) {
       
       // Check for any alternate/duplicate document under Document Number
       const altDocNumPath = docNum && docNum !== targetDocId
-        ? db.collection('companies').doc(companyDocId).collection('invoices').doc(docNum).path
+        ? db.collection(collectionName).doc(parentDocId).collection('invoices').doc(docNum).path
         : null;
       const altDocNumSnap = altDocNumPath ? existingInvoicesMap.get(altDocNumPath) : null;
 
       // Check for any alternate document under Internal ID
       const altInternalPath = internalId && internalId !== targetDocId
-        ? db.collection('companies').doc(companyDocId).collection('invoices').doc(internalId).path
+        ? db.collection(collectionName).doc(parentDocId).collection('invoices').doc(internalId).path
         : null;
       const altInternalSnap = altInternalPath ? existingInvoicesMap.get(altInternalPath) : null;
 
@@ -323,7 +387,7 @@ export async function POST(req: NextRequest) {
         currentBatchCount++;
       }
 
-      const payload = buildInvoiceDocumentPayload(inv, existingData, companyData);
+      const payload = buildInvoiceDocumentPayload(inv, existingData, parentData);
 
       // Track financial status category for summary report metrics
       const statusCategory = classifyInvoiceStatus(

@@ -45,7 +45,7 @@ import {
 } from './commission-utils';
 import { CommissionFilters } from './commission-filters';
 import { CreditAdjustmentsTab } from './credit-adjustments-tab';
-import { AllTimeOutstandingCard } from './all-time-outstanding-card';
+import { PayoutCockpitHero } from './payout-cockpit-hero';
 import { CommissionKpiCards } from './commission-kpi-cards';
 import { CommissionWaterfall } from './commission-waterfall';
 import { TopCustomerAccounts } from './top-customer-accounts';
@@ -354,6 +354,11 @@ export default function FranchiseeCommissionClient() {
       const paid = isBillPaid(b);
       if (opts.status === 'paid' && !paid) return false;
       if (opts.status === 'awaiting' && paid) return false;
+      if (opts.status === 'overdue') {
+        if (paid) return false;
+        const due = b.dueDate ? new Date(b.dueDate).getTime() : NaN;
+        if (!Number.isNaN(due) && due >= Date.now()) return false;
+      }
 
       if (opts.query.trim()) {
         const q = opts.query.toLowerCase();
@@ -723,34 +728,35 @@ export default function FranchiseeCommissionClient() {
 
       {/* Hero Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-4">
-          <div className="h-12 w-12 rounded-2xl bg-[#095c7b]/10 border border-[#095c7b]/20 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
-            <Receipt className="h-6 w-6 text-[#095c7b]" />
+        <div className="flex items-start gap-3.5">
+          <div className="h-11 w-11 rounded-2xl bg-[#095c7b]/10 border border-[#095c7b]/20 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
+            <Receipt className="h-5 w-5 text-[#095c7b]" />
           </div>
           <div>
             <div className="flex items-center gap-2.5 flex-wrap">
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
                 Franchisee Commission
               </h1>
-              <Badge
-                variant="outline"
-                className="bg-[#095c7b]/5 text-[#095c7b] border-[#095c7b]/20 text-xs font-semibold"
-              >
-                {isFranchiseeView ? 'Franchisee Remittance & Earnings Portal' : 'National Franchise Network Cockpit'}
-              </Badge>
-              {isFranchiseeView && (
+              {isFranchiseeView ? (
                 <Badge
                   variant="outline"
                   className="bg-emerald-50 text-emerald-800 border-emerald-300 text-xs font-semibold"
                 >
                   {effectiveFranchiseeLabel}
                 </Badge>
+              ) : (
+                <Badge
+                  variant="outline"
+                  className="bg-[#095c7b]/5 text-[#095c7b] border-[#095c7b]/20 text-xs font-semibold"
+                >
+                  National Network Cockpit
+                </Badge>
               )}
             </div>
-            <p className="text-sm text-slate-600 mt-1 max-w-3xl">
+            <p className="text-sm text-slate-600 mt-0.5 max-w-3xl">
               {isFranchiseeView
-                ? 'Month-on-month statement of your earned territory commissions, cash disbursements, pipeline customer collections, and official Recipient Created Tax Invoices (RCTIs).'
-                : 'National oversight of franchise commission liabilities, clearance velocity, customer sales, territory rankings, and MailPlus retained margins.'}
+                ? 'Cash-first payout statement of cleared commissions, pending customer collections, and bill credit adjustments.'
+                : 'National oversight of franchise commission liabilities, clearance velocity, customer sales, and MailPlus retained margins.'}
             </p>
           </div>
         </div>
@@ -776,6 +782,36 @@ export default function FranchiseeCommissionClient() {
               />
             </div>
           )}
+
+          {/* Quick Ex/Inc GST Switcher */}
+          <div
+            className="inline-flex items-center bg-white border border-slate-200 rounded-xl p-0.5 shadow-xs"
+            role="group"
+            aria-label="GST display mode"
+          >
+            <button
+              type="button"
+              onClick={() => setGstMode('ex')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                gstMode === 'ex'
+                  ? 'bg-[#095c7b] text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Ex GST
+            </button>
+            <button
+              type="button"
+              onClick={() => setGstMode('inc')}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                gstMode === 'inc'
+                  ? 'bg-[#095c7b] text-white'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Inc GST
+            </button>
+          </div>
 
           <Button
             variant="outline"
@@ -813,7 +849,7 @@ export default function FranchiseeCommissionClient() {
         </div>
       </div>
 
-      {/* Persistent Multi-Dimensional Filter Deck */}
+      {/* Multi-Dimensional Filter Deck */}
       <CommissionFilters
         availableMonths={availableMonths}
         selectedMonth={selectedMonth}
@@ -855,23 +891,37 @@ export default function FranchiseeCommissionClient() {
         activeFilterCount={activeFilterCount}
       />
 
-      {/* All-Time Remaining To Be Paid (Irrespective of Selected Period) */}
-      <AllTimeOutstandingCard
-        outstanding={allTimeOutstanding}
+      {/* 2-Zone Cash-First Payout Cockpit + Blocker Rail */}
+      <PayoutCockpitHero
+        summary={currentSummary}
+        allTimeOutstanding={allTimeOutstanding}
+        bills={filteredBills}
+        selectedMonth={selectedMonth}
         gstMode={gstMode}
         isFranchiseeView={isFranchiseeView}
         isLoading={isFiltering || isRefreshing}
-        onViewUnpaidBills={() => {
-          setStagedMonth('all');
-          setSelectedMonth('all');
+        isLoadingBills={loadingBills}
+        creditAdjustmentsCount={creditAdjustments.length}
+        onViewUnpaidBills={(allTime) => {
+          const targetMonth = allTime ? 'all' : selectedMonth || 'latest';
+          setStagedMonth(targetMonth);
+          setSelectedMonth(targetMonth);
           setStagedStatus('awaiting');
           setSelectedStatus('awaiting');
           setActiveTab('bills');
-          loadCommissionData(false, 'all', effectiveFranchiseeFilter, true);
+          loadCommissionData(false, targetMonth, effectiveFranchiseeFilter, true);
         }}
+        onInspectBlockerCustomer={(custName) => {
+          setStagedSearchQuery(custName);
+          setSearchQuery(custName);
+          setStagedStatus('awaiting');
+          setSelectedStatus('awaiting');
+          setActiveTab('bills');
+        }}
+        onViewCredits={() => setActiveTab('credits')}
       />
 
-      {/* KPI Cards Section */}
+      {/* 4-Metric KPI Strip */}
       <CommissionKpiCards
         summary={currentSummary}
         isFranchiseeView={isFranchiseeView}

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1440, initial-scale=1" />
+<title>Statement-First Reconciliation Strip</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1440px; height: 900px; overflow: hidden;
+    background: #d0dfcd; color: #0f172a;
+    font-family: Inter, system-ui, -apple-system, sans-serif;
+    padding: 24px 32px;
+  }
+  .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+  h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+  .controls { display: flex; gap: 8px; }
+  .pill { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 14px; font-size: 12px; font-weight: 600; }
+  .pill.on { background: #095c7b; color: #fff; border-color: #095c7b; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px 24px; box-shadow: 0 1px 2px rgba(15,23,42,0.04); margin-bottom: 18px; }
+  .eq-strip { display: grid; grid-template-columns: 1fr 40px 1fr 40px 1fr 40px 1fr; align-items: center; text-align: left; }
+  .eq-op { text-align: center; font-size: 22px; font-weight: 700; color: #94a3b8; }
+  .label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; }
+  .eq-val { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 6px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px; margin-bottom: 18px; }
+  .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
+  .num { font-variant-numeric: tabular-nums; font-weight: 700; }
+  .tabs { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 8px 12px; display: flex; gap: 8px; margin-bottom: 16px; }
+  .tab { padding: 8px 14px; border-radius: 10px; font-size: 12px; font-weight: 600; color: #475569; }
+  .tab.on { background: #095c7b; color: #fff; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>Franchisee Commission Statement</h1>
+      <div style="font-size:13px;color:#475569;">Parramatta North (MP-204) · October 2026 RCTI Reconciliation</div>
+    </div>
+    <div class="controls">
+      <div class="pill">Oct 2026</div>
+      <div class="pill on">Ex GST</div>
+      <div class="pill">Export CSV</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="eq-strip">
+      <div><div class="label">1. Customer Billed (Ex GST)</div><div class="eq-val">$33,741.00</div></div>
+      <div class="eq-op">×</div>
+      <div><div class="label">2. Gross Commission (60%)</div><div class="eq-val" style="color:#095c7b;">$20,584.60</div></div>
+      <div class="eq-op">−</div>
+      <div><div class="label">3. Bill Credits / Clawbacks</div><div class="eq-val" style="color:#dc2626;">$340.00</div></div>
+      <div class="eq-op">=</div>
+      <div><div class="label">4. Net Commission Payable</div><div class="eq-val" style="color:#047857;">$20,244.60</div></div>
+    </div>
+  </div>
+
+  <div class="grid-3">
+    <div class="card" style="margin:0;">
+      <div class="label">Cleared &amp; Disbursed</div>
+      <div class="eq-val" style="color:#047857;">$14,820.50</div>
+      <div style="font-size:12px;color:#475569;margin-top:6px;">31 of 42 invoices settled (72%)</div>
+    </div>
+    <div class="card" style="margin:0;">
+      <div class="label">Awaiting Customer Pay</div>
+      <div class="eq-val" style="color:#b45309;">$5,764.10</div>
+      <div style="font-size:12px;color:#475569;margin-top:6px;">11 invoices pending collection</div>
+    </div>
+    <div class="card" style="margin:0;">
+      <div class="label">All-Time Remaining</div>
+      <div class="eq-val">$7,412.00</div>
+      <div style="font-size:12px;color:#475569;margin-top:6px;">14 unpaid bills across 2 months</div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab on">Itemized Bills &amp; RCTIs (42)</div>
+    <div class="tab">Overdue Blockers (3)</div>
+    <div class="tab">Credit Memos (2)</div>
+    <div class="tab">MoM Trends</div>
+  </div>
+
+  <div class="card">
+    <div class="row"><strong>Apex Logistics Pty Ltd · INV-88412</strong><span class="num" style="color:#b45309;">Awaiting ($2,140.00 · 18d overdue)</span></div>
+    <div class="row"><strong>Metro Dental Group · INV-88390</strong><span class="num" style="color:#047857;">Cleared ($1,420.00)</span></div>
+    <div class="row" style="border:0;"><strong>Harbourside Medical · INV-88309</strong><span class="num" style="color:#b45309;">Awaiting ($1,495.50 · 11d overdue)</span></div>
+  </div>
+</body>
+</html>

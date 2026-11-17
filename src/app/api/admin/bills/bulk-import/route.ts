@@ -107,9 +107,60 @@ export async function POST(req: NextRequest) {
       ? franchiseesSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
       : [];
 
-    const companyResolveMap = new Map<string, { exists: boolean; docId: string; data: any }>();
+    const targetResolveMap = new Map<
+      string,
+      { exists: boolean; collectionName: 'companies' | 'leads'; docId: string; data: any }
+    >();
 
-    // Batch check direct document ID in chunks of 100
+    const findByInternalId = async (
+      collectionName: 'companies' | 'leads',
+      custId: string
+    ): Promise<{ docId: string; data: any } | null> => {
+      try {
+        let querySnap = await db
+          .collection(collectionName)
+          .where('internalid', '==', custId)
+          .limit(1)
+          .get();
+
+        if (querySnap.empty && !isNaN(Number(custId))) {
+          querySnap = await db
+            .collection(collectionName)
+            .where('internalid', '==', Number(custId))
+            .limit(1)
+            .get();
+        }
+
+        if (querySnap.empty) {
+          querySnap = await db
+            .collection(collectionName)
+            .where('internalId', '==', custId)
+            .limit(1)
+            .get();
+        }
+
+        if (querySnap.empty && !isNaN(Number(custId))) {
+          querySnap = await db
+            .collection(collectionName)
+            .where('internalId', '==', Number(custId))
+            .limit(1)
+            .get();
+        }
+
+        if (!querySnap.empty) {
+          const foundDoc = querySnap.docs[0];
+          return {
+            docId: foundDoc.id,
+            data: foundDoc.data() || {}
+          };
+        }
+      } catch {
+        // ignore lookup error
+      }
+      return null;
+    };
+
+    // Batch check direct document ID in `companies` in chunks of 100
     for (let i = 0; i < uniqueCustomerIds.length; i += 100) {
       const chunk = uniqueCustomerIds.slice(i, i + 100);
       const refs = chunk.map((id) => db.collection('companies').doc(id));
@@ -119,8 +170,9 @@ export async function POST(req: NextRequest) {
         const snap = snaps[j];
         const custId = chunk[j];
         if (snap.exists) {
-          companyResolveMap.set(custId, {
+          targetResolveMap.set(custId, {
             exists: true,
+            collectionName: 'companies',
             docId: snap.id,
             data: snap.data() || {}
           });
@@ -130,40 +182,50 @@ export async function POST(req: NextRequest) {
 
     // Fallback: Check internalid / internalId on `companies`
     for (const custId of uniqueCustomerIds) {
-      if (!companyResolveMap.has(custId)) {
-        try {
-          let querySnap = await db
-            .collection('companies')
-            .where('internalid', '==', custId)
-            .limit(1)
-            .get();
+      if (!targetResolveMap.has(custId)) {
+        const companyMatch = await findByInternalId('companies', custId);
+        if (companyMatch) {
+          targetResolveMap.set(custId, {
+            exists: true,
+            collectionName: 'companies',
+            docId: companyMatch.docId,
+            data: companyMatch.data
+          });
+        }
+      }
+    }
 
-          if (querySnap.empty && !isNaN(Number(custId))) {
-            querySnap = await db
-              .collection('companies')
-              .where('internalid', '==', Number(custId))
-              .limit(1)
-              .get();
-          }
+    // Fallback to `leads` if not found in `companies`: direct doc ID, then internalid / internalId
+    const unresolvedAfterCompanies = uniqueCustomerIds.filter((id) => !targetResolveMap.has(id));
+    for (let i = 0; i < unresolvedAfterCompanies.length; i += 100) {
+      const chunk = unresolvedAfterCompanies.slice(i, i + 100);
+      const refs = chunk.map((id) => db.collection('leads').doc(id));
+      const snaps = await db.getAll(...refs);
 
-          if (querySnap.empty) {
-            querySnap = await db
-              .collection('companies')
-              .where('internalId', '==', custId)
-              .limit(1)
-              .get();
-          }
+      for (let j = 0; j < snaps.length; j++) {
+        const snap = snaps[j];
+        const custId = chunk[j];
+        if (snap.exists) {
+          targetResolveMap.set(custId, {
+            exists: true,
+            collectionName: 'leads',
+            docId: snap.id,
+            data: snap.data() || {}
+          });
+        }
+      }
+    }
 
-          if (!querySnap.empty) {
-            const foundDoc = querySnap.docs[0];
-            companyResolveMap.set(custId, {
-              exists: true,
-              docId: foundDoc.id,
-              data: foundDoc.data() || {}
-            });
-          }
-        } catch {
-          // ignore lookup error
+    for (const custId of unresolvedAfterCompanies) {
+      if (!targetResolveMap.has(custId)) {
+        const leadMatch = await findByInternalId('leads', custId);
+        if (leadMatch) {
+          targetResolveMap.set(custId, {
+            exists: true,
+            collectionName: 'leads',
+            docId: leadMatch.docId,
+            data: leadMatch.data
+          });
         }
       }
     }
@@ -214,10 +276,10 @@ export async function POST(req: NextRequest) {
 
       const cleanInvId = invDocNum.replace(/^INV/i, '');
       const custId = String(bill.customerInternalId || '').trim();
-      const compInfo = custId ? companyResolveMap.get(custId) : null;
+      const targetInfo = custId ? targetResolveMap.get(custId) : null;
 
-      if (compInfo && compInfo.exists) {
-        // Build candidate refs to check under this company
+      if (targetInfo && targetInfo.exists) {
+        // Build candidate refs to check under this company or lead
         const candidateIds = Array.from(
           new Set([
             invDocNum,
@@ -229,14 +291,14 @@ export async function POST(req: NextRequest) {
         ).filter(Boolean);
 
         const candidateRefs = candidateIds.map((cid) =>
-          db.collection('companies').doc(compInfo.docId).collection('invoices').doc(cid)
+          db.collection(targetInfo.collectionName).doc(targetInfo.docId).collection('invoices').doc(cid)
         );
 
         pendingDirectLookups.push({
           bill,
           cleanInvoiceId: cleanInvId || invDocNum,
-          companyDocId: compInfo.docId,
-          companyData: compInfo.data,
+          companyDocId: targetInfo.docId,
+          companyData: targetInfo.data,
           candidateRefs
         });
       } else {
@@ -371,13 +433,15 @@ export async function POST(req: NextRequest) {
           if (!qSnap.empty) {
             const invDoc = qSnap.docs[0];
             const invData = invDoc.data() || {};
-            // Extract companyDocId from path: companies/{companyDocId}/invoices/{invoiceId}
+            // Extract parent collection & docId from path: (companies|leads)/{docId}/invoices/{invoiceId}
             const pathParts = invDoc.ref.path.split('/');
-            const compDocId = pathParts[0] === 'companies' && pathParts[1] ? pathParts[1] : '';
+            const parentCol =
+              pathParts[0] === 'companies' || pathParts[0] === 'leads' ? pathParts[0] : '';
+            const compDocId = parentCol && pathParts[1] ? pathParts[1] : '';
 
             let compData: any = {};
-            if (compDocId) {
-              const compSnap = await db.collection('companies').doc(compDocId).get();
+            if (parentCol && compDocId) {
+              const compSnap = await db.collection(parentCol).doc(compDocId).get();
               if (compSnap.exists) {
                 compData = compSnap.data() || {};
               }

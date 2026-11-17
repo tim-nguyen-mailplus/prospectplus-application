@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=1440, initial-scale=1" />
+<title>Cash-First Payout Cockpit</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1440px; height: 900px; overflow: hidden;
+    background: #d0dfcd; color: #0f172a;
+    font-family: Inter, system-ui, -apple-system, sans-serif;
+    padding: 24px 32px;
+  }
+  .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+  .title-wrap { display: flex; align-items: center; gap: 14px; }
+  .icon-box { width: 44px; height: 44px; border-radius: 12px; background: rgba(9,92,123,0.12); border: 1px solid rgba(9,92,123,0.22); display: flex; align-items: center; justify-content: center; font-weight: 800; color: #095c7b; font-size: 18px; }
+  h1 { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; margin-left: 8px; }
+  .sub { font-size: 13px; color: #475569; margin-top: 2px; }
+  .controls { display: flex; gap: 8px; align-items: center; }
+  .pill { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 14px; font-size: 12px; font-weight: 600; color: #334155; }
+  .pill.active { background: #095c7b; color: #fff; border-color: #095c7b; }
+  .hero-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; margin-bottom: 18px; }
+  .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 20px 22px; box-shadow: 0 1px 2px rgba(15,23,42,0.04); }
+  .card-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; }
+  .cash-row { display: flex; align-items: baseline; gap: 28px; margin: 12px 0 14px; }
+  .big-num { font-size: 36px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: #0f172a; }
+  .big-num.emerald { color: #047857; }
+  .big-num.amber { color: #b45309; }
+  .bar-track { height: 10px; background: #f1f5f9; border-radius: 999px; overflow: hidden; display: flex; margin-bottom: 8px; }
+  .bar-paid { width: 72%; background: #10b981; }
+  .bar-wait { width: 28%; background: #f59e0b; }
+  .meta-foot { display: flex; justify-content: space-between; font-size: 12px; color: #475569; }
+  .blocker-item { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; margin-top: 10px; }
+  .blocker-name { font-size: 13px; font-weight: 700; color: #0f172a; }
+  .blocker-sub { font-size: 11px; color: #92400e; }
+  .blocker-amt { font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; color: #b45309; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 18px; }
+  .kpi-val { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; margin-top: 8px; color: #0f172a; }
+  .kpi-sub { font-size: 12px; color: #64748b; margin-top: 4px; }
+  .tabs { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 8px 12px; display: flex; gap: 8px; margin-bottom: 16px; }
+  .tab { padding: 8px 14px; border-radius: 10px; font-size: 12px; font-weight: 600; color: #475569; }
+  .tab.on { background: #095c7b; color: #fff; }
+  .table-head { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr; padding: 10px 16px; font-size: 11px; font-weight: 700; color: #64748b; border-bottom: 1px solid #e2e8f0; text-transform: uppercase; }
+  .table-row { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr 1fr; padding: 12px 16px; font-size: 13px; border-bottom: 1px solid #f1f5f9; align-items: center; }
+  .num { font-variant-numeric: tabular-nums; font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div class="title-wrap">
+      <div class="icon-box">$</div>
+      <div>
+        <div><h1 style="display:inline">Franchisee Commission</h1><span class="badge">Parramatta North (MP-204)</span></div>
+        <div class="sub">Cash-first payout cockpit · October 2026</div>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="pill">Oct 2026</div>
+      <div class="pill active">Ex GST</div>
+      <div class="pill">Export CSV</div>
+    </div>
+  </div>
+
+  <div class="hero-grid">
+    <div class="card">
+      <div class="card-label">All-Time &amp; Period Cash Position</div>
+      <div class="cash-row">
+        <div>
+          <div style="font-size:12px;color:#047857;font-weight:700;">Cleared &amp; Disbursed</div>
+          <div class="big-num emerald">$14,820.50</div>
+        </div>
+        <div>
+          <div style="font-size:12px;color:#b45309;font-weight:700;">Awaiting Customer Pay</div>
+          <div class="big-num amber">$5,764.10</div>
+        </div>
+        <div>
+          <div style="font-size:12px;color:#64748b;font-weight:700;">All-Time Remaining</div>
+          <div class="big-num">$7,412.00</div>
+        </div>
+      </div>
+      <div class="bar-track"><div class="bar-paid"></div><div class="bar-wait"></div></div>
+      <div class="meta-foot"><span>72% of Oct 2026 commission cleared (31 of 42 invoices)</span><span style="color:#095c7b;font-weight:700;">View 11 Unpaid Bills →</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-label">What's Holding Up My Payout (Top Blockers)</div>
+      <div class="blocker-item">
+        <div><div class="blocker-name">Apex Logistics Pty Ltd</div><div class="blocker-sub">INV-88412 · 18 days overdue</div></div>
+        <div class="blocker-amt">$2,140.00</div>
+      </div>
+      <div class="blocker-item">
+        <div><div class="blocker-name">Harbourside Medical</div><div class="blocker-sub">INV-88309 · 11 days overdue</div></div>
+        <div class="blocker-amt">$1,495.50</div>
+      </div>
+      <div class="blocker-item" style="background:#fef2f2;border-color:#fecaca;">
+        <div><div class="blocker-name">Active Bill Credits / Clawbacks</div><div class="blocker-sub" style="color:#991b1b;">2 credit memos applied</div></div>
+        <div class="blocker-amt" style="color:#dc2626;">-$340.00</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="card"><div class="card-label">Net Commission Earned</div><div class="kpi-val">$20,244.60</div><div class="kpi-sub">+8.4% vs Sep 2026</div></div>
+    <div class="card"><div class="card-label">Customer Invoiced</div><div class="kpi-val">$33,741.00</div><div class="kpi-sub">42 active bills</div></div>
+    <div class="card"><div class="card-label">Avg Commission Rate</div><div class="kpi-val">60.0%</div><div class="kpi-sub">Standard territory split</div></div>
+    <div class="card"><div class="card-label">Cleared Velocity</div><div class="kpi-val">11.4 days</div><div class="kpi-sub">Avg invoice-to-payout</div></div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab on">Overview &amp; Settlement</div>
+    <div class="tab">Itemized Invoices &amp; Bills (42)</div>
+    <div class="tab">Credit Memos &amp; Clawbacks (2)</div>
+  </div>
+
+  <div class="card" style="padding:0;overflow:hidden;">
+    <div class="table-head"><div>Customer Account</div><div>Invoices</div><div>Billed Ex GST</div><div>Your Commission</div><div>Status</div></div>
+    <div class="table-row"><div><strong>Apex Logistics Pty Ltd</strong></div><div class="num">4</div><div class="num">$6,120.00</div><div class="num">$3,672.00</div><div style="color:#b45309;font-weight:700;">1 Overdue</div></div>
+    <div class="table-row"><div><strong>Metro Dental Group</strong></div><div class="num">6</div><div class="num">$4,880.00</div><div class="num">$2,928.00</div><div style="color:#047857;font-weight:700;">All Paid</div></div>
+  </div>
+</body>
+</html>

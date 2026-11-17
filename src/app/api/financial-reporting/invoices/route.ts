@@ -341,6 +341,50 @@ export async function GET(req: NextRequest) {
             ].join(',')
           );
         }
+        if (rows.length > 0) {
+          const invTotals = rows.reduce(
+            (acc, inv) => {
+              acc.lineItemsCount += inv.lineItemsCount;
+              acc.subtotalExGst += inv.subtotalExGst;
+              acc.gstAmount += inv.gstAmount;
+              acc.totalIncGst += inv.totalIncGst;
+              acc.commissionExGst += inv.commissionExGst;
+              acc.retainedExGst += inv.retainedExGst;
+              return acc;
+            },
+            {
+              lineItemsCount: 0,
+              subtotalExGst: 0,
+              gstAmount: 0,
+              totalIncGst: 0,
+              commissionExGst: 0,
+              retainedExGst: 0,
+            }
+          );
+          const totalMarginPct =
+            invTotals.subtotalExGst > 0
+              ? Math.round((invTotals.retainedExGst / invTotals.subtotalExGst) * 1000) / 10
+              : 0;
+          lines.push(
+            [
+              csvEsc(`TOTAL (${rows.length} Invoices)`),
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              invTotals.lineItemsCount,
+              invTotals.subtotalExGst.toFixed(2),
+              invTotals.gstAmount.toFixed(2),
+              invTotals.totalIncGst.toFixed(2),
+              invTotals.commissionExGst.toFixed(2),
+              invTotals.retainedExGst.toFixed(2),
+              `${totalMarginPct}%`,
+            ].join(',')
+          );
+        }
       } else {
         lines.push(`MailPlus Invoice Line Items Export - Period: ${periodStr}`);
         lines.push(`Exported: ${new Date().toLocaleString('en-AU')} | Invoices: ${rows.length}`);
@@ -348,8 +392,18 @@ export async function GET(req: NextRequest) {
         lines.push(
           'Invoice ID,Document ID,Invoice Date,Customer,State,Servicing Franchisee,Invoice Type,Status,Item / Service,Item Code,Category,Qty,Unit Rate (Ex GST),Line Total (Ex GST),Commission (Ex GST),Retained Margin (Ex GST)'
         );
+        let totalQty = 0;
+        let totalLineExGst = 0;
+        let totalLineCommExGst = 0;
+        let totalLineRetainedExGst = 0;
+        let lineCount = 0;
         for (const inv of rows) {
           for (const li of inv.lineItems) {
+            lineCount += 1;
+            totalQty += li.qty;
+            totalLineExGst += li.lineTotalExGst;
+            totalLineCommExGst += li.commissionTotalExGst;
+            totalLineRetainedExGst += li.retainedExGst;
             lines.push(
               [
                 csvEsc(inv.id),
@@ -371,6 +425,28 @@ export async function GET(req: NextRequest) {
               ].join(',')
             );
           }
+        }
+        if (lineCount > 0) {
+          lines.push(
+            [
+              csvEsc(`TOTAL (${lineCount} Line Items)`),
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              '',
+              totalQty,
+              '',
+              totalLineExGst.toFixed(2),
+              totalLineCommExGst.toFixed(2),
+              totalLineRetainedExGst.toFixed(2),
+            ].join(',')
+          );
         }
       }
       const filename =

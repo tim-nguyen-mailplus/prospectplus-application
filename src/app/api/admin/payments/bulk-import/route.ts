@@ -118,12 +118,13 @@ export async function POST(req: NextRequest) {
     const seenPaths = new Set<string>();
 
     const indexInvoiceDoc = (doc: FirebaseFirestore.DocumentSnapshot) => {
-      if (!doc.exists || doc.ref.path.startsWith('leads/') || seenPaths.has(doc.ref.path)) {
+      if (!doc.exists || seenPaths.has(doc.ref.path)) {
         return;
       }
       seenPaths.add(doc.ref.path);
       const data = doc.data() || {};
       const companyDocRef = doc.ref.parent.parent ?? null;
+      const isCompanyDoc = doc.ref.path.startsWith('companies/');
       const entry: InvoiceDocEntry = {
         docId: doc.id,
         path: doc.ref.path,
@@ -142,7 +143,9 @@ export async function POST(req: NextRequest) {
       ];
       for (const c of internalCandidates) {
         const key = String(c || '').trim();
-        if (key && !byInternalId.has(key)) {
+        if (!key) continue;
+        const existing = byInternalId.get(key);
+        if (!existing || (isCompanyDoc && !existing.path.startsWith('companies/'))) {
           byInternalId.set(key, entry);
         }
       }
@@ -158,7 +161,9 @@ export async function POST(req: NextRequest) {
       ];
       for (const c of docCandidates) {
         const key = cleanInvoiceDocNumber(c);
-        if (key && !byDocNumber.has(key)) {
+        if (!key) continue;
+        const existing = byDocNumber.get(key);
+        if (!existing || (isCompanyDoc && !existing.path.startsWith('companies/'))) {
           byDocNumber.set(key, entry);
         }
       }
@@ -178,7 +183,7 @@ export async function POST(req: NextRequest) {
       return Boolean((ik && byInternalId.has(ik)) || (ck && byDocNumber.has(ck)));
     };
 
-    // Tier 1A: Resolve companies by customerInternalId (parallel direct getAll, then internalid / internalId)
+    // Tier 1A: Resolve companies (then leads fallback) by customerInternalId
     const uniqueCustomerIds = Array.from(
       new Set(
         rows
@@ -186,59 +191,74 @@ export async function POST(req: NextRequest) {
           .filter(Boolean)
       )
     );
-    const companyIdMap = new Map<string, string>(); // customerInternalId -> companyDocId
+    const targetParentMap = new Map<
+      string,
+      { collectionName: 'companies' | 'leads'; docId: string }
+    >(); // customerInternalId -> parent collection & docId
 
-    const companyChunks = chunkValues(uniqueCustomerIds, 300);
-    await Promise.all(
-      companyChunks.map(async (chunk) => {
-        const refs = chunk.map((id) => db.collection('companies').doc(id));
-        const snaps = await db.getAll(...refs);
-        snaps.forEach((snap, idx) => {
-          if (snap.exists) {
-            companyIdMap.set(chunk[idx], snap.id);
-          }
-        });
-      })
-    );
+    const resolveParentCollection = async (
+      collectionName: 'companies' | 'leads',
+      ids: string[]
+    ) => {
+      if (ids.length === 0) return;
 
-    const unresolvedCustIds = uniqueCustomerIds.filter((id) => !companyIdMap.has(id));
-    if (unresolvedCustIds.length > 0) {
-      const custInChunks = chunkValues(unresolvedCustIds, 30);
+      const idChunks = chunkValues(ids, 300);
       await Promise.all(
-        custInChunks.map(async (chunk) => {
-          const numericChunk = chunk
-            .map((id) => Number(id))
-            .filter((n) => Number.isFinite(n));
-          const queries: Promise<FirebaseFirestore.QuerySnapshot>[] = [
-            db.collection('companies').where('internalid', 'in', chunk).get(),
-            db.collection('companies').where('internalId', 'in', chunk).get(),
-          ];
-          if (numericChunk.length > 0) {
-            queries.push(
-              db.collection('companies').where('internalid', 'in', numericChunk).get()
-            );
-          }
-          const snaps = await Promise.all(queries);
-          snaps.forEach((snap) => {
-            snap.docs.forEach((d) => {
-              const data = d.data() || {};
-              const key = String(data.internalid ?? data.internalId ?? d.id).trim();
-              if (key && !companyIdMap.has(key)) {
-                companyIdMap.set(key, d.id);
-              }
-            });
+        idChunks.map(async (chunk) => {
+          const refs = chunk.map((id) => db.collection(collectionName).doc(id));
+          const snaps = await db.getAll(...refs);
+          snaps.forEach((snap, idx) => {
+            if (snap.exists && !targetParentMap.has(chunk[idx])) {
+              targetParentMap.set(chunk[idx], { collectionName, docId: snap.id });
+            }
           });
         })
       );
-    }
+
+      const remainingIds = ids.filter((id) => !targetParentMap.has(id));
+      if (remainingIds.length > 0) {
+        const custInChunks = chunkValues(remainingIds, 30);
+        await Promise.all(
+          custInChunks.map(async (chunk) => {
+            const numericChunk = chunk
+              .map((id) => Number(id))
+              .filter((n) => Number.isFinite(n));
+            const queries: Promise<FirebaseFirestore.QuerySnapshot>[] = [
+              db.collection(collectionName).where('internalid', 'in', chunk).get(),
+              db.collection(collectionName).where('internalId', 'in', chunk).get(),
+            ];
+            if (numericChunk.length > 0) {
+              queries.push(
+                db.collection(collectionName).where('internalid', 'in', numericChunk).get(),
+                db.collection(collectionName).where('internalId', 'in', numericChunk).get()
+              );
+            }
+            const snaps = await Promise.all(queries);
+            snaps.forEach((snap) => {
+              snap.docs.forEach((d) => {
+                const data = d.data() || {};
+                const key = String(data.internalid ?? data.internalId ?? d.id).trim();
+                if (key && !targetParentMap.has(key)) {
+                  targetParentMap.set(key, { collectionName, docId: d.id });
+                }
+              });
+            });
+          })
+        );
+      }
+    };
+
+    await resolveParentCollection('companies', uniqueCustomerIds);
+    const unresolvedAfterCompanies = uniqueCustomerIds.filter((id) => !targetParentMap.has(id));
+    await resolveParentCollection('leads', unresolvedAfterCompanies);
 
     // Tier 1B (Pass 1): Fast parallel direct db.getAll on primary ID (invoiceInternalId, else cleanDoc)
     const primaryRefs: FirebaseFirestore.DocumentReference[] = [];
     const seenRefPaths = new Set<string>();
     for (const r of rows) {
       const custId = String(r.customerInternalId || '').trim();
-      const compDocId = custId ? companyIdMap.get(custId) : undefined;
-      if (!compDocId) continue;
+      const parentTarget = custId ? targetParentMap.get(custId) : undefined;
+      if (!parentTarget) continue;
 
       const primaryId =
         String(r.invoiceInternalId || '').trim() ||
@@ -246,8 +266,8 @@ export async function POST(req: NextRequest) {
       if (!primaryId) continue;
 
       const ref = db
-        .collection('companies')
-        .doc(compDocId)
+        .collection(parentTarget.collectionName)
+        .doc(parentTarget.docId)
         .collection('invoices')
         .doc(primaryId);
       if (!seenRefPaths.has(ref.path)) {
@@ -268,8 +288,8 @@ export async function POST(req: NextRequest) {
     for (const r of rows) {
       if (isRowResolved(r)) continue;
       const custId = String(r.customerInternalId || '').trim();
-      const compDocId = custId ? companyIdMap.get(custId) : undefined;
-      if (!compDocId) continue;
+      const parentTarget = custId ? targetParentMap.get(custId) : undefined;
+      if (!parentTarget) continue;
 
       const rawDoc = String(r.invoiceDocumentNumber || '').trim();
       const cleanDoc = cleanInvoiceDocNumber(r.cleanInvoiceId || rawDoc);
@@ -279,8 +299,8 @@ export async function POST(req: NextRequest) {
 
       for (const id of ids) {
         const ref = db
-          .collection('companies')
-          .doc(compDocId)
+          .collection(parentTarget.collectionName)
+          .doc(parentTarget.docId)
           .collection('invoices')
           .doc(id);
         if (!seenRefPaths.has(ref.path)) {
@@ -299,25 +319,29 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Tier 1C: For rows with a known company still unresolved, query that company's invoices subcollection directly
-    const unresolvedWithCompany = new Map<string, PaymentImportRow[]>();
+    // Tier 1C: For rows with a known company or lead still unresolved, query its invoices subcollection directly
+    const unresolvedWithParent = new Map<
+      string,
+      { collectionName: 'companies' | 'leads'; docId: string }
+    >();
     for (const r of rows) {
       if (isRowResolved(r)) continue;
       const custId = String(r.customerInternalId || '').trim();
-      const compDocId = custId ? companyIdMap.get(custId) : undefined;
-      if (!compDocId) continue;
-      const list = unresolvedWithCompany.get(compDocId) || [];
-      list.push(r);
-      unresolvedWithCompany.set(compDocId, list);
+      const parentTarget = custId ? targetParentMap.get(custId) : undefined;
+      if (!parentTarget) continue;
+      const mapKey = `${parentTarget.collectionName}/${parentTarget.docId}`;
+      if (!unresolvedWithParent.has(mapKey)) {
+        unresolvedWithParent.set(mapKey, parentTarget);
+      }
     }
 
-    const companyEntries = Array.from(unresolvedWithCompany.entries());
-    for (let i = 0; i < companyEntries.length; i += 6) {
+    const parentEntries = Array.from(unresolvedWithParent.values());
+    for (let i = 0; i < parentEntries.length; i += 6) {
       await Promise.all(
-        companyEntries.slice(i, i + 6).map(async ([compDocId]) => {
+        parentEntries.slice(i, i + 6).map(async (target) => {
           const snap = await db
-            .collection('companies')
-            .doc(compDocId)
+            .collection(target.collectionName)
+            .doc(target.docId)
             .collection('invoices')
             .get();
           snap.docs.forEach(indexInvoiceDoc);
@@ -558,7 +582,7 @@ export async function POST(req: NextRequest) {
     const leadMirrorExists = new Map<string, FirebaseFirestore.DocumentReference>();
     await Promise.all(
       invoiceComputations.map(async ({ invoice }) => {
-        if (!invoice.companyId) return;
+        if (!invoice.companyId || invoice.path.startsWith('leads/')) return;
         const leadInvRef = db
           .collection('leads')
           .doc(invoice.companyId)

@@ -460,6 +460,8 @@ function mapInvoiceDoc(
     status: data.status,
     customerId: parentCompanyId || data.customerId || '',
     companyId: parentCompanyId || data.companyId || '',
+    customerEntityId: String(comp.customerEntityId || comp.entityId || data.customerEntityId || '').trim() || undefined,
+    companyDocumentId: String(comp.id || parentCompanyId || data.companyId || '').trim() || undefined,
     customerName: finalCustomerName,
     companyName: finalCustomerName,
     franchiseeId: finalFranId,

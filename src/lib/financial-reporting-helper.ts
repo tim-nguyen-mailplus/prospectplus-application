@@ -18,6 +18,8 @@ export interface RawInvoiceData {
   status?: string;
   customerId?: string;
   companyId?: string;
+  customerEntityId?: string;
+  companyDocumentId?: string;
   customerName?: string;
   companyName?: string;
   franchiseeId?: string;
@@ -214,6 +216,8 @@ export interface CustomerLedgerInvoiceRow {
 
 export interface CustomerBreakdownRow {
   customerId: string;
+  customerEntityId?: string;
+  companyDocumentId?: string;
   customerName: string;
   partnerChannel: CustomerPartnerChannel;
   companyStatus?: string;
@@ -2598,6 +2602,8 @@ export function computeFinancialReport(
   // 9. Group by Customer (Top Client Concentration)
   const customerMap = new Map<string, {
     customerId: string;
+    customerEntityId?: string;
+    companyDocumentId?: string;
     customerName: string;
     partnerChannel: CustomerPartnerChannel;
     companyStatus?: string;
@@ -2616,6 +2622,8 @@ export function computeFinancialReport(
 
   for (const item of filteredInvoices) {
     const cid = String(item.inv.customerId || item.inv.companyId || 'unassigned');
+    const entityId = String(item.inv.customerEntityId || '').trim() || undefined;
+    const compDocId = String(item.inv.companyDocumentId || item.inv.companyId || '').trim() || undefined;
     const cname = String(item.inv.customerName || item.inv.companyName || 'Corporate Client').trim();
     const fname = String(item.inv.franchiseeName || item.bill?.franchiseeName || 'MailPlus').trim();
     const ch = (item.inv.partnerChannel as CustomerPartnerChannel) || 'Standard (BAU)';
@@ -2634,6 +2642,8 @@ export function computeFinancialReport(
 
     const curr = customerMap.get(cid) || {
       customerId: cid,
+      customerEntityId: entityId,
+      companyDocumentId: compDocId,
       customerName: cname,
       partnerChannel: ch,
       companyStatus: cstatus,
@@ -2649,6 +2659,12 @@ export function computeFinancialReport(
       retainedEx: 0,
       invoices: [],
     };
+    if (!curr.customerEntityId && entityId) {
+      curr.customerEntityId = entityId;
+    }
+    if (!curr.companyDocumentId && compDocId) {
+      curr.companyDocumentId = compDocId;
+    }
     if (!curr.companyStatus && cstatus) {
       curr.companyStatus = cstatus;
     }
@@ -2700,6 +2716,8 @@ export function computeFinancialReport(
       });
       return {
         customerId: c.customerId,
+        customerEntityId: c.customerEntityId,
+        companyDocumentId: c.companyDocumentId,
         customerName: c.customerName,
         partnerChannel: c.partnerChannel,
         companyStatus: c.companyStatus,

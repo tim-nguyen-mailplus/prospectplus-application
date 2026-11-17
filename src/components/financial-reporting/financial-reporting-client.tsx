@@ -114,7 +114,7 @@ import {
   isFranchiseeRole,
 } from '@/lib/lead-permissions';
 
-const FIN_REPORT_CACHE_PREFIX = 'prospectplus_fin_report_v2:';
+const FIN_REPORT_CACHE_PREFIX = 'prospectplus_fin_report_v3:';
 const FIN_REPORT_CACHE_MAX_AGE_MS = 10 * 60 * 1000; // 10 minutes
 
 function isLostCustomerStatus(status?: string): boolean {
@@ -198,6 +198,64 @@ function writeCachedFinancialReport(cacheKey: string, payload: FinancialReportPa
   }
 }
 
+function sortRowsByField<T>(
+  rows: T[],
+  field: keyof T,
+  asc: boolean,
+  stringFields: (keyof T)[] = []
+): T[] {
+  return [...rows].sort((a, b) => {
+    if (stringFields.includes(field)) {
+      const aStr = String(a[field] ?? '').toLowerCase();
+      const bStr = String(b[field] ?? '').toLowerCase();
+      const cmp = aStr.localeCompare(bStr, undefined, { numeric: true });
+      return asc ? cmp : -cmp;
+    }
+    const aNum = Number(a[field] ?? 0);
+    const bNum = Number(b[field] ?? 0);
+    return asc ? aNum - bNum : bNum - aNum;
+  });
+}
+
+function renderGenericSortHead<F extends string>(
+  label: string,
+  field: F,
+  activeField: F,
+  asc: boolean,
+  onSort: (field: F) => void,
+  align: 'left' | 'center' | 'right' = 'left',
+  extraClassName = ''
+) {
+  const alignClass =
+    align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left';
+  const flexAlignClass =
+    align === 'right' ? 'justify-end' : align === 'center' ? 'justify-center' : '';
+  const isActive = activeField === field;
+  return (
+    <TableHead
+      key={field}
+      aria-sort={isActive ? (asc ? 'ascending' : 'descending') : 'none'}
+      onClick={() => onSort(field)}
+      className={`${alignClass} text-xs font-semibold cursor-pointer select-none whitespace-nowrap hover:bg-slate-100/80 hover:text-slate-900 transition-colors ${
+        isActive ? 'text-[#095c7b] bg-slate-100/60' : ''
+      } ${extraClassName}`}
+    >
+      <div className={`flex items-center ${flexAlignClass} gap-1`}>
+        <span>{label}</span>
+        {isActive ? (
+          asc ? (
+            <ArrowUp className="w-3 h-3 text-[#095c7b] shrink-0" />
+          ) : (
+            <ArrowDown className="w-3 h-3 text-[#095c7b] shrink-0" />
+          )
+        ) : (
+          <ArrowUpDown className="w-3 h-3 text-slate-400/70 shrink-0" />
+        )}
+      </div>
+    </TableHead>
+  );
+}
+
 export default function FinancialReportingClient() {
   const { toast } = useToast();
   const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth();
@@ -242,15 +300,15 @@ export default function FinancialReportingClient() {
   // Active analytical tab (defaults to Financial Overview)
   const [activeTab, setActiveTab] = useState<string>('executive');
 
-function getDefaultPreviousBillingMonth(): string {
-  const now = new Date();
-  const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const y = prev.getFullYear();
-  const m = String(prev.getMonth() + 1).padStart(2, '0');
-  return `${y}-${m}`;
-}
+  function getDefaultPreviousBillingMonth(): string {
+    const now = new Date();
+    const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const y = prev.getFullYear();
+    const m = String(prev.getMonth() + 1).padStart(2, '0');
+    return `${y}-${m}`;
+  }
 
-const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
+  const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
 
   // Filter States - Defaults to previous completed billing month (fast load; user can switch to All Billing Months anytime)
   const {
@@ -365,6 +423,9 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
   const [customerPage, setCustomerPage] = useState<number>(1);
   const [customerPageSize, setCustomerPageSize] = useState<number>(25);
   const [customerSortField, setCustomerSortField] = useState<
+    | 'customerId'
+    | 'customerEntityId'
+    | 'companyDocumentId'
     | 'totalInvoicedExGst'
     | 'totalCommissionExGst'
     | 'franchisorRetainedExGst'
@@ -388,6 +449,107 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
   const [serviceSearch, setServiceSearch] = useState('');
   const [customerSearch, setCustomerSearch] = useState('');
 
+  // Table Sort States (for all report tables)
+  const [franchiseeSortField, setFranchiseeSortField] = useState<
+    | 'franchiseeName'
+    | 'state'
+    | 'invoicesCount'
+    | 'uniqueCompaniesCount'
+    | 'customerInvoicedExGst'
+    | 'commissionExGst'
+    | 'franchisorRetainedExGst'
+    | 'effectiveMarginPercent'
+    | 'shareOfTotalPercent'
+  >('customerInvoicedExGst');
+  const [franchiseeSortAsc, setFranchiseeSortAsc] = useState<boolean>(false);
+
+  const [stateSortField, setStateSortField] = useState<
+    | 'state'
+    | 'invoicesCount'
+    | 'uniqueCompaniesCount'
+    | 'customerInvoicedExGst'
+    | 'commissionExGst'
+    | 'franchisorRetainedExGst'
+    | 'shareOfTotalPercent'
+  >('customerInvoicedExGst');
+  const [stateSortAsc, setStateSortAsc] = useState<boolean>(false);
+
+  const [dailyStateSortField, setDailyStateSortField] = useState<
+    | 'state'
+    | 'customersCount'
+    | 'invoicesCount'
+    | 'workingDays'
+    | 'publicHolidaysCount'
+    | 'totalInvoicedExGst'
+    | 'avgDailyRevenueExGst'
+    | 'avgDailyRevenuePerCustomerExGst'
+    | 'avgDailyCommissionExGst'
+    | 'avgDailyRetainedExGst'
+  >('totalInvoicedExGst');
+  const [dailyStateSortAsc, setDailyStateSortAsc] = useState<boolean>(false);
+
+  const [serviceSortField, setServiceSortField] = useState<
+    | 'serviceName'
+    | 'category'
+    | 'quantity'
+    | 'uniqueCompaniesCount'
+    | 'averageUnitRate'
+    | 'totalBilledExGst'
+    | 'totalCommissionExGst'
+    | 'franchisorRetainedExGst'
+    | 'marginPercent'
+    | 'shareOfTotalPercent'
+  >('totalBilledExGst');
+  const [serviceSortAsc, setServiceSortAsc] = useState<boolean>(false);
+
+  const [partnerSortField, setPartnerSortField] = useState<
+    | 'channel'
+    | 'customersCount'
+    | 'invoicesCount'
+    | 'totalInvoicedExGst'
+    | 'totalInvoicedIncGst'
+    | 'totalCommissionExGst'
+    | 'franchisorRetainedExGst'
+    | 'marginPercent'
+    | 'shareOfTotalPercent'
+  >('totalInvoicedExGst');
+  const [partnerSortAsc, setPartnerSortAsc] = useState<boolean>(false);
+
+  const [expandingSortField, setExpandingSortField] = useState<
+    'customerName' | 'state' | 'priorInvoicedExGst' | 'currentInvoicedExGst' | 'deltaExGst'
+  >('deltaExGst');
+  const [expandingSortAsc, setExpandingSortAsc] = useState<boolean>(false);
+
+  const [contractingSortField, setContractingSortField] = useState<
+    'customerName' | 'state' | 'priorInvoicedExGst' | 'currentInvoicedExGst' | 'deltaExGst'
+  >('deltaExGst');
+  const [contractingSortAsc, setContractingSortAsc] = useState<boolean>(true);
+
+  const [quarterlySortField, setQuarterlySortField] = useState<
+    | 'quarter'
+    | 'invoicedExGst'
+    | 'commissionExGst'
+    | 'retainedExGst'
+    | 'marginPercent'
+    | 'invoicesCount'
+    | 'qoqGrowthPercent'
+  >('quarter');
+  const [quarterlySortAsc, setQuarterlySortAsc] = useState<boolean>(true);
+
+  const [modalInvoiceSortField, setModalInvoiceSortField] = useState<
+    | 'id'
+    | 'documentId'
+    | 'invoiceDate'
+    | 'invoiceType'
+    | 'status'
+    | 'subtotalExGst'
+    | 'gstAmount'
+    | 'totalIncGst'
+    | 'commissionExGst'
+    | 'retainedExGst'
+  >('invoiceDate');
+  const [modalInvoiceSortAsc, setModalInvoiceSortAsc] = useState<boolean>(false);
+
   // Invoice-Level Ledger Tab States
   const [invoiceSearch, setInvoiceSearch] = useState('');
   const [invoicePage, setInvoicePage] = useState<number>(1);
@@ -403,6 +565,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
     | 'status'
     | 'lineItemsCount'
     | 'subtotalExGst'
+    | 'gstAmount'
     | 'totalIncGst'
     | 'commissionExGst'
     | 'retainedExGst'
@@ -618,6 +781,18 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
         `"${f.franchiseeName}",${f.state},${f.invoicesCount},${f.uniqueCompaniesCount ?? 0},$${f.customerInvoicedExGst.toFixed(2)},$${f.commissionExGst.toFixed(2)},$${f.franchisorRetainedExGst.toFixed(2)},${f.effectiveMarginPercent}%,${f.shareOfTotalPercent}%`
       );
     });
+    if (data.byFranchisee.length > 0) {
+      const frTotInv = data.byFranchisee.reduce((acc, f) => acc + f.invoicesCount, 0);
+      const frTotComp = data.byFranchisee.reduce((acc, f) => acc + (f.uniqueCompaniesCount ?? 0), 0);
+      const frTotInvoiced = data.byFranchisee.reduce((acc, f) => acc + f.customerInvoicedExGst, 0);
+      const frTotComm = data.byFranchisee.reduce((acc, f) => acc + f.commissionExGst, 0);
+      const frTotRetained = data.byFranchisee.reduce((acc, f) => acc + f.franchisorRetainedExGst, 0);
+      const frTotMargin = frTotInvoiced > 0 ? Math.round((frTotRetained / frTotInvoiced) * 1000) / 10 : 0;
+      const frTotShare = Math.round(data.byFranchisee.reduce((acc, f) => acc + f.shareOfTotalPercent, 0) * 10) / 10;
+      rows.push(
+        `"TOTAL (${data.byFranchisee.length} Franchisees)",,${frTotInv},${frTotComp},$${frTotInvoiced.toFixed(2)},$${frTotComm.toFixed(2)},$${frTotRetained.toFixed(2)},${frTotMargin}%,${frTotShare}%`
+      );
+    }
     rows.push('');
 
     // State Breakdown
@@ -628,6 +803,18 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
         `${s.state},${s.invoicesCount},${s.uniqueCompaniesCount ?? 0},$${s.customerInvoicedExGst.toFixed(2)},$${s.commissionExGst.toFixed(2)},$${s.franchisorRetainedExGst.toFixed(2)},${s.effectiveMarginPercent}%,${s.shareOfTotalPercent}%`
       );
     });
+    if (data.byState.length > 0) {
+      const stTotInv = data.byState.reduce((acc, s) => acc + s.invoicesCount, 0);
+      const stTotComp = data.byState.reduce((acc, s) => acc + (s.uniqueCompaniesCount ?? 0), 0);
+      const stTotInvoiced = data.byState.reduce((acc, s) => acc + s.customerInvoicedExGst, 0);
+      const stTotComm = data.byState.reduce((acc, s) => acc + s.commissionExGst, 0);
+      const stTotRetained = data.byState.reduce((acc, s) => acc + s.franchisorRetainedExGst, 0);
+      const stTotMargin = stTotInvoiced > 0 ? Math.round((stTotRetained / stTotInvoiced) * 1000) / 10 : 0;
+      const stTotShare = Math.round(data.byState.reduce((acc, s) => acc + s.shareOfTotalPercent, 0) * 10) / 10;
+      rows.push(
+        `TOTAL (${data.byState.length} States),${stTotInv},${stTotComp},$${stTotInvoiced.toFixed(2)},$${stTotComm.toFixed(2)},$${stTotRetained.toFixed(2)},${stTotMargin}%,${stTotShare}%`
+      );
+    }
     rows.push('');
 
     // Service Breakdown
@@ -638,6 +825,18 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
         `"${s.serviceName}",${s.category},${s.quantity},${s.uniqueCompaniesCount ?? 0},$${s.averageUnitRate.toFixed(2)},$${s.totalBilledExGst.toFixed(2)},$${s.totalCommissionExGst.toFixed(2)},$${s.franchisorRetainedExGst.toFixed(2)},${s.marginPercent}%,${s.shareOfTotalPercent}%`
       );
     });
+    if (data.byService.length > 0) {
+      const svTotQty = data.byService.reduce((acc, s) => acc + s.quantity, 0);
+      const svTotComp = data.byService.reduce((acc, s) => acc + (s.uniqueCompaniesCount ?? 0), 0);
+      const svTotBilled = data.byService.reduce((acc, s) => acc + s.totalBilledExGst, 0);
+      const svTotComm = data.byService.reduce((acc, s) => acc + s.totalCommissionExGst, 0);
+      const svTotRetained = data.byService.reduce((acc, s) => acc + s.franchisorRetainedExGst, 0);
+      const svTotMargin = svTotBilled > 0 ? Math.round((svTotRetained / svTotBilled) * 1000) / 10 : 0;
+      const svTotShare = Math.round(data.byService.reduce((acc, s) => acc + s.shareOfTotalPercent, 0) * 10) / 10;
+      rows.push(
+        `"TOTAL (${data.byService.length} Services)",,${svTotQty},${svTotComp},,$${svTotBilled.toFixed(2)},$${svTotComm.toFixed(2)},$${svTotRetained.toFixed(2)},${svTotMargin}%,${svTotShare}%`
+      );
+    }
     rows.push('');
 
     // Partner Program Breakdown
@@ -649,6 +848,17 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
           `"${p.channel}",${p.customersCount},${p.invoicesCount},$${p.totalInvoicedExGst.toFixed(2)},$${p.totalInvoicedIncGst.toFixed(2)},$${p.totalCommissionExGst.toFixed(2)},$${p.franchisorRetainedExGst.toFixed(2)},${p.marginPercent}%,${p.shareOfTotalPercent}%`
         );
       });
+      const pcTotCust = data.byPartnerChannel.reduce((acc, p) => acc + p.customersCount, 0);
+      const pcTotInv = data.byPartnerChannel.reduce((acc, p) => acc + p.invoicesCount, 0);
+      const pcTotEx = data.byPartnerChannel.reduce((acc, p) => acc + p.totalInvoicedExGst, 0);
+      const pcTotInc = data.byPartnerChannel.reduce((acc, p) => acc + p.totalInvoicedIncGst, 0);
+      const pcTotComm = data.byPartnerChannel.reduce((acc, p) => acc + p.totalCommissionExGst, 0);
+      const pcTotRet = data.byPartnerChannel.reduce((acc, p) => acc + p.franchisorRetainedExGst, 0);
+      const pcTotMargin = pcTotEx > 0 ? Math.round((pcTotRet / pcTotEx) * 1000) / 10 : 0;
+      const pcTotShare = Math.round(data.byPartnerChannel.reduce((acc, p) => acc + p.shareOfTotalPercent, 0) * 10) / 10;
+      rows.push(
+        `"TOTAL (${data.byPartnerChannel.length} Channels)",${pcTotCust},${pcTotInv},$${pcTotEx.toFixed(2)},$${pcTotInc.toFixed(2)},$${pcTotComm.toFixed(2)},$${pcTotRet.toFixed(2)},${pcTotMargin}%,${pcTotShare}%`
+      );
       rows.push('');
     }
 
@@ -685,8 +895,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
     rows.push('--- COMPLETE CUSTOMER ACCOUNTS LEDGER ---');
     rows.push(
       hasLostInExport
-        ? 'Customer ID,Customer Name,Status,Scheduled Cancellation,Cancellation Date,State,Franchisee,Last Invoice Date,Invoices Count,Total Billed (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %'
-        : 'Customer ID,Customer Name,Status,Scheduled Cancellation,State,Franchisee,Last Invoice Date,Invoices Count,Total Billed (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %'
+        ? 'Customer ID,Company Doc ID,Customer Name,Status,Scheduled Cancellation,Cancellation Date,State,Franchisee,Last Invoice Date,Invoices Count,Total Billed (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %'
+        : 'Customer ID,Company Doc ID,Customer Name,Status,Scheduled Cancellation,State,Franchisee,Last Invoice Date,Invoices Count,Total Billed (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,Share %'
     );
     data.byCustomer.forEach((c) => {
       const cancelCol = c.hasScheduledCancellation
@@ -699,10 +909,24 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
         : '';
       const cancelDateCsv = hasLostInExport ? `,"${lostCancelDate.replace(/"/g, '""')}"` : '';
       const lastInvDateCsv = c.lastInvoiceDate || '';
+      const entityIdCsv = (c.customerEntityId || '').replace(/"/g, '""');
+      const docIdCsv = (c.companyDocumentId || c.customerId || '').replace(/"/g, '""');
       rows.push(
-        `"${c.customerId}","${c.customerName.replace(/"/g, '""')}","${(c.companyStatus || '').replace(/"/g, '""')}","${cancelCol}"${cancelDateCsv},${c.state},"${c.franchiseeName.replace(/"/g, '""')}","${lastInvDateCsv}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
+        `"${entityIdCsv}","${docIdCsv}","${c.customerName.replace(/"/g, '""')}","${(c.companyStatus || '').replace(/"/g, '""')}","${cancelCol}"${cancelDateCsv},${c.state},"${c.franchiseeName.replace(/"/g, '""')}","${lastInvDateCsv}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
       );
     });
+    if (data.byCustomer.length > 0) {
+      const custTotInv = data.byCustomer.reduce((acc, c) => acc + c.invoicesCount, 0);
+      const custTotInvoiced = data.byCustomer.reduce((acc, c) => acc + c.totalInvoicedExGst, 0);
+      const custTotComm = data.byCustomer.reduce((acc, c) => acc + c.totalCommissionExGst, 0);
+      const custTotRetained = data.byCustomer.reduce((acc, c) => acc + c.franchisorRetainedExGst, 0);
+      const custTotMargin = custTotInvoiced > 0 ? Math.round((custTotRetained / custTotInvoiced) * 1000) / 10 : 0;
+      const custTotShare = Math.round(data.byCustomer.reduce((acc, c) => acc + c.shareOfTotalPercent, 0) * 10) / 10;
+      const cancelDateEmpty = hasLostInExport ? ',' : '';
+      rows.push(
+        `"TOTAL (${data.byCustomer.length} Customers)",,,,,""${cancelDateEmpty},,,${custTotInv},$${custTotInvoiced.toFixed(2)},$${custTotComm.toFixed(2)},$${custTotRetained.toFixed(2)},${custTotMargin}%,${custTotShare}%`
+      );
+    }
 
     const csvContent = 'data:text/csv;charset=utf-8,' + encodeURIComponent(rows.join('\n'));
     const link = document.createElement('a');
@@ -727,8 +951,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
     const hasLostInExport = data.byCustomer.some((c) => isLostCustomerStatus(c.companyStatus));
     rows.push(
       hasLostInExport
-        ? 'Customer ID,Customer Name,Status,Scheduled Cancellation,Cancellation Date,State,Servicing Franchisee,Last Invoice Date,Invoices Count,Total Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,National Share %'
-        : 'Customer ID,Customer Name,Status,Scheduled Cancellation,State,Servicing Franchisee,Last Invoice Date,Invoices Count,Total Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,National Share %'
+        ? 'Customer ID,Company Doc ID,Customer Name,Status,Scheduled Cancellation,Cancellation Date,State,Servicing Franchisee,Last Invoice Date,Invoices Count,Total Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,National Share %'
+        : 'Customer ID,Company Doc ID,Customer Name,Status,Scheduled Cancellation,State,Servicing Franchisee,Last Invoice Date,Invoices Count,Total Invoiced (Ex GST),Commission Bills (Ex GST),Retained Margin (Ex GST),Margin %,National Share %'
     );
 
     data.byCustomer.forEach((c) => {
@@ -742,10 +966,22 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
         : '';
       const cancelDateCsv = hasLostInExport ? `,"${lostCancelDate.replace(/"/g, '""')}"` : '';
       const lastInvDateCsv = c.lastInvoiceDate || '';
+      const entityIdCsv = (c.customerEntityId || '').replace(/"/g, '""');
+      const docIdCsv = (c.companyDocumentId || c.customerId || '').replace(/"/g, '""');
       rows.push(
-        `"${c.customerId}","${c.customerName.replace(/"/g, '""')}","${(c.companyStatus || '').replace(/"/g, '""')}","${cancelCol}"${cancelDateCsv},${c.state},"${c.franchiseeName.replace(/"/g, '""')}","${lastInvDateCsv}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
+        `"${entityIdCsv}","${docIdCsv}","${c.customerName.replace(/"/g, '""')}","${(c.companyStatus || '').replace(/"/g, '""')}","${cancelCol}"${cancelDateCsv},${c.state},"${c.franchiseeName.replace(/"/g, '""')}","${lastInvDateCsv}",${c.invoicesCount},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalCommissionExGst.toFixed(2)},$${c.franchisorRetainedExGst.toFixed(2)},${c.marginPercent}%,${c.shareOfTotalPercent}%`
       );
     });
+    const custTotInv = data.byCustomer.reduce((acc, c) => acc + c.invoicesCount, 0);
+    const custTotInvoiced = data.byCustomer.reduce((acc, c) => acc + c.totalInvoicedExGst, 0);
+    const custTotComm = data.byCustomer.reduce((acc, c) => acc + c.totalCommissionExGst, 0);
+    const custTotRetained = data.byCustomer.reduce((acc, c) => acc + c.franchisorRetainedExGst, 0);
+    const custTotMargin = custTotInvoiced > 0 ? Math.round((custTotRetained / custTotInvoiced) * 1000) / 10 : 0;
+    const custTotShare = Math.round(data.byCustomer.reduce((acc, c) => acc + c.shareOfTotalPercent, 0) * 10) / 10;
+    const cancelDateEmpty = hasLostInExport ? ',' : '';
+    rows.push(
+      `"TOTAL (${data.byCustomer.length} Customers)",,,,${cancelDateEmpty},,,,${custTotInv},$${custTotInvoiced.toFixed(2)},$${custTotComm.toFixed(2)},$${custTotRetained.toFixed(2)},${custTotMargin}%,${custTotShare}%`
+    );
 
     const csvContent = 'data:text/csv;charset=utf-8,' + encodeURIComponent(rows.join('\n'));
     const link = document.createElement('a');
@@ -910,12 +1146,12 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
       setInvoiceSortField(field);
       setInvoiceSortAsc(
         field === 'id' ||
-          field === 'documentId' ||
-          field === 'customerName' ||
-          field === 'state' ||
-          field === 'franchiseeName' ||
-          field === 'invoiceType' ||
-          field === 'status'
+        field === 'documentId' ||
+        field === 'customerName' ||
+        field === 'state' ||
+        field === 'franchiseeName' ||
+        field === 'invoiceType' ||
+        field === 'status'
       );
     }
     setInvoicePage(1);
@@ -925,27 +1161,33 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
     label: string,
     field: typeof invoiceSortField,
     align: 'left' | 'right' = 'left'
-  ) => (
-    <TableHead
-      onClick={() => handleSortInvoice(field)}
-      className={`cursor-pointer select-none whitespace-nowrap text-[11px] uppercase tracking-wider font-semibold text-slate-600 hover:text-slate-900 py-3 px-3 ${
-        align === 'right' ? 'text-right' : 'text-left'
-      } ${invoiceSortField === field ? 'text-[#095c7b] bg-slate-100/70' : ''}`}
-    >
-      <div className={`flex items-center gap-1 ${align === 'right' ? 'justify-end' : ''}`}>
-        <span>{label}</span>
-        {invoiceSortField === field ? (
-          invoiceSortAsc ? (
-            <ArrowUp className="w-3 h-3 text-[#095c7b]" />
+  ) => {
+    const isActive = invoiceSortField === field;
+    return (
+      <TableHead
+        aria-sort={isActive ? (invoiceSortAsc ? 'ascending' : 'descending') : 'none'}
+        onClick={() => handleSortInvoice(field)}
+        className={`cursor-pointer select-none whitespace-nowrap text-[11px] uppercase tracking-wider font-semibold text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition-colors py-3 px-3 ${
+          align === 'right' ? 'text-right' : 'text-left'
+        } ${isActive ? 'text-[#095c7b] bg-slate-100/70' : ''}`}
+      >
+        <div className={`flex items-center gap-1 ${align === 'right' ? 'justify-end' : ''}`}>
+          <span>{label}</span>
+          {isActive ? (
+            remoteInvoicesLoading ? (
+              <Loader2 className="w-3 h-3 animate-spin text-[#095c7b] shrink-0" />
+            ) : invoiceSortAsc ? (
+              <ArrowUp className="w-3 h-3 text-[#095c7b] shrink-0" />
+            ) : (
+              <ArrowDown className="w-3 h-3 text-[#095c7b] shrink-0" />
+            )
           ) : (
-            <ArrowDown className="w-3 h-3 text-[#095c7b]" />
-          )
-        ) : (
-          <ArrowUpDown className="w-3 h-3 opacity-30" />
-        )}
-      </div>
-    </TableHead>
-  );
+            <ArrowUpDown className="w-3 h-3 opacity-30 shrink-0" />
+          )}
+        </div>
+      </TableHead>
+    );
+  };
 
   const toggleInvoiceExpanded = useCallback((rowKey: string) => {
     setExpandedInvoiceIds((prev) => {
@@ -1004,28 +1246,83 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
     window.print();
   }, []);
 
-  // Filtered Tables
+  // Filtered & Sorted Tables
   const filteredFranchisees = useMemo(() => {
     if (!data?.byFranchisee) return [];
-    if (!franchiseeSearch.trim()) return data.byFranchisee;
-    const q = franchiseeSearch.toLowerCase();
-    return data.byFranchisee.filter(
-      (f) =>
-        f.franchiseeName.toLowerCase().includes(q) ||
-        f.state.toLowerCase().includes(q)
-    );
-  }, [data?.byFranchisee, franchiseeSearch]);
+    const base = !franchiseeSearch.trim()
+      ? data.byFranchisee
+      : data.byFranchisee.filter((f) => {
+          const q = franchiseeSearch.toLowerCase();
+          return f.franchiseeName.toLowerCase().includes(q) || f.state.toLowerCase().includes(q);
+        });
+    return sortRowsByField(base, franchiseeSortField, franchiseeSortAsc, ['franchiseeName', 'state']);
+  }, [data?.byFranchisee, franchiseeSearch, franchiseeSortField, franchiseeSortAsc]);
+
+  const sortedStates = useMemo(() => {
+    if (!data?.byState) return [];
+    return sortRowsByField(data.byState, stateSortField, stateSortAsc, ['state']);
+  }, [data?.byState, stateSortField, stateSortAsc]);
+
+  const sortedDailyStates = useMemo(() => {
+    const list = data?.dailyRevenueSummary?.stateWorkingDays || [];
+    return sortRowsByField(list, dailyStateSortField, dailyStateSortAsc, ['state']);
+  }, [data?.dailyRevenueSummary?.stateWorkingDays, dailyStateSortField, dailyStateSortAsc]);
 
   const filteredServices = useMemo(() => {
     if (!data?.byService) return [];
-    if (!serviceSearch.trim()) return data.byService;
-    const q = serviceSearch.toLowerCase();
-    return data.byService.filter(
-      (s) =>
-        s.serviceName.toLowerCase().includes(q) ||
-        s.category.toLowerCase().includes(q)
-    );
-  }, [data?.byService, serviceSearch]);
+    const base = !serviceSearch.trim()
+      ? data.byService
+      : data.byService.filter((s) => {
+          const q = serviceSearch.toLowerCase();
+          return s.serviceName.toLowerCase().includes(q) || s.category.toLowerCase().includes(q);
+        });
+    return sortRowsByField(base, serviceSortField, serviceSortAsc, ['serviceName', 'category']);
+  }, [data?.byService, serviceSearch, serviceSortField, serviceSortAsc]);
+
+  const sortedPartnerChannels = useMemo(() => {
+    if (!data?.byPartnerChannel) return [];
+    return sortRowsByField(data.byPartnerChannel, partnerSortField, partnerSortAsc, ['channel']);
+  }, [data?.byPartnerChannel, partnerSortField, partnerSortAsc]);
+
+  const sortedExpandingAccounts = useMemo(() => {
+    const list = data?.periodComparison?.topExpandingAccounts || [];
+    return sortRowsByField(list, expandingSortField, expandingSortAsc, ['customerName', 'state']);
+  }, [data?.periodComparison?.topExpandingAccounts, expandingSortField, expandingSortAsc]);
+
+  const sortedContractingAccounts = useMemo(() => {
+    const list = data?.periodComparison?.topContractingAccounts || [];
+    return sortRowsByField(list, contractingSortField, contractingSortAsc, ['customerName', 'state']);
+  }, [data?.periodComparison?.topContractingAccounts, contractingSortField, contractingSortAsc]);
+
+  const sortedQuarterlyTrends = useMemo(() => {
+    const list = data?.quarterlyTrends || [];
+    return sortRowsByField(list, quarterlySortField, quarterlySortAsc, ['quarter']);
+  }, [data?.quarterlyTrends, quarterlySortField, quarterlySortAsc]);
+
+  const sortedModalInvoices = useMemo(() => {
+    return sortRowsByField(customerModalInvoices, modalInvoiceSortField, modalInvoiceSortAsc, [
+      'id',
+      'documentId',
+      'invoiceDate',
+      'invoiceType',
+      'status',
+    ]);
+  }, [customerModalInvoices, modalInvoiceSortField, modalInvoiceSortAsc]);
+
+  const makeSortHandler = <F extends string>(
+    currentField: F,
+    currentAsc: boolean,
+    setField: (f: F) => void,
+    setAsc: (a: boolean) => void,
+    defaultAscFields: F[]
+  ) => (field: F) => {
+    if (currentField === field) {
+      setAsc(!currentAsc);
+    } else {
+      setField(field);
+      setAsc(defaultAscFields.includes(field));
+    }
+  };
 
   const availableCustomerStatuses = useMemo(() => {
     if (data?.availableCompanyStatuses && data.availableCompanyStatuses.length > 0) {
@@ -1069,6 +1366,9 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
       const q = customerSearch.toLowerCase();
       list = list.filter(
         (c) =>
+          c.customerId.toLowerCase().includes(q) ||
+          (c.customerEntityId && c.customerEntityId.toLowerCase().includes(q)) ||
+          (c.companyDocumentId && c.companyDocumentId.toLowerCase().includes(q)) ||
           c.customerName.toLowerCase().includes(q) ||
           c.franchiseeName.toLowerCase().includes(q) ||
           c.state.toLowerCase().includes(q) ||
@@ -1116,6 +1416,30 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
       }
 
       if (
+        customerSortField === 'customerId' ||
+        customerSortField === 'customerEntityId' ||
+        customerSortField === 'companyDocumentId'
+      ) {
+        const aRaw =
+          customerSortField === 'customerEntityId'
+            ? a.customerEntityId || ''
+            : customerSortField === 'companyDocumentId'
+              ? a.companyDocumentId || a.customerId || ''
+              : a.customerId || '';
+        const bRaw =
+          customerSortField === 'customerEntityId'
+            ? b.customerEntityId || ''
+            : customerSortField === 'companyDocumentId'
+              ? b.companyDocumentId || b.customerId || ''
+              : b.customerId || '';
+        const aStr = String(aRaw).toLowerCase();
+        const bStr = String(bRaw).toLowerCase();
+        return customerSortAsc
+          ? aStr.localeCompare(bStr, undefined, { numeric: true })
+          : bStr.localeCompare(aStr, undefined, { numeric: true });
+      }
+
+      if (
         customerSortField === 'customerName' ||
         customerSortField === 'companyStatus' ||
         customerSortField === 'state' ||
@@ -1160,7 +1484,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
       setCustomerSortAsc(!customerSortAsc);
     } else {
       setCustomerSortField(field);
-      const defaultAscFields = ['customerName', 'companyStatus', 'state', 'franchiseeName', 'cancellationDate'];
+      const defaultAscFields = ['customerId', 'customerEntityId', 'companyDocumentId', 'customerName', 'companyStatus', 'state', 'franchiseeName', 'cancellationDate'];
       setCustomerSortAsc(defaultAscFields.includes(field));
     }
     setCustomerPage(1);
@@ -1223,6 +1547,22 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
         `"${s.state}",${s.invoicesCount},${s.customersCount},${s.calendarDays},${s.workingDays},${s.publicHolidaysCount},"${hNames}",$${s.totalInvoicedExGst.toFixed(2)},$${s.totalInvoicedIncGst.toFixed(2)},$${(s.avgDailyRevenuePerCustomerExGst ?? s.avgDailyRevenueExGst).toFixed(2)},$${(s.avgDailyRevenuePerCustomerIncGst ?? s.avgDailyRevenueIncGst).toFixed(2)},$${s.avgDailyRevenueExGst.toFixed(2)},$${s.avgDailyRevenueIncGst.toFixed(2)},$${s.avgDailyCommissionExGst.toFixed(2)},$${s.avgDailyRetainedExGst.toFixed(2)},${s.effectiveMarginPercent}%`
       );
     });
+    if (states.length > 0) {
+      const stTotInv = states.reduce((acc, s) => acc + s.invoicesCount, 0);
+      const stTotCust = states.reduce((acc, s) => acc + s.customersCount, 0);
+      const stTotEx = states.reduce((acc, s) => acc + s.totalInvoicedExGst, 0);
+      const stTotInc = states.reduce((acc, s) => acc + s.totalInvoicedIncGst, 0);
+      const stTotPerCustEx = states.reduce((acc, s) => acc + (s.avgDailyRevenuePerCustomerExGst ?? s.avgDailyRevenueExGst), 0);
+      const stTotPerCustInc = states.reduce((acc, s) => acc + (s.avgDailyRevenuePerCustomerIncGst ?? s.avgDailyRevenueIncGst), 0);
+      const stTotDailyEx = states.reduce((acc, s) => acc + s.avgDailyRevenueExGst, 0);
+      const stTotDailyInc = states.reduce((acc, s) => acc + s.avgDailyRevenueIncGst, 0);
+      const stTotDailyComm = states.reduce((acc, s) => acc + s.avgDailyCommissionExGst, 0);
+      const stTotDailyRet = states.reduce((acc, s) => acc + s.avgDailyRetainedExGst, 0);
+      const stTotMargin = stTotEx > 0 ? Math.round((stTotDailyRet / stTotDailyEx) * 1000) / 10 : 0;
+      rows.push(
+        `"TOTAL (${states.length} States)",${stTotInv},${stTotCust},,,,"",$${stTotEx.toFixed(2)},$${stTotInc.toFixed(2)},$${stTotPerCustEx.toFixed(2)},$${stTotPerCustInc.toFixed(2)},$${stTotDailyEx.toFixed(2)},$${stTotDailyInc.toFixed(2)},$${stTotDailyComm.toFixed(2)},$${stTotDailyRet.toFixed(2)},${stTotMargin}%`
+      );
+    }
 
     if (custs.length > 0) {
       rows.push('');
@@ -1233,6 +1573,17 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
           `"${c.customerId}","${c.customerName}","${c.state}",${c.invoicesCount},${c.workingDays},$${c.totalInvoicedExGst.toFixed(2)},$${c.totalInvoicedIncGst.toFixed(2)},$${c.avgDailyRevenueExGst.toFixed(2)},$${c.avgDailyRevenueIncGst.toFixed(2)},$${c.avgDailyCommissionExGst.toFixed(2)},$${c.avgDailyRetainedExGst.toFixed(2)},${c.effectiveMarginPercent}%`
         );
       });
+      const cTotInv = custs.reduce((acc, c) => acc + c.invoicesCount, 0);
+      const cTotEx = custs.reduce((acc, c) => acc + c.totalInvoicedExGst, 0);
+      const cTotInc = custs.reduce((acc, c) => acc + c.totalInvoicedIncGst, 0);
+      const cTotDailyEx = custs.reduce((acc, c) => acc + c.avgDailyRevenueExGst, 0);
+      const cTotDailyInc = custs.reduce((acc, c) => acc + c.avgDailyRevenueIncGst, 0);
+      const cTotDailyComm = custs.reduce((acc, c) => acc + c.avgDailyCommissionExGst, 0);
+      const cTotDailyRet = custs.reduce((acc, c) => acc + c.avgDailyRetainedExGst, 0);
+      const cTotMargin = cTotDailyEx > 0 ? Math.round((cTotDailyRet / cTotDailyEx) * 1000) / 10 : 0;
+      rows.push(
+        `"TOTAL (${custs.length} Customers)",,,${cTotInv},,$${cTotEx.toFixed(2)},$${cTotInc.toFixed(2)},$${cTotDailyEx.toFixed(2)},$${cTotDailyInc.toFixed(2)},$${cTotDailyComm.toFixed(2)},$${cTotDailyRet.toFixed(2)},${cTotMargin}%`
+      );
     }
 
     const csvContent = 'data:text/csv;charset=utf-8,' + encodeURIComponent(rows.join('\n'));
@@ -1346,7 +1697,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
 
   const stateChartData = useMemo(() => {
     if (!data?.byState) return [];
-    return data.byState.slice(0, 8).map((s) => ({
+    return data.byState.slice(0, 10).map((s) => ({
       state: s.state,
       invoicedExGst: useGstInc ? Math.round(s.customerInvoicedExGst * 1.1 * 100) / 100 : s.customerInvoicedExGst,
       retainedMargin: useGstInc ? Math.round(s.franchisorRetainedExGst * 1.1 * 100) / 100 : s.franchisorRetainedExGst,
@@ -1421,7 +1772,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
   }
 
   return (
-    <div className="w-full min-h-screen bg-[#d0dfcd] p-4 md:p-6 lg:p-8 space-y-6">
+    <div className="w-full min-h-screen bg-[#d0dfcd] p-4 sm:p-6 lg:p-8 space-y-8 selection:bg-[#095c7b]/15 selection:text-[#095c7b]">
       {/* Print Stylesheet Overrides */}
       <style jsx global>{`
         @media print {
@@ -1444,181 +1795,48 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
         }
       `}</style>
 
-      {/* Top Header & Action Toolbar */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white/95 backdrop-blur-sm p-5 rounded-2xl border border-slate-200/80 shadow-sm print:border-none print:shadow-none print:p-0">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center justify-center p-2 rounded-xl bg-[#095c7b] text-white">
-              <DollarSign className="w-5 h-5" />
-            </span>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-              Financial Management Report
-            </h1>
-            <Badge variant="outline" className="ml-2 font-semibold bg-emerald-50 text-emerald-700 border-emerald-200">
-              {isFranchiseeView ? franchiseeScopeLabel : 'Overview'}
-            </Badge>
-          </div>
-          <p className="text-sm text-slate-600">
-            {isFranchiseeView
-              ? `Monthly breakdown of customer invoicing, earnings, and service line margins for ${franchiseeScopeLabel}.`
-              : 'A comprehensive monthly breakdown of customer invoicing, franchisee earnings, state activity, and service line margins.'}
-          </p>
-        </div>
-
-        {/* Global Toolbar Action Controls */}
-        <div className="flex flex-wrap items-center gap-2 no-print shrink-0">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportCsv}
-            disabled={!data || loading}
-            className="bg-white text-slate-700 hover:bg-slate-50 text-xs h-9 font-medium"
-          >
-            <Download className="w-3.5 h-3.5 mr-1.5 text-slate-500" />
-            Export CSV
-          </Button>
-
-          <Button
-            variant="default"
-            size="sm"
-            onClick={handlePrint}
-            disabled={!data || loading}
-            className="bg-[#095c7b] hover:bg-[#07475f] text-white font-medium h-9 shadow-sm"
-          >
-            <Printer className="w-4 h-4 mr-1.5" />
-            Print / Save PDF
-          </Button>
-
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={() =>
-              fetchReport({
-                forceRefresh: true,
-              })
-            }
-            disabled={loading || isRefreshing}
-            className="bg-white text-slate-600 hover:text-slate-900 h-9 w-9"
-            title="Refresh Data"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading || isRefreshing ? 'animate-spin' : ''}`} />
-          </Button>
-        </div>
-      </div>
-
-      {/* Filter Bar Controls */}
-      <div className="bg-white/95 backdrop-blur-sm p-4 sm:p-5 rounded-2xl border border-slate-200/80 shadow-sm space-y-4 no-print">
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
-              <Filter className="w-3.5 h-3.5 text-[#095c7b]" />
-              Report Filters &amp; Dimensions
+      {/* Unified Executive Command Header & Filter Surface */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden print:border-none print:shadow-none">
+        {/* Top Header & Global Controls */}
+        <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 print:p-0 print:border-none">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <span className="inline-flex items-center justify-center p-2.5 rounded-xl bg-[#095c7b] text-white shadow-xs">
+                <DollarSign className="w-5 h-5" />
+              </span>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+                Financial Management Report
+              </h1>
+              <Badge variant="outline" className="font-semibold bg-emerald-50 text-emerald-800 border-emerald-200">
+                {isFranchiseeView ? franchiseeScopeLabel : 'National Network'}
+              </Badge>
+              {data?.selectedMonth && (
+                <Badge variant="outline" className="font-semibold bg-slate-50 text-slate-700 border-slate-200">
+                  {formatMonthLabel(data.selectedMonth)}
+                </Badge>
+              )}
             </div>
-            {/* 1-Click Finance Manager Period Presets */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(() => {
-                const avail = data?.availableMonths || [];
-                const latestMonth = avail[0] || new Date().toISOString().slice(0, 7);
-                const prevMonth = avail[1] || avail[0] || '';
-                const last3Months = avail.slice(0, 3);
-                const isAllActive =
-                  appliedFilters.periodMode === 'months' &&
-                  appliedFilters.selectedMonths.length === 0;
-                const isLatestActive =
-                  appliedFilters.periodMode === 'months' &&
-                  appliedFilters.selectedMonths.length === 1 &&
-                  appliedFilters.selectedMonths[0] === latestMonth;
-                const isPrevActive =
-                  Boolean(prevMonth) &&
-                  appliedFilters.periodMode === 'months' &&
-                  appliedFilters.selectedMonths.length === 1 &&
-                  appliedFilters.selectedMonths[0] === prevMonth;
-                const isLast3Active =
-                  last3Months.length > 1 &&
-                  appliedFilters.periodMode === 'months' &&
-                  appliedFilters.selectedMonths.length === last3Months.length &&
-                  last3Months.every((m) => appliedFilters.selectedMonths.includes(m));
-
-                const applyPreset = (months: string[]) => {
-                  applyFilters((prev) => ({
-                    ...prev,
-                    periodMode: 'months',
-                    selectedMonths: months,
-                    startDate: '',
-                    endDate: '',
-                  }));
-                };
-
-                return (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => applyPreset([])}
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
-                        isAllActive
-                          ? 'bg-[#095c7b] text-white border-[#095c7b]'
-                          : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      All Billing Months
-                    </button>
-                    {latestMonth && (
-                      <button
-                        type="button"
-                        onClick={() => applyPreset([latestMonth])}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
-                          isLatestActive
-                            ? 'bg-[#095c7b] text-white border-[#095c7b]'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {formatMonthLabel(latestMonth)}
-                      </button>
-                    )}
-                    {prevMonth && prevMonth !== latestMonth && (
-                      <button
-                        type="button"
-                        onClick={() => applyPreset([prevMonth])}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
-                          isPrevActive
-                            ? 'bg-[#095c7b] text-white border-[#095c7b]'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        {formatMonthLabel(prevMonth)}
-                      </button>
-                    )}
-                    {last3Months.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => applyPreset(last3Months)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
-                          isLast3Active
-                            ? 'bg-[#095c7b] text-white border-[#095c7b]'
-                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                        }`}
-                      >
-                        Last {last3Months.length} Months
-                      </button>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
+            <p className="text-sm text-slate-600 max-w-3xl leading-relaxed">
+              {isFranchiseeView
+                ? `Monthly breakdown of customer invoicing, earnings, and service line margins for ${franchiseeScopeLabel}.`
+                : 'National billing reconciliation, franchisee payouts, retained margin performance, and holiday-adjusted working-day velocity.'}
+            </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3">
+
+          {/* Global Toolbar Action Controls */}
+          <div className="flex flex-wrap items-center gap-2.5 no-print shrink-0">
             {/* Segmented GST Switch: Ex GST vs Inc GST */}
             <div
-              className="inline-flex items-center p-0.5 bg-slate-100 rounded-xl border border-slate-200/80 shadow-xs"
+              className="inline-flex items-center p-0.5 bg-slate-100 rounded-xl border border-slate-200/80"
               role="group"
               aria-label="GST Calculation Mode"
             >
               <button
                 type="button"
                 onClick={() => setUseGstInc(false)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${!useGstInc
-                    ? 'bg-white text-slate-900 shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${!useGstInc
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
                   }`}
                 title="Show all revenue, commissions, and margins excluding Australian GST"
               >
@@ -1628,15 +1846,151 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
               <button
                 type="button"
                 onClick={() => setUseGstInc(true)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${useGstInc
-                    ? 'bg-[#095c7b] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
+                className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${useGstInc
+                  ? 'bg-[#095c7b] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
                   }`}
                 title="Show all revenue, commissions, and billings including 10% Australian GST"
               >
                 <Percent className="w-3.5 h-3.5" />
                 <span>Inc GST</span>
               </button>
+            </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={!data || loading}
+              className="bg-white text-slate-700 hover:bg-slate-50 border-slate-200 text-xs h-9 font-medium"
+            >
+              <Download className="w-3.5 h-3.5 mr-1.5 text-slate-500" />
+              Export CSV
+            </Button>
+
+            <Button
+              variant="default"
+              size="sm"
+              onClick={handlePrint}
+              disabled={!data || loading}
+              className="bg-[#095c7b] hover:bg-[#07475f] text-white font-medium h-9 shadow-xs"
+            >
+              <Printer className="w-4 h-4 mr-1.5" />
+              Print / Save PDF
+            </Button>
+
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={() =>
+                fetchReport({
+                  forceRefresh: true,
+                })
+              }
+              disabled={loading || isRefreshing}
+              className="bg-white text-slate-600 hover:text-slate-900 border-slate-200 h-9 w-9"
+              title="Refresh Data"
+            >
+              <RefreshCw className={`w-4 h-4 ${loading || isRefreshing ? 'animate-spin' : ''}`} />
+            </Button>
+          </div>
+        </div>
+
+        {/* Filter Bar Controls */}
+        <div className="p-5 sm:p-6 bg-slate-50/40 space-y-5 no-print">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-600 mr-1">
+                <Filter className="w-3.5 h-3.5 text-[#095c7b]" />
+                <span>Quick Periods</span>
+              </div>
+              {/* 1-Click Finance Manager Period Presets */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(() => {
+                  const avail = data?.availableMonths || [];
+                  const latestMonth = avail[0] || new Date().toISOString().slice(0, 7);
+                  const prevMonth = avail[1] || avail[0] || '';
+                  const last3Months = avail.slice(0, 3);
+                  const isAllActive =
+                    appliedFilters.periodMode === 'months' &&
+                    appliedFilters.selectedMonths.length === 0;
+                  const isLatestActive =
+                    appliedFilters.periodMode === 'months' &&
+                    appliedFilters.selectedMonths.length === 1 &&
+                    appliedFilters.selectedMonths[0] === latestMonth;
+                  const isPrevActive =
+                    Boolean(prevMonth) &&
+                    appliedFilters.periodMode === 'months' &&
+                    appliedFilters.selectedMonths.length === 1 &&
+                    appliedFilters.selectedMonths[0] === prevMonth;
+                  const isLast3Active =
+                    last3Months.length > 1 &&
+                    appliedFilters.periodMode === 'months' &&
+                    appliedFilters.selectedMonths.length === last3Months.length &&
+                    last3Months.every((m) => appliedFilters.selectedMonths.includes(m));
+
+                  const applyPreset = (months: string[]) => {
+                    applyFilters((prev) => ({
+                      ...prev,
+                      periodMode: 'months',
+                      selectedMonths: months,
+                      startDate: '',
+                      endDate: '',
+                    }));
+                  };
+
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => applyPreset([])}
+                        className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${isAllActive
+                          ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-xs'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                      >
+                        All Billing Months
+                      </button>
+                      {latestMonth && (
+                        <button
+                          type="button"
+                          onClick={() => applyPreset([latestMonth])}
+                          className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${isLatestActive
+                            ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                        >
+                          {formatMonthLabel(latestMonth)}
+                        </button>
+                      )}
+                      {prevMonth && prevMonth !== latestMonth && (
+                        <button
+                          type="button"
+                          onClick={() => applyPreset([prevMonth])}
+                          className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${isPrevActive
+                            ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                        >
+                          {formatMonthLabel(prevMonth)}
+                        </button>
+                      )}
+                      {last3Months.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => applyPreset(last3Months)}
+                          className={`px-3 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer ${isLast3Active
+                            ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-xs'
+                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                            }`}
+                        >
+                          Last {last3Months.length} Months
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
             </div>
 
             <ApplyFiltersButton
@@ -1648,8 +2002,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
               showPendingHint
             />
           </div>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
           {/* Billing Period: Multi-Select Months or Custom Date Range */}
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-2">
@@ -1661,22 +2014,20 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                 <button
                   type="button"
                   onClick={() => updateDraftFilter('periodMode', 'months')}
-                  className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
-                    draftFilters.periodMode === 'months'
-                      ? 'bg-white text-[#095c7b] shadow-xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                  className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${draftFilters.periodMode === 'months'
+                    ? 'bg-white text-[#095c7b] shadow-xs font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
                 >
                   Months
                 </button>
                 <button
                   type="button"
                   onClick={() => updateDraftFilter('periodMode', 'custom')}
-                  className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
-                    draftFilters.periodMode === 'custom'
-                      ? 'bg-white text-[#095c7b] shadow-xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                  className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${draftFilters.periodMode === 'custom'
+                    ? 'bg-white text-[#095c7b] shadow-xs font-semibold'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
                 >
                   Custom Dates
                 </button>
@@ -1966,6 +2317,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
             </Button>
           </div>
         )}
+        </div>
       </div>
 
       {loading && !data ? (
@@ -1976,7 +2328,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
       ) : data ? (
         <>
           {/* Executive KPI Summary Cards */}
-          <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${isFranchiseeView ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
+          <div className={`grid grid-cols-1 sm:grid-cols-2 gap-5 ${isFranchiseeView ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
             {/* KPI 1: Gross Invoiced Revenue */}
             <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
               <CardHeader className="pb-3">
@@ -1989,8 +2341,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                       <Badge
                         variant="outline"
                         className={`text-[10px] font-bold px-2 py-0.5 flex items-center gap-0.5 ${data.periodComparison.revenueExGst.favorable
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                            : 'bg-rose-50 text-rose-800 border-rose-200'
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          : 'bg-rose-50 text-rose-800 border-rose-200'
                           }`}
                       >
                         {data.periodComparison.revenueExGst.delta >= 0 ? (
@@ -2095,59 +2447,59 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
 
             {/* KPI 3: Franchisor Retained Revenue (Margin) */}
             {!isFranchiseeView && (
-            <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                    Net Retained Margin
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {data.periodComparison && (
-                      <Badge
-                        variant="outline"
-                        className={`text-[10px] font-bold px-2 py-0.5 flex items-center gap-0.5 ${data.periodComparison.retainedMarginExGst.favorable
+              <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
+                <CardHeader className="pb-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                      Net Retained Margin
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {data.periodComparison && (
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] font-bold px-2 py-0.5 flex items-center gap-0.5 ${data.periodComparison.retainedMarginExGst.favorable
                             ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                             : 'bg-rose-50 text-rose-800 border-rose-200'
-                          }`}
-                      >
-                        {data.periodComparison.retainedMarginExGst.delta >= 0 ? (
-                          <ArrowUpRight className="w-3 h-3 text-emerald-600" />
-                        ) : (
-                          <ArrowDownRight className="w-3 h-3 text-rose-600" />
-                        )}
-                        {data.periodComparison.retainedMarginExGst.delta >= 0 ? '+' : ''}
-                        {data.periodComparison.retainedMarginExGst.percentDelta}% {data.periodComparison.mode.toUpperCase()}
-                      </Badge>
-                    )}
-                    <span className="p-2 rounded-xl bg-emerald-50 text-emerald-700">
-                      <TrendingUp className="w-4 h-4" />
-                    </span>
+                            }`}
+                        >
+                          {data.periodComparison.retainedMarginExGst.delta >= 0 ? (
+                            <ArrowUpRight className="w-3 h-3 text-emerald-600" />
+                          ) : (
+                            <ArrowDownRight className="w-3 h-3 text-rose-600" />
+                          )}
+                          {data.periodComparison.retainedMarginExGst.delta >= 0 ? '+' : ''}
+                          {data.periodComparison.retainedMarginExGst.percentDelta}% {data.periodComparison.mode.toUpperCase()}
+                        </Badge>
+                      )}
+                      <span className="p-2 rounded-xl bg-emerald-50 text-emerald-700">
+                        <TrendingUp className="w-4 h-4" />
+                      </span>
+                    </div>
                   </div>
-                </div>
-                <CardTitle className="text-2xl sm:text-3xl font-extrabold text-emerald-700 tracking-tight tabular-nums pt-1">
-                  ${(useGstInc ? Math.round(data.kpis.franchisorRetainedExGst * 1.1 * 100) / 100 : data.kpis.franchisorRetainedExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </CardTitle>
-                <CardDescription className="text-xs text-slate-500 font-medium">
-                  {useGstInc ? 'Inc GST' : 'Ex GST'} • Franchisor retained profit
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 space-y-1.5">
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500 font-medium">Effective Margin Rate:</span>
-                  <Badge className="bg-[#095c7b] text-white hover:bg-[#07475f] text-[11px] px-2 py-0 tabular-nums">
-                    {data.kpis.franchisorEffectiveMarginPercent}%
-                  </Badge>
-                </div>
-                {data.periodComparison && (
-                  <div className="flex justify-between items-center text-[11px] text-slate-500">
-                    <span>Margin Shift:</span>
-                    <span className={`font-semibold tabular-nums ${data.periodComparison.effectiveMarginPercent.favorable ? 'text-emerald-700' : 'text-rose-700'}`}>
-                      {data.periodComparison.effectiveMarginPercent.deltaBps >= 0 ? '+' : ''}{data.periodComparison.effectiveMarginPercent.deltaBps} bps vs {data.periodComparison.baselinePeriodLabel}
-                    </span>
+                  <CardTitle className="text-2xl sm:text-3xl font-extrabold text-emerald-700 tracking-tight tabular-nums pt-1">
+                    ${(useGstInc ? Math.round(data.kpis.franchisorRetainedExGst * 1.1 * 100) / 100 : data.kpis.franchisorRetainedExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500 font-medium">
+                    {useGstInc ? 'Inc GST' : 'Ex GST'} • Franchisor retained profit
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 space-y-1.5">
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-500 font-medium">Effective Margin Rate:</span>
+                    <Badge className="bg-[#095c7b] text-white hover:bg-[#07475f] text-[11px] px-2 py-0 tabular-nums">
+                      {data.kpis.franchisorEffectiveMarginPercent}%
+                    </Badge>
                   </div>
-                )}
-              </CardContent>
-            </Card>
+                  {data.periodComparison && (
+                    <div className="flex justify-between items-center text-[11px] text-slate-500">
+                      <span>Margin Shift:</span>
+                      <span className={`font-semibold tabular-nums ${data.periodComparison.effectiveMarginPercent.favorable ? 'text-emerald-700' : 'text-rose-700'}`}>
+                        {data.periodComparison.effectiveMarginPercent.deltaBps >= 0 ? '+' : ''}{data.periodComparison.effectiveMarginPercent.deltaBps} bps vs {data.periodComparison.baselinePeriodLabel}
+                      </span>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
             )}
 
             {/* KPI 4: Working-Day Revenue Pacing */}
@@ -2187,18 +2539,20 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
 
           {/* Monthly Highlights & Briefing Notes */}
           {data.executiveCommentary && data.executiveCommentary.length > 0 && (
-            <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl overflow-hidden">
-              <CardHeader className="bg-slate-50/70 border-b border-slate-100 py-3 px-5">
-                <div className="flex items-center gap-2 text-slate-900 font-semibold text-sm">
-                  <Sparkles className="w-4 h-4 text-amber-500" />
-                  Monthly Performance Highlights &amp; Notes
-                  <span className="text-xs font-normal text-slate-500 ml-auto">
-                    Period: <strong>{formatMonthLabel(data.selectedMonth)}</strong>
+            <Card className="bg-white border-slate-200/80 shadow-sm rounded-2xl overflow-hidden">
+              <CardHeader className="bg-slate-50/60 border-b border-slate-100 py-3.5 px-6">
+                <div className="flex items-center justify-between gap-2 text-slate-900 font-semibold text-sm">
+                  <span className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-500" />
+                    Monthly Performance Highlights
+                  </span>
+                  <span className="text-xs font-medium text-slate-500">
+                    Period: <strong className="text-slate-800">{formatMonthLabel(data.selectedMonth)}</strong>
                   </span>
                 </div>
               </CardHeader>
-              <CardContent className="p-5">
-                <ul className="space-y-2 text-sm text-slate-700">
+              <CardContent className="p-6">
+                <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-3 text-sm text-slate-700 leading-relaxed">
                   {data.executiveCommentary.map((note, idx) => (
                     <li key={idx} className="flex items-start gap-2.5">
                       <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#095c7b] mt-2 flex-shrink-0" />
@@ -2211,56 +2565,56 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
           )}
 
           {/* Analytical Tabs Container */}
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-            <TabsList className="bg-white/95 border border-slate-200/80 p-1 rounded-xl shadow-sm no-print flex flex-wrap h-auto gap-1">
+          <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+            <TabsList className="bg-white border border-slate-200/80 p-1.5 rounded-2xl shadow-sm no-print flex items-center justify-start overflow-x-auto h-auto gap-1.5">
               <TabsTrigger
                 value="executive"
-                className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-semibold text-xs sm:text-sm py-2 px-3.5 shadow-xs"
+                className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-semibold text-xs sm:text-sm py-2 px-3.5 rounded-xl whitespace-nowrap shrink-0 transition-colors"
               >
                 <BarChart3 className="w-3.5 h-3.5 mr-1.5" />
                 Financial Overview
               </TabsTrigger>
               {!isFranchiseeView && (
-                <TabsTrigger value="franchisee" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
+                <TabsTrigger value="franchisee" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
                   <Store className="w-3.5 h-3.5 mr-1.5" />
                   By Franchisee ({data.byFranchisee.length})
                 </TabsTrigger>
               )}
-              <TabsTrigger value="daily" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
+              <TabsTrigger value="daily" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
                 <CalendarDays className="w-3.5 h-3.5 mr-1.5" />
                 Daily Averages ({data.dailyRevenueSummary?.stateWorkingDays?.length || 8} States)
               </TabsTrigger>
               {!isFranchiseeView && (
-                <TabsTrigger value="state" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
+                <TabsTrigger value="state" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
                   <MapPin className="w-3.5 h-3.5 mr-1.5" />
                   By State / Territory ({data.byState.length})
                 </TabsTrigger>
               )}
-              <TabsTrigger value="service" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
+              <TabsTrigger value="service" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
                 <Package className="w-3.5 h-3.5 mr-1.5" />
                 By Service Line Item ({data.byService.length})
               </TabsTrigger>
-              <TabsTrigger value="invoiceType" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
+              <TabsTrigger value="invoiceType" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
                 <Layers className="w-3.5 h-3.5 mr-1.5" />
                 By Invoice Type ({data.byInvoiceType.length})
               </TabsTrigger>
-              <TabsTrigger value="customer" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
+              <TabsTrigger value="customer" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
                 <Users className="w-3.5 h-3.5 mr-1.5" />
                 Customer Ledger ({data.byCustomer.length})
               </TabsTrigger>
-              <TabsTrigger value="invoices" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
+              <TabsTrigger value="invoices" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
                 <FileText className="w-3.5 h-3.5 mr-1.5" />
                 Invoices ({data.kpis.totalInvoicesCount})
               </TabsTrigger>
-              <TabsTrigger value="variance" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
+              <TabsTrigger value="variance" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
                 <TrendingUp className="w-3.5 h-3.5 mr-1.5" />
                 Movement &amp; Variance ({data.periodComparison?.mode.toUpperCase() || 'MOM'})
               </TabsTrigger>
-              <TabsTrigger value="partnerPrograms" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
+              <TabsTrigger value="partnerPrograms" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
                 <ShieldCheck className="w-3.5 h-3.5 mr-1.5" />
                 Partner Programs ({data.byPartnerChannel?.length || 5})
               </TabsTrigger>
-              <TabsTrigger value="trends" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3">
+              <TabsTrigger value="trends" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
                 <TrendingUp className="w-3.5 h-3.5 mr-1.5" />
                 MoM Trends (12 Mo)
               </TabsTrigger>
@@ -2268,52 +2622,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
 
             {/* TAB: Financial Overview */}
             <TabsContent value="executive" className="space-y-6">
-              {/* Overview Header Banner */}
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 bg-white/95 backdrop-blur-sm border border-slate-200/80 rounded-xl shadow-sm">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="p-2 rounded-xl bg-[#095c7b] text-white">
-                      <BarChart3 className="w-5 h-5" />
-                    </span>
-                    <h2 className="text-xl font-bold tracking-tight text-slate-900">
-                      Financial Overview &amp; Performance
-                    </h2>
-                    <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-xs font-semibold">
-                      Network Status: Healthy
-                    </Badge>
-                    <Badge variant="outline" className="border-blue-300 text-blue-800 bg-blue-50 text-xs font-semibold">
-                      Period: {formatMonthLabel(data.selectedMonth)}
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-slate-600 max-w-4xl">
-                    A clear monthly snapshot of customer invoicing, franchisee partner earnings, regional activity, and service margins across our national network.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 no-print shrink-0">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={handleExportCsv}
-                    className="bg-white text-slate-700 hover:bg-slate-50 text-xs h-9"
-                  >
-                    <Download className="w-3.5 h-3.5 mr-1 text-slate-500" />
-                    Export All Data (CSV)
-                  </Button>
-                  <Button
-                    variant="default"
-                    size="sm"
-                    onClick={handlePrint}
-                    className="bg-[#095c7b] hover:bg-[#07475f] text-white text-xs h-9 shadow-xs"
-                  >
-                    <Printer className="w-3.5 h-3.5 mr-1" />
-                    Print Overview
-                  </Button>
-                </div>
-              </div>
-
               {/* Executive Operational Cockpit: Network Unit Economics & Working-Day Pacing */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* 1. Unit Economics & Distribution Split */}
                 <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
                   <CardHeader className="p-5 pb-3 border-b border-slate-100 bg-slate-50/40">
@@ -2501,8 +2811,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                       </Badge>
                     </div>
                   </CardHeader>
-                  <CardContent className="p-5">
-                    <div className="h-80 w-full">
+                  <CardContent className="p-5 sm:p-6">
+                    <div className="h-96 w-full">
                       <ResponsiveContainer width="100%" height="100%">
                         <ComposedChart
                           data={monthlyTrendsChartData.slice(-12)}
@@ -3056,15 +3366,22 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                       <TableHeader className="bg-slate-50/80">
                         <TableRow>
                           <TableHead className="w-12 text-center text-xs font-semibold">Rank</TableHead>
-                          <TableHead className="text-xs font-semibold">Franchisee</TableHead>
-                          <TableHead className="text-xs font-semibold">State</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Invoices</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Unique Companies</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Total Invoiced (Ex GST)</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Commission Bill (Ex GST)</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Retained Margin</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Effective Margin</TableHead>
-                          <TableHead className="text-right text-xs font-semibold w-28">National Share</TableHead>
+                          {(() => {
+                            const onSort = makeSortHandler(franchiseeSortField, franchiseeSortAsc, setFranchiseeSortField, setFranchiseeSortAsc, ['franchiseeName', 'state']);
+                            return (
+                              <>
+                                {renderGenericSortHead('Franchisee', 'franchiseeName', franchiseeSortField, franchiseeSortAsc, onSort, 'left')}
+                                {renderGenericSortHead('State', 'state', franchiseeSortField, franchiseeSortAsc, onSort, 'left')}
+                                {renderGenericSortHead('Invoices', 'invoicesCount', franchiseeSortField, franchiseeSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Unique Companies', 'uniqueCompaniesCount', franchiseeSortField, franchiseeSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Total Invoiced (Ex GST)', 'customerInvoicedExGst', franchiseeSortField, franchiseeSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Commission Bill (Ex GST)', 'commissionExGst', franchiseeSortField, franchiseeSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Retained Margin', 'franchisorRetainedExGst', franchiseeSortField, franchiseeSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Effective Margin', 'effectiveMarginPercent', franchiseeSortField, franchiseeSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('National Share', 'shareOfTotalPercent', franchiseeSortField, franchiseeSortAsc, onSort, 'right', 'w-28')}
+                              </>
+                            );
+                          })()}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -3138,6 +3455,55 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                             </TableRow>
                           ))
                         )}
+                        {filteredFranchisees.length > 0 && (() => {
+                          const totInv = filteredFranchisees.reduce((acc, f) => acc + f.invoicesCount, 0);
+                          const totComp = filteredFranchisees.reduce((acc, f) => acc + (f.uniqueCompaniesCount ?? 0), 0);
+                          const totInvoiced = filteredFranchisees.reduce(
+                            (acc, f) => acc + (useGstInc ? f.customerInvoicedIncGst : f.customerInvoicedExGst),
+                            0
+                          );
+                          const totComm = filteredFranchisees.reduce(
+                            (acc, f) => acc + (useGstInc ? f.commissionIncGst : f.commissionExGst),
+                            0
+                          );
+                          const totRetained = filteredFranchisees.reduce(
+                            (acc, f) =>
+                              acc + (useGstInc ? Math.round(f.franchisorRetainedExGst * 1.1 * 100) / 100 : f.franchisorRetainedExGst),
+                            0
+                          );
+                          const totMargin = totInvoiced > 0 ? Math.round((totRetained / totInvoiced) * 1000) / 10 : 0;
+                          const totShare = Math.round(filteredFranchisees.reduce((acc, f) => acc + f.shareOfTotalPercent, 0) * 10) / 10;
+                          return (
+                            <TableRow className="bg-slate-50/95 hover:bg-slate-50/95 border-t-2 border-slate-200 font-bold">
+                              <TableCell colSpan={3} className="text-right text-xs uppercase tracking-wider text-slate-600 py-3 px-3">
+                                Total ({filteredFranchisees.length.toLocaleString()} Franchisee{filteredFranchisees.length === 1 ? '' : 's'})
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-slate-800 tabular-nums py-3 px-3">
+                                {totInv.toLocaleString('en-AU')}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-slate-800 tabular-nums py-3 px-3">
+                                {totComp.toLocaleString('en-AU')}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-slate-900 tabular-nums py-3 px-3">
+                                ${totInvoiced.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-emerald-700 tabular-nums py-3 px-3">
+                                ${totComm.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-[#095c7b] tabular-nums py-3 px-3">
+                                ${totRetained.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right py-3 px-3">
+                                <Badge className="bg-slate-200 text-slate-900 text-[11px] font-bold border-slate-300">
+                                  {totMargin}%
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-bold text-slate-800 tabular-nums py-3 px-3">
+                                {totShare}%
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })()}
                       </TableBody>
                     </Table>
                   </div>
@@ -3162,23 +3528,24 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                     <Table>
                       <TableHeader className="bg-slate-50/80">
                         <TableRow>
-                          <TableHead className="text-xs font-semibold">State</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Invoices</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Unique Companies</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">
-                            Total Invoiced ({useGstInc ? 'Inc GST' : 'Ex GST'})
-                          </TableHead>
-                          <TableHead className="text-right text-xs font-semibold">
-                            Commissions ({useGstInc ? 'Inc GST' : 'Ex GST'})
-                          </TableHead>
-                          <TableHead className="text-right text-xs font-semibold">
-                            Retained Margin ({useGstInc ? 'Inc GST' : 'Ex GST'})
-                          </TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Share %</TableHead>
+                          {(() => {
+                            const onSort = makeSortHandler(stateSortField, stateSortAsc, setStateSortField, setStateSortAsc, ['state']);
+                            return (
+                              <>
+                                {renderGenericSortHead('State', 'state', stateSortField, stateSortAsc, onSort, 'left')}
+                                {renderGenericSortHead('Invoices', 'invoicesCount', stateSortField, stateSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Unique Companies', 'uniqueCompaniesCount', stateSortField, stateSortAsc, onSort, 'right')}
+                                {renderGenericSortHead(`Total Invoiced (${useGstInc ? 'Inc GST' : 'Ex GST'})`, 'customerInvoicedExGst', stateSortField, stateSortAsc, onSort, 'right')}
+                                {renderGenericSortHead(`Commissions (${useGstInc ? 'Inc GST' : 'Ex GST'})`, 'commissionExGst', stateSortField, stateSortAsc, onSort, 'right')}
+                                {renderGenericSortHead(`Retained Margin (${useGstInc ? 'Inc GST' : 'Ex GST'})`, 'franchisorRetainedExGst', stateSortField, stateSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Share %', 'shareOfTotalPercent', stateSortField, stateSortAsc, onSort, 'right')}
+                              </>
+                            );
+                          })()}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {data.byState.map((s) => (
+                        {sortedStates.map((s) => (
                           <TableRow key={s.state} className="hover:bg-slate-50/80">
                             <TableCell className="font-bold text-slate-900 text-sm flex items-center gap-1.5">
                               <MapPin className="w-3.5 h-3.5 text-[#095c7b]" />
@@ -3200,30 +3567,158 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                             </TableCell>
                           </TableRow>
                         ))}
+                        {data.byState.length > 0 && (() => {
+                          const totInv = data.byState.reduce((acc, s) => acc + s.invoicesCount, 0);
+                          const totComp = data.byState.reduce((acc, s) => acc + (s.uniqueCompaniesCount ?? 0), 0);
+                          const totInvoiced = data.byState.reduce(
+                            (acc, s) => acc + (useGstInc ? Math.round(s.customerInvoicedExGst * 1.1 * 100) / 100 : s.customerInvoicedExGst),
+                            0
+                          );
+                          const totComm = data.byState.reduce(
+                            (acc, s) => acc + (useGstInc ? Math.round(s.commissionExGst * 1.1 * 100) / 100 : s.commissionExGst),
+                            0
+                          );
+                          const totRetained = data.byState.reduce(
+                            (acc, s) => acc + (useGstInc ? Math.round(s.franchisorRetainedExGst * 1.1 * 100) / 100 : s.franchisorRetainedExGst),
+                            0
+                          );
+                          const totShare = Math.round(data.byState.reduce((acc, s) => acc + s.shareOfTotalPercent, 0) * 10) / 10;
+                          return (
+                            <TableRow className="bg-slate-50/95 hover:bg-slate-50/95 border-t-2 border-slate-200 font-bold">
+                              <TableCell className="text-xs uppercase tracking-wider text-slate-600 py-3 px-3">
+                                Total ({data.byState.length} States)
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-slate-800 tabular-nums py-3 px-3">
+                                {totInv.toLocaleString('en-AU')}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-slate-800 tabular-nums py-3 px-3">
+                                {totComp.toLocaleString('en-AU')}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-slate-900 tabular-nums py-3 px-3">
+                                ${totInvoiced.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-emerald-700 tabular-nums py-3 px-3">
+                                ${totComm.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-[#095c7b] tabular-nums py-3 px-3">
+                                ${totRetained.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-bold text-slate-800 tabular-nums py-3 px-3">
+                                {totShare}%
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })()}
                       </TableBody>
                     </Table>
                   </CardContent>
                 </Card>
 
                 {/* State Chart */}
-                <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl overflow-hidden p-5 flex flex-col justify-between">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 mb-1">State Revenue Distribution</h3>
-                    <p className="text-xs text-slate-500 mb-4">Revenue share by Australian state ({useGstInc ? 'Inc GST' : 'Ex GST'}).</p>
-                  </div>
-                  <div className="h-64 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={stateChartData} layout="vertical" margin={{ top: 5, right: 30, left: 10, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
-                        <XAxis type="number" tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} textAnchor="end" height={25} />
-                        <YAxis dataKey="state" type="category" width={40} tick={{ fontSize: 12 }} />
-                        <Tooltip
-                          formatter={(val: any) => [`$${Number(val).toLocaleString('en-AU', { minimumFractionDigits: 2 })}`, `Invoiced (${useGstInc ? 'Inc GST' : 'Ex GST'})`]}
-                        />
-                        <Bar dataKey="invoicedExGst" fill="#095c7b" radius={[0, 4, 4, 0]} name={`Invoiced (${useGstInc ? 'Inc GST' : 'Ex GST'})`} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
+                <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl overflow-hidden flex flex-col">
+                  <CardHeader className="p-5 pb-3 border-b border-slate-100">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <CardTitle className="text-lg font-bold text-slate-900">
+                          State Revenue Distribution
+                        </CardTitle>
+                        <CardDescription className="text-xs text-slate-500 mt-0.5">
+                          Revenue share &amp; margin split by state ({useGstInc ? 'Inc GST' : 'Ex GST'}).
+                        </CardDescription>
+                      </div>
+                      <Badge variant="outline" className="text-[11px] font-semibold border-slate-200 text-slate-700 bg-slate-50 shrink-0">
+                        {data.byState.length} Regions
+                      </Badge>
+                    </div>
+                  </CardHeader>
+
+                  {data.byState.length > 0 && (() => {
+                    const topState = data.byState[0];
+                    const top3Share = Math.round(
+                      data.byState.slice(0, 3).reduce((acc, s) => acc + s.shareOfTotalPercent, 0) * 10
+                    ) / 10;
+                    const totInvoiced = data.byState.reduce(
+                      (acc, s) =>
+                        acc + (useGstInc ? Math.round(s.customerInvoicedExGst * 1.1 * 100) / 100 : s.customerInvoicedExGst),
+                      0
+                    );
+                    return (
+                      <div className="grid grid-cols-3 gap-2 px-5 pt-4">
+                        <div className="rounded-lg bg-slate-50/90 border border-slate-100 px-3 py-2">
+                          <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Top State</p>
+                          <p className="text-sm font-bold text-slate-900 mt-0.5 tabular-nums">
+                            {topState.state} <span className="text-[#095c7b]">· {topState.shareOfTotalPercent}%</span>
+                          </p>
+                        </div>
+                        <div className="rounded-lg bg-slate-50/90 border border-slate-100 px-3 py-2">
+                          <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Top 3 Share</p>
+                          <p className="text-sm font-bold text-slate-900 mt-0.5 tabular-nums">{top3Share}%</p>
+                        </div>
+                        <div className="rounded-lg bg-slate-50/90 border border-slate-100 px-3 py-2">
+                          <p className="text-[10px] uppercase tracking-wider font-semibold text-slate-500">Total Billed</p>
+                          <p className="text-sm font-bold text-slate-900 mt-0.5 tabular-nums">
+                            ${totInvoiced >= 1000000
+                              ? `${(totInvoiced / 1000000).toFixed(2)}M`
+                              : `${(totInvoiced / 1000).toFixed(1)}k`}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <CardContent className="p-5 pt-3 flex-1 flex flex-col">
+                    <div className="flex-1 min-h-[280px] w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={stateChartData} layout="vertical" margin={{ top: 8, right: 20, left: 4, bottom: 4 }}>
+                          <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
+                          <XAxis
+                            type="number"
+                            tickFormatter={(v) => `$${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`}
+                            tick={{ fontSize: 11, fill: '#64748b' }}
+                            axisLine={{ stroke: '#e2e8f0' }}
+                            tickLine={false}
+                          />
+                          <YAxis
+                            dataKey="state"
+                            type="category"
+                            width={46}
+                            interval={0}
+                            tick={{ fontSize: 12, fill: '#334155', fontWeight: 600 }}
+                            axisLine={false}
+                            tickLine={false}
+                          />
+                          <Tooltip
+                            cursor={{ fill: '#f8fafc' }}
+                            contentStyle={{
+                              borderRadius: '0.5rem',
+                              borderColor: '#e2e8f0',
+                              fontSize: '12px',
+                              boxShadow: '0 4px 12px rgba(15, 23, 42, 0.08)',
+                            }}
+                            formatter={(val: any, name: string) => [
+                              `$${Number(val).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+                              name,
+                            ]}
+                          />
+                          <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} />
+                          <Bar
+                            dataKey="commissionExGst"
+                            stackId="rev"
+                            fill="#10b981"
+                            radius={[0, 0, 0, 0]}
+                            name={`Commissions (${useGstInc ? 'Inc GST' : 'Ex GST'})`}
+                          />
+                          <Bar
+                            dataKey="retainedMargin"
+                            stackId="rev"
+                            fill="#095c7b"
+                            radius={[0, 4, 4, 0]}
+                            name={`Retained Margin (${useGstInc ? 'Inc GST' : 'Ex GST'})`}
+                          />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </CardContent>
                 </Card>
               </div>
             </TabsContent>
@@ -3385,30 +3880,30 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
 
                 {/* KPI 4: Average Retained Profit / Day */}
                 {!isFranchiseeView && (
-                <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                        Net Retained / Day
-                      </span>
-                      <span className="p-2 rounded-xl bg-emerald-50 text-emerald-700">
-                        <DollarSign className="w-4 h-4" />
-                      </span>
-                    </div>
-                    <CardTitle className="text-2xl sm:text-3xl font-extrabold text-emerald-700 pt-1 tracking-tight tabular-nums">
-                      ${(data.dailyRevenueSummary?.averageDailyRetainedExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </CardTitle>
-                    <CardDescription className="text-xs text-slate-500 font-medium">
-                      Ex GST retained profit per working day
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 flex justify-between items-center">
-                    <span className="text-slate-500 font-medium">Retained Margin:</span>
-                    <Badge className="bg-emerald-600 text-white font-bold text-[10px] px-2 py-0 tabular-nums">
-                      {data.dailyRevenueSummary?.averageDailyEffectiveMarginPercent || 0}%
-                    </Badge>
-                  </CardContent>
-                </Card>
+                  <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                          Net Retained / Day
+                        </span>
+                        <span className="p-2 rounded-xl bg-emerald-50 text-emerald-700">
+                          <DollarSign className="w-4 h-4" />
+                        </span>
+                      </div>
+                      <CardTitle className="text-2xl sm:text-3xl font-extrabold text-emerald-700 pt-1 tracking-tight tabular-nums">
+                        ${(data.dailyRevenueSummary?.averageDailyRetainedExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </CardTitle>
+                      <CardDescription className="text-xs text-slate-500 font-medium">
+                        Ex GST retained profit per working day
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 flex justify-between items-center">
+                      <span className="text-slate-500 font-medium">Retained Margin:</span>
+                      <Badge className="bg-emerald-600 text-white font-bold text-[10px] px-2 py-0 tabular-nums">
+                        {data.dailyRevenueSummary?.averageDailyEffectiveMarginPercent || 0}%
+                      </Badge>
+                    </CardContent>
+                  </Card>
                 )}
               </div>
 
@@ -3436,20 +3931,27 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                       <Table>
                         <TableHeader className="bg-slate-50/80">
                           <TableRow>
-                            <TableHead className="text-xs font-semibold">State / Territory</TableHead>
-                            <TableHead className="text-center text-xs font-semibold">Accounts</TableHead>
-                            <TableHead className="text-center text-xs font-semibold">Invoices</TableHead>
-                            <TableHead className="text-center text-xs font-semibold">Working Days</TableHead>
-                            <TableHead className="text-left text-xs font-semibold">Gazetted Public Holidays</TableHead>
-                            <TableHead className="text-right text-xs font-semibold">Total Invoiced ({useGstInc ? 'Inc GST' : 'Ex GST'})</TableHead>
-                            <TableHead className="text-right text-xs font-semibold">State Daily Avg Run-Rate</TableHead>
-                            <TableHead className="text-right text-xs font-semibold text-emerald-800 bg-emerald-50/50">Daily Avg per Customer</TableHead>
-                            <TableHead className="text-right text-xs font-semibold">Operator Payout / Day</TableHead>
-                            <TableHead className="text-right text-xs font-semibold">Retained Margin / Day</TableHead>
+                            {(() => {
+                              const onSort = makeSortHandler(dailyStateSortField, dailyStateSortAsc, setDailyStateSortField, setDailyStateSortAsc, ['state']);
+                              return (
+                                <>
+                                  {renderGenericSortHead('State / Territory', 'state', dailyStateSortField, dailyStateSortAsc, onSort, 'left')}
+                                  {renderGenericSortHead('Accounts', 'customersCount', dailyStateSortField, dailyStateSortAsc, onSort, 'center')}
+                                  {renderGenericSortHead('Invoices', 'invoicesCount', dailyStateSortField, dailyStateSortAsc, onSort, 'center')}
+                                  {renderGenericSortHead('Working Days', 'workingDays', dailyStateSortField, dailyStateSortAsc, onSort, 'center')}
+                                  {renderGenericSortHead('Gazetted Public Holidays', 'publicHolidaysCount', dailyStateSortField, dailyStateSortAsc, onSort, 'left')}
+                                  {renderGenericSortHead(`Total Invoiced (${useGstInc ? 'Inc GST' : 'Ex GST'})`, 'totalInvoicedExGst', dailyStateSortField, dailyStateSortAsc, onSort, 'right')}
+                                  {renderGenericSortHead('State Daily Avg Run-Rate', 'avgDailyRevenueExGst', dailyStateSortField, dailyStateSortAsc, onSort, 'right')}
+                                  {renderGenericSortHead('Daily Avg per Customer', 'avgDailyRevenuePerCustomerExGst', dailyStateSortField, dailyStateSortAsc, onSort, 'right', 'text-emerald-800 bg-emerald-50/50')}
+                                  {renderGenericSortHead('Operator Payout / Day', 'avgDailyCommissionExGst', dailyStateSortField, dailyStateSortAsc, onSort, 'right')}
+                                  {renderGenericSortHead('Retained Margin / Day', 'avgDailyRetainedExGst', dailyStateSortField, dailyStateSortAsc, onSort, 'right')}
+                                </>
+                              );
+                            })()}
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {data.dailyRevenueSummary.stateWorkingDays.map((st) => (
+                          {sortedDailyStates.map((st) => (
                             <TableRow key={st.state} className="hover:bg-slate-50/80 transition-colors">
                               <TableCell className="font-bold text-slate-900 text-xs">
                                 <Badge className="bg-[#095c7b] text-white font-bold text-[10px] px-2 py-0.5">
@@ -3499,6 +4001,54 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                               </TableCell>
                             </TableRow>
                           ))}
+                          {data.dailyRevenueSummary.stateWorkingDays.length > 0 && (() => {
+                            const list = data.dailyRevenueSummary!.stateWorkingDays;
+                            const totCust = list.reduce((acc, st) => acc + st.customersCount, 0);
+                            const totInv = list.reduce((acc, st) => acc + st.invoicesCount, 0);
+                            const totInvoiced = list.reduce(
+                              (acc, st) => acc + (useGstInc ? st.totalInvoicedIncGst : st.totalInvoicedExGst),
+                              0
+                            );
+                            const totDailyRev = list.reduce(
+                              (acc, st) => acc + (useGstInc ? st.avgDailyRevenueIncGst : st.avgDailyRevenueExGst),
+                              0
+                            );
+                            const totPerCust = list.reduce(
+                              (acc, st) => acc + (useGstInc ? st.avgDailyRevenuePerCustomerIncGst : st.avgDailyRevenuePerCustomerExGst),
+                              0
+                            );
+                            const totDailyComm = list.reduce((acc, st) => acc + st.avgDailyCommissionExGst, 0);
+                            const totDailyRet = list.reduce((acc, st) => acc + st.avgDailyRetainedExGst, 0);
+                            return (
+                              <TableRow className="bg-slate-50/95 hover:bg-slate-50/95 border-t-2 border-slate-200 font-bold">
+                                <TableCell className="text-xs uppercase tracking-wider text-slate-600 py-3 px-3">
+                                  Total ({list.length} States)
+                                </TableCell>
+                                <TableCell className="text-center text-xs font-bold text-slate-900 tabular-nums py-3 px-3">
+                                  {totCust.toLocaleString('en-AU')}
+                                </TableCell>
+                                <TableCell className="text-center text-xs font-bold text-slate-800 tabular-nums py-3 px-3">
+                                  {totInv.toLocaleString('en-AU')}
+                                </TableCell>
+                                <TableCell colSpan={2} className="py-3 px-3" />
+                                <TableCell className="text-right text-xs font-bold text-slate-900 tabular-nums py-3 px-3 whitespace-nowrap">
+                                  ${totInvoiced.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </TableCell>
+                                <TableCell className="text-right text-xs font-extrabold text-[#095c7b] tabular-nums py-3 px-3 whitespace-nowrap">
+                                  ${totDailyRev.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                                </TableCell>
+                                <TableCell className="text-right text-xs font-black text-emerald-800 bg-emerald-50/50 tabular-nums py-3 px-3 whitespace-nowrap">
+                                  ${totPerCust.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / cust
+                                </TableCell>
+                                <TableCell className="text-right text-xs font-bold text-amber-800 tabular-nums py-3 px-3 whitespace-nowrap">
+                                  ${totDailyComm.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                                </TableCell>
+                                <TableCell className="text-right text-xs font-bold text-emerald-700 tabular-nums py-3 px-3 whitespace-nowrap">
+                                  ${totDailyRet.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                                </TableCell>
+                              </TableRow>
+                            );
+                          })()}
                         </TableBody>
                       </Table>
                     </div>
@@ -3765,6 +4315,45 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                             </TableRow>
                           ))
                         )}
+                        {filteredCustomerDailyAverages.length > 0 && (() => {
+                          const totInv = filteredCustomerDailyAverages.reduce((acc, c) => acc + c.invoicesCount, 0);
+                          const totInvoiced = filteredCustomerDailyAverages.reduce(
+                            (acc, c) => acc + (useGstInc ? c.totalInvoicedIncGst : c.totalInvoicedExGst),
+                            0
+                          );
+                          const totDailyRev = filteredCustomerDailyAverages.reduce(
+                            (acc, c) => acc + (useGstInc ? c.avgDailyRevenueIncGst : c.avgDailyRevenueExGst),
+                            0
+                          );
+                          const totDailyComm = filteredCustomerDailyAverages.reduce((acc, c) => acc + c.avgDailyCommissionExGst, 0);
+                          const totDailyRet = filteredCustomerDailyAverages.reduce((acc, c) => acc + c.avgDailyRetainedExGst, 0);
+                          const totMargin = totDailyRev > 0 ? Math.round((totDailyRet / totDailyRev) * 1000) / 10 : 0;
+                          return (
+                            <TableRow className="bg-slate-50/95 hover:bg-slate-50/95 border-t-2 border-slate-200 font-bold">
+                              <TableCell colSpan={3} className="text-right text-xs uppercase tracking-wider text-slate-600 py-3 px-3">
+                                Total ({filteredCustomerDailyAverages.length.toLocaleString()} Customer{filteredCustomerDailyAverages.length === 1 ? '' : 's'})
+                              </TableCell>
+                              <TableCell className="text-center text-xs font-bold text-slate-800 tabular-nums py-3 px-3">
+                                {totInv.toLocaleString('en-AU')}
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-bold text-slate-900 tabular-nums py-3 px-3 whitespace-nowrap">
+                                ${totInvoiced.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-black text-emerald-800 bg-emerald-50/50 tabular-nums py-3 px-3 whitespace-nowrap">
+                                ${totDailyRev.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-bold text-amber-800 tabular-nums py-3 px-3 whitespace-nowrap">
+                                ${totDailyComm.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-bold text-emerald-700 tabular-nums py-3 px-3 whitespace-nowrap">
+                                ${totDailyRet.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-bold text-slate-800 tabular-nums py-3 px-3">
+                                {totMargin}%
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })()}
                       </TableBody>
                     </Table>
                   </div>
@@ -3825,8 +4414,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                         <Badge
                           variant="outline"
                           className={`text-xs font-semibold ${appliedFilters.fuelSurchargeMode === 'without_fuel'
-                              ? 'bg-amber-50 text-amber-800 border-amber-300'
-                              : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                            ? 'bg-amber-50 text-amber-800 border-amber-300'
+                            : 'bg-emerald-50 text-emerald-800 border-emerald-300'
                             }`}
                         >
                           {appliedFilters.fuelSurchargeMode === 'without_fuel'
@@ -3847,8 +4436,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                           applyFilters((prev) => ({ ...prev, fuelSurchargeMode: 'with_fuel' }));
                         }}
                         className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${appliedFilters.fuelSurchargeMode === 'with_fuel'
-                            ? 'bg-white text-slate-900 shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-white text-slate-900 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
                           }`}
                       >
                         <Fuel className="w-3.5 h-3.5 text-amber-600" />
@@ -3860,8 +4449,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                           applyFilters((prev) => ({ ...prev, fuelSurchargeMode: 'without_fuel' }));
                         }}
                         className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${appliedFilters.fuelSurchargeMode === 'without_fuel'
-                            ? 'bg-amber-600 text-white shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
+                          ? 'bg-amber-600 text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
                           }`}
                       >
                         <Fuel className="w-3.5 h-3.5" />
@@ -3967,22 +4556,23 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                     <Table>
                       <TableHeader className="bg-slate-50/80">
                         <TableRow>
-                          <TableHead className="text-xs font-semibold">Service Name</TableHead>
-                          <TableHead className="text-xs font-semibold">Category</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Units Sold</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Unique Companies</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Avg Rate</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">
-                            Total Billed ({useGstInc ? 'Inc GST' : 'Ex GST'})
-                          </TableHead>
-                          <TableHead className="text-right text-xs font-semibold">
-                            Commission Cost ({useGstInc ? 'Inc GST' : 'Ex GST'})
-                          </TableHead>
-                          <TableHead className="text-right text-xs font-semibold">
-                            Retained Margin ({useGstInc ? 'Inc GST' : 'Ex GST'})
-                          </TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Margin %</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Share %</TableHead>
+                          {(() => {
+                            const onSort = makeSortHandler(serviceSortField, serviceSortAsc, setServiceSortField, setServiceSortAsc, ['serviceName', 'category']);
+                            return (
+                              <>
+                                {renderGenericSortHead('Service Name', 'serviceName', serviceSortField, serviceSortAsc, onSort, 'left')}
+                                {renderGenericSortHead('Category', 'category', serviceSortField, serviceSortAsc, onSort, 'left')}
+                                {renderGenericSortHead('Units Sold', 'quantity', serviceSortField, serviceSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Unique Companies', 'uniqueCompaniesCount', serviceSortField, serviceSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Avg Rate', 'averageUnitRate', serviceSortField, serviceSortAsc, onSort, 'right')}
+                                {renderGenericSortHead(`Total Billed (${useGstInc ? 'Inc GST' : 'Ex GST'})`, 'totalBilledExGst', serviceSortField, serviceSortAsc, onSort, 'right')}
+                                {renderGenericSortHead(`Commission Cost (${useGstInc ? 'Inc GST' : 'Ex GST'})`, 'totalCommissionExGst', serviceSortField, serviceSortAsc, onSort, 'right')}
+                                {renderGenericSortHead(`Retained Margin (${useGstInc ? 'Inc GST' : 'Ex GST'})`, 'franchisorRetainedExGst', serviceSortField, serviceSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Margin %', 'marginPercent', serviceSortField, serviceSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Share %', 'shareOfTotalPercent', serviceSortField, serviceSortAsc, onSort, 'right')}
+                              </>
+                            );
+                          })()}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -4014,8 +4604,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                                   <Badge
                                     variant="outline"
                                     className={`text-[11px] font-normal ${isFuelRow
-                                        ? 'bg-amber-50 text-amber-800 border-amber-300 font-semibold'
-                                        : 'border-slate-200'
+                                      ? 'bg-amber-50 text-amber-800 border-amber-300 font-semibold'
+                                      : 'border-slate-200'
                                       }`}
                                   >
                                     {s.category}
@@ -4051,6 +4641,55 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                             );
                           })
                         )}
+                        {filteredServices.length > 0 && (() => {
+                          const totQty = filteredServices.reduce((acc, s) => acc + s.quantity, 0);
+                          const totComp = filteredServices.reduce((acc, s) => acc + (s.uniqueCompaniesCount ?? 0), 0);
+                          const totBilled = filteredServices.reduce(
+                            (acc, s) => acc + (useGstInc ? Math.round(s.totalBilledExGst * 1.1 * 100) / 100 : s.totalBilledExGst),
+                            0
+                          );
+                          const totComm = filteredServices.reduce(
+                            (acc, s) => acc + (useGstInc ? Math.round(s.totalCommissionExGst * 1.1 * 100) / 100 : s.totalCommissionExGst),
+                            0
+                          );
+                          const totRetained = filteredServices.reduce(
+                            (acc, s) => acc + (useGstInc ? Math.round(s.franchisorRetainedExGst * 1.1 * 100) / 100 : s.franchisorRetainedExGst),
+                            0
+                          );
+                          const totMargin = totBilled > 0 ? Math.round((totRetained / totBilled) * 1000) / 10 : 0;
+                          const totShare = Math.round(filteredServices.reduce((acc, s) => acc + s.shareOfTotalPercent, 0) * 10) / 10;
+                          return (
+                            <TableRow className="bg-slate-50/95 hover:bg-slate-50/95 border-t-2 border-slate-200 font-bold">
+                              <TableCell colSpan={2} className="text-right text-xs uppercase tracking-wider text-slate-600 py-3 px-3">
+                                Total ({filteredServices.length.toLocaleString()} Service{filteredServices.length === 1 ? '' : 's'})
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-slate-800 tabular-nums py-3 px-3">
+                                {totQty.toLocaleString('en-AU')}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-slate-800 tabular-nums py-3 px-3">
+                                {totComp.toLocaleString('en-AU')}
+                              </TableCell>
+                              <TableCell className="text-right text-xs text-slate-400 py-3 px-3">—</TableCell>
+                              <TableCell className="text-right text-sm text-slate-900 tabular-nums py-3 px-3">
+                                ${totBilled.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-emerald-700 tabular-nums py-3 px-3">
+                                ${totComm.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-[#095c7b] tabular-nums py-3 px-3">
+                                ${totRetained.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right py-3 px-3">
+                                <Badge className="bg-slate-200 text-slate-900 text-[11px] font-bold border-slate-300">
+                                  {totMargin}%
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-bold text-slate-800 tabular-nums py-3 px-3">
+                                {totShare}%
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })()}
                       </TableBody>
                     </Table>
                   </div>
@@ -4271,6 +4910,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                       <TableHeader className="bg-slate-50/95 border-b border-slate-200">
                         <TableRow className="hover:bg-transparent">
                           <TableHead className="w-12 text-center text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-3 px-3">#</TableHead>
+                          {renderCustomerSortHead('Customer ID', 'customerEntityId', 'left')}
+                          {renderCustomerSortHead('Company Doc ID', 'companyDocumentId', 'left')}
                           {renderCustomerSortHead('Customer / Company', 'customerName', 'left')}
                           {renderCustomerSortHead('Status', 'companyStatus', 'left')}
                           {renderCustomerSortHead('Scheduled Cancellation', 'hasScheduledCancellation', 'left')}
@@ -4291,7 +4932,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                         {paginatedCustomers.length === 0 ? (
                           <TableRow>
                             <TableCell
-                              colSpan={hasLostCustomersInTable ? 14 : 13}
+                              colSpan={hasLostCustomersInTable ? 16 : 15}
                               className="text-center py-10 text-sm text-slate-500"
                             >
                               No customer accounts match search or filter criteria.
@@ -4308,14 +4949,19 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                             return (
                               <TableRow
                                 key={c.customerId}
-                                className={`transition-colors ${
-                                  isLost
-                                    ? 'bg-rose-50/25 hover:bg-rose-50/50'
-                                    : 'hover:bg-slate-50/80'
-                                }`}
+                                className={`transition-colors ${isLost
+                                  ? 'bg-rose-50/25 hover:bg-rose-50/50'
+                                  : 'hover:bg-slate-50/80'
+                                  }`}
                               >
                                 <TableCell className="text-center text-xs font-medium text-slate-400 tabular-nums py-2.5 px-3">
                                   {globalIdx}
+                                </TableCell>
+                                <TableCell className="text-xs font-mono text-slate-700 tabular-nums py-2.5 px-3 whitespace-nowrap" title={c.customerEntityId || undefined}>
+                                  {c.customerEntityId || '—'}
+                                </TableCell>
+                                <TableCell className="text-xs font-mono text-slate-500 tabular-nums py-2.5 px-3 whitespace-nowrap" title={c.companyDocumentId || c.customerId}>
+                                  {c.companyDocumentId || c.customerId || '—'}
                                 </TableCell>
                                 <TableCell className="font-semibold text-slate-900 text-sm max-w-[220px] py-2.5 px-3" title={c.customerName}>
                                   <div className="flex items-center gap-2 min-w-0">
@@ -4428,6 +5074,39 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                             );
                           })
                         )}
+                        {viewScopeCustomers.length > 0 && (() => {
+                          const totInv = viewScopeCustomers.reduce((acc, c) => acc + c.invoicesCount, 0);
+                          const totInvoiced = viewScopeCustomers.reduce((acc, c) => acc + c.totalInvoicedExGst, 0);
+                          const totComm = viewScopeCustomers.reduce((acc, c) => acc + c.totalCommissionExGst, 0);
+                          const totRetained = viewScopeCustomers.reduce((acc, c) => acc + c.franchisorRetainedExGst, 0);
+                          const totShare = Math.round(viewScopeCustomers.reduce((acc, c) => acc + c.shareOfTotalPercent, 0) * 10) / 10;
+                          return (
+                            <TableRow className="bg-slate-50/95 hover:bg-slate-50/95 border-t-2 border-slate-200 font-bold">
+                              <TableCell
+                                colSpan={hasLostCustomersInTable ? 10 : 9}
+                                className="text-right text-xs uppercase tracking-wider text-slate-600 py-3 px-3"
+                              >
+                                Total ({viewScopeCustomers.length.toLocaleString()} Customer{viewScopeCustomers.length === 1 ? '' : 's'})
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-slate-800 tabular-nums py-3 px-3">
+                                {totInv.toLocaleString('en-AU')}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-slate-900 tabular-nums py-3 px-3 whitespace-nowrap">
+                                ${totInvoiced.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-emerald-700 tabular-nums py-3 px-3 whitespace-nowrap">
+                                ${totComm.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-[#095c7b] tabular-nums py-3 px-3 whitespace-nowrap">
+                                ${totRetained.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-bold text-slate-800 tabular-nums py-3 px-3">
+                                {totShare}%
+                              </TableCell>
+                              <TableCell className="py-3 px-3" />
+                            </TableRow>
+                          );
+                        })()}
                       </TableBody>
                     </Table>
                   </div>
@@ -4587,7 +5266,20 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                   </div>
                 </CardHeader>
 
-                <CardContent className="p-0">
+                <CardContent className="p-0 relative" aria-busy={remoteInvoicesLoading}>
+                  {remoteInvoicesLoading && (
+                    <div className="h-0.5 w-full bg-slate-100 overflow-hidden">
+                      <div className="h-full w-1/3 bg-[#095c7b] animate-[pulse_1s_ease-in-out_infinite] rounded-full" />
+                    </div>
+                  )}
+                  {remoteInvoicesLoading && paginatedInvoices.length > 0 && (
+                    <div className="sticky top-12 z-20 flex justify-center pointer-events-none h-0">
+                      <div className="mt-3 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 border border-[#095c7b]/25 shadow-md text-xs font-semibold text-[#095c7b] backdrop-blur-sm">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#095c7b]" />
+                        <span>Sorting &amp; updating invoices...</span>
+                      </div>
+                    </div>
+                  )}
                   <div className="overflow-x-auto">
                     <Table>
                       <TableHeader className="bg-slate-50/95 border-b border-slate-200">
@@ -4603,15 +5295,19 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                           {renderInvoiceSortHead('Status', 'status', 'left')}
                           {renderInvoiceSortHead('Lines', 'lineItemsCount', 'right')}
                           {renderInvoiceSortHead('Subtotal (Ex GST)', 'subtotalExGst', 'right')}
-                          <TableHead className="text-right text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-3 px-3 whitespace-nowrap">
-                            GST
-                          </TableHead>
+                          {renderInvoiceSortHead('GST', 'gstAmount', 'right')}
                           {renderInvoiceSortHead('Total (Inc GST)', 'totalIncGst', 'right')}
                           {renderInvoiceSortHead('Commission (Ex GST)', 'commissionExGst', 'right')}
                           {renderInvoiceSortHead('Retained Margin', 'retainedExGst', 'right')}
                         </TableRow>
                       </TableHeader>
-                      <TableBody className="divide-y divide-slate-100">
+                      <TableBody
+                        className={`divide-y divide-slate-100 transition-opacity duration-150 ${
+                          remoteInvoicesLoading && paginatedInvoices.length > 0
+                            ? 'opacity-50 pointer-events-none'
+                            : 'opacity-100'
+                        }`}
+                      >
                         {remoteInvoicesLoading && paginatedInvoices.length === 0 ? (
                           <TableRow>
                             <TableCell colSpan={15} className="text-center py-12 text-sm text-slate-500">
@@ -4660,9 +5356,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                               <React.Fragment key={rowKey}>
                                 <TableRow
                                   onClick={() => toggleInvoiceExpanded(rowKey)}
-                                  className={`cursor-pointer transition-colors ${
-                                    isExpanded ? 'bg-[#095c7b]/[0.04]' : 'hover:bg-slate-50/80'
-                                  }`}
+                                  className={`cursor-pointer transition-colors ${isExpanded ? 'bg-[#095c7b]/[0.04]' : 'hover:bg-slate-50/80'
+                                    }`}
                                 >
                                   <TableCell className="py-2.5 px-2 text-center">
                                     <button
@@ -4770,9 +5465,8 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                                                   {liIdx + 1}
                                                 </TableCell>
                                                 <TableCell
-                                                  className={`text-xs font-medium py-2 px-3 ${
-                                                    li.isCreditMemo ? 'text-rose-700' : 'text-slate-800'
-                                                  }`}
+                                                  className={`text-xs font-medium py-2 px-3 ${li.isCreditMemo ? 'text-rose-700' : 'text-slate-800'
+                                                    }`}
                                                 >
                                                   <span>{li.itemName}</span>
                                                   {li.itemCode ? (
@@ -4784,11 +5478,10 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                                                 <TableCell className="py-2 px-3 whitespace-nowrap">
                                                   <Badge
                                                     variant="outline"
-                                                    className={`text-[10px] font-medium ${
-                                                      li.isCreditMemo
-                                                        ? 'border-rose-200 text-rose-700 bg-rose-50'
-                                                        : 'border-slate-200 text-slate-600 bg-slate-50'
-                                                    }`}
+                                                    className={`text-[10px] font-medium ${li.isCreditMemo
+                                                      ? 'border-rose-200 text-rose-700 bg-rose-50'
+                                                      : 'border-slate-200 text-slate-600 bg-slate-50'
+                                                      }`}
                                                   >
                                                     {li.category}
                                                   </Badge>
@@ -4797,30 +5490,26 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                                                   {li.qty.toLocaleString('en-AU')}
                                                 </TableCell>
                                                 <TableCell
-                                                  className={`text-right text-xs tabular-nums py-2 px-3 whitespace-nowrap ${
-                                                    li.isCreditMemo ? 'text-rose-700' : 'text-slate-600'
-                                                  }`}
+                                                  className={`text-right text-xs tabular-nums py-2 px-3 whitespace-nowrap ${li.isCreditMemo ? 'text-rose-700' : 'text-slate-600'
+                                                    }`}
                                                 >
                                                   {formatSignedAud(li.unitRateExGst)}
                                                 </TableCell>
                                                 <TableCell
-                                                  className={`text-right text-xs font-semibold tabular-nums py-2 px-3 whitespace-nowrap ${
-                                                    li.isCreditMemo ? 'text-rose-700' : 'text-slate-900'
-                                                  }`}
+                                                  className={`text-right text-xs font-semibold tabular-nums py-2 px-3 whitespace-nowrap ${li.isCreditMemo ? 'text-rose-700' : 'text-slate-900'
+                                                    }`}
                                                 >
                                                   {formatSignedAud(li.lineTotalExGst)}
                                                 </TableCell>
                                                 <TableCell
-                                                  className={`text-right text-xs font-medium tabular-nums py-2 px-3 whitespace-nowrap ${
-                                                    li.isCreditMemo ? 'text-rose-700' : 'text-emerald-700'
-                                                  }`}
+                                                  className={`text-right text-xs font-medium tabular-nums py-2 px-3 whitespace-nowrap ${li.isCreditMemo ? 'text-rose-700' : 'text-emerald-700'
+                                                    }`}
                                                 >
                                                   {formatSignedAud(li.commissionTotalExGst)}
                                                 </TableCell>
                                                 <TableCell
-                                                  className={`text-right text-xs font-medium tabular-nums py-2 px-3 whitespace-nowrap ${
-                                                    li.isCreditMemo ? 'text-rose-700' : 'text-[#095c7b]'
-                                                  }`}
+                                                  className={`text-right text-xs font-medium tabular-nums py-2 px-3 whitespace-nowrap ${li.isCreditMemo ? 'text-rose-700' : 'text-[#095c7b]'
+                                                    }`}
                                                 >
                                                   {formatSignedAud(li.retainedExGst)}
                                                 </TableCell>
@@ -4828,25 +5517,25 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                                             ))}
                                             {(inv.lineItems.length > 1 ||
                                               inv.lineItems.some((li) => li.isCreditMemo)) && (
-                                              <TableRow className="bg-slate-50/90 font-semibold border-t border-slate-200">
-                                                <TableCell colSpan={3} className="text-right text-[11px] uppercase tracking-wider text-slate-500 py-2 px-3">
-                                                  Line Items Total
-                                                </TableCell>
-                                                <TableCell className="text-right text-xs text-slate-800 tabular-nums py-2 px-3">
-                                                  {sumQty.toLocaleString('en-AU')}
-                                                </TableCell>
-                                                <TableCell className="py-2 px-3" />
-                                                <TableCell className="text-right text-xs text-slate-900 tabular-nums py-2 px-3 whitespace-nowrap">
-                                                  {formatSignedAud(sumLinesEx)}
-                                                </TableCell>
-                                                <TableCell className="text-right text-xs text-emerald-700 tabular-nums py-2 px-3 whitespace-nowrap">
-                                                  {formatSignedAud(sumCommEx)}
-                                                </TableCell>
-                                                <TableCell className="text-right text-xs text-[#095c7b] tabular-nums py-2 px-3 whitespace-nowrap">
-                                                  {formatSignedAud(sumRetainedEx)}
-                                                </TableCell>
-                                              </TableRow>
-                                            )}
+                                                <TableRow className="bg-slate-50/90 font-semibold border-t border-slate-200">
+                                                  <TableCell colSpan={3} className="text-right text-[11px] uppercase tracking-wider text-slate-500 py-2 px-3">
+                                                    Line Items Total
+                                                  </TableCell>
+                                                  <TableCell className="text-right text-xs text-slate-800 tabular-nums py-2 px-3">
+                                                    {sumQty.toLocaleString('en-AU')}
+                                                  </TableCell>
+                                                  <TableCell className="py-2 px-3" />
+                                                  <TableCell className="text-right text-xs text-slate-900 tabular-nums py-2 px-3 whitespace-nowrap">
+                                                    {formatSignedAud(sumLinesEx)}
+                                                  </TableCell>
+                                                  <TableCell className="text-right text-xs text-emerald-700 tabular-nums py-2 px-3 whitespace-nowrap">
+                                                    {formatSignedAud(sumCommEx)}
+                                                  </TableCell>
+                                                  <TableCell className="text-right text-xs text-[#095c7b] tabular-nums py-2 px-3 whitespace-nowrap">
+                                                    {formatSignedAud(sumRetainedEx)}
+                                                  </TableCell>
+                                                </TableRow>
+                                              )}
                                           </TableBody>
                                         </Table>
                                       </div>
@@ -5300,15 +5989,22 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                     <Table>
                       <TableHeader className="bg-slate-50/80">
                         <TableRow>
-                          <TableHead className="text-xs font-semibold">Partner Program / Channel</TableHead>
-                          <TableHead className="text-center text-xs font-semibold">Active Clients</TableHead>
-                          <TableHead className="text-center text-xs font-semibold">Invoices</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Total Invoiced (Ex GST)</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Total Invoiced (Inc GST)</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Commission Bills (Ex GST)</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Retained Franchisor Margin</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Effective Margin</TableHead>
-                          <TableHead className="text-right text-xs font-semibold w-28">National Share</TableHead>
+                          {(() => {
+                            const onSort = makeSortHandler(partnerSortField, partnerSortAsc, setPartnerSortField, setPartnerSortAsc, ['channel']);
+                            return (
+                              <>
+                                {renderGenericSortHead('Partner Program / Channel', 'channel', partnerSortField, partnerSortAsc, onSort, 'left')}
+                                {renderGenericSortHead('Active Clients', 'customersCount', partnerSortField, partnerSortAsc, onSort, 'center')}
+                                {renderGenericSortHead('Invoices', 'invoicesCount', partnerSortField, partnerSortAsc, onSort, 'center')}
+                                {renderGenericSortHead('Total Invoiced (Ex GST)', 'totalInvoicedExGst', partnerSortField, partnerSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Total Invoiced (Inc GST)', 'totalInvoicedIncGst', partnerSortField, partnerSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Commission Bills (Ex GST)', 'totalCommissionExGst', partnerSortField, partnerSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Retained Franchisor Margin', 'franchisorRetainedExGst', partnerSortField, partnerSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('Effective Margin', 'marginPercent', partnerSortField, partnerSortAsc, onSort, 'right')}
+                                {renderGenericSortHead('National Share', 'shareOfTotalPercent', partnerSortField, partnerSortAsc, onSort, 'right', 'w-28')}
+                              </>
+                            );
+                          })()}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -5319,7 +6015,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                             </TableCell>
                           </TableRow>
                         ) : (
-                          data.byPartnerChannel.map((p) => (
+                          sortedPartnerChannels.map((p) => (
                             <TableRow key={p.channel} className="hover:bg-slate-50/80 transition-colors">
                               <TableCell className="font-semibold text-slate-900 text-sm">
                                 <div className="flex items-center gap-2">
@@ -5408,6 +6104,50 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                             </TableRow>
                           ))
                         )}
+                        {data.byPartnerChannel && data.byPartnerChannel.length > 0 && (() => {
+                          const list = data.byPartnerChannel;
+                          const totCust = list.reduce((acc, p) => acc + p.customersCount, 0);
+                          const totInv = list.reduce((acc, p) => acc + p.invoicesCount, 0);
+                          const totEx = list.reduce((acc, p) => acc + p.totalInvoicedExGst, 0);
+                          const totInc = list.reduce((acc, p) => acc + p.totalInvoicedIncGst, 0);
+                          const totComm = list.reduce((acc, p) => acc + p.totalCommissionExGst, 0);
+                          const totRet = list.reduce((acc, p) => acc + p.franchisorRetainedExGst, 0);
+                          const totMargin = totEx > 0 ? Math.round((totRet / totEx) * 1000) / 10 : 0;
+                          const totShare = Math.round(list.reduce((acc, p) => acc + p.shareOfTotalPercent, 0) * 10) / 10;
+                          return (
+                            <TableRow className="bg-slate-50/95 hover:bg-slate-50/95 border-t-2 border-slate-200 font-bold">
+                              <TableCell className="text-xs uppercase tracking-wider text-slate-600 py-3 px-3">
+                                Total ({list.length} Channels)
+                              </TableCell>
+                              <TableCell className="text-center text-sm text-slate-800 tabular-nums py-3 px-3">
+                                {totCust.toLocaleString('en-AU')}
+                              </TableCell>
+                              <TableCell className="text-center text-sm text-slate-800 tabular-nums py-3 px-3">
+                                {totInv.toLocaleString('en-AU')}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-slate-900 tabular-nums py-3 px-3">
+                                ${totEx.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-slate-700 tabular-nums py-3 px-3">
+                                ${totInc.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-emerald-700 tabular-nums py-3 px-3">
+                                ${totComm.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right text-sm text-[#095c7b] tabular-nums py-3 px-3">
+                                ${totRet.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </TableCell>
+                              <TableCell className="text-right py-3 px-3">
+                                <Badge className="bg-slate-200 text-slate-900 text-[11px] font-bold border-slate-300">
+                                  {totMargin}%
+                                </Badge>
+                              </TableCell>
+                              <TableCell className="text-right text-xs font-bold text-slate-800 tabular-nums py-3 px-3">
+                                {totShare}%
+                              </TableCell>
+                            </TableRow>
+                          );
+                        })()}
                       </TableBody>
                     </Table>
                   </div>
@@ -5707,11 +6447,18 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                         <Table>
                           <TableHeader className="bg-slate-50/60">
                             <TableRow>
-                              <TableHead className="text-xs font-semibold">Customer</TableHead>
-                              <TableHead className="text-xs font-semibold">State</TableHead>
-                              <TableHead className="text-right text-xs font-semibold">Prior Spend</TableHead>
-                              <TableHead className="text-right text-xs font-semibold">Current Spend</TableHead>
-                              <TableHead className="text-right text-xs font-semibold">Growth ($ / %)</TableHead>
+                              {(() => {
+                                const onSort = makeSortHandler(expandingSortField, expandingSortAsc, setExpandingSortField, setExpandingSortAsc, ['customerName', 'state']);
+                                return (
+                                  <>
+                                    {renderGenericSortHead('Customer', 'customerName', expandingSortField, expandingSortAsc, onSort, 'left')}
+                                    {renderGenericSortHead('State', 'state', expandingSortField, expandingSortAsc, onSort, 'left')}
+                                    {renderGenericSortHead('Prior Spend', 'priorInvoicedExGst', expandingSortField, expandingSortAsc, onSort, 'right')}
+                                    {renderGenericSortHead('Current Spend', 'currentInvoicedExGst', expandingSortField, expandingSortAsc, onSort, 'right')}
+                                    {renderGenericSortHead('Growth ($ / %)', 'deltaExGst', expandingSortField, expandingSortAsc, onSort, 'right')}
+                                  </>
+                                );
+                              })()}
                             </TableRow>
                           </TableHeader>
                           <TableBody>
@@ -5722,7 +6469,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                                 </TableCell>
                               </TableRow>
                             ) : (
-                              data.periodComparison.topExpandingAccounts.map((a) => (
+                              sortedExpandingAccounts.map((a) => (
                                 <TableRow key={a.customerId} className="hover:bg-slate-50/80 text-xs">
                                   <TableCell className="font-semibold text-slate-900 max-w-[140px] truncate" title={a.customerName}>
                                     {a.customerName}
@@ -5749,6 +6496,28 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                                 </TableRow>
                               ))
                             )}
+                            {data.periodComparison.topExpandingAccounts.length > 0 && (() => {
+                              const list = data.periodComparison!.topExpandingAccounts;
+                              const totPrior = list.reduce((acc, a) => acc + a.priorInvoicedExGst, 0);
+                              const totCurr = list.reduce((acc, a) => acc + a.currentInvoicedExGst, 0);
+                              const totDelta = list.reduce((acc, a) => acc + a.deltaExGst, 0);
+                              return (
+                                <TableRow className="bg-slate-50/95 hover:bg-slate-50/95 border-t-2 border-slate-200 font-bold text-xs">
+                                  <TableCell colSpan={2} className="text-right uppercase tracking-wider text-slate-600 py-2.5 px-3">
+                                    Total ({list.length})
+                                  </TableCell>
+                                  <TableCell className="text-right text-slate-700 tabular-nums py-2.5 px-3">
+                                    ${totPrior.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </TableCell>
+                                  <TableCell className="text-right text-slate-900 tabular-nums py-2.5 px-3">
+                                    ${totCurr.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </TableCell>
+                                  <TableCell className="text-right text-emerald-700 tabular-nums py-2.5 px-3">
+                                    +${totDelta.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </TableCell>
+                                </TableRow>
+                              );
+                            })()}
                           </TableBody>
                         </Table>
                       </CardContent>
@@ -5774,11 +6543,18 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                         <Table>
                           <TableHeader className="bg-slate-50/60">
                             <TableRow>
-                              <TableHead className="text-xs font-semibold">Customer</TableHead>
-                              <TableHead className="text-xs font-semibold">State</TableHead>
-                              <TableHead className="text-right text-xs font-semibold">Prior Spend</TableHead>
-                              <TableHead className="text-right text-xs font-semibold">Current Spend</TableHead>
-                              <TableHead className="text-right text-xs font-semibold">Drop ($ / %)</TableHead>
+                              {(() => {
+                                const onSort = makeSortHandler(contractingSortField, contractingSortAsc, setContractingSortField, setContractingSortAsc, ['customerName', 'state']);
+                                return (
+                                  <>
+                                    {renderGenericSortHead('Customer', 'customerName', contractingSortField, contractingSortAsc, onSort, 'left')}
+                                    {renderGenericSortHead('State', 'state', contractingSortField, contractingSortAsc, onSort, 'left')}
+                                    {renderGenericSortHead('Prior Spend', 'priorInvoicedExGst', contractingSortField, contractingSortAsc, onSort, 'right')}
+                                    {renderGenericSortHead('Current Spend', 'currentInvoicedExGst', contractingSortField, contractingSortAsc, onSort, 'right')}
+                                    {renderGenericSortHead('Drop ($ / %)', 'deltaExGst', contractingSortField, contractingSortAsc, onSort, 'right')}
+                                  </>
+                                );
+                              })()}
                             </TableRow>
                           </TableHeader>
                           <TableBody>
@@ -5789,7 +6565,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                                 </TableCell>
                               </TableRow>
                             ) : (
-                              data.periodComparison.topContractingAccounts.map((a) => (
+                              sortedContractingAccounts.map((a) => (
                                 <TableRow key={a.customerId} className="hover:bg-slate-50/80 text-xs">
                                   <TableCell className="font-semibold text-slate-900 max-w-[140px] truncate" title={a.customerName}>
                                     {a.customerName}
@@ -5816,6 +6592,28 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                                 </TableRow>
                               ))
                             )}
+                            {data.periodComparison.topContractingAccounts.length > 0 && (() => {
+                              const list = data.periodComparison!.topContractingAccounts;
+                              const totPrior = list.reduce((acc, a) => acc + a.priorInvoicedExGst, 0);
+                              const totCurr = list.reduce((acc, a) => acc + a.currentInvoicedExGst, 0);
+                              const totDelta = list.reduce((acc, a) => acc + Math.abs(a.deltaExGst), 0);
+                              return (
+                                <TableRow className="bg-slate-50/95 hover:bg-slate-50/95 border-t-2 border-slate-200 font-bold text-xs">
+                                  <TableCell colSpan={2} className="text-right uppercase tracking-wider text-slate-600 py-2.5 px-3">
+                                    Total ({list.length})
+                                  </TableCell>
+                                  <TableCell className="text-right text-slate-700 tabular-nums py-2.5 px-3">
+                                    ${totPrior.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </TableCell>
+                                  <TableCell className="text-right text-slate-900 tabular-nums py-2.5 px-3">
+                                    ${totCurr.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </TableCell>
+                                  <TableCell className="text-right text-rose-700 tabular-nums py-2.5 px-3">
+                                    -${totDelta.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </TableCell>
+                                </TableRow>
+                              );
+                            })()}
                           </TableBody>
                         </Table>
                       </CardContent>
@@ -5837,17 +6635,24 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                         <Table>
                           <TableHeader className="bg-slate-50/80">
                             <TableRow>
-                              <TableHead className="text-xs font-semibold">Fiscal Quarter</TableHead>
-                              <TableHead className="text-right text-xs font-semibold">Total Invoiced (Ex GST)</TableHead>
-                              <TableHead className="text-right text-xs font-semibold">Commission Bills (Ex GST)</TableHead>
-                              <TableHead className="text-right text-xs font-semibold">Retained Franchisor Margin</TableHead>
-                              <TableHead className="text-right text-xs font-semibold">Effective Margin</TableHead>
-                              <TableHead className="text-right text-xs font-semibold">Invoice Volume</TableHead>
-                              <TableHead className="text-right text-xs font-semibold">Sequential QoQ Growth</TableHead>
+                              {(() => {
+                                const onSort = makeSortHandler(quarterlySortField, quarterlySortAsc, setQuarterlySortField, setQuarterlySortAsc, ['quarter']);
+                                return (
+                                  <>
+                                    {renderGenericSortHead('Fiscal Quarter', 'quarter', quarterlySortField, quarterlySortAsc, onSort, 'left')}
+                                    {renderGenericSortHead('Total Invoiced (Ex GST)', 'invoicedExGst', quarterlySortField, quarterlySortAsc, onSort, 'right')}
+                                    {renderGenericSortHead('Commission Bills (Ex GST)', 'commissionExGst', quarterlySortField, quarterlySortAsc, onSort, 'right')}
+                                    {renderGenericSortHead('Retained Franchisor Margin', 'retainedExGst', quarterlySortField, quarterlySortAsc, onSort, 'right')}
+                                    {renderGenericSortHead('Effective Margin', 'marginPercent', quarterlySortField, quarterlySortAsc, onSort, 'right')}
+                                    {renderGenericSortHead('Invoice Volume', 'invoicesCount', quarterlySortField, quarterlySortAsc, onSort, 'right')}
+                                    {renderGenericSortHead('Sequential QoQ Growth', 'qoqGrowthPercent', quarterlySortField, quarterlySortAsc, onSort, 'right')}
+                                  </>
+                                );
+                              })()}
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {data.quarterlyTrends.map((q) => (
+                            {sortedQuarterlyTrends.map((q) => (
                               <TableRow key={q.quarter} className="hover:bg-slate-50/80 text-sm">
                                 <TableCell className="font-bold text-slate-900">
                                   {q.label}
@@ -5880,6 +6685,39 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                                 </TableCell>
                               </TableRow>
                             ))}
+                            {data.quarterlyTrends.length > 0 && (() => {
+                              const list = data.quarterlyTrends!;
+                              const totInvoiced = list.reduce((acc, q) => acc + q.invoicedExGst, 0);
+                              const totComm = list.reduce((acc, q) => acc + q.commissionExGst, 0);
+                              const totRetained = list.reduce((acc, q) => acc + q.retainedExGst, 0);
+                              const totInv = list.reduce((acc, q) => acc + q.invoicesCount, 0);
+                              const totMargin = totInvoiced > 0 ? Math.round((totRetained / totInvoiced) * 1000) / 10 : 0;
+                              return (
+                                <TableRow className="bg-slate-50/95 hover:bg-slate-50/95 border-t-2 border-slate-200 font-bold text-sm">
+                                  <TableCell className="text-xs uppercase tracking-wider text-slate-600 py-3 px-3">
+                                    Total ({list.length} Quarters)
+                                  </TableCell>
+                                  <TableCell className="text-right text-slate-900 tabular-nums py-3 px-3">
+                                    ${totInvoiced.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </TableCell>
+                                  <TableCell className="text-right text-emerald-700 tabular-nums py-3 px-3">
+                                    ${totComm.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </TableCell>
+                                  <TableCell className="text-right text-[#095c7b] tabular-nums py-3 px-3">
+                                    ${totRetained.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  </TableCell>
+                                  <TableCell className="text-right py-3 px-3">
+                                    <Badge className="bg-slate-200 text-slate-900 text-[11px] font-bold">
+                                      {totMargin}%
+                                    </Badge>
+                                  </TableCell>
+                                  <TableCell className="text-right text-slate-800 tabular-nums py-3 px-3">
+                                    {totInv.toLocaleString('en-AU')}
+                                  </TableCell>
+                                  <TableCell className="text-right text-xs text-slate-400 py-3 px-3">—</TableCell>
+                                </TableRow>
+                              );
+                            })()}
                           </TableBody>
                         </Table>
                       </CardContent>
@@ -5978,16 +6816,23 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                   <TableHeader className="bg-slate-50/95 border-b border-slate-200 sticky top-0 z-10">
                     <TableRow className="hover:bg-transparent">
                       <TableHead className="w-10 text-center text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">#</TableHead>
-                      <TableHead className="text-left text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Invoice ID</TableHead>
-                      <TableHead className="text-left text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Document ID</TableHead>
-                      <TableHead className="text-left text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Invoice Date</TableHead>
-                      <TableHead className="text-left text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Type</TableHead>
-                      <TableHead className="text-left text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Status</TableHead>
-                      <TableHead className="text-right text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Invoiced (Ex GST)</TableHead>
-                      <TableHead className="text-right text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">GST</TableHead>
-                      <TableHead className="text-right text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Total (Inc GST)</TableHead>
-                      <TableHead className="text-right text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Commission (Ex GST)</TableHead>
-                      <TableHead className="text-right text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-2.5 px-3">Retained Margin</TableHead>
+                      {(() => {
+                        const onSort = makeSortHandler(modalInvoiceSortField, modalInvoiceSortAsc, setModalInvoiceSortField, setModalInvoiceSortAsc, ['id', 'documentId', 'invoiceType', 'status']);
+                        return (
+                          <>
+                            {renderGenericSortHead('Invoice ID', 'id', modalInvoiceSortField, modalInvoiceSortAsc, onSort, 'left', 'text-[11px] uppercase tracking-wider text-slate-600 py-2.5 px-3')}
+                            {renderGenericSortHead('Document ID', 'documentId', modalInvoiceSortField, modalInvoiceSortAsc, onSort, 'left', 'text-[11px] uppercase tracking-wider text-slate-600 py-2.5 px-3')}
+                            {renderGenericSortHead('Invoice Date', 'invoiceDate', modalInvoiceSortField, modalInvoiceSortAsc, onSort, 'left', 'text-[11px] uppercase tracking-wider text-slate-600 py-2.5 px-3')}
+                            {renderGenericSortHead('Type', 'invoiceType', modalInvoiceSortField, modalInvoiceSortAsc, onSort, 'left', 'text-[11px] uppercase tracking-wider text-slate-600 py-2.5 px-3')}
+                            {renderGenericSortHead('Status', 'status', modalInvoiceSortField, modalInvoiceSortAsc, onSort, 'left', 'text-[11px] uppercase tracking-wider text-slate-600 py-2.5 px-3')}
+                            {renderGenericSortHead('Invoiced (Ex GST)', 'subtotalExGst', modalInvoiceSortField, modalInvoiceSortAsc, onSort, 'right', 'text-[11px] uppercase tracking-wider text-slate-600 py-2.5 px-3')}
+                            {renderGenericSortHead('GST', 'gstAmount', modalInvoiceSortField, modalInvoiceSortAsc, onSort, 'right', 'text-[11px] uppercase tracking-wider text-slate-600 py-2.5 px-3')}
+                            {renderGenericSortHead('Total (Inc GST)', 'totalIncGst', modalInvoiceSortField, modalInvoiceSortAsc, onSort, 'right', 'text-[11px] uppercase tracking-wider text-slate-600 py-2.5 px-3')}
+                            {renderGenericSortHead('Commission (Ex GST)', 'commissionExGst', modalInvoiceSortField, modalInvoiceSortAsc, onSort, 'right', 'text-[11px] uppercase tracking-wider text-slate-600 py-2.5 px-3')}
+                            {renderGenericSortHead('Retained Margin', 'retainedExGst', modalInvoiceSortField, modalInvoiceSortAsc, onSort, 'right', 'text-[11px] uppercase tracking-wider text-slate-600 py-2.5 px-3')}
+                          </>
+                        );
+                      })()}
                     </TableRow>
                   </TableHeader>
                   <TableBody className="divide-y divide-slate-100">
@@ -6007,7 +6852,7 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                         </TableCell>
                       </TableRow>
                     ) : (
-                      customerModalInvoices.map((inv, idx) => (
+                      sortedModalInvoices.map((inv, idx) => (
                         <TableRow key={inv.id || inv.documentId || idx} className="hover:bg-slate-50/80">
                           <TableCell className="text-center text-xs text-slate-400 tabular-nums py-2.5 px-3">
                             {idx + 1}
@@ -6052,6 +6897,35 @@ const DEFAULT_PREV_BILLING_MONTH = getDefaultPreviousBillingMonth();
                         </TableRow>
                       ))
                     )}
+                    {!customerModalLoading && customerModalInvoices.length > 0 && (() => {
+                      const totSub = customerModalInvoices.reduce((acc, inv) => acc + inv.subtotalExGst, 0);
+                      const totGst = customerModalInvoices.reduce((acc, inv) => acc + inv.gstAmount, 0);
+                      const totInc = customerModalInvoices.reduce((acc, inv) => acc + inv.totalIncGst, 0);
+                      const totComm = customerModalInvoices.reduce((acc, inv) => acc + inv.commissionExGst, 0);
+                      const totRet = customerModalInvoices.reduce((acc, inv) => acc + inv.retainedExGst, 0);
+                      return (
+                        <TableRow className="bg-slate-50/95 hover:bg-slate-50/95 border-t-2 border-slate-200 font-bold">
+                          <TableCell colSpan={6} className="text-right text-xs uppercase tracking-wider text-slate-600 py-3 px-3">
+                            Total ({customerModalInvoices.length.toLocaleString()} Invoice{customerModalInvoices.length === 1 ? '' : 's'})
+                          </TableCell>
+                          <TableCell className="text-right text-slate-900 text-xs tabular-nums py-3 px-3">
+                            ${totSub.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </TableCell>
+                          <TableCell className="text-right text-slate-700 text-xs tabular-nums py-3 px-3">
+                            ${totGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </TableCell>
+                          <TableCell className="text-right text-slate-900 text-xs tabular-nums py-3 px-3">
+                            ${totInc.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </TableCell>
+                          <TableCell className="text-right text-emerald-700 text-xs tabular-nums py-3 px-3">
+                            ${totComm.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </TableCell>
+                          <TableCell className="text-right text-[#095c7b] text-xs tabular-nums py-3 px-3">
+                            ${totRet.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })()}
                   </TableBody>
                 </Table>
               </div>
