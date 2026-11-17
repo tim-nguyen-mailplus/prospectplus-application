@@ -268,7 +268,7 @@ export async function GET(req: NextRequest) {
         : Array.isArray(effectiveFranchisee)
           ? [...effectiveFranchisee].sort().join('|')
           : effectiveFranchisee;
-    const cacheKey = `v8::${month}::${scopeKey}`;
+    const cacheKey = `v9::${month}::${scopeKey}`;
 
     if (!forceRefresh) {
       const cached = execCache.get(cacheKey);

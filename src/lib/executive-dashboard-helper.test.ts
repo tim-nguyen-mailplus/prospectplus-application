@@ -34,7 +34,8 @@ function runTests() {
     { id: '6', dateLeadEntered: '2026-11-06', bucket: 'outbound', originalBucket: 'inbound', customerStatus: 'Quote Sent' }, // moved from inbound -> still inbound
     { id: '7', dateLeadEntered: '2026-11-07', bucket: 'outbound', bucketHistory: [{ oldBucket: 'inbound', newBucket: 'outbound' }], customerStatus: 'Hot Lead' }, // history inbound -> inbound
     { id: '8', dateLeadEntered: '2026-11-08', customerSource: 'Website', customerStatus: 'Hot Lead' }, // website source -> inbound
-    { id: '9', dateLeadEntered: '2026-11-09', bucket: 'inbound', isDuplicate: true, customerStatus: 'Hot Lead' }, // duplicate -> excluded
+    { id: '9', dateLeadEntered: '2026-11-09', bucket: 'inbound', isDuplicate: true, customerStatus: 'Hot Lead' }, // duplicate -> excluded from leads
+    { id: '10', dateLeadEntered: '2026-08-22', bucket: 'account_manager', originalBucket: 'inbound', isDuplicate: true, customerStatus: 'Won', signedUpAt: '2026-11-16T05:10:23.681Z' }, // signed in Nov even if duplicate flag on lead
   ];
 
   const leadsSummary = summarizeCurrentMonthLeads(leads, '2026-11');
@@ -45,8 +46,8 @@ function runTests() {
 
   // 3. Signed customers summary
   const signed = summarizeCurrentMonthSigned(leads, '2026-11');
-  assert.equal(signed.signedCount, 2);
-  assert.deepEqual(signed.signedByChannel, { outbound: 1, inbound: 0, field: 1 });
+  assert.equal(signed.signedCount, 3);
+  assert.deepEqual(signed.signedByChannel, { outbound: 1, inbound: 1, field: 1 });
 
   // 4. Cancelled customers summary (deduped + excludes Saved)
   const cancellations = [

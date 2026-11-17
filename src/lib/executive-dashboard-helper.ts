@@ -426,7 +426,6 @@ export function summarizeCurrentMonthSigned(
   let signedCount = 0;
 
   for (const lead of leads) {
-    if (lead.isDuplicate) continue;
     if (!isSignedLeadRecord(lead)) continue;
     const rawSignedDate =
       lead.signedUpAt ||
