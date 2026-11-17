@@ -260,7 +260,10 @@ export default function AccountLookupPage() {
 
   const getStatusColorClass = (status: string) => {
     const s = (status || '').toLowerCase();
-    if (s.includes('won') || s.includes('active') || s.includes('customer') || s.includes('signed') || s.includes('trial') || s.includes('serviced')) {
+    if (s.includes('lost') || s.includes('unqualified') || s.includes('brush off') || s.includes('stopped')) {
+      return 'bg-red-100 text-red-800 border border-red-200';
+    }
+    if (s.includes('won') || s.includes('active') || s.includes('customer') || s.includes('signed') || s.includes('trial') || s.includes('serviced') || s.includes('quote accepted')) {
       return 'bg-[#e4f2e6] text-[#2f7d4f] border border-[#2f7d4f]/10';
     }
     return 'bg-[#fff] text-[#9a6b12] border border-[#e6d4a6]';

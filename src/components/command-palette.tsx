@@ -15,6 +15,76 @@ interface SearchResultItem {
   url: string;
 }
 
+function normalizeDisplayStatus(rawStatus: unknown, isCompany: boolean): string {
+  if (typeof rawStatus === 'string' && rawStatus.trim()) {
+    const trimmed = rawStatus.trim();
+    const upper = trimmed.toUpperCase();
+    if (
+      trimmed === 'SUSPECT-Unqualified' ||
+      trimmed === 'SUSPECT - Unqualified' ||
+      upper === 'SUSPECT-UNQUALIFIED' ||
+      upper === 'SUSPECT - UNQUALIFIED'
+    ) {
+      return 'New';
+    }
+    if (
+      trimmed === 'Cancellation Requested' ||
+      trimmed === 'Service Change Requested' ||
+      trimmed === 'Cancellation Pending' ||
+      trimmed === 'Won'
+    ) {
+      return 'Signed';
+    }
+    return trimmed;
+  }
+  return isCompany ? 'Signed' : 'New';
+}
+
+function getStatusBadgeClasses(status: string): string {
+  const map: Record<string, string> = {
+    New: 'bg-blue-100 text-blue-800',
+    'Hot Leads': 'bg-rose-100 text-rose-800',
+    'Hot Lead': 'bg-rose-100 text-rose-800',
+    'Priority Lead': 'bg-rose-100 text-rose-800',
+    'Priority Field Lead': 'bg-rose-100 text-rose-800',
+    'High Touch': 'bg-rose-100 text-rose-800',
+    'Trialing ShipMate': 'bg-cyan-100 text-cyan-800',
+    'Trialing LocalMile': 'bg-cyan-100 text-cyan-800',
+    'Free Trial': 'bg-cyan-100 text-cyan-800',
+    'Quote Sent': 'bg-cyan-100 text-cyan-800',
+    'Quote Accepted': 'bg-teal-100 text-teal-800',
+    Qualified: 'bg-cyan-100 text-cyan-800',
+    'Pre Qualified': 'bg-cyan-100 text-cyan-800',
+    'In Progress': 'bg-cyan-100 text-cyan-800',
+    Contacted: 'bg-cyan-100 text-cyan-800',
+    Connected: 'bg-cyan-100 text-cyan-800',
+    'Prospect Opportunity': 'bg-cyan-100 text-cyan-800',
+    'Customer Opportunity': 'bg-cyan-100 text-cyan-800',
+    'In Qualification': 'bg-cyan-100 text-cyan-800',
+    'LocalMile Pending': 'bg-cyan-100 text-cyan-800',
+    'LocalMile Opportunity': 'bg-cyan-100 text-cyan-800',
+    'LPO Opportunity': 'bg-sky-100 text-sky-800',
+    Won: 'bg-[#e4f2e6] text-[#2f7d4f]',
+    Signed: 'bg-[#e4f2e6] text-[#2f7d4f]',
+    'Signed Customer': 'bg-[#e4f2e6] text-[#2f7d4f]',
+    Customer: 'bg-[#e4f2e6] text-[#2f7d4f]',
+    'Address Confirmed': 'bg-[#e4f2e6] text-[#2f7d4f]',
+    'No Answer': 'bg-[#fef3c7] text-[#92400e]',
+    'No Response': 'bg-[#fef3c7] text-[#92400e]',
+    Reschedule: 'bg-[#fef3c7] text-[#92400e]',
+    'Future Follow-up': 'bg-[#fef3c7] text-[#92400e]',
+    'Address Check': 'bg-[#fef3c7] text-[#92400e]',
+    'LocalMile Trial Stopped': 'bg-amber-100 text-amber-900',
+    'ShipMate Trial Stopped': 'bg-amber-100 text-amber-900',
+    Lost: 'bg-red-100 text-red-800',
+    'Lost Customer': 'bg-red-100 text-red-800',
+    Unqualified: 'bg-red-100 text-red-800',
+    'Email Brush Off': 'bg-red-100 text-red-800',
+    'LPO Review': 'bg-red-100 text-red-800',
+  };
+  return map[status] || 'bg-slate-100 text-slate-700';
+}
+
 export function CommandPalette() {
   const router = useRouter();
   const { user, userProfile } = useAuth();
@@ -173,15 +243,16 @@ export function CommandPalette() {
           .slice(0, 10)
           .forEach((item: any) => {
             const isCompany = item.type === 'company';
+            const displayStatus = normalizeDisplayStatus(item.customerStatus || item.status, isCompany);
             const groupTag = item.groupName ? ` · Group: ${item.groupName}` : '';
             const callTag = item.matchedCallId ? ` · 📞 AirCall #${item.matchedCallId}` : '';
             items.push({
               id: `${item.type}-${item.id}`,
               type: item.type,
               title: item.companyName,
-              subtitle: `${item.prospectPlusId ? `ID: ${item.prospectPlusId} · ` : ''}${item.franchisee || 'Unassigned'} · ${item.accountManagerAssigned || item.status}${groupTag}${callTag}`,
-              badge: isCompany ? 'Customer' : 'Lead',
-              badgeColor: isCompany ? 'bg-[#e4f2e6] text-[#2f7d4f]' : 'bg-[#fef3c7] text-[#92400e]',
+              subtitle: `${item.prospectPlusId ? `ID: ${item.prospectPlusId} · ` : ''}${item.franchisee || 'Unassigned'} · ${item.accountManagerAssigned || 'Unassigned'}${groupTag}${callTag}`,
+              badge: displayStatus,
+              badgeColor: getStatusBadgeClasses(displayStatus),
               url: isCompany ? `/companies/${item.id}` : `/leads/${item.id}`,
             });
           });

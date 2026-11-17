@@ -351,6 +351,15 @@ export async function GET(req: NextRequest) {
 
     const resultsMap = new Map<string, any>();
 
+    const resolveSearchStatus = (docData: any, type: 'lead' | 'company'): string => {
+      const raw = String(docData?.customerStatus || docData?.status || '').trim();
+      if (raw) {
+        if (raw === 'Won') return 'Signed';
+        return raw;
+      }
+      return type === 'company' ? 'Signed' : 'New';
+    };
+
     // Process leads
     for (const snap of leadSnapshots) {
       for (const doc of snap.docs) {
@@ -359,11 +368,12 @@ export async function GET(req: NextRequest) {
         if (isFranchisee && !matchesUserFranchisee(data)) continue;
         const entityId = data.customerEntityId || data.entityId || '';
         const prospectPlusId = data.prospectPlusId ? ` • ${data.prospectPlusId}` : '';
+        const actualStatus = resolveSearchStatus(data, 'lead');
         resultsMap.set(`lead-${doc.id}`, {
           type: 'lead',
           id: doc.id,
           title: data.companyName || 'Unknown Lead',
-          description: `Lead • ${data.customerStatus || 'New'}${entityId ? ` (${entityId})` : ''}${prospectPlusId}`,
+          description: `Lead • ${actualStatus}${entityId ? ` (${entityId})` : ''}${prospectPlusId}`,
           entityId,
         });
       }
@@ -376,11 +386,12 @@ export async function GET(req: NextRequest) {
         if (isFranchisee && !matchesUserFranchisee(data)) continue;
         const entityId = data.customerEntityId || data.entityId || '';
         const prospectPlusId = data.prospectPlusId ? ` • ${data.prospectPlusId}` : '';
+        const actualStatus = resolveSearchStatus(data, 'company');
         resultsMap.set(`company-${doc.id}`, {
           type: 'company',
           id: doc.id,
           title: data.companyName || 'Unknown Company',
-          description: `Signed Customer${entityId ? ` (${entityId})` : ''}${prospectPlusId}`,
+          description: `Company • ${actualStatus}${entityId ? ` (${entityId})` : ''}${prospectPlusId}`,
           entityId,
         });
       }
@@ -516,11 +527,12 @@ export async function GET(req: NextRequest) {
           const entityId = data.customerEntityId || data.entityId || '';
           const prospectPlusId = data.prospectPlusId ? ` • ${data.prospectPlusId}` : '';
           const key = `${match.type}-${match.parentId}`;
+          const actualStatus = resolveSearchStatus(data, match.type);
           resultsMap.set(key, {
             type: match.type,
             id: match.parentId,
             title: data.companyName || (match.type === 'lead' ? 'Unknown Lead' : 'Unknown Company'),
-            description: `${match.type === 'lead' ? 'Lead' : 'Signed Customer'}${entityId ? ` (${entityId})` : ''}${prospectPlusId} • AirCall Call #${match.callId}`,
+            description: `${match.type === 'lead' ? 'Lead' : 'Company'} • ${actualStatus}${entityId ? ` (${entityId})` : ''}${prospectPlusId} • AirCall Call #${match.callId}`,
             entityId,
           });
         }
@@ -572,12 +584,13 @@ export async function GET(req: NextRequest) {
           if (isFranchisee && !matchesUserFranchisee(data)) return;
           const entityId = data.customerEntityId || data.entityId || '';
           const key = `${match.type}-${match.parentId}`;
+          const actualStatus = resolveSearchStatus(data, match.type);
 
           resultsMap.set(key, {
             type: match.type,
             id: match.parentId,
             title: data.companyName || (match.type === 'lead' ? 'Unknown Lead' : 'Unknown Company'),
-            description: `${match.type === 'lead' ? 'Lead' : 'Signed Customer'}${entityId ? ` (${entityId})` : ''} • Contact: ${match.name} (${match.email})`,
+            description: `${match.type === 'lead' ? 'Lead' : 'Company'} • ${actualStatus}${entityId ? ` (${entityId})` : ''} • Contact: ${match.name} (${match.email})`,
             entityId,
           });
         }
