@@ -10207,6 +10207,25 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                 <span className="flex items-center gap-1">
                                   <CalendarIcon className="h-3.5 w-3.5 text-primary" />
                                   Replaced: {safeFormatDate(hist.replacedAt || hist.effectiveDate, 'PPpp')}
+                                </span>
+                                {hist.replacedBy && (
+                                  <span className="flex items-center gap-1">
+                                    <User className="h-3.5 w-3.5 text-primary" />
+                                    By: {hist.replacedBy}
+                                  </span>
+                                )}
+                              </div>
+                              {Array.isArray(hist.services) && hist.services.length > 0 && (
+                                <div className="overflow-x-auto">
+                                  <table className="w-full text-xs text-left">
+                                    <thead>
+                                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 font-semibold">
+                                        <th className="p-2">Service</th>
+                                        <th className="p-2">Frequency</th>
+                                        <th className="p-2 text-right">Rate</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody>
                                       {hist.services.map((s: any, sIdx: number) => (
                                         <tr key={sIdx} className="border-b border-slate-100 dark:border-slate-800/50">
                                           <td className="p-2 font-medium">{s.name || s.service || 'Service'}</td>
