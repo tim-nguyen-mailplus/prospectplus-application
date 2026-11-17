@@ -727,60 +727,33 @@ export function resolveCustomerPartnerChannel(
 
   // Check invoice items / services
   const items = invoiceData.items || [];
-  const hasCounterBanking = items.some((it: any) => {
-    const s = String(it.service || it.item || it.itemName || '').toLowerCase();
-    return s.includes('counter banking') || s.startsWith('cb -') || s.startsWith('cb-');
+  const hasCounterBankingItem = items.some((it: any) => {
+    const s = String(it.service || it.item || it.itemName || it.description || '')
+      .toLowerCase()
+      .replace(/\s*:\s*/g, ':')
+      .trim();
+    return s === 'counter banking' || s === 'counter banking:petty cash';
   });
   const hasIronMountainService = items.some((it: any) => {
     const s = String(it.service || it.item || it.itemName || '').toLowerCase();
     return s.includes('iron mountain') || s.startsWith('im -') || s.startsWith('im-');
   });
-  const hasNeopostService = items.some((it: any) => {
-    const s = String(it.service || it.item || it.itemName || '').toLowerCase();
-    return s.includes('neopost') || s.startsWith('np -') || s.startsWith('np-');
+  const hasNeopostPackageItem = items.some((it: any) => {
+    const s = String(it.service || it.item || it.itemName || it.description || '')
+      .toLowerCase()
+      .trim();
+    return s.startsWith('neopost package:');
   });
 
   // 1. Secure Cash Check
-  if (
-    specType === 'secure cash' ||
-    rawType === 'secure cash' ||
-    rawType === 'securecash' ||
-    rawType === 'sc' ||
-    bucket === 'secure_cash' ||
-    bucket === 'securecash' ||
-    source.includes('secure cash') ||
-    source.includes('securecash') ||
-    campaign.includes('secure cash') ||
-    campaign.includes('securecash') ||
-    compName.startsWith('sc -') ||
-    compName.startsWith('sc-') ||
-    compName.startsWith('[sc]') ||
-    compName.includes('secure cash') ||
-    scfNumber.startsWith('sc-') ||
-    scfNumber.includes('sc-') ||
-    hasCounterBanking
-  ) {
+  // Only companies prefixed with "SC -" and invoices with a "Counter Banking" or "Counter Banking:Petty Cash" line item
+  if (compName.startsWith('sc -') && hasCounterBankingItem) {
     return 'Secure Cash';
   }
 
   // 2. NeoPost Check
-  if (
-    specType === 'neopost' ||
-    rawType === 'neopost' ||
-    bucket === 'neopost' ||
-    source.includes('neopost') ||
-    campaign.includes('neopost') ||
-    compName.startsWith('neo -') ||
-    compName.startsWith('neo-') ||
-    compName.startsWith('neopost') ||
-    compName.startsWith('np -') ||
-    compName.startsWith('np-') ||
-    compName.startsWith('[neo]') ||
-    compName.includes('neopost') ||
-    scfNumber.startsWith('neo-') ||
-    scfNumber.startsWith('np-') ||
-    hasNeopostService
-  ) {
+  // Only companies prefixed with "NP -" and invoices with a line item starting with "Neopost Package:"
+  if (compName.startsWith('np -') && hasNeopostPackageItem) {
     return 'NeoPost';
   }
 

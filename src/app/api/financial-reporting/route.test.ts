@@ -264,24 +264,53 @@ async function runTests() {
 
   // 12. Test resolveCustomerPartnerChannel logic
   assert.equal(
-    resolveCustomerPartnerChannel({ specialCustomerType: 'secure_cash', companyName: 'ANZ Branch' }, {}),
+    resolveCustomerPartnerChannel(
+      { companyName: 'SC - Westpac Alexandria' },
+      { items: [{ service: 'Counter Banking' }] }
+    ),
     'Secure Cash'
   );
   assert.equal(
-    resolveCustomerPartnerChannel({ companyName: 'SC - Westpac Alexandria' }, {}),
+    resolveCustomerPartnerChannel(
+      { companyName: 'SC - Westpac Alexandria' },
+      { items: [{ service: 'Counter Banking:Petty Cash' }] }
+    ),
     'Secure Cash'
   );
   assert.equal(
-    resolveCustomerPartnerChannel({}, { items: [{ service: 'Counter Banking Satchel Run' }] }),
-    'Secure Cash'
+    resolveCustomerPartnerChannel(
+      { companyName: 'SC - Westpac Alexandria' },
+      { items: [{ service: 'Standard Parcel Delivery' }] }
+    ),
+    'Standard (BAU)'
   );
   assert.equal(
-    resolveCustomerPartnerChannel({ companyName: 'NeoPost - Sydney Hub' }, {}),
+    resolveCustomerPartnerChannel(
+      { specialCustomerType: 'secure_cash', companyName: 'ANZ Branch' },
+      { items: [{ service: 'Counter Banking' }] }
+    ),
+    'Standard (BAU)'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel(
+      { companyName: 'NP - Sydney Hub' },
+      { items: [{ service: 'Neopost Package: Standard' }] }
+    ),
     'NeoPost'
   );
   assert.equal(
-    resolveCustomerPartnerChannel({ accountType: 'neopost' }, {}),
-    'NeoPost'
+    resolveCustomerPartnerChannel(
+      { companyName: 'NP - Sydney Hub' },
+      { items: [{ service: 'Standard Parcel Delivery' }] }
+    ),
+    'Standard (BAU)'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel(
+      { accountType: 'neopost', source: 'NeoPost', companyName: 'Acme Corp' },
+      { items: [{ service: 'Neopost Package: Standard' }] }
+    ),
+    'Standard (BAU)'
   );
   assert.equal(
     resolveCustomerPartnerChannel({ companyName: 'IM - Iron Mountain VIC Archive' }, {}),
