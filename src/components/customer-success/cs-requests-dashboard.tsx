@@ -77,7 +77,8 @@ import {
   Smile,
   FileText,
   User,
-  Receipt
+  Receipt,
+  X
 } from 'lucide-react';
 
 const REASONS = ['Price too high', 'Competitor offer', 'Service Quality issues', 'No longer needed', 'Business closed', 'Other'];
@@ -547,6 +548,7 @@ export default function CSRequestsDashboard() {
   const [selectedReasonId, setSelectedReasonId] = useState('');
   const [proofAttachments, setProofAttachments] = useState<Array<{ name: string; url: string; size?: number; type?: string; uploadedAt?: string }>>([]);
   const [uploadingProofFile, setUploadingProofFile] = useState(false);
+  const [uploadingRequestAttachments, setUploadingRequestAttachments] = useState(false);
 
   useEffect(() => {
     fetchRequests();
@@ -1100,6 +1102,107 @@ export default function CSRequestsDashboard() {
 
   const handleRemoveProofAttachment = (index: number) => {
     setProofAttachments(prev => prev.filter((_, i) => i !== index));
+  };
+
+  const persistRequestAttachments = async (
+    req: CSRequest,
+    updatedAttachments: Array<{ name: string; url: string; size?: number; type?: string; uploadedAt?: string }>
+  ) => {
+    await updateDoc(doc(firestore, 'cs_requests', req.id), {
+      attachments: updatedAttachments,
+      updatedAt: new Date().toISOString(),
+    }).catch(() => {});
+
+    if (req.requestType === 'cancellation') {
+      await syncMirroredCancellation(req, { attachments: updatedAttachments });
+    }
+
+    if (req.leadId) {
+      for (const colName of ['companies', 'leads'] as const) {
+        const refDoc = doc(firestore, colName, req.leadId);
+        const snap = await getDoc(refDoc).catch(() => null);
+        if (snap?.exists()) {
+          await updateDoc(refDoc, { attachments: updatedAttachments }).catch(() => {});
+        }
+      }
+    }
+
+    setSelectedRequest(prev => (prev && prev.id === req.id ? { ...prev, attachments: updatedAttachments } : prev));
+    setRequests(prev => prev.map(r => (r.id === req.id ? { ...r, attachments: updatedAttachments } : r)));
+    setProofAttachments(updatedAttachments);
+  };
+
+  const handleRequestAttachmentsUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !selectedRequest) return;
+
+    setUploadingRequestAttachments(true);
+    try {
+      const existing = Array.isArray(selectedRequest.attachments) ? selectedRequest.attachments : [];
+      const uploadedList = [...existing];
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        let fileUrl = '';
+
+        try {
+          const storageRef = ref(storage, `cs_requests/${selectedRequest.leadId || selectedRequest.id || 'general'}/${Date.now()}_${file.name}`);
+          await uploadBytes(storageRef, file);
+          fileUrl = await getDownloadURL(storageRef);
+        } catch (storageErr) {
+          console.warn('[Request Attachment Upload] Firebase Storage fallback to Base64:', storageErr);
+          fileUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result as string);
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+          });
+        }
+
+        uploadedList.push({
+          name: file.name,
+          url: fileUrl,
+          size: file.size,
+          type: file.type,
+          uploadedAt: new Date().toISOString(),
+        });
+      }
+
+      await persistRequestAttachments(selectedRequest, uploadedList);
+      toast({
+        title: 'Attachments Uploaded',
+        description: `${files.length} file(s) added to this request.`,
+      });
+    } catch (err: any) {
+      console.error('Error uploading request attachments:', err);
+      toast({
+        variant: 'destructive',
+        title: 'Upload Failed',
+        description: err.message || 'Failed to upload attachments.',
+      });
+    } finally {
+      setUploadingRequestAttachments(false);
+      if (e.target) e.target.value = '';
+    }
+  };
+
+  const handleRemoveRequestAttachment = async (index: number) => {
+    if (!selectedRequest) return;
+    const existing = Array.isArray(selectedRequest.attachments) ? selectedRequest.attachments : [];
+    const updatedList = existing.filter((_, i) => i !== index);
+    try {
+      await persistRequestAttachments(selectedRequest, updatedList);
+      toast({
+        title: 'Attachment Removed',
+        description: 'The attachment has been removed from this request.',
+      });
+    } catch (err: any) {
+      console.error('Error removing request attachment:', err);
+      toast({
+        variant: 'destructive',
+        title: 'Remove Failed',
+        description: err.message || 'Failed to remove attachment.',
+      });
+    }
   };
 
   const handleCopyPublicLink = (companyId: string, companyName: string) => {
@@ -2934,28 +3037,61 @@ export default function CSRequestsDashboard() {
                   </div>
                 )}
 
-                {selectedRequest.attachments && selectedRequest.attachments.length > 0 && (
-                  <div className="pt-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1.5">
-                      Uploaded Attachments ({selectedRequest.attachments.length})
+                <div className="pt-1">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Uploaded Attachments ({selectedRequest.attachments?.length || 0})
                     </span>
+                    <label className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#095c7b] text-white hover:bg-[#07475f] text-[11px] font-semibold transition-colors shadow-2xs ${uploadingRequestAttachments || submitting ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}>
+                      {uploadingRequestAttachments ? (
+                        <Loader className="w-3 h-3 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <UploadCloud className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span>{uploadingRequestAttachments ? 'Uploading...' : 'Upload Attachments'}</span>
+                      <input
+                        type="file"
+                        multiple
+                        className="hidden"
+                        onChange={handleRequestAttachmentsUpload}
+                        disabled={uploadingRequestAttachments || submitting}
+                      />
+                    </label>
+                  </div>
+                  {selectedRequest.attachments && selectedRequest.attachments.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
                       {selectedRequest.attachments.map((att, i) => (
-                        <a
+                        <div
                           key={i}
-                          href={att.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-[#095c7b] hover:bg-sky-50 font-semibold text-xs transition-colors shadow-2xs"
+                          className="inline-flex items-center rounded-lg bg-white border border-slate-200 shadow-2xs overflow-hidden"
                         >
-                          <Paperclip className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span className="truncate max-w-[180px]">{att.name}</span>
-                          <ExternalLink className="w-3 h-3 text-slate-400" aria-hidden="true" />
-                        </a>
+                          <a
+                            href={att.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[#095c7b] hover:bg-sky-50 font-semibold text-xs transition-colors"
+                          >
+                            <Paperclip className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span className="truncate max-w-[180px]">{att.name}</span>
+                            <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveRequestAttachment(i)}
+                            disabled={uploadingRequestAttachments || submitting}
+                            title={`Remove ${att.name}`}
+                            aria-label={`Remove ${att.name}`}
+                            className="px-2 py-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 border-l border-slate-200 transition-colors cursor-pointer disabled:opacity-50"
+                          >
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
                       ))}
                     </div>
-                  </div>
-                )}
+                  ) : (
+                    <p className="text-[11px] text-slate-400 italic">No attachments uploaded yet. You can upload one or multiple files.</p>
+                  )}
+                </div>
               </div>
 
               {/* ---------------- CHANGE OF SERVICE MODAL BODY ---------------- */}

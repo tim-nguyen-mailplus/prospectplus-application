@@ -84,7 +84,7 @@ import {
 } from 'recharts';
 import { format, subDays, startOfMonth, endOfMonth, startOfDay, endOfDay, isWithinInterval, parseISO, startOfWeek, endOfWeek, isValid } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
-import { fetch3MonthAvgInvoiceMRR } from '@/lib/cancellation-invoice-helper';
+import type { InvoiceMrrSummary } from '@/lib/cancellation-invoice-calc';
 import { useToast } from '@/hooks/use-toast';
 
 export const parseAnyDate = (dateVal: any): Date | null => {
@@ -182,17 +182,34 @@ export const formatServiceFrequencies = (services?: ServiceSelection[]): string 
     .join(', ');
 };
 
-export const getLostMRR = (r: CancellationRequest): number => {
+export type LostMrrSource = 'invoice_net' | 'recorded' | 'service_estimate';
+
+export const getLostMRRWithSource = (
+  r: CancellationRequest,
+  invoiceMrrMap?: Record<string, InvoiceMrrSummary>
+): { amount: number; source: LostMrrSource; summary?: InvoiceMrrSummary } => {
+  const key = getCustomerKey(r);
+  const summary = invoiceMrrMap?.[key];
+  if (summary && summary.source === 'invoice_net') {
+    return { amount: summary.avgMonthlyInvoice, source: 'invoice_net', summary };
+  }
   if (r.avg3MonthInvoiceMRR !== undefined && r.avg3MonthInvoiceMRR !== null && r.avg3MonthInvoiceMRR > 0) {
-    return r.avg3MonthInvoiceMRR;
+    return { amount: r.avg3MonthInvoiceMRR, source: 'recorded' };
   }
   if (r.originalMRR !== undefined && r.originalMRR !== null && r.originalMRR > 0) {
-    return r.originalMRR;
+    return { amount: r.originalMRR, source: 'recorded' };
   }
   if (r.isSignedCustomer) {
-    return r.avg3MonthInvoiceMRR ?? 0;
+    return { amount: r.avg3MonthInvoiceMRR ?? 0, source: 'recorded' };
   }
-  return calculateMRR(r.originalServices);
+  return { amount: calculateMRR(r.originalServices), source: 'service_estimate' };
+};
+
+export const getLostMRR = (
+  r: CancellationRequest,
+  invoiceMrrMap?: Record<string, InvoiceMrrSummary>
+): number => {
+  return getLostMRRWithSource(r, invoiceMrrMap).amount;
 };
 
 export const getSavedMRR = (r: CancellationRequest): number => {
@@ -233,6 +250,8 @@ export interface CustomerSummaryGroup {
   mrrLost: number;
   mrrSaved: number;
   mrrDelta?: number;
+  lostMrrSource?: LostMrrSource;
+  invoiceSummary?: InvoiceMrrSummary;
 }
 
 export const isServiceChangeProcessed = (status?: string): boolean => {
@@ -303,13 +322,15 @@ export const getCancellationTypeBadgeClass = (type: string): string => {
 };
 
 export const groupRequestsByCustomer = (
-  reqList: CancellationRequest[]
+  reqList: CancellationRequest[],
+  invoiceMrrMap?: Record<string, InvoiceMrrSummary>
 ): CustomerSummaryGroup[] => {
   const map = new Map<string, CustomerSummaryGroup>();
 
   for (const req of reqList) {
     const key = getCustomerKey(req);
     const existing = map.get(key);
+    const lostInfo = getLostMRRWithSource(req, invoiceMrrMap);
 
     const rawSubmissions: CancellationRequest[] = (req as any).customerAllSubmissions || [req];
     const mirroredCount = Math.max(
@@ -343,9 +364,11 @@ export const groupRequestsByCustomer = (
         cancellationCategory: req.cancellationCategory || req.cancellationWhy,
         cancellationReason: req.cancellationReason,
         saveStrategy: req.saveStrategy,
-        mrrLost: getLostMRR(req),
+        mrrLost: lostInfo.amount,
         mrrSaved: getSavedMRR(req),
-        mrrDelta: delta
+        mrrDelta: delta,
+        lostMrrSource: lostInfo.source,
+        invoiceSummary: lostInfo.summary
       });
     } else {
       // Add any submissions not already in existing.requests
@@ -372,7 +395,13 @@ export const groupRequestsByCustomer = (
         existing.dualType = dual;
         existing.effectiveCancellationType = normalizeCancellationType(req.cancellationType, dual);
       }
-      existing.mrrLost = Math.max(existing.mrrLost, getLostMRR(req));
+      if (lostInfo.source === 'invoice_net') {
+        existing.mrrLost = lostInfo.amount;
+        existing.lostMrrSource = lostInfo.source;
+        existing.invoiceSummary = lostInfo.summary;
+      } else if (existing.lostMrrSource !== 'invoice_net') {
+        existing.mrrLost = Math.max(existing.mrrLost, lostInfo.amount);
+      }
       existing.mrrSaved = Math.max(existing.mrrSaved, getSavedMRR(req));
       if (req.mrrDelta !== undefined) {
         existing.mrrDelta = req.mrrDelta;
@@ -528,6 +557,138 @@ export const SortableHeader = ({
   );
 };
 
+const formatMonthLabel = (ym: string): string => {
+  const [y, m] = ym.split('-').map(Number);
+  if (!y || !m) return ym;
+  return format(new Date(y, m - 1, 1), 'MMM yyyy');
+};
+
+const LostMrrCell = ({
+  mrrLost,
+  source,
+  summary,
+  companyName,
+  loading,
+}: {
+  mrrLost: number;
+  source?: LostMrrSource;
+  summary?: InvoiceMrrSummary;
+  companyName: string;
+  loading?: boolean;
+}) => {
+  const isInvoiceBacked = source === 'invoice_net' && summary;
+  const hasCreditMemos = Boolean(isInvoiceBacked && summary.totalCreditMemosIncGst > 0);
+
+  const subLabel = isInvoiceBacked
+    ? `${summary.monthsFound}-mo Inv Avg`
+    : source === 'recorded'
+      ? 'Recorded MRR'
+      : 'Est. (Services)';
+
+  const content = (
+    <div className="inline-flex flex-col items-end gap-0.5">
+      <div className="inline-flex items-center gap-1 font-bold text-rose-600 tabular-nums">
+        {loading && !isInvoiceBacked && (
+          <RefreshCw className="h-2.5 w-2.5 animate-spin text-slate-400" aria-hidden="true" />
+        )}
+        <span>-${mrrLost.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/mo</span>
+        {isInvoiceBacked && (
+          <Info className="h-3 w-3 text-slate-400 hover:text-[#095c7b] transition-colors" aria-hidden="true" />
+        )}
+      </div>
+      <div className="inline-flex items-center gap-1 flex-wrap justify-end">
+        <span className={`text-[10px] leading-tight ${isInvoiceBacked ? 'text-slate-500 font-medium' : 'text-slate-400 italic'}`}>
+          {subLabel}
+        </span>
+        {hasCreditMemos && summary && (
+          <span
+            className="inline-flex items-center px-1 py-0 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-semibold leading-tight"
+            title={`Net after deducting $${summary.avgMonthlyCreditMemo.toFixed(2)}/mo in credit memos`}
+          >
+            Net of ${Math.round(summary.avgMonthlyCreditMemo).toLocaleString()} CM
+          </span>
+        )}
+      </div>
+    </div>
+  );
+
+  if (!isInvoiceBacked || !summary) {
+    return content;
+  }
+
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="text-right cursor-pointer rounded px-1 -mx-1 py-0.5 hover:bg-slate-100/80 transition-colors focus:outline-none focus:ring-1 focus:ring-[#095c7b]"
+          title="Click for invoice & credit memo breakdown"
+        >
+          {content}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-80 p-3 space-y-2.5 z-[70] shadow-lg border-slate-200 text-left" align="end">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
+          <div className="font-bold text-xs text-[#095c7b]">Invoice-Backed Lost MRR</div>
+          <span className="text-[10px] font-medium text-slate-500 truncate max-w-[140px]" title={companyName}>
+            {companyName}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-1.5 bg-slate-50 rounded-md p-2 border border-slate-100 text-[11px]">
+          <div>
+            <div className="text-[10px] text-slate-500">Gross Avg</div>
+            <div className="font-semibold text-slate-700 tabular-nums">
+              ${summary.grossAvgMonthlyInvoice.toFixed(2)}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-amber-700">Credit Memos</div>
+            <div className="font-semibold text-amber-700 tabular-nums">
+              -${summary.avgMonthlyCreditMemo.toFixed(2)}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] text-rose-700 font-semibold">Net Lost MRR</div>
+            <div className="font-bold text-rose-700 tabular-nums">
+              ${summary.avgMonthlyInvoice.toFixed(2)}
+            </div>
+          </div>
+        </div>
+
+        {summary.monthlyBreakdown.length > 0 && (
+          <div className="space-y-1">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              {summary.monthsFound}-Month Billing Breakdown (Inc GST)
+            </div>
+            <div className="divide-y divide-slate-100 border border-slate-100 rounded-md overflow-hidden">
+              {summary.monthlyBreakdown.map((b) => (
+                <div key={b.month} className="px-2 py-1.5 text-[11px] flex items-center justify-between bg-white">
+                  <div>
+                    <div className="font-semibold text-slate-700">{formatMonthLabel(b.month)}</div>
+                    <div className="text-[10px] text-slate-400">
+                      {b.invoicesCount} inv{b.invoicesCount !== 1 ? 's' : ''}
+                      {b.creditMemosCount > 0 ? ` • ${b.creditMemosCount} CM` : ''}
+                    </div>
+                  </div>
+                  <div className="text-right tabular-nums">
+                    <div className="font-bold text-slate-800">${b.netIncGst.toFixed(2)}</div>
+                    {b.creditIncGst > 0 && (
+                      <div className="text-[10px] text-amber-700">
+                        ${b.grossIncGst.toFixed(2)} - ${b.creditIncGst.toFixed(2)} CM
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+};
+
 export default function CancellationReportingClient() {
   const { userProfile } = useAuth();
   const { canView } = usePermissions();
@@ -536,6 +697,8 @@ export default function CancellationReportingClient() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [requests, setRequests] = useState<CancellationRequest[]>([]);
+  const [invoiceMrrMap, setInvoiceMrrMap] = useState<Record<string, InvoiceMrrSummary>>({});
+  const [invoiceMrrLoading, setInvoiceMrrLoading] = useState(false);
   const [showCharts, setShowCharts] = useState(true);
 
   // Sorting state for Customer Groups tables (Cancelled, Saved, Service Changes, All Records)
@@ -824,6 +987,8 @@ export default function CancellationReportingClient() {
       await batchResolveFranchisees(firestore, dedupedList);
 
       setRequests(dedupedList);
+      // Enrich Lost MRR from actual invoices + credit memos in the background
+      void enrichInvoiceMRR(dedupedList);
     } catch (e) {
       console.error("Error fetching cancellation requests for reporting:", e);
       toast({
@@ -834,6 +999,61 @@ export default function CancellationReportingClient() {
     } finally {
       setLoading(false);
       setRefreshing(false);
+    }
+  };
+
+  const enrichInvoiceMRR = async (list: CancellationRequest[]) => {
+    if (!list || list.length === 0) return;
+    setInvoiceMrrLoading(true);
+    try {
+      // Deduplicate by customerKey so we only query each unique customer once
+      const byCustomer = new Map<string, {
+        customerKey: string;
+        companyId?: string;
+        leadId?: string;
+        netsuiteId?: string;
+        prospectPlusId?: string;
+        referenceDate?: string;
+      }>();
+
+      for (const r of list) {
+        const key = getCustomerKey(r);
+        if (!byCustomer.has(key)) {
+          byCustomer.set(key, {
+            customerKey: key,
+            companyId: r.leadId || undefined,
+            leadId: r.leadId || undefined,
+            netsuiteId: r.netsuiteId || undefined,
+            prospectPlusId: r.prospectPlusId || undefined,
+            referenceDate: r.trueServiceCancellationDate || r.cancellationDate || r.processedAt || undefined,
+          });
+        }
+      }
+
+      const items = Array.from(byCustomer.values());
+      const mergedResults: Record<string, InvoiceMrrSummary> = {};
+
+      // Chunk into requests of 150 customers max
+      for (let i = 0; i < items.length; i += 150) {
+        const chunk = items.slice(i, i + 150);
+        const res = await fetch('/api/cancellations/invoice-mrr', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: chunk }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.results) {
+            Object.assign(mergedResults, data.results);
+          }
+        }
+      }
+
+      setInvoiceMrrMap(mergedResults);
+    } catch (e) {
+      console.error('Error enriching invoice MRR:', e);
+    } finally {
+      setInvoiceMrrLoading(false);
     }
   };
 
@@ -1252,10 +1472,10 @@ export default function CancellationReportingClient() {
     const serviceChangeRequests = filteredRequests.filter(r => isServiceChangeProcessed(r.status));
 
     // 1. Group into Unique Customer Groups
-    const cancelledCustomerGroups = groupRequestsByCustomer(cancelledRequests);
-    const savedCustomerGroups = groupRequestsByCustomer(savedRequests);
-    const serviceChangeCustomerGroups = groupRequestsByCustomer(serviceChangeRequests);
-    const allFilteredCustomerGroups = groupRequestsByCustomer(filteredRequests);
+    const cancelledCustomerGroups = groupRequestsByCustomer(cancelledRequests, invoiceMrrMap);
+    const savedCustomerGroups = groupRequestsByCustomer(savedRequests, invoiceMrrMap);
+    const serviceChangeCustomerGroups = groupRequestsByCustomer(serviceChangeRequests, invoiceMrrMap);
+    const allFilteredCustomerGroups = groupRequestsByCustomer(filteredRequests, invoiceMrrMap);
 
     const uniqueCancelledCount = cancelledCustomerGroups.length;
     const uniqueSavedCount = savedCustomerGroups.length;
@@ -1699,7 +1919,7 @@ export default function CancellationReportingClient() {
       totalServiceChangeRequests,
       netServiceChangeDelta
     };
-  }, [filteredRequests, appliedFilters.statusFilter]);
+  }, [filteredRequests, appliedFilters.statusFilter, invoiceMrrMap]);
 
   // Sorted Customer Groups per Table
   const sortedCancelledGroups = useMemo(() => {
@@ -1819,6 +2039,8 @@ export default function CancellationReportingClient() {
       'Old MRR ($)',
       'New / Retained MRR ($)',
       'MRR Lost ($)',
+      'MRR Source',
+      'Credit Memos Deducted ($/mo)',
       'Franchisee EOM?',
       'Commission Save?',
       'Processed By',
@@ -1828,11 +2050,18 @@ export default function CancellationReportingClient() {
 
     const rows = filteredRequests.map(r => {
       const dual = getDualCancellationType(r);
-      const isSigned = Boolean(r.isSignedCustomer);
-      const avg3Month = r.avg3MonthInvoiceMRR ?? (isSigned ? (r.originalMRR ?? 0) : 0);
-      const origMRR = r.originalMRR ?? (isSigned ? avg3Month : calculateMRR(r.originalServices));
+      const lostInfo = getLostMRRWithSource(r, invoiceMrrMap);
+      const origMRR = lostInfo.amount;
       const savedMRR = r.status === 'Saved' ? (r.savedMRR ?? calculateMRR(r.updatedServices?.length ? r.updatedServices : r.originalServices)) : 0;
       const mrrLost = r.status === 'Cancelled' ? origMRR : 0;
+      const mrrSourceLabel = lostInfo.source === 'invoice_net'
+        ? `${lostInfo.summary?.monthsFound || 0}-mo Invoice Avg (Net)`
+        : lostInfo.source === 'recorded'
+          ? 'Recorded MRR'
+          : 'Service Estimate';
+      const creditMemosDeducted = lostInfo.source === 'invoice_net'
+        ? (lostInfo.summary?.avgMonthlyCreditMemo || 0)
+        : 0;
       const services = r.updatedServices?.length ? r.updatedServices : r.originalServices;
       const resolvedFranchisee = r.franchisee && r.franchisee !== 'Unassigned' ? r.franchisee : 'Unassigned';
 
@@ -1857,6 +2086,8 @@ export default function CancellationReportingClient() {
         origMRR.toFixed(2),
         savedMRR.toFixed(2),
         mrrLost.toFixed(2),
+        `"${mrrSourceLabel}"`,
+        creditMemosDeducted.toFixed(2),
         `"${r.cancelledByFranchisee || r.isFranchiseeCancelled ? 'Yes' : 'No'}"`,
         `"${r.isReductionTurnedCancellation ? 'Yes' : 'No'}"`,
         `"${(r.processedBy || '').replace(/"/g, '""')}"`,
@@ -3213,7 +3444,7 @@ export default function CancellationReportingClient() {
                                           </div>
                                           <div className="text-slate-600 flex justify-between">
                                             <span>Type: <strong>{getEffectiveCancellationType(r)}</strong></span>
-                                            <span className="text-rose-700 font-semibold">-${getLostMRR(r).toFixed(2)}/mo</span>
+                                            <span className="text-rose-700 font-semibold">-${getLostMRR(r, invoiceMrrMap).toFixed(2)}/mo</span>
                                           </div>
                                           {r.cancellationTheme && (
                                             <div className="text-slate-500 text-[10px] truncate" title={r.cancellationTheme}>
@@ -3289,8 +3520,14 @@ export default function CancellationReportingClient() {
                           </TableCell>
 
                           {/* Revenue Impact */}
-                          <TableCell className="text-xs text-right font-bold text-rose-600 whitespace-nowrap">
-                            -${mrrLost.toFixed(2)}/mo
+                          <TableCell className="text-xs text-right whitespace-nowrap">
+                            <LostMrrCell
+                              mrrLost={mrrLost}
+                              source={group.lostMrrSource}
+                              summary={group.invoiceSummary}
+                              companyName={group.companyName}
+                              loading={invoiceMrrLoading}
+                            />
                           </TableCell>
 
                           {/* Status */}
@@ -3802,7 +4039,7 @@ export default function CancellationReportingClient() {
                                             {r.status === 'Saved' ? (
                                               <span className="text-emerald-700 font-semibold">+${getSavedMRR(r).toFixed(2)}/mo</span>
                                             ) : (
-                                              <span className="text-rose-700 font-semibold">-${getLostMRR(r).toFixed(2)}/mo</span>
+                                              <span className="text-rose-700 font-semibold">-${getLostMRR(r, invoiceMrrMap).toFixed(2)}/mo</span>
                                             )}
                                           </div>
                                         </div>
@@ -3842,7 +4079,13 @@ export default function CancellationReportingClient() {
                                 <span className="text-slate-500">$0.00/mo</span>
                               )
                             ) : (
-                              <span className="text-rose-600">-${mrrLost.toFixed(2)}/mo</span>
+                              <LostMrrCell
+                                mrrLost={mrrLost}
+                                source={group.lostMrrSource}
+                                summary={group.invoiceSummary}
+                                companyName={group.companyName}
+                                loading={invoiceMrrLoading}
+                              />
                             )}
                           </TableCell>
                           <TableCell className="text-center">

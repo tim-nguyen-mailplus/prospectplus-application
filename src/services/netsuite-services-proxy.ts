@@ -1,6 +1,12 @@
 
 'use server';
 
+import {
+  AM_SALES_REP_ID_MAP as HELPER_AM_SALES_REP_ID_MAP,
+  buildNetSuite1900RequestData,
+  type NetSuite1900Operation,
+} from '@/lib/netsuite-1900-helper';
+
 /**
  * @fileoverview Server action to proxy Services free trial requests to NetSuite.
  */
@@ -23,6 +29,9 @@ interface NetSuiteResponse {
   dynamicScfUrl?: string;
   requestUrl?: string;
   requestData?: any;
+  statusCode?: number;
+  rawResponse?: any;
+  script2514Status?: number;
 }
 
 export async function initiateServicesTrial(payload: ServiceTrialPayload): Promise<NetSuiteResponse> {
@@ -170,4 +179,162 @@ export async function submitServiceQuote(payload: QuoteServicePayload): Promise<
             requestData: requestData
         };
     }
+}
+
+export interface ReprocessNetSuite1900Payload {
+  operation: NetSuite1900Operation;
+  customerId?: string;
+  contactId?: string;
+  salesRecordId?: string;
+  salesRepId?: string;
+  accountManagerId?: string;
+  accountManagerName?: string;
+  commDate?: string;
+  createShipMateAccount?: boolean;
+  services?: {
+    id: string;
+    name: string;
+    price: string;
+    freq: string;
+  }[];
+  comRegId?: string;
+  triggerScript2514OnScfSign?: boolean;
+}
+
+const NETSUITE_1900_BASE_URL =
+  "https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=1900&deploy=2&compid=1048144&ns-at=AAEJ7tMQubKtieJuj6WwyGZO8oUmYeVsGjJVKqWKrTXbBqMNWuc";
+
+/**
+ * Admin/Superadmin server action to reprocess a Quote, Sign Up, or SCF Acceptance
+ * by recalling NetSuite Scriptlet 1900 with verified/overridden parameters.
+ */
+export async function reprocessNetSuite1900(
+  payload: ReprocessNetSuite1900Payload
+): Promise<NetSuiteResponse> {
+  const { operation } = payload;
+
+  if (operation === "signCustomerSCF" && !String(payload.comRegId || "").trim()) {
+    return {
+      success: false,
+      message: "Commencement Register ID (comRegId) is required for signCustomerSCF.",
+    };
+  }
+
+  if (operation !== "signCustomerSCF" && !String(payload.customerId || "").trim()) {
+    return {
+      success: false,
+      message: "NetSuite Customer ID (customerId) is required.",
+    };
+  }
+
+  const requestData = buildNetSuite1900RequestData(payload);
+  const amName = String(payload.accountManagerName || "").trim();
+  const resolvedId =
+    (amName && HELPER_AM_SALES_REP_ID_MAP[amName]) ||
+    String(payload.accountManagerId || payload.salesRepId || "").trim();
+
+  let url = `${NETSUITE_1900_BASE_URL}&requestData=${encodeURIComponent(JSON.stringify(requestData))}`;
+  if (operation !== "signCustomerSCF") {
+    if (amName) {
+      url += `&accountManagerName=${encodeURIComponent(amName)}`;
+    }
+    if (resolvedId) {
+      url += `&accountManagerId=${encodeURIComponent(resolvedId)}`;
+    }
+  }
+
+  console.log(`[Reprocess NetSuite 1900] Calling ${operation}...`);
+
+  try {
+    const response = await fetch(url, { method: "GET" });
+    const responseText = await response.text();
+
+    let parsedBody: any = null;
+    try {
+      parsedBody = JSON.parse(responseText);
+    } catch {
+      parsedBody = null;
+    }
+
+    if (!response.ok) {
+      return {
+        success: false,
+        statusCode: response.status,
+        message: `NetSuite API 1900 returned HTTP ${response.status}.`,
+        requestUrl: url,
+        requestData,
+        rawResponse: parsedBody ?? responseText,
+      };
+    }
+
+    if (parsedBody && (parsedBody.success === false || parsedBody.error)) {
+      return {
+        success: false,
+        statusCode: response.status,
+        message: String(parsedBody.message || parsedBody.error || "NetSuite API 1900 reported an error."),
+        requestUrl: url,
+        requestData,
+        rawResponse: parsedBody,
+      };
+    }
+
+    if (operation === "signCustomerSCF") {
+      const isScfSuccess =
+        responseText.includes("Commencement Register signed successfully.") ||
+        responseText.includes("comRegId") ||
+        responseText.includes("scriptlet.nl") ||
+        parsedBody?.success === true;
+
+      if (!isScfSuccess) {
+        return {
+          success: false,
+          statusCode: response.status,
+          message: "NetSuite API 1900 did not confirm Commencement Register sign-off.",
+          requestUrl: url,
+          requestData,
+          rawResponse: parsedBody ?? responseText,
+        };
+      }
+
+      let script2514Status: number | undefined;
+      if (payload.triggerScript2514OnScfSign && payload.customerId) {
+        const nsUrl2 = `https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=2514&deploy=1&compid=1048144&ns-at=AAEJ7tMQJhlGIUNNmxKFwd5sprCqoBuWrh_H7J14_qzpLd1ajvg&salesRep=${encodeURIComponent(amName)}&outcome=${encodeURIComponent("Sign Up")}&leadId=${encodeURIComponent(String(payload.customerId).trim())}`;
+        try {
+          const res2 = await fetch(nsUrl2, { method: "GET" });
+          script2514Status = res2.status;
+        } catch (err2) {
+          console.error("[Reprocess NetSuite 1900] Script 2514 error:", err2);
+        }
+      }
+
+      return {
+        success: true,
+        statusCode: response.status,
+        message: "NetSuite API 1900 (signCustomerSCF) executed successfully.",
+        requestUrl: url,
+        requestData,
+        rawResponse: parsedBody ?? responseText,
+        script2514Status,
+      };
+    }
+
+    return {
+      success: true,
+      statusCode: response.status,
+      message: `NetSuite API 1900 (${operation}) executed successfully.`,
+      commRegId: parsedBody?.commRegId ? String(parsedBody.commRegId) : undefined,
+      dynamicScfUrl: parsedBody?.dynamicScfUrl ? String(parsedBody.dynamicScfUrl) : undefined,
+      requestUrl: url,
+      requestData,
+      rawResponse: parsedBody ?? responseText,
+    };
+  } catch (error: any) {
+    console.error("[Reprocess NetSuite 1900] Fatal fetch error:", error);
+    return {
+      success: false,
+      message: `Network/fetch error calling NetSuite API 1900: ${error?.message || String(error)}`,
+      requestUrl: url,
+      requestData,
+    };
+  }
 }

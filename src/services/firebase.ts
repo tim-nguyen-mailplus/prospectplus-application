@@ -4256,7 +4256,7 @@ async function createChildSiteLead(
         franchiseeName: franchiseeName || 'MailPlus Pty Ltd',
         franchisee_id: franchiseeInternalId || '435',
         franchiseeInternalId: franchiseeInternalId || '435',
-        salesRecordInternalId: newLeadId,
+        ...(nsResult.salesRecordInternalId ? { salesRecordInternalId: nsResult.salesRecordInternalId } : {}),
         address: siteAddress,
         bucket: 'multisite',
         accountManagerUid: MULTISITE_ACCOUNT_MANAGER_UID,
@@ -4547,13 +4547,17 @@ async function createMultiFranchiseeChildLead(parentLeadId: string, franchiseeNa
         ...parentLeadData,
         id: newLeadId,
         companyName: childCompanyName,
-        salesRecordInternalId: newLeadId,
         parentLeadId: parentLeadId,
         franchisee: franchiseeName,
         franchisee_id: franchiseeId,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
     };
+    if (nsResult.salesRecordInternalId) {
+        childLeadData.salesRecordInternalId = nsResult.salesRecordInternalId;
+    } else {
+        delete childLeadData.salesRecordInternalId;
+    }
     // remove subcollections or other references that shouldn't be duplicated in root document fields
     delete childLeadData.contacts;
     delete childLeadData.activity;

@@ -217,6 +217,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { ServiceSelectionDialog } from './service-selection-dialog'
+import { ReprocessNetSuite1900Dialog } from './reprocess-netsuite-1900-dialog'
 import { ManageServicesDialog } from './manage-services-dialog'
 import { CustomerRunScheduleCard } from '@/components/operations/customer-run-schedule-card'
 import { LocalMileAccessDialog } from './localmile-access-dialog'
@@ -817,7 +818,21 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     const requestedBy = reqObj.requestedBy || '';
     const capturedBy = reqObj.capturedBy || reqObj.processedBy || scheduled?.scheduledBy || (lead as any).cancellationProcessedBy || '';
     const notes = reqObj.notes || reqObj.cancellationNotes || lead.cancellationNotes || scheduled?.notes || '';
+    const rawAttachments: Array<{ name: string; url: string }> = Array.isArray(reqObj.attachments)
+      ? reqObj.attachments
+          .filter((a: any) => a && a.url)
+          .map((a: any, idx: number) => ({
+            name: a.name || `Attachment ${idx + 1}`,
+            url: a.url,
+          }))
+      : [];
     const attachmentUrls: string[] = Array.isArray(reqObj.attachmentUrls) ? reqObj.attachmentUrls : [];
+    const attachments: Array<{ name: string; url: string }> = [
+      ...rawAttachments,
+      ...attachmentUrls
+        .filter((url) => url && !rawAttachments.some((a) => a.url === url))
+        .map((url, idx) => ({ name: `Attachment ${rawAttachments.length + idx + 1}`, url })),
+    ];
     const statusLabel = scheduled?.status === 'Scheduled' ? 'Scheduled Cancellation' : (reqObj.status || 'Pending Review');
     const requestId = reqObj.id || `doc-${lead.id}`;
 
@@ -833,6 +848,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       capturedBy,
       notes,
       attachmentUrls,
+      attachments,
     };
   }, [lead, activeCancellationRequest, cancellationThemes]);
 
@@ -2472,6 +2488,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [isMissingScfAlertOpen, setIsMissingScfAlertOpen] = useState(false);
   const [serviceCatalog, setServiceCatalog] = useState<any[]>([]);
   const [isAcceptedQuoteWarningOpen, setIsAcceptedQuoteWarningOpen] = useState(false);
+  const [isReprocess1900Open, setIsReprocess1900Open] = useState(false);
+  const [reprocess1900InitialScf, setReprocess1900InitialScf] = useState<any | null>(null);
   const [editingServiceDescIdx, setEditingServiceDescIdx] = useState<number | null>(null);
   const [editingServiceDescValue, setEditingServiceDescValue] = useState<string>('');
   const [savingServiceDesc, setSavingServiceDesc] = useState<boolean>(false);
@@ -6140,7 +6158,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     );
   };
 
-  const isAdmin = userProfile?.activeRole === 'admin' || (userProfile?.activeRole as string)?.toLowerCase() === 'superadmin' || (userProfile?.role as string)?.toLowerCase() === 'superadmin' || isSuperAdmin;
+  const isAdmin = userProfile?.activeRole === 'admin' || (userProfile?.activeRole as string)?.toLowerCase() === 'admin' || userProfile?.role === 'admin' || (userProfile?.activeRole as string)?.toLowerCase() === 'superadmin' || (userProfile?.role as string)?.toLowerCase() === 'superadmin' || isSuperAdmin;
+  const canReprocessNetSuite1900 = isAdmin || isSuperAdmin;
   const isFinance = Boolean(
     userProfile?.activeRole && ['finance', 'finance manager', 'finanace manager'].includes(userProfile.activeRole.toLowerCase())
   );
@@ -10114,6 +10133,19 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                       </Button>
                                     </div>
                                   )}
+                                  {canReprocessNetSuite1900 && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => {
+                                        setReprocess1900InitialScf(scf);
+                                        setIsReprocess1900Open(true);
+                                      }}
+                                      className="flex-1 bg-sky-50/70 hover:bg-sky-100/80 text-[#095c7b] border-[#095c7b]/30 font-medium"
+                                    >
+                                      <RefreshCw className="h-4 w-4 mr-2 shrink-0 text-[#095c7b]" /> <span className="truncate">Reprocess API 1900</span>
+                                    </Button>
+                                  )}
                                   {scf.status === 'Pending' && !isFranchiseeRole(userProfile) && (
                                     <>
                                       <Button
@@ -10175,25 +10207,6 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                 <span className="flex items-center gap-1">
                                   <CalendarIcon className="h-3.5 w-3.5 text-primary" />
                                   Replaced: {safeFormatDate(hist.replacedAt || hist.effectiveDate, 'PPpp')}
-                                </span>
-                                {hist.replacedBy && (
-                                  <span className="flex items-center gap-1">
-                                    <User className="h-3.5 w-3.5 text-primary" />
-                                    By: {hist.replacedBy}
-                                  </span>
-                                )}
-                              </div>
-                              {Array.isArray(hist.services) && hist.services.length > 0 && (
-                                <div className="overflow-x-auto">
-                                  <table className="w-full text-xs text-left">
-                                    <thead>
-                                      <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 font-semibold">
-                                        <th className="p-2">Service</th>
-                                        <th className="p-2">Frequency</th>
-                                        <th className="p-2 text-right">Rate</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
                                       {hist.services.map((s: any, sIdx: number) => (
                                         <tr key={sIdx} className="border-b border-slate-100 dark:border-slate-800/50">
                                           <td className="p-2 font-medium">{s.name || s.service || 'Service'}</td>
@@ -12633,23 +12646,23 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         )}
 
                         {/* Attachments Section */}
-                        {pendingCancellationRequest.attachmentUrls && pendingCancellationRequest.attachmentUrls.length > 0 && (
+                        {pendingCancellationRequest.attachments && pendingCancellationRequest.attachments.length > 0 && (
                           <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 text-xs">
                             <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block mb-2">
-                              Supporting Attachments ({pendingCancellationRequest.attachmentUrls.length})
+                              Supporting Attachments ({pendingCancellationRequest.attachments.length})
                             </span>
                             <div className="flex flex-wrap gap-2">
-                              {pendingCancellationRequest.attachmentUrls.map((url: string, idx: number) => (
+                              {pendingCancellationRequest.attachments.map((att: { name: string; url: string }, idx: number) => (
                                 <a
                                   key={idx}
-                                  href={url}
+                                  href={att.url}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-rose-200 text-rose-800 hover:bg-rose-50 font-semibold text-xs shadow-2xs transition-colors"
                                 >
-                                  <FileText className="w-3.5 h-3.5 text-rose-600" />
-                                  <span>Attachment {idx + 1}</span>
-                                  <ExternalLink className="w-3 h-3 opacity-70" />
+                                  <FileText className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+                                  <span className="truncate max-w-[200px]">{att.name}</span>
+                                  <ExternalLink className="w-3 h-3 opacity-70 shrink-0" />
                                 </a>
                               ))}
                             </div>
@@ -12867,7 +12880,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     lead.customerStatus === 'LocalMile Trial Stopped'
                   );
                   const canManage = userProfile?.activeRole?.toLowerCase() !== 'user';
-                  const hasSecondaryControls = (isLocalMileRelevant && canManage) || isCompanyProfile || isSignedCustomer(lead);
+                  const hasSecondaryControls = (isLocalMileRelevant && canManage) || isCompanyProfile || isSignedCustomer(lead) || canReprocessNetSuite1900;
 
                   if (!hasSecondaryControls) return null;
 
@@ -12880,6 +12893,18 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         </Button>
                       </CollapsibleTrigger>
                       <CollapsibleContent className="pt-2 space-y-2">
+                        {canReprocessNetSuite1900 && (
+                          <Button
+                            className="w-full justify-start font-medium bg-sky-50/70 hover:bg-sky-100/80 text-[#095c7b] border-[#095c7b]/30 h-8 text-xs"
+                            variant="outline"
+                            onClick={() => {
+                              setReprocess1900InitialScf(null);
+                              setIsReprocess1900Open(true);
+                            }}
+                          >
+                            <RefreshCw className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />Reprocess Quote / Signup (API 1900)
+                          </Button>
+                        )}
                         {(isCompanyProfile || isSignedCustomer(lead)) && !isFranchiseeRole(userProfile) && (
                           <Button className="w-full justify-start font-medium bg-white hover:bg-slate-50 text-slate-700 border-slate-200 h-8 text-xs" variant="outline" onClick={() => { setResendScfId(undefined); setIsServiceSelectionOpen(true); setServiceSelectionMode('Confirm Signup'); }}>
                             <Mail className="mr-2 h-3.5 w-3.5 text-slate-500" />Resend Signup Confirmation
@@ -13379,6 +13404,17 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       <LogNoteDialog lead={lead} onNoteLogged={handleNoteLogged} isOpen={isLogNoteOpen} onOpenChange={setIsLogNoteOpen} collectionName={isCompanyProfile ? 'companies' : 'leads'} />
       <EditNoteDialog lead={lead} note={noteToEdit} onNoteUpdated={handleNoteUpdated} isOpen={isEditNoteOpen} onOpenChange={setIsEditNoteOpen} collectionName={isCompanyProfile ? 'companies' : 'leads'} />
       <ServiceSelectionDialog isOpen={isServiceSelectionOpen} onOpenChange={setIsServiceSelectionOpen} lead={lead} mode={serviceSelectionMode} onSuccess={refreshLeadData} scfId={resendScfId} />
+      {canReprocessNetSuite1900 && (
+        <ReprocessNetSuite1900Dialog
+          isOpen={isReprocess1900Open}
+          onOpenChange={setIsReprocess1900Open}
+          lead={lead}
+          contacts={contacts}
+          scfs={scfLinks}
+          initialScf={reprocess1900InitialScf}
+          onSuccess={refreshLeadData}
+        />
+      )}
       <MissingScfDialog
         isOpen={isMissingScfAlertOpen}
         onOpenChange={setIsMissingScfAlertOpen}
