@@ -10,7 +10,7 @@ export async function GET(request: Request) {
   const action = searchParams.get('action');
   const requestId = searchParams.get('requestId');
 
-  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.mailplus.com.au';
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
 
   if (!action || !requestId) {
     return NextResponse.redirect(`${baseUrl}/admin/settings?approvalError=Invalid+request+parameters`);

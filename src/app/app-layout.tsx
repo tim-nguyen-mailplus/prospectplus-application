@@ -57,7 +57,22 @@ import { AskChatbot } from "@/components/ask/ask-chatbot"
 import { useDialingSession } from "@/hooks/use-dialing-session"
 import { usePerformance } from "@/hooks/use-performance"
 import { cn } from "@/lib/utils"
-import { canAccessCustomerInvoicing, canManageRunSchedules, canAccessAccountingAndFinance, canAccessFranchiseeCommission, canAccessFinancialReporting, canAccessAskProspectPlus, canAccessDebtManagement, canAccessDebtReporting } from "@/lib/lead-permissions"
+import {
+  canAccessCustomerInvoicing,
+  canManageRunSchedules,
+  canAccessAccountingAndFinance,
+  canAccessFranchiseeCommission,
+  canAccessFinancialReporting,
+  canAccessAccountsEnquiriesReporting,
+  canAccessAskProspectPlus,
+  canAccessDebtManagement,
+  canAccessDebtReporting,
+  canAccessMenuAndPageAccess,
+  canAccessAmLeaveSettings,
+  canAccessAmCalendars,
+  canAccessLocationsImport,
+  canAccessPartnersPages,
+} from "@/lib/lead-permissions"
 import { NAV_ICON_MAP } from "@/lib/navigation-config"
 
 
@@ -208,6 +223,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   };
 
   const getActiveGroupForPath = (path: string): string | null => {
+    if (path.startsWith('/admin/accounts-enquiries/reporting')) {
+      return 'analytics-reports';
+    }
     if (path.startsWith('/admin/debt-management') || path.startsWith('/admin/accounts-enquiries')) {
       return 'debt-management';
     }
@@ -625,6 +643,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/field-activity-report': { label: 'Field Activity', category: 'Analytics & Reports', icon: BarChart3, href: '/field-activity-report' },
     '/admin/deployments': { label: 'Deployment History', category: 'Analytics & Reports', icon: MapPin, href: '/admin/deployments' },
     '/admin/franchisee-invoicing': { label: 'Franchisee Invoicing', category: 'Analytics & Reports', icon: DollarSign, href: '/admin/franchisee-invoicing' },
+    '/admin/accounts-enquiries/reporting': { label: 'Accounts Enquiries Report', category: 'Analytics & Reports', icon: BarChart3, href: '/admin/accounts-enquiries/reporting' },
 
     // Network
     '/admin/partner-locations': { label: 'Partner Locations', category: 'Network', icon: MapPin, href: '/admin/partner-locations' },
@@ -1100,7 +1119,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   );
 
   const canViewCustomers = canView('signedCustomers');
-  const canViewCustomerInvoicing = canAccessCustomerInvoicing(userProfile, isSuperAdmin) || canView('customerInvoicing');
+  const canViewCustomerInvoicing = canAccessCustomerInvoicing(userProfile, isSuperAdmin, user?.uid) || canView('customerInvoicing');
   const canAccessAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid) || canView('accountingAndFinance');
   const canAccessCommission = canAccessFranchiseeCommission(userProfile, isSuperAdmin, user?.uid) || canView('franchiseeCommission');
   const canAccessFinReporting = canAccessFinancialReporting(userProfile, isSuperAdmin, user?.uid) || canView('financialReporting');
@@ -1111,6 +1130,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     isSuperAdmin ||
     isFranchiseeRole ||
     canView('franchiseeLeaveRegister');
+  const canAccessAccountsEnquiriesReport = canAccessAccountsEnquiriesReporting(userProfile, isSuperAdmin);
   const canViewAnalyticsReportsGroup = canViewReporting ||
     isFranchiseeRole ||
     canViewAppointmentReporting ||
@@ -1121,7 +1141,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     canViewCancellationReporting ||
     canViewTickets ||
     canViewScans ||
-    canViewAccountManagerPipeline;
+    canViewAccountManagerPipeline ||
+    canAccessAccountsEnquiriesReport;
 
   const activeNavGroupId = getActiveGroupForPath(pathname);
 
@@ -1214,6 +1235,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         items.push({ href: '/customer-success/requests', label: 'CS Requests', icon: ListTodo });
         items.push({ href: '/customer-success/reporting', label: 'CS Reporting', icon: BarChart3 });
         if (canViewCancellationReporting) items.push({ href: '/customer-success/cancellation-reporting', label: 'Cancellation Reporting', icon: TrendingDown });
+        if (canAccessAccountsEnquiriesReport) items.push({ href: '/admin/accounts-enquiries/reporting', label: 'Accounts Enquiries Report', icon: BarChart3 });
         return items;
       }
       case 'field-logistics': {
@@ -1328,6 +1350,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canViewRevenueAnalysis) items.push({ href: '/revenue-analysis', label: 'Revenue Analysis', icon: DollarSign });
         if (canViewCustomerSuccessPipeline) items.push({ href: '/customer-success/reporting', label: 'CS Reporting', icon: BarChart3 });
         if (canViewCancellationReporting) items.push({ href: '/customer-success/cancellation-reporting', label: 'Cancellation Reporting', icon: TrendingDown });
+        if (canAccessAccountsEnquiriesReport) items.push({ href: '/admin/accounts-enquiries/reporting', label: 'Accounts Enquiries Report', icon: BarChart3 });
         if (canViewTickets) items.push({ href: '/admin/tickets/reporting', label: 'Ticket Reporting', icon: BarChart2 });
         if (canViewScans) items.push({ href: '/scans/report', label: 'Scan Reporting', icon: BarChart2 });
         if (canView('fieldActivityReport') && !isFranchiseeRole) items.push({ href: '/field-activity-report', label: 'Field Activity', icon: BarChart3 });
@@ -2183,14 +2206,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                                 </Link>
                               </SidebarMenuSubButton>
                             </SidebarMenuSubItem>
-                            <SidebarMenuSubItem>
-                              <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/roles')}>
-                                <Link href="/admin/settings/roles" title="Menu Links & Page Access">
-                                  <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Menu &amp; Page Access</span>
-                                </Link>
-                              </SidebarMenuSubButton>
-                            </SidebarMenuSubItem>
+                            {canAccessMenuAndPageAccess(userProfile, isSuperAdmin, user?.uid) && (
+                              <SidebarMenuSubItem>
+                                <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/roles')}>
+                                  <Link href="/admin/settings/roles" title="Menu Links & Page Access">
+                                    <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Menu &amp; Page Access</span>
+                                  </Link>
+                                </SidebarMenuSubButton>
+                              </SidebarMenuSubItem>
+                            )}
                           </>
                         )}
                         {isSuperAdmin && (
@@ -2212,7 +2237,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
                           Sales &amp; CS Config
                         </div>
-                        {isSuperAdmin && (
+                        {canAccessAmCalendars(userProfile, isSuperAdmin, user?.uid) && (
                           <SidebarMenuSubItem>
                             <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/am-calendar')}>
                               <Link href="/admin/settings/am-calendar" title="AM Calendars">
@@ -2222,14 +2247,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
                         )}
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/am-leave')}>
-                            <Link href="/admin/settings/am-leave" title="AM Leave Settings">
-                              <CalendarOff className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>AM Leave Settings</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
+                        {canAccessAmLeaveSettings(userProfile, isSuperAdmin, user?.uid) && (
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/am-leave')}>
+                              <Link href="/admin/settings/am-leave" title="AM Leave Settings">
+                                <CalendarOff className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>AM Leave Settings</span>
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        )}
                         <SidebarMenuSubItem>
                           <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/cancellation-reasons')}>
                             <Link href="/admin/settings/cancellation-reasons" title="Cancellation Hierarchy">
@@ -2295,14 +2322,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={isActive('/admin/locations/import')}>
-                            <Link href="/admin/locations/import" title="Locations Import">
-                              <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Locations Import</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
+                        {canAccessLocationsImport(userProfile, isSuperAdmin, user?.uid) && (
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton asChild isActive={isActive('/admin/locations/import')}>
+                              <Link href="/admin/locations/import" title="Locations Import">
+                                <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Locations Import</span>
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        )}
                       </div>
                     )}
                   </SidebarMenuSub>
@@ -2931,14 +2960,61 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     return !canAccessFinancialReporting(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
 
-  // Strictly lock Debt Management to authorized debt specialists, Finance Managers, and Admins
-  if (path === '/admin/debt-management' || path.startsWith('/admin/debt-management/')) {
+  // Strictly lock Accounts Enquiries Report to Admins, SuperAdmins, Finance Managers, Customer Success, Marketing Managers, and Sales Managers
+  if (
+    path === '/admin/accounts-enquiries/reporting' ||
+    path.startsWith('/admin/accounts-enquiries/reporting/')
+  ) {
+    return !canAccessAccountsEnquiriesReporting(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag));
+  }
+
+  // Strictly lock Debt Management and Accounts Enquiries to Admins, SuperAdmins, Finance Managers, and Finance
+  if (
+    path === '/admin/debt-management' ||
+    path.startsWith('/admin/debt-management/') ||
+    path === '/admin/accounts-enquiries' ||
+    path.startsWith('/admin/accounts-enquiries/')
+  ) {
     return !canAccessDebtManagement(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
 
   // Strictly lock Debt Collections Report to Admins, SuperAdmins, and Finance Managers only
   if (path === '/admin/debt-reporting' || path.startsWith('/admin/debt-reporting/')) {
     return !canAccessDebtReporting(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+
+  // Strictly lock Customer Invoicing for excluded accounting UIDs
+  if (path === '/admin/customer-invoicing' || path.startsWith('/admin/customer-invoicing/')) {
+    return !canAccessCustomerInvoicing(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+
+  // Strictly lock Menu & Page Access, AM Leave, AM Calendars, and Locations Import for restricted admin UIDs
+  if (path === '/admin/settings/roles' || path.startsWith('/admin/settings/roles/')) {
+    return !canAccessMenuAndPageAccess(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+  if (path === '/admin/settings/am-leave' || path.startsWith('/admin/settings/am-leave/')) {
+    return !canAccessAmLeaveSettings(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+  if (path === '/admin/settings/am-calendar' || path.startsWith('/admin/settings/am-calendar/')) {
+    return !canAccessAmCalendars(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+  if (path === '/admin/locations/import' || path.startsWith('/admin/locations/import/')) {
+    return !canAccessLocationsImport(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+
+  // Strictly lock Partners pages (Participating LPOs, Shared Opportunities, LPO Reporting, Import LPOs) for restricted admin UIDs
+  if (
+    path === '/lpo-leads' ||
+    path.startsWith('/lpo-leads/') ||
+    path === '/lpo-opportunities' ||
+    path === '/lpo-reporting' ||
+    path.startsWith('/lpo-reporting/') ||
+    path === '/admin/import-lpos' ||
+    path.startsWith('/admin/import-lpos/')
+  ) {
+    if (!canAccessPartnersPages(userProfileObj || { activeRole: role, role }, userUid)) {
+      return true;
+    }
   }
 
   const isFranchisee = role === 'Franchisee' || role?.toLowerCase() === 'franchisee';
@@ -2949,6 +3025,7 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     const blockedFranchiseePaths = [
       '/ask',
       '/admin/debt-management',
+      '/admin/accounts-enquiries',
       '/reports',
       '/revenue-analysis',
       '/outbound-dialer-performance',
@@ -3012,6 +3089,7 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/financial-reporting') return 'Financial Management Report';
   if (path === '/admin/debt-reporting') return 'Debt Collections Report';
   if (path === '/admin/debt-management') return 'Debt Management & Collections';
+  if (path === '/admin/accounts-enquiries/reporting') return 'Accounts Enquiries Report';
   if (path === '/admin/accounts-enquiries') return 'Accounts Enquiries';
   if (path === '/admin/services') return 'Invoicing Services Catalog';
   if (path === '/admin/products') return 'Invoicing Products Catalog';

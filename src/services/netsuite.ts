@@ -598,6 +598,13 @@ export interface NetSuiteUpdateCustomerPayload {
     noteTitle?: string;
     noteBody?: string;
     noteAuthorId?: string;
+    serviceFuelSurcharge?: string;
+    serviceFuelSurchargeValue?: string | number | null;
+    accountAdminFeeNotApplicable?: string;
+    customerInvoiceTerms?: string;
+    invoiceTerms?: string;
+    maapBankAcctNo?: string;
+    customerPO?: string;
 }
 
 /**
@@ -621,7 +628,14 @@ export async function sendCompanyCustomerUpdateToNetSuite(payload: NetSuiteUpdat
         industry,
         noteTitle,
         noteBody,
-        noteAuthorId
+        noteAuthorId,
+        serviceFuelSurcharge,
+        serviceFuelSurchargeValue,
+        accountAdminFeeNotApplicable,
+        customerInvoiceTerms,
+        invoiceTerms,
+        maapBankAcctNo,
+        customerPO,
     } = payload;
 
     if (!internalId && !prospectPlusId) {
@@ -655,6 +669,14 @@ export async function sendCompanyCustomerUpdateToNetSuite(payload: NetSuiteUpdat
         requestParams.noteBody = noteBody || '';
         requestParams.noteAuthorId = noteAuthorId || '1952193';
     }
+
+    if (serviceFuelSurcharge !== undefined) requestParams.serviceFuelSurcharge = serviceFuelSurcharge;
+    if (serviceFuelSurchargeValue !== undefined) requestParams.serviceFuelSurchargeValue = serviceFuelSurchargeValue;
+    if (accountAdminFeeNotApplicable !== undefined) requestParams.accountAdminFeeNotApplicable = accountAdminFeeNotApplicable;
+    if (customerInvoiceTerms !== undefined) requestParams.customerInvoiceTerms = customerInvoiceTerms;
+    if (invoiceTerms !== undefined) requestParams.invoiceTerms = invoiceTerms;
+    if (maapBankAcctNo !== undefined) requestParams.maapBankAcctNo = maapBankAcctNo;
+    if (customerPO !== undefined) requestParams.customerPO = customerPO;
 
     const requestData = {
         operation: "updateCustomer",

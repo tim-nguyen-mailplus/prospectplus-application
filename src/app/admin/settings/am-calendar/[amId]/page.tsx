@@ -10,12 +10,14 @@ import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Button } from '@/components/ui/button';
 import { ChevronLeft } from 'lucide-react';
 import { CalendarSettingsConfig } from '@/components/account-manager/calendar-settings-config';
+import { canAccessAmCalendars } from '@/lib/lead-permissions';
 
 export default function AdminAMCalendarIndividualSettingsPage() {
   const params = useParams();
   const router = useRouter();
   const amId = params.amId as string;
-  const { isSuperAdmin } = useAuth();
+  const { user, userProfile, isSuperAdmin } = useAuth();
+  const hasAccess = canAccessAmCalendars(userProfile, isSuperAdmin, user?.uid);
 
   const [loading, setLoading] = useState(true);
   const [amUser, setAmUser] = useState<UserProfile | null>(null);
@@ -36,12 +38,12 @@ export default function AdminAMCalendarIndividualSettingsPage() {
       }
     }
 
-    if (isSuperAdmin) {
+    if (hasAccess) {
       fetchUser();
     }
-  }, [amId, isSuperAdmin]);
+  }, [amId, hasAccess]);
 
-  if (!isSuperAdmin) {
+  if (!hasAccess) {
     return <div className="p-6">You do not have permission to view this page.</div>;
   }
 

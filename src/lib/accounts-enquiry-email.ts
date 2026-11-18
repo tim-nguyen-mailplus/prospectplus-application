@@ -62,6 +62,10 @@ export interface EnquiryEmailParams {
   invoiceNumber?: string;
   customMessage?: string;
   senderName?: string;
+  acceptUrl?: string;
+  declineUrl?: string;
+  acceptButtonLabel?: string;
+  declineButtonLabel?: string;
 }
 
 export function buildStandardExplanationEmailHtml(params: EnquiryEmailParams): string {
@@ -107,6 +111,29 @@ export function buildOffer228EmailHtml(params: EnquiryEmailParams): string {
   const greetingName = params.contactName?.trim() || 'there';
   const currentRate = params.currentRate ?? 32.8;
   const offeredRate = params.offeredRate ?? 22.8;
+  const acceptLabel = params.acceptButtonLabel?.trim() || `Accept ${offeredRate}% Rate`;
+  const declineLabel = params.declineButtonLabel?.trim() || 'Decline Offer';
+
+  const actionButtonsHtml =
+    params.acceptUrl || params.declineUrl
+      ? `
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin: 22px 0;">
+      <tr>
+        <td align="center">
+          ${
+            params.acceptUrl
+              ? `<a href="${params.acceptUrl}" target="_blank" data-btn-label="${acceptLabel.replace(/"/g, '&quot;')}" style="display: inline-block; background-color: #15803d; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 700; padding: 12px 24px; border-radius: 6px; margin: 4px 6px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${acceptLabel}</a>`
+              : ''
+          }
+          ${
+            params.declineUrl
+              ? `<a href="${params.declineUrl}" target="_blank" data-btn-label="${declineLabel.replace(/"/g, '&quot;')}" style="display: inline-block; background-color: #ffffff; color: #be123c; border: 1px solid #fda4af; text-decoration: none; font-size: 14px; font-weight: 600; padding: 11px 22px; border-radius: 6px; margin: 4px 6px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">${declineLabel}</a>`
+              : ''
+          }
+        </td>
+      </tr>
+    </table>`
+      : '';
 
   const body = `
     <h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
@@ -124,13 +151,14 @@ export function buildOffer228EmailHtml(params: EnquiryEmailParams): string {
             Your Offered Rate: ${offeredRate}% <span style="font-weight: 400; color: #15803d;">(reduced from ${currentRate}%)</span>
           </p>
           <p style="margin: 0;">
-            To accept this offer and have the <strong>${offeredRate}%</strong> rate applied to your account, simply <strong>reply &ldquo;YES&rdquo;</strong> to this email.
+            Click below to accept or decline this offer, or simply <strong>reply &ldquo;YES&rdquo;</strong> to this email to accept.
           </p>
         </td>
       </tr>
     </table>
+    ${actionButtonsHtml}
     <p style="margin: 0 0 14px; font-size: 13px; color: #475569;">
-      Please note this is a one-time written offer for your account. Once we receive your reply, our Accounts team will update your rate and send you confirmation.
+      Please note this is a one-time written offer for your account. Once confirmed, our Accounts team will update your rate and send you confirmation.
     </p>
     <p style="margin: 0;">
       Kind regards,<br />

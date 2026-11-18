@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
   loadOverdueDebtAccounts,
+  invalidateDebtAccountsCache,
   computeDebtSummary,
   distributeAccountsEvenly,
   recordDebtCallNote,
@@ -185,6 +186,7 @@ export async function GET(req: NextRequest) {
     const agingBucket = (searchParams.get('agingBucket') || 'all').trim();
     const debtStatus = (searchParams.get('status') || 'all').trim();
     const asOfDate = searchParams.get('asOfDate') || undefined;
+    const forceRefresh = searchParams.get('refresh') === '1';
 
     let isManager = false;
     if (callerUid) {
@@ -197,8 +199,13 @@ export async function GET(req: NextRequest) {
       isManager = canManageDebtAllocations({ role: callerRole as any, email: callerEmail }, false);
     }
 
-    // 1. Load all overdue accounts
-    let allAccounts = await loadOverdueDebtAccounts(db, asOfDate);
+    // 1. Load all overdue accounts & active staff/team members in parallel
+    const [loadedAccounts, usersSnap] = await Promise.all([
+      loadOverdueDebtAccounts(db, asOfDate, { forceRefresh }),
+      db.collection('users').select('firstName', 'lastName', 'displayName', 'email').get().catch(() => ({ docs: [] } as any)),
+    ]);
+
+    let allAccounts = loadedAccounts;
 
     // Rule: Each user that is not a Finance Manager, Admin, or Superadmin
     // must ONLY see accounts/invoices that are assigned to them.
@@ -210,8 +217,7 @@ export async function GET(req: NextRequest) {
     // 2. Compute overall summary based on visible accounts
     const summary = computeDebtSummary(allAccounts, asOfDate);
 
-    // 3. Fetch active staff/team members who can handle debt collections
-    const usersSnap = await db.collection('users').get().catch(() => ({ docs: [] } as any));
+    // 3. Format active staff/team members who can handle debt collections
     const teamMembers: DebtAssignedUser[] = [];
     usersSnap.docs.forEach((d: any) => {
       const u = d.data() || {};
@@ -315,6 +321,8 @@ export async function POST(req: NextRequest) {
     } else if (callerRole) {
       isManager = canManageDebtAllocations({ role: callerRole as any, email: callerEmail }, false);
     }
+
+    invalidateDebtAccountsCache();
 
     switch (body.action) {
       case 'assign_even_split': {

@@ -33,6 +33,11 @@ import { CreateUserDialog } from '@/components/admin/create-user-dialog';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { canAccessLoginActivity } from '@/lib/constants';
+import {
+  canAccessMenuAndPageAccess,
+  canAccessAmCalendars,
+  canAccessAmLeaveSettings,
+} from '@/lib/lead-permissions';
 
 export default function AdminSettingsPage() {
   const [isCreateUserOpen, setIsCreateUserOpen] = useState(false);
@@ -171,15 +176,18 @@ export default function AdminSettingsPage() {
   const confirmedPct = totalFranCount > 0 ? Math.round((confirmedCount / totalFranCount) * 100) : 0;
 
   const canViewLoginReport = canAccessLoginActivity(userProfile?.uid || user?.uid, isSuperAdmin);
+  const canViewRolePermissions = canAccessMenuAndPageAccess(userProfile, isSuperAdmin, user?.uid);
+  const canViewAmCalendars = canAccessAmCalendars(userProfile, isSuperAdmin, user?.uid);
+  const canViewAmLeaveSettings = canAccessAmLeaveSettings(userProfile, isSuperAdmin, user?.uid);
 
   const adminConfigModules = [
-    {
+    ...(canViewRolePermissions ? [{
       title: 'Role Permissions',
       description: 'Configure page & feature access matrix across roles',
       href: '/admin/settings/roles',
       icon: ShieldAlert,
       accent: 'bg-indigo-50 text-indigo-700 border-indigo-200/80 dark:bg-indigo-950/50 dark:text-indigo-300',
-    },
+    }] : []),
     {
       title: 'Telephony Switch',
       description: 'Global Dialpad & AirCall routing and provider rules',
@@ -187,20 +195,20 @@ export default function AdminSettingsPage() {
       icon: Phone,
       accent: 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 dark:bg-[#38bdf8]/15 dark:text-[#38bdf8]',
     },
-    {
+    ...(canViewAmCalendars ? [{
       title: 'AM Calendars',
       description: 'Account Manager booking links & availability slots',
       href: '/admin/settings/am-calendar',
       icon: Calendar,
       accent: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300',
-    },
-    {
+    }] : []),
+    ...(canViewAmLeaveSettings ? [{
       title: 'AM Leave Settings',
       description: 'Manage Account Manager leave dates & routing blocks',
       href: '/admin/settings/am-leave',
       icon: CalendarOff,
       accent: 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300',
-    },
+    }] : []),
     {
       title: 'Cancellation Reasons',
       description: 'Maintain CS cancellation hierarchy & subcategories',
@@ -251,14 +259,16 @@ export default function AdminSettingsPage() {
               <Phone className="mr-2 h-4 w-4" aria-hidden="true" />
               Telephony Switch
             </Button>
-            <Button
-              variant="outline"
-              onClick={() => router.push('/admin/settings/roles')}
-              className="h-10 rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 text-slate-700 dark:text-slate-200 font-semibold text-xs sm:text-sm shadow-2xs"
-            >
-              <ShieldAlert className="mr-2 h-4 w-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
-              Role Permissions
-            </Button>
+            {canViewRolePermissions && (
+              <Button
+                variant="outline"
+                onClick={() => router.push('/admin/settings/roles')}
+                className="h-10 rounded-xl border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-50 text-slate-700 dark:text-slate-200 font-semibold text-xs sm:text-sm shadow-2xs"
+              >
+                <ShieldAlert className="mr-2 h-4 w-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                Role Permissions
+              </Button>
+            )}
             <Button
               onClick={() => setIsCreateUserOpen(true)}
               className="h-10 rounded-xl bg-[#095c7b] hover:bg-[#07465e] text-white font-semibold text-xs sm:text-sm shadow-xs px-4"

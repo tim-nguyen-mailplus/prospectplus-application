@@ -348,7 +348,7 @@ export async function POST(request: Request) {
 
           // Send internal notification email with all details
           const internalSubject = `New Ticket Created via Web API — ${displayTicketId} (${barcode})`;
-          const ticketUrl = `https://prospectplus.mailplus.com.au/admin/tickets/${docRef.id}`;
+          const ticketUrl = `https://prospectplus.com.au/admin/tickets/${docRef.id}`;
           const internalHtml = `
             <table cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color: #f4f7f8; padding: 20px 0; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
               <tr>

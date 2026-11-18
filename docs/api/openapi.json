@@ -10,8 +10,8 @@
   },
   "servers": [
     {
-      "url": "/",
-      "description": "Default server"
+      "url": "https://prospectplus.com.au",
+      "description": "Production server"
     }
   ],
   "paths": {

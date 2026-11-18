@@ -16,7 +16,6 @@ import {
 } from '@/lib/accounts-enquiry-helper';
 import { LogEnquiryDialog } from './log-enquiry-dialog';
 import { EnquiryDetailDrawer } from './enquiry-detail-drawer';
-import { WeeklyReportPanel } from './weekly-report-panel';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -238,14 +237,8 @@ export function AccountsEnquiriesDashboard() {
         </Card>
       </div>
 
-      {/* Main Tabs */}
-      <Tabs defaultValue="enquiries" className="space-y-4">
-        <TabsList className="bg-white border">
-          <TabsTrigger value="enquiries">Enquiries Log ({filtered.length})</TabsTrigger>
-          <TabsTrigger value="weekly-report">Weekly Report</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="enquiries" className="space-y-4">
+      {/* Enquiries Log */}
+      <div className="space-y-4">
           {/* Filter Bar */}
           <Card className="bg-white">
             <CardContent className="p-4 space-y-3">
@@ -388,12 +381,7 @@ export function AccountsEnquiriesDashboard() {
               )}
             </CardContent>
           </Card>
-        </TabsContent>
-
-        <TabsContent value="weekly-report">
-          <WeeklyReportPanel />
-        </TabsContent>
-      </Tabs>
+      </div>
 
       <LogEnquiryDialog
         open={logDialogOpen}

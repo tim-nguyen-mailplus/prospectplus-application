@@ -10,7 +10,7 @@ export function generateWelcomeEmailHtml({
   recipientName,
   email,
   password,
-  signInLink = 'https://prospectplus.mailplus.com.au/signin',
+  signInLink = 'https://prospectplus.com.au/signin',
   isPasswordReset = false,
 }: WelcomeEmailOptions): string {
   const cleanEmail = email.trim().toLowerCase();

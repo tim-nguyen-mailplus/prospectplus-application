@@ -17,6 +17,8 @@ export async function POST(
       notes: body.notes,
       assignedCsUserName: body.assignedCsUserName,
       assignedCsUserEmail: body.assignedCsUserEmail,
+      respondedAt: body.respondedAt,
+      isDeclinedOffer: Boolean(body.isDeclinedOffer),
     });
 
     return NextResponse.json({ success: true, enquiry });

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
+import { syncCsOutcomeToAccountsEnquiry } from '@/lib/accounts-enquiry-server';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
 const db = getFirestore(adminApp);
@@ -158,6 +159,13 @@ export async function PATCH(
     } catch (csErr) {
       console.warn('[Companies Lost Route] Error updating pending cs_requests:', csErr);
     }
+
+    await syncCsOutcomeToAccountsEnquiry({
+      leadId: companyId,
+      outcome: 'cancelled',
+      actor: cancelledBy,
+      notes: notes || cancellationReason || 'Marked as Lost / Cancelled by Customer Success',
+    });
 
     // Record or update the cancellation in the 'cancellations' collection
     const cancellationsRef = db.collection('cancellations');

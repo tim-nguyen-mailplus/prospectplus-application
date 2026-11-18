@@ -292,7 +292,7 @@ export default function AdminAppTicketsPage() {
 
       if (isReassigned && assignedToEmailVal) {
         try {
-          const origin = typeof window !== "undefined" ? window.location.origin : "https://prospectplus.mailplus.com.au";
+          const origin = typeof window !== "undefined" ? window.location.origin : "https://prospectplus.com.au";
           const emailHtml = `
 <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px; background-color: #ffffff;">
   <h2 style="color: #095c7b; margin-top: 0; font-size: 20px; border-bottom: 2px solid #f1f5f9; padding-bottom: 10px;">📌 App Ticket Reassigned to You</h2>

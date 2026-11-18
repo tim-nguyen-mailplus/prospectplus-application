@@ -6,12 +6,13 @@ import { useAuth } from '@/hooks/use-auth';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { AmLeaveManagement } from '../../../../components/admin/am-leave-management';
+import { canAccessAmLeaveSettings } from '@/lib/lead-permissions';
 
 export default function AmLeaveSettingsPage() {
-  const { userProfile, loading: authLoading, isSuperAdmin } = useAuth();
+  const { user, userProfile, loading: authLoading, isSuperAdmin } = useAuth();
   const router = useRouter();
 
-  const hasAccess = isSuperAdmin || userProfile?.activeRole === 'Sales Manager';
+  const hasAccess = canAccessAmLeaveSettings(userProfile, isSuperAdmin, user?.uid);
 
   if (authLoading) {
     return <FullScreenLoader />;

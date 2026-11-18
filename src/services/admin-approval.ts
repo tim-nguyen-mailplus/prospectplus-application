@@ -54,7 +54,7 @@ export async function createAdminApprovalRequest(params: {
   }
 
   // Construct approval link
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://prospectplus.mailplus.com.au';
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://prospectplus.com.au';
   const approveUrl = `${origin}/api/admin/admin-approval?action=approve&requestId=${requestId}`;
   const rejectUrl = `${origin}/api/admin/admin-approval?action=reject&requestId=${requestId}`;
   const userSettingsUrl = `${origin}/admin/settings`;

@@ -522,8 +522,10 @@ export function hasFranchiseeCustomerInvoicingAccess(
 
 export function canAccessCustomerInvoicing(
   userProfile?: UserProfile | Partial<UserProfile> | null,
-  isSuperAdmin: boolean = false
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
 ): boolean {
+  if (isExcludedAccountingUser(userProfile, fallbackUid)) return false;
   if (!userProfile) return false;
   if (isSuperAdmin) return true;
   if ((userProfile as any)?.superAdmin || (userProfile as any)?.isSuperAdmin) return true;
@@ -590,8 +592,10 @@ export function canManageSpecialCustomers(
 
 export function canDeleteCustomerInvoice(
   userProfile?: UserProfile | Partial<UserProfile> | null,
-  isSuperAdmin: boolean = false
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
 ): boolean {
+  if (isExcludedAccountingUser(userProfile, fallbackUid)) return false;
   if (!userProfile) return false;
   if (isSuperAdmin) return true;
   if ((userProfile as any)?.superAdmin || (userProfile as any)?.isSuperAdmin) return true;
@@ -929,17 +933,28 @@ export function isCustomerLinkedToLoggedInFranchisee(
  */
 export const EXCLUDED_ACCOUNTING_UIDS = ['a543AEr3TcaHyj4c1Gh0fJoQ6UB2'];
 
+/**
+ * Returns true if the user is explicitly excluded from finance/accounting,
+ * restricted admin settings, and partner modules.
+ */
+export function isExcludedAccountingUser(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  fallbackUid?: string | null
+): boolean {
+  const uid = String(userProfile?.uid || fallbackUid || '').trim();
+  const emailLower = String(userProfile?.email || '').trim().toLowerCase();
+  return (
+    (Boolean(uid) && EXCLUDED_ACCOUNTING_UIDS.includes(uid)) ||
+    emailLower === 'aleyna.harnett@mailplus.com.au'
+  );
+}
+
 export function canAccessAccountingAndFinance(
   userProfile?: UserProfile | Partial<UserProfile> | null,
   isSuperAdmin: boolean = false,
   fallbackUid?: string | null
 ): boolean {
-  const uid = String(userProfile?.uid || fallbackUid || '').trim();
-  const emailLower = String(userProfile?.email || '').trim().toLowerCase();
-  if (
-    (uid && EXCLUDED_ACCOUNTING_UIDS.includes(uid)) ||
-    emailLower === 'aleyna.harnett@mailplus.com.au'
-  ) {
+  if (isExcludedAccountingUser(userProfile, fallbackUid)) {
     return false;
   }
 
@@ -1061,6 +1076,10 @@ export function canAccessFinancialReporting(
   isSuperAdmin: boolean = false,
   fallbackUid?: string | null
 ): boolean {
+  if (isExcludedAccountingUser(userProfile, fallbackUid)) {
+    return false;
+  }
+
   if (
     canAccessAccountingAndFinance(userProfile, isSuperAdmin, fallbackUid) ||
     canAccessFranchiseeCommission(userProfile, isSuperAdmin, fallbackUid)
@@ -1167,6 +1186,50 @@ export function canAccessAskProspectPlus(
  * Accessible strictly to: Superadmins, Admins, Finance Manager, and Finance.
  * All other roles are strictly excluded.
  */
+export function canAccessAccountsEnquiriesReporting(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (isSuperAdmin || Boolean((userProfile as any)?.superAdmin) || Boolean((userProfile as any)?.isSuperAdmin)) {
+    return true;
+  }
+  if (!userProfile) return false;
+
+  const allowedRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super_admin',
+    'super user',
+    'finance manager',
+    'finanace manager',
+    'customer success',
+    'customer_success',
+    'marketing manager',
+    'marketing_manager',
+    'sales manager',
+    'sales_manager',
+  ];
+
+  const activeRoleLower = String(
+    userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  if (activeRoleLower) {
+    return allowedRoles.includes(activeRoleLower);
+  }
+
+  const assignedRoles = Array.isArray((userProfile as any)?.assignedRoles)
+    ? (userProfile as any).assignedRoles
+    : [];
+
+  return assignedRoles.some((r: any) =>
+    allowedRoles.includes(String(r).toLowerCase().trim())
+  );
+}
+
 export function canAccessDebtManagement(
   userProfile?: UserProfile | Partial<UserProfile> | null,
   isSuperAdmin: boolean = false,
@@ -1234,6 +1297,7 @@ export function canManageDebtAllocations(
   isSuperAdmin: boolean = false,
   fallbackUid?: string | null
 ): boolean {
+  if (isExcludedAccountingUser(userProfile, fallbackUid)) return false;
   if (!userProfile && !isSuperAdmin) return false;
 
   const managerRoles = [
@@ -1367,6 +1431,64 @@ export function canManageInvoicingCatalog(
     : [];
 
   return assignedRoles.some((r) => catalogManagerRoles.includes(r));
+}
+
+/**
+ * Checks whether a user is authorized to access Menu & Page Access settings (/admin/settings/roles).
+ */
+export function canAccessMenuAndPageAccess(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  if (isExcludedAccountingUser(userProfile, fallbackUid)) return false;
+  return Boolean(isSuperAdmin || userProfile?.activeRole === 'admin');
+}
+
+/**
+ * Checks whether a user is authorized to access AM Leave Settings (/admin/settings/am-leave).
+ */
+export function canAccessAmLeaveSettings(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  if (isExcludedAccountingUser(userProfile, fallbackUid)) return false;
+  return Boolean(isSuperAdmin || userProfile?.activeRole === 'Sales Manager');
+}
+
+/**
+ * Checks whether a user is authorized to access AM Calendars (/admin/settings/am-calendar).
+ */
+export function canAccessAmCalendars(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  if (isExcludedAccountingUser(userProfile, fallbackUid)) return false;
+  return Boolean(isSuperAdmin);
+}
+
+/**
+ * Checks whether a user is authorized to access Locations Import (/admin/locations/import).
+ */
+export function canAccessLocationsImport(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  if (isExcludedAccountingUser(userProfile, fallbackUid)) return false;
+  return Boolean(isSuperAdmin || userProfile?.activeRole === 'admin');
+}
+
+/**
+ * Checks whether a user is allowed to access Partners pages (/lpo-leads, /lpo-opportunities, /lpo-reporting, /admin/import-lpos).
+ */
+export function canAccessPartnersPages(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  fallbackUid?: string | null
+): boolean {
+  return !isExcludedAccountingUser(userProfile, fallbackUid);
 }
 
 

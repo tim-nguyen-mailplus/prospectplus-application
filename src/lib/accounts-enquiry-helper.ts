@@ -40,70 +40,122 @@ export interface StatusMetadata {
 }
 
 export const STATUS_METADATA_MAP: Record<AccountsEnquiryStatus, StatusMetadata> = {
+  logged_not_actioned: {
+    label: 'Not Actioned',
+    owner: 'Accounts',
+    colorCode: 'slate',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
+    rowClass: 'bg-slate-50/70',
+  },
   logged_explaining: {
     label: 'Logged / Explaining',
     owner: 'Accounts',
     colorCode: 'amber',
     badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
-    rowClass: 'bg-amber-50/40 border-l-4 border-l-amber-400',
+    rowClass: 'bg-amber-50/40',
   },
   resolved_full_rate: {
-    label: 'Resolved at Full Rate',
+    label: 'Saved (Same Rate)',
     owner: 'Accounts',
     colorCode: 'green',
     badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    rowClass: 'bg-emerald-50/60 border-l-4 border-l-emerald-500',
+    rowClass: 'bg-emerald-50/50',
   },
   offer_sent: {
-    label: '22.8% Offer Sent',
+    label: 'Offer Sent',
     owner: 'Accounts',
     colorCode: 'amber',
     badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
-    rowClass: 'bg-amber-50/40 border-l-4 border-l-amber-400',
+    rowClass: 'bg-amber-50/40',
   },
   offer_applied: {
-    label: '22.8% Offer Applied',
+    label: 'Saved (Lower Rate)',
     owner: 'Accounts',
-    colorCode: 'green',
-    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    rowClass: 'bg-emerald-50/60 border-l-4 border-l-emerald-500',
+    colorCode: 'teal',
+    badgeClass: 'bg-teal-100 text-teal-800 border-teal-200',
+    rowClass: 'bg-teal-50/50',
   },
   sarah_followup: {
-    label: 'Sarah Follow-up',
+    label: 'CS Follow-up',
     owner: 'Sarah',
     colorCode: 'amber',
     badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
-    rowClass: 'bg-amber-50/40 border-l-4 border-l-amber-400',
+    rowClass: 'bg-amber-50/40',
   },
   franchisee_followup: {
     label: 'Franchisee Asks',
     owner: 'Franchisee',
     colorCode: 'amber',
     badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
-    rowClass: 'bg-amber-50/40 border-l-4 border-l-amber-400',
+    rowClass: 'bg-amber-50/40',
   },
   sarah_cancellation_risk: {
-    label: 'Cancellation Risk (Sarah)',
+    label: 'CS Escalated (Pending)',
     owner: 'Sarah',
     colorCode: 'red',
     badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
-    rowClass: 'bg-rose-50/70 border-l-4 border-l-rose-500',
+    rowClass: 'bg-rose-50/60',
   },
   saved: {
-    label: 'Saved',
+    label: 'Saved (Same Rate)',
     owner: 'Sarah',
     colorCode: 'green',
     badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    rowClass: 'bg-emerald-50/60 border-l-4 border-l-emerald-500',
+    rowClass: 'bg-emerald-50/50',
+  },
+  saved_service_change: {
+    label: 'Saved (Service Change)',
+    owner: 'Sarah',
+    colorCode: 'blue',
+    badgeClass: 'bg-sky-100 text-sky-800 border-sky-200',
+    rowClass: 'bg-sky-50/50',
+  },
+  service_change_completed: {
+    label: 'Change of Service',
+    owner: 'Sarah',
+    colorCode: 'indigo',
+    badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200',
+    rowClass: 'bg-indigo-50/50',
   },
   cancelled: {
-    label: 'Cancelled',
+    label: 'Processed for Cancellation',
     owner: 'Sarah',
     colorCode: 'red',
     badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
-    rowClass: 'bg-rose-50/70 border-l-4 border-l-rose-500',
+    rowClass: 'bg-rose-50/60',
   },
 };
+
+export const FINAL_CLOSED_STATUSES: AccountsEnquiryStatus[] = [
+  'resolved_full_rate',
+  'offer_applied',
+  'saved',
+  'saved_service_change',
+  'service_change_completed',
+  'cancelled',
+];
+
+export function isOpenEnquiry(enquiry: Pick<AccountsEnquiry, 'status'>): boolean {
+  return !FINAL_CLOSED_STATUSES.includes(enquiry.status);
+}
+
+export function isNotActionedEnquiry(
+  enquiry: Pick<
+    AccountsEnquiry,
+    'status' | 'standardTemplateSentAt' | 'offerSentAt' | 'sarahFollowUpAttempts'
+  >
+): boolean {
+  if (enquiry.status === 'logged_not_actioned') return true;
+  if (
+    enquiry.status === 'logged_explaining' &&
+    !enquiry.standardTemplateSentAt &&
+    !enquiry.offerSentAt &&
+    (!enquiry.sarahFollowUpAttempts || enquiry.sarahFollowUpAttempts.length === 0)
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export function getStatusMetadata(
   status: AccountsEnquiryStatus,
@@ -213,6 +265,34 @@ export function calculateWeeklyEnquiryMetrics(
   let cancelledCount = 0;
   let cancelledMonthlyRevenue = 0;
 
+  let notActionedCount = 0;
+  let openInProgressCount = 0;
+  let closedCount = 0;
+  const byOpenStage = {
+    notActioned: 0,
+    explaining: 0,
+    offerSent: 0,
+    sarahFollowup: 0,
+    franchiseeFollowup: 0,
+    csPending: 0,
+  };
+
+  const outcomeBreakdown = {
+    savedSameRate: { count: 0, mrr: 0 },
+    savedLowerRate: { count: 0, mrr: 0 },
+    savedServiceChange: { count: 0, mrr: 0 },
+    changeOfService: { count: 0, mrr: 0 },
+    processedCancellation: { count: 0, mrr: 0 },
+  };
+
+  const handlerMap = new Map<string, { openCount: number; mrrAtStake: number }>();
+  const closerMap = new Map<
+    string,
+    { closedCount: number; savedCount: number; cancelledCount: number }
+  >();
+  const enquiryRows: WeeklyEnquiryReportMetrics['enquiryRows'] = [];
+  let totalEmailsSent = 0;
+
   for (const item of inPeriod) {
     if (item.channel === 'phone') byChannel.phone += 1;
     else byChannel.email += 1;
@@ -221,10 +301,57 @@ export function calculateWeeklyEnquiryMetrics(
     else byType.otherInvoicing += 1;
 
     const spend = Number(item.monthlySpend || 0);
+    const currentHandler =
+      item.currentHandler || item.assignedCsUserName || item.loggedBy || item.owner;
+
+    if (isNotActionedEnquiry(item)) {
+      notActionedCount += 1;
+      byOpenStage.notActioned += 1;
+    }
+
+    if (isOpenEnquiry(item)) {
+      openInProgressCount += 1;
+      if (item.status === 'logged_explaining' && !isNotActionedEnquiry(item)) {
+        byOpenStage.explaining += 1;
+      } else if (item.status === 'offer_sent') {
+        byOpenStage.offerSent += 1;
+      } else if (item.status === 'sarah_followup') {
+        byOpenStage.sarahFollowup += 1;
+      } else if (item.status === 'franchisee_followup') {
+        byOpenStage.franchiseeFollowup += 1;
+      } else if (item.status === 'sarah_cancellation_risk') {
+        byOpenStage.csPending += 1;
+      }
+
+      const existingHandler = handlerMap.get(currentHandler) || {
+        openCount: 0,
+        mrrAtStake: 0,
+      };
+      existingHandler.openCount += 1;
+      existingHandler.mrrAtStake += spend;
+      handlerMap.set(currentHandler, existingHandler);
+    } else {
+      closedCount += 1;
+      const closer = item.closedBy || currentHandler || 'System';
+      const existingCloser = closerMap.get(closer) || {
+        closedCount: 0,
+        savedCount: 0,
+        cancelledCount: 0,
+      };
+      existingCloser.closedCount += 1;
+      if (item.status === 'cancelled') {
+        existingCloser.cancelledCount += 1;
+      } else {
+        existingCloser.savedCount += 1;
+      }
+      closerMap.set(closer, existingCloser);
+    }
 
     if (item.status === 'resolved_full_rate') {
       resolvedFullCount += 1;
       resolvedFullMrr += spend;
+      outcomeBreakdown.savedSameRate.count += 1;
+      outcomeBreakdown.savedSameRate.mrr += spend;
     }
 
     if (item.status === 'offer_applied') {
@@ -236,6 +363,8 @@ export function calculateWeeklyEnquiryMetrics(
       );
       const concession = estimateMonthlyConcessionDollars(spend, prevRate, appliedRate);
       concededTotal += concession;
+      outcomeBreakdown.savedLowerRate.count += 1;
+      outcomeBreakdown.savedLowerRate.mrr += spend;
       concededAccounts.push({
         id: item.id,
         companyName: item.companyName,
@@ -274,12 +403,100 @@ export function calculateWeeklyEnquiryMetrics(
     if (item.status === 'saved') {
       savedCount += 1;
       savedMonthlyRevenue += spend;
+      outcomeBreakdown.savedSameRate.count += 1;
+      outcomeBreakdown.savedSameRate.mrr += spend;
+    }
+
+    if (item.status === 'saved_service_change') {
+      savedCount += 1;
+      savedMonthlyRevenue += spend;
+      outcomeBreakdown.savedServiceChange.count += 1;
+      outcomeBreakdown.savedServiceChange.mrr += spend;
+    }
+
+    if (item.status === 'service_change_completed') {
+      outcomeBreakdown.changeOfService.count += 1;
+      outcomeBreakdown.changeOfService.mrr += spend;
     }
 
     if (item.status === 'cancelled') {
       cancelledCount += 1;
       cancelledMonthlyRevenue += spend;
+      outcomeBreakdown.processedCancellation.count += 1;
+      outcomeBreakdown.processedCancellation.mrr += spend;
     }
+
+    const meta = getStatusMetadata(item.status, item.sarahFollowUpAttempts?.length || 0);
+    const rawEmails = Array.isArray(item.emailsSent) && item.emailsSent.length > 0
+      ? item.emailsSent
+      : [
+          ...(item.standardTemplateSentAt
+            ? [{
+                id: 'legacy-std',
+                template: 'standard_explanation' as const,
+                templateLabel: 'Standard Explanation',
+                campaignName: 'Fuel Surcharge Templates',
+                to: item.contactEmail || '',
+                subject: 'Fuel Surcharge & Invoicing Enquiry',
+                sentAt: item.standardTemplateSentAt,
+                sentBy: item.loggedBy,
+              }]
+            : []),
+          ...(item.offerSentAt
+            ? [{
+                id: 'legacy-offer',
+                template: 'offer_22_8' as const,
+                templateLabel: `Reduced Rate Offer (${item.offeredFuelSurchargeRate}%)`,
+                campaignName: 'Fuel Surcharge Templates',
+                to: item.contactEmail || '',
+                subject: 'Special Fuel Surcharge Rate Offer',
+                sentAt: item.offerSentAt,
+                sentBy: item.loggedBy,
+              }]
+            : []),
+          ...(item.offerAcceptedAt && item.staffNotifiedAt
+            ? [{
+                id: 'legacy-confirm',
+                template: 'offer_accepted_confirmation' as const,
+                templateLabel: 'Offer Accepted Confirmation',
+                campaignName: 'Fuel Surcharge Templates',
+                to: item.contactEmail || '',
+                subject: 'Fuel Surcharge Updated',
+                sentAt: item.offerAcceptedAt,
+                sentBy: item.closedBy || item.loggedBy,
+              }]
+            : []),
+        ];
+    // Report ONLY emails under the "Fuel Surcharge Templates" campaign
+    const emailsSent = rawEmails.filter(
+      (em) =>
+        em.campaignName === 'Fuel Surcharge Templates' ||
+        em.template === 'standard_explanation' ||
+        em.template === 'offer_22_8' ||
+        em.template === 'offer_accepted_confirmation'
+    );
+    totalEmailsSent += emailsSent.length;
+
+    enquiryRows.push({
+      id: item.id,
+      companyName: item.companyName,
+      franchisee: item.franchisee,
+      enquiryType: item.enquiryType,
+      channel: item.channel,
+      status: item.status,
+      owner: meta.owner,
+      colorCode: meta.colorCode,
+      currentHandler,
+      closedBy: item.closedBy,
+      monthlySpend: spend,
+      createdAt: item.createdAt,
+      closedAt: item.closedAt || item.resolvedAt,
+      serviceChangeSummary: item.serviceChangeDetails?.summary,
+      emailsSentCount: emailsSent.length,
+      emailsSent,
+      callsMadeCount: 0,
+      callsMade: [],
+    });
   }
 
   return {
@@ -312,5 +529,55 @@ export function calculateWeeklyEnquiryMetrics(
       cancelledCount,
       cancelledMonthlyRevenue: Number(cancelledMonthlyRevenue.toFixed(2)),
     },
+    funnelCounts: {
+      notActionedCount,
+      openInProgressCount,
+      closedCount,
+      byOpenStage,
+    },
+    outcomeBreakdown: {
+      savedSameRate: {
+        count: outcomeBreakdown.savedSameRate.count,
+        mrr: Number(outcomeBreakdown.savedSameRate.mrr.toFixed(2)),
+      },
+      savedLowerRate: {
+        count: outcomeBreakdown.savedLowerRate.count,
+        mrr: Number(outcomeBreakdown.savedLowerRate.mrr.toFixed(2)),
+      },
+      savedServiceChange: {
+        count: outcomeBreakdown.savedServiceChange.count,
+        mrr: Number(outcomeBreakdown.savedServiceChange.mrr.toFixed(2)),
+      },
+      changeOfService: {
+        count: outcomeBreakdown.changeOfService.count,
+        mrr: Number(outcomeBreakdown.changeOfService.mrr.toFixed(2)),
+      },
+      processedCancellation: {
+        count: outcomeBreakdown.processedCancellation.count,
+        mrr: Number(outcomeBreakdown.processedCancellation.mrr.toFixed(2)),
+      },
+    },
+    byHandler: Array.from(handlerMap.entries())
+      .map(([handler, stats]) => ({
+        handler,
+        openCount: stats.openCount,
+        mrrAtStake: Number(stats.mrrAtStake.toFixed(2)),
+      }))
+      .sort((a, b) => b.openCount - a.openCount),
+    byCloser: Array.from(closerMap.entries())
+      .map(([closer, stats]) => ({
+        closer,
+        closedCount: stats.closedCount,
+        savedCount: stats.savedCount,
+        cancelledCount: stats.cancelledCount,
+        saveRatePercent:
+          stats.closedCount > 0
+            ? Math.round((stats.savedCount / stats.closedCount) * 100)
+            : 0,
+      }))
+      .sort((a, b) => b.closedCount - a.closedCount),
+    enquiryRows,
+    totalEmailsSent,
+    totalCallsMade: 0,
   };
 }

@@ -1636,6 +1636,16 @@ export function TemplateBuilder() {
                     desc: 'Standing Order Form (SOF)'
                   },
                   {
+                    name: 'Accept New Fuel Surcharge Rate',
+                    url: '{{fs_accept_link}}',
+                    desc: 'Customer accepts proposed FS rate (updates company & enquiry)'
+                  },
+                  {
+                    name: 'Decline Fuel Surcharge Offer',
+                    url: '{{fs_decline_link}}',
+                    desc: 'Customer declines proposed FS rate (escalates to CS)'
+                  },
+                  {
                     name: 'Activate LocalMile Account',
                     url: '{{Lead.LocalMileActivationLink}}',
                     desc: 'LocalMile onboarding & security'

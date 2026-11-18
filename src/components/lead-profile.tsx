@@ -1703,6 +1703,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [isEditInvoicingRulesOpen, setIsEditInvoicingRulesOpen] = useState(false);
   const [adminFeeNotApplicableDraft, setAdminFeeNotApplicableDraft] = useState('');
   const [customerInvoiceTermsDraft, setCustomerInvoiceTermsDraft] = useState('');
+  const [invoiceTermsDraft, setInvoiceTermsDraft] = useState('');
   const [fuelSurchargeDraft, setFuelSurchargeDraft] = useState('');
   const [fuelSurchargeValueDraft, setFuelSurchargeValueDraft] = useState('');
   const [maapBankAcctNoDraft, setMaapBankAcctNoDraft] = useState('');
@@ -1713,6 +1714,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     if (!canManageCompanyInvoicingRules(userProfile, isSuperAdmin)) return;
     setAdminFeeNotApplicableDraft(lead.accountAdminFeeNotApplicable || 'No');
     setCustomerInvoiceTermsDraft(lead.customerInvoiceTerms || lead.invoiceTerms || 'Net 15 Days');
+    setInvoiceTermsDraft(lead.invoiceTerms || lead.customerInvoiceTerms || '');
     setFuelSurchargeDraft(lead.serviceFuelSurcharge || 'Yes');
     setFuelSurchargeValueDraft(
       lead.serviceFuelSurchargeValue !== undefined && lead.serviceFuelSurchargeValue !== null
@@ -1748,6 +1750,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       const updates: Partial<Lead> = {
         accountAdminFeeNotApplicable: adminFeeNotApplicableDraft,
         customerInvoiceTerms: customerInvoiceTermsDraft,
+        invoiceTerms: invoiceTermsDraft.trim(),
         serviceFuelSurcharge: fuelSurchargeDraft,
         serviceFuelSurchargeValue: parsedFuelRate as any,
         maapBankAcctNo: maapBankAcctNoDraft.trim(),
@@ -1766,6 +1769,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             await updateDoc(refDoc, {
               accountAdminFeeNotApplicable: adminFeeNotApplicableDraft,
               customerInvoiceTerms: customerInvoiceTermsDraft,
+              invoiceTerms: invoiceTermsDraft.trim(),
               serviceFuelSurcharge: fuelSurchargeDraft,
               serviceFuelSurchargeValue: fuelSurchargeValueDraft.trim() ? parsedFuelRate : null,
               maapBankAcctNo: maapBankAcctNoDraft.trim(),
@@ -1781,6 +1785,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         ...prev!,
         accountAdminFeeNotApplicable: adminFeeNotApplicableDraft,
         customerInvoiceTerms: customerInvoiceTermsDraft,
+        invoiceTerms: invoiceTermsDraft.trim(),
         serviceFuelSurcharge: fuelSurchargeDraft,
         serviceFuelSurchargeValue: fuelSurchargeValueDraft.trim() ? (parsedFuelRate as any) : undefined,
         maapBankAcctNo: maapBankAcctNoDraft.trim(),
@@ -1788,6 +1793,33 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         customerPo: trimmedPo,
         poNumber: trimmedPo,
       }));
+
+      // Sync all company params + updated Invoicing & Fee Rules to NetSuite (Script 1900)
+      try {
+        await sendCompanyCustomerUpdateToNetSuite({
+          internalId: (lead as any).netsuiteId || lead.id,
+          companyName: lead.companyName || '',
+          email: lead.customerServiceEmail || '',
+          serviceEmail: lead.customerServiceEmail || '',
+          accountsEmail: lead.customerEmail || '',
+          phone: lead.customerPhone || '',
+          accountsPhone: (lead as any).accountsPhone || '',
+          website: lead.websiteUrl || '',
+          industry: lead.industryCategory || '',
+          franchiseeId: (lead as any).franchisee_id || (lead as any).franchiseeId || '',
+          prospectPlusId: lead.id,
+          abn: (lead as any).abn || '',
+          accountAdminFeeNotApplicable: adminFeeNotApplicableDraft,
+          customerInvoiceTerms: customerInvoiceTermsDraft,
+          invoiceTerms: invoiceTermsDraft.trim(),
+          serviceFuelSurcharge: fuelSurchargeDraft,
+          serviceFuelSurchargeValue: fuelSurchargeValueDraft.trim() ? parsedFuelRate : null,
+          maapBankAcctNo: maapBankAcctNoDraft.trim(),
+          customerPO: trimmedPo,
+        });
+      } catch (nsErr) {
+        console.warn('Failed to sync invoicing & fee rules to NetSuite 1900:', nsErr);
+      }
 
       toast({
         title: 'Invoicing & Fee Rules Updated',
@@ -11759,7 +11791,15 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         <DetailItem
                           icon={CalendarIcon}
                           label="Customer Invoice Terms"
-                          value={lead.customerInvoiceTerms || lead.invoiceTerms || 'Net 15 Days (Default)'}
+                          value={lead.customerInvoiceTerms || 'Net 15 Days (Default)'}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={CalendarIcon}
+                          label="Invoice Terms"
+                          value={lead.invoiceTerms || '-'}
                           actionIcon={canManageInvoicingRules ? Edit : undefined}
                           onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                           actionClassName="text-primary hover:text-primary/80 h-6 w-6"
@@ -14057,6 +14097,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               <p className="text-[10px] text-slate-500 mt-1">
                 Calculates the invoice payment due date automatically from the invoice date.
               </p>
+            </div>
+
+            <div>
+              <Label className="text-xs font-semibold text-slate-700">Invoice Terms</Label>
+              <Input
+                value={invoiceTermsDraft}
+                onChange={e => setInvoiceTermsDraft(e.target.value)}
+                placeholder="e.g. Net 15 Days"
+                className="h-8 text-xs mt-1 bg-white border-slate-300"
+              />
             </div>
 
             <div>

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import { GroupedBillImportPayload, cleanInvoiceNumber } from '@/lib/bill-import-helper';
 import { invalidateAccountingOverviewCache } from '@/lib/accounting-server';
 
@@ -27,6 +28,7 @@ async function isAuthorizedRequest(req: NextRequest, requestorUid?: string): Pro
 
   // 2. Requestor UID Check
   if (!requestorUid) return false;
+  if (EXCLUDED_ACCOUNTING_UIDS.includes(requestorUid)) return false;
   if (SUPER_ADMIN_UIDS.includes(requestorUid)) return true;
 
   try {

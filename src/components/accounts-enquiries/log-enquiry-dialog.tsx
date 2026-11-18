@@ -81,6 +81,9 @@ export function LogEnquiryDialog({
   const [currentRate, setCurrentRate] = useState<string>(
     String(DEFAULT_CURRENT_FUEL_SURCHARGE_RATE)
   );
+  const [offeredRate, setOfferedRate] = useState<string>(
+    String(DEFAULT_OFFERED_FUEL_SURCHARGE_RATE)
+  );
 
   const [channel, setChannel] = useState<AccountsEnquiryChannel>('phone');
   const [enquiryType, setEnquiryType] = useState<AccountsEnquiryType>('fuel_surcharge');
@@ -118,11 +121,12 @@ export function LogEnquiryDialog({
       setContactEmail(preselectedCustomer.contactEmail || '');
       setContactPhone(preselectedCustomer.contactPhone || '');
       setMonthlySpend(String(preselectedCustomer.monthlySpend ?? 0));
-      setCurrentRate(
-        String(
-          preselectedCustomer.currentFuelSurchargeRate ?? DEFAULT_CURRENT_FUEL_SURCHARGE_RATE
-        )
-      );
+    setCurrentRate(
+      String(
+        preselectedCustomer?.currentFuelSurchargeRate ?? DEFAULT_CURRENT_FUEL_SURCHARGE_RATE
+      )
+    );
+    setOfferedRate(String(DEFAULT_OFFERED_FUEL_SURCHARGE_RATE));
     } else {
       setLeadId(undefined);
       setNetsuiteId('');
@@ -257,7 +261,10 @@ export function LogEnquiryDialog({
           currentFuelSurchargeRate: Number(
             currentRate || DEFAULT_CURRENT_FUEL_SURCHARGE_RATE
           ),
-          offeredFuelSurchargeRate: DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
+          offeredFuelSurchargeRate:
+            offeredRate !== ''
+              ? Number(offeredRate)
+              : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
           explicitStraightToSarahReasons: explicitReasons,
           assignedCsUserEmail: selectedCsEmail,
           assignedCsUserName:
@@ -397,6 +404,17 @@ export function LogEnquiryDialog({
                 step="0.1"
                 value={currentRate}
                 onChange={(e) => setCurrentRate(e.target.value)}
+                className="mt-1"
+              />
+            </div>
+            <div>
+              <Label>Offered Fuel Surcharge (%)</Label>
+              <Input
+                type="number"
+                step="0.1"
+                value={offeredRate}
+                onChange={(e) => setOfferedRate(e.target.value)}
+                placeholder="22.8"
                 className="mt-1"
               />
             </div>

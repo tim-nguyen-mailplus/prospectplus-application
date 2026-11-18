@@ -164,7 +164,7 @@ function createCodeBlock(code) {
 }
 
 function createExampleRequest(method, endpoint, body) {
-  let headerText = `${method} ${endpoint} HTTP/1.1\nHost: prospectplus.mailplus.com.au\nx-api-key: YOUR_PROSPECTPLUS_API_KEY\nContent-Type: application/json`;
+  let headerText = `${method} ${endpoint} HTTP/1.1\nHost: prospectplus.com.au\nx-api-key: YOUR_PROSPECTPLUS_API_KEY\nContent-Type: application/json`;
   if (body) {
     headerText += `\n\n${typeof body === 'string' ? body : JSON.stringify(body, null, 2)}`;
   }
@@ -301,7 +301,7 @@ async function buildDocument() {
           createHeading1('1. Architecture & Security Standards'),
           createHeading2('1.1 Base URL & Environment Configuration'),
           createBody('All external APIs are accessible on the ProspectPlus application domain. Both versioned (/api/v1/...) and standard unversioned (/api/...) endpoint paths are supported.'),
-          createCodeBlock(`Production Base URL: https://prospectplus.mailplus.com.au\nSandbox / UAT Base URL: https://prospectplus-dev.web.app`),
+          createCodeBlock(`Production Base URL: https://prospectplus.com.au\nSandbox / UAT Base URL: https://prospectplus-dev.web.app`),
 
           createHeading2('1.2 Authentication Methods'),
           createBody('All external endpoints validate caller credentials using one of the following methods:'),
@@ -1097,7 +1097,7 @@ async function buildDocument() {
           // SECTION 5: NETSUITE INTEGRATION SAMPLE
           createHeading1('5. NetSuite SuiteScript 2.1 Integration Example'),
           createBody('Below is a production-ready SuiteScript 2.1 snippet demonstrating how a NetSuite UserEvent or Scheduled Script can push customer and invoice updates into ProspectPlus:'),
-          createCodeBlock(`/**\n * @NApiVersion 2.1\n * @NScriptType UserEventScript\n */\ndefine(['N/https', 'N/log'], (https, log) => {\n  const PROSPECTPLUS_URL = 'https://prospectplus.mailplus.com.au/api/v1/companies';\n  const API_KEY = 'YOUR_PROSPECTPLUS_API_KEY';\n\n  function afterSubmit(context) {\n    const newRec = context.newRecord;\n    const internalId = newRec.id;\n    const companyName = newRec.getValue({ fieldId: 'companyname' });\n    const phone = newRec.getValue({ fieldId: 'phone' });\n    const email = newRec.getValue({ fieldId: 'email' });\n\n    const payload = {\n      internalid: String(internalId),\n      companyName: companyName,\n      customerPhone: phone,\n      customerServiceEmail: email,\n      allowUpsert: true\n    };\n\n    try {\n      const response = https.post({\n        url: PROSPECTPLUS_URL,\n        headers: {\n          'Content-Type': 'application/json',\n          'x-api-key': API_KEY\n        },\n        body: JSON.stringify(payload)\n      });\n      log.audit({ title: 'ProspectPlus Sync Success', details: response.body });\n    } catch (e) {\n      log.error({ title: 'ProspectPlus Sync Failed', details: e });\n    }\n  }\n\n  return { afterSubmit };\n});`)
+          createCodeBlock(`/**\n * @NApiVersion 2.1\n * @NScriptType UserEventScript\n */\ndefine(['N/https', 'N/log'], (https, log) => {\n  const PROSPECTPLUS_URL = 'https://prospectplus.com.au/api/v1/companies';\n  const API_KEY = 'YOUR_PROSPECTPLUS_API_KEY';\n\n  function afterSubmit(context) {\n    const newRec = context.newRecord;\n    const internalId = newRec.id;\n    const companyName = newRec.getValue({ fieldId: 'companyname' });\n    const phone = newRec.getValue({ fieldId: 'phone' });\n    const email = newRec.getValue({ fieldId: 'email' });\n\n    const payload = {\n      internalid: String(internalId),\n      companyName: companyName,\n      customerPhone: phone,\n      customerServiceEmail: email,\n      allowUpsert: true\n    };\n\n    try {\n      const response = https.post({\n        url: PROSPECTPLUS_URL,\n        headers: {\n          'Content-Type': 'application/json',\n          'x-api-key': API_KEY\n        },\n        body: JSON.stringify(payload)\n      });\n      log.audit({ title: 'ProspectPlus Sync Success', details: response.body });\n    } catch (e) {\n      log.error({ title: 'ProspectPlus Sync Failed', details: e });\n    }\n  }\n\n  return { afterSubmit };\n});`)
         ]
       }
     ]

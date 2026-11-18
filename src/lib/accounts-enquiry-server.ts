@@ -1,10 +1,15 @@
+import { randomUUID } from 'crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/services/firebase-server';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { sendCSRequestNotificationEmail } from '@/lib/cancellation-email';
+import { sendCompanyCustomerUpdateToNetSuite } from '@/services/netsuite';
+import { recordCustomerFuelSurchargeChange } from '@/lib/fuel-surcharge-history-server';
 import {
   AccountsEnquiry,
+  AccountsEnquiryCallLog,
   AccountsEnquiryChannel,
+  AccountsEnquiryEmailLog,
   AccountsEnquiryStatus,
   AccountsEnquiryTimelineEntry,
   AccountsEnquiryType,
@@ -18,6 +23,7 @@ import {
   DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
   evaluateStraightToSarah,
   getStatusMetadata,
+  isOpenEnquiry,
 } from './accounts-enquiry-helper';
 import {
   buildOffer228EmailHtml,
@@ -254,7 +260,10 @@ export async function createAccountsEnquiry(
   });
 
   const nowIso = new Date().toISOString();
-  let initialStatus: AccountsEnquiryStatus = 'logged_explaining';
+  let initialStatus: AccountsEnquiryStatus =
+    input.immediateAction === 'log_only' || !input.immediateAction
+      ? 'logged_not_actioned'
+      : 'logged_explaining';
   if (sarahEval.isStraightToSarah || input.immediateAction === 'escalate_sarah') {
     initialStatus = 'sarah_cancellation_risk';
   } else if (input.immediateAction === 'resolved_full_rate') {
@@ -303,7 +312,10 @@ export async function createAccountsEnquiry(
     straightToSarahReasons: sarahEval.reasons,
     isStraightToSarah: sarahEval.isStraightToSarah,
     sarahFollowUpAttempts: [],
-    ...(initialStatus === 'resolved_full_rate' ? { resolvedAt: nowIso } : {}),
+    currentHandler: input.loggedBy,
+    ...(initialStatus === 'resolved_full_rate'
+      ? { resolvedAt: nowIso, closedAt: nowIso, closedBy: input.loggedBy }
+      : {}),
     loggedBy: input.loggedBy,
     createdAt: nowIso,
     updatedAt: nowIso,
@@ -353,6 +365,9 @@ export async function sendEnquiryTemplateEmail(
     cc?: string;
     subject?: string;
     customMessage?: string;
+    offeredRate?: number;
+    acceptButtonLabel?: string;
+    declineButtonLabel?: string;
     actor: string;
   }
 ): Promise<AccountsEnquiry> {
@@ -360,17 +375,43 @@ export async function sendEnquiryTemplateEmail(
   if (!enquiry) throw new Error('Enquiry not found');
 
   if (input.template === 'offer_22_8' && enquiry.offerSentAt) {
-    throw new Error('The 22.8% offer can only be sent once in writing.');
+    throw new Error('The reduced rate offer can only be sent once in writing.');
   }
+
+  const effectiveOfferedRate =
+    input.offeredRate !== undefined && !Number.isNaN(Number(input.offeredRate))
+      ? Number(input.offeredRate)
+      : enquiry.offeredFuelSurchargeRate ?? DEFAULT_OFFERED_FUEL_SURCHARGE_RATE;
+
+  const offerResponseToken =
+    input.template === 'offer_22_8'
+      ? enquiry.offerResponseToken || randomUUID()
+      : enquiry.offerResponseToken;
+
+  const appBaseUrl =
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.NEXT_PUBLIC_BASE_URL ||
+    'https://prospectplus.mailplus.com.au';
+
+  const acceptUrl = offerResponseToken
+    ? `${appBaseUrl.replace(/\/$/, '')}/surcharge-offer/${offerResponseToken}?decision=accept`
+    : undefined;
+  const declineUrl = offerResponseToken
+    ? `${appBaseUrl.replace(/\/$/, '')}/surcharge-offer/${offerResponseToken}?decision=decline`
+    : undefined;
 
   const emailParams = {
     companyName: enquiry.companyName,
     contactName: enquiry.contactName,
     currentRate: enquiry.currentFuelSurchargeRate,
-    offeredRate: enquiry.offeredFuelSurchargeRate,
+    offeredRate: effectiveOfferedRate,
     invoiceNumber: enquiry.invoiceNumber,
     customMessage: input.customMessage,
     senderName: input.actor,
+    acceptUrl,
+    declineUrl,
+    acceptButtonLabel: input.acceptButtonLabel,
+    declineButtonLabel: input.declineButtonLabel,
   };
 
   let html = '';
@@ -387,7 +428,7 @@ export async function sendEnquiryTemplateEmail(
     getDefaultEmailSubject(
       input.template,
       enquiry.companyName,
-      enquiry.offeredFuelSurchargeRate
+      effectiveOfferedRate
     );
 
   const sendRes = await sendPhysicalEmail({
@@ -397,6 +438,8 @@ export async function sendEnquiryTemplateEmail(
     html,
     leadId: enquiry.leadId,
     customFrom: ACCOUNTS_STAFF_EMAIL,
+    campaignId: 'fuel_surcharge_templates',
+    campaignName: 'Fuel Surcharge Templates',
     trackingCategory: 'accounts_enquiry',
   });
 
@@ -409,18 +452,44 @@ export async function sendEnquiryTemplateEmail(
     input.template === 'offer_22_8'
       ? 'offer_sent'
       : input.template === 'offer_accepted_confirmation'
-      ? 'offer_applied'
-      : enquiry.status;
+        ? 'offer_applied'
+        : enquiry.status;
 
   const meta = getStatusMetadata(nextStatus, enquiry.sarahFollowUpAttempts.length);
+
+  const templateLabel =
+    input.template === 'standard_explanation'
+      ? 'Standard Explanation'
+      : input.template === 'offer_22_8'
+      ? `Reduced Rate Offer (${effectiveOfferedRate}%)`
+      : 'Offer Accepted Confirmation';
+
+  const newEmailLog: AccountsEnquiryEmailLog = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    template: input.template,
+    templateLabel,
+    campaignName: 'Fuel Surcharge Templates',
+    to: input.to,
+    subject,
+    sentAt: nowIso,
+    sentBy: input.actor,
+  };
 
   const updates: Partial<AccountsEnquiry> = {
     status: nextStatus,
     owner: meta.owner,
     colorCode: meta.colorCode,
+    currentHandler: input.actor,
+    offeredFuelSurchargeRate: effectiveOfferedRate,
+    discountPercentagePoints: Number(
+      Math.max(0, enquiry.currentFuelSurchargeRate - effectiveOfferedRate).toFixed(1)
+    ),
     updatedAt: nowIso,
+    emailsSent: [...(enquiry.emailsSent || []), newEmailLog],
     ...(input.template === 'standard_explanation' ? { standardTemplateSentAt: nowIso } : {}),
-    ...(input.template === 'offer_22_8' ? { offerSentAt: nowIso } : {}),
+    ...(input.template === 'offer_22_8'
+      ? { offerSentAt: nowIso, offerResponseToken }
+      : {}),
     timeline: [
       ...enquiry.timeline,
       createTimelineEntry(
@@ -447,26 +516,48 @@ export async function acceptEnquiryOffer(
     actor: string;
     method?: 'email_yes' | 'phone' | 'franchisee_honoured';
     notes?: string;
+    offeredRate?: number;
+    respondedAt?: string;
     sendConfirmationToCustomer?: boolean;
   }
 ): Promise<AccountsEnquiry> {
   const enquiry = await getAccountsEnquiryById(enquiryId);
   if (!enquiry) throw new Error('Enquiry not found');
 
-  const nowIso = new Date().toISOString();
-  const targetRate = enquiry.offeredFuelSurchargeRate || DEFAULT_OFFERED_FUEL_SURCHARGE_RATE;
+  const nowIso = input.respondedAt || new Date().toISOString();
+  const targetRate =
+    input.offeredRate !== undefined && !Number.isNaN(Number(input.offeredRate))
+      ? Number(input.offeredRate)
+      : enquiry.offeredFuelSurchargeRate ?? DEFAULT_OFFERED_FUEL_SURCHARGE_RATE;
 
-  // 1. Update company/lead fuel surcharge rate in Firestore
+  // 1. Update company & lead fuel surcharge rate in Firestore (`companies` & `leads`)
   if (enquiry.leadId) {
-    const col = enquiry.targetCollection || 'companies';
-    const ref = adminDb.collection(col).doc(enquiry.leadId);
-    const snap = await ref.get();
-    if (snap.exists) {
-      await ref.update({
-        serviceFuelSurcharge: `${targetRate}%`,
+    const rateUpdatePayload = {
+      serviceFuelSurcharge: targetRate === 0 ? 'No' : 'Yes',
+      serviceFuelSurchargeValue: targetRate,
+      fuelSurchargeUpdatedAt: nowIso,
+      fuelSurchargeUpdatedBy: input.actor,
+      fuelSurchargeOfferDecision: 'accepted',
+      fuelSurchargeOfferRespondedAt: nowIso,
+    };
+
+    const compRef = adminDb.collection('companies').doc(enquiry.leadId);
+    const leadRef = adminDb.collection('leads').doc(enquiry.leadId);
+    const [compSnap, leadSnap] = await Promise.all([compRef.get(), leadRef.get()]);
+
+    await Promise.all([
+      compSnap.exists ? compRef.update(rateUpdatePayload) : Promise.resolve(),
+      leadSnap.exists ? leadRef.update(rateUpdatePayload) : Promise.resolve(),
+    ]);
+
+    if (compSnap.exists) {
+      await recordCustomerFuelSurchargeChange({
+        companyId: enquiry.leadId,
+        serviceFuelSurcharge: targetRate === 0 ? 'No' : 'Yes',
         serviceFuelSurchargeValue: targetRate,
-        fuelSurchargeUpdatedAt: nowIso,
-        fuelSurchargeUpdatedBy: input.actor,
+        source: 'accounts_enquiry',
+        reason: `Accounts enquiry ${enquiryId} (${input.method || 'accepted'})`,
+        updatedBy: input.actor,
       });
     }
 
@@ -481,17 +572,43 @@ export async function acceptEnquiryOffer(
         updatedAt: nowIso,
       });
     }
+
+    // Sync updated fuel surcharge to NetSuite (Script 1900)
+    const customerRecord = compSnap.exists ? compSnap.data() : leadSnap.exists ? leadSnap.data() : undefined;
+    try {
+      await sendCompanyCustomerUpdateToNetSuite({
+        internalId: customerRecord?.netsuiteId || enquiry.netsuiteId || enquiry.leadId,
+        companyName: customerRecord?.companyName || enquiry.companyName,
+        email: customerRecord?.customerServiceEmail || enquiry.contactEmail || '',
+        serviceEmail: customerRecord?.customerServiceEmail || enquiry.contactEmail || '',
+        accountsEmail: customerRecord?.customerEmail || '',
+        phone: customerRecord?.customerPhone || enquiry.contactPhone || '',
+        accountsPhone: customerRecord?.accountsPhone || '',
+        website: customerRecord?.websiteUrl || '',
+        industry: customerRecord?.industryCategory || '',
+        franchiseeId: customerRecord?.franchisee_id || customerRecord?.franchiseeId || '',
+        prospectPlusId: enquiry.leadId,
+        abn: customerRecord?.abn || '',
+        serviceFuelSurcharge: targetRate === 0 ? 'No' : 'Yes',
+        serviceFuelSurchargeValue: targetRate,
+      });
+    } catch (nsErr) {
+      console.warn('[AccountsEnquiry] Failed to sync fuel surcharge update to NetSuite 1900:', nsErr);
+    }
   }
+
+  const newEmailLogs: AccountsEnquiryEmailLog[] = [];
 
   // 2. Send confirmation email to customer if email exists & requested
   if (input.sendConfirmationToCustomer !== false && enquiry.contactEmail) {
+    const confirmSubject = getDefaultEmailSubject(
+      'offer_accepted_confirmation',
+      enquiry.companyName,
+      targetRate
+    );
     await sendPhysicalEmail({
       to: enquiry.contactEmail,
-      subject: getDefaultEmailSubject(
-        'offer_accepted_confirmation',
-        enquiry.companyName,
-        targetRate
-      ),
+      subject: confirmSubject,
       html: buildOfferAcceptedConfirmationEmailHtml({
         companyName: enquiry.companyName,
         contactName: enquiry.contactName,
@@ -500,7 +617,19 @@ export async function acceptEnquiryOffer(
       }),
       leadId: enquiry.leadId,
       customFrom: ACCOUNTS_STAFF_EMAIL,
+      campaignId: 'fuel_surcharge_templates',
+      campaignName: 'Fuel Surcharge Templates',
       trackingCategory: 'accounts_enquiry',
+    });
+    newEmailLogs.push({
+      id: `${Date.now()}-confirm`,
+      template: 'offer_accepted_confirmation',
+      templateLabel: 'Offer Accepted Confirmation',
+      campaignName: 'Fuel Surcharge Templates',
+      to: enquiry.contactEmail,
+      subject: confirmSubject,
+      sentAt: nowIso,
+      sentBy: input.actor,
     });
   }
 
@@ -511,13 +640,32 @@ export async function acceptEnquiryOffer(
     staffRecipients.add(SARAH_EMAIL);
   }
 
+  const updatedEnquiryForEmail: AccountsEnquiry = {
+    ...enquiry,
+    offeredFuelSurchargeRate: targetRate,
+    discountPercentagePoints: Number(
+      Math.max(0, enquiry.currentFuelSurchargeRate - targetRate).toFixed(1)
+    ),
+  };
+
+  const staffSubject = `Rate Updated (${targetRate}%): ${enquiry.companyName}`;
+  const staffTo = Array.from(staffRecipients).join(', ');
   await sendPhysicalEmail({
-    to: Array.from(staffRecipients).join(', '),
-    subject: `Rate Updated (${targetRate}%): ${enquiry.companyName}`,
-    html: buildStaffRateUpdatedEmailHtml(enquiry, input.actor),
+    to: staffTo,
+    subject: staffSubject,
+    html: buildStaffRateUpdatedEmailHtml(updatedEnquiryForEmail, input.actor),
     leadId: enquiry.leadId,
     customFrom: ACCOUNTS_STAFF_EMAIL,
     skipTracking: true,
+  });
+  newEmailLogs.push({
+    id: `${Date.now()}-staff`,
+    template: 'staff_rate_updated',
+    templateLabel: 'Staff Rate Updated Notification',
+    to: staffTo,
+    subject: staffSubject,
+    sentAt: nowIso,
+    sentBy: input.actor,
   });
 
   const meta = getStatusMetadata('offer_applied');
@@ -525,6 +673,13 @@ export async function acceptEnquiryOffer(
     status: 'offer_applied',
     owner: meta.owner,
     colorCode: meta.colorCode,
+    currentHandler: input.actor,
+    closedBy: input.actor,
+    closedAt: nowIso,
+    offeredFuelSurchargeRate: targetRate,
+    discountPercentagePoints: updatedEnquiryForEmail.discountPercentagePoints,
+    offerDecision: 'accepted',
+    offerRespondedAt: nowIso,
     offerAcceptedAt: nowIso,
     offerAcceptedMethod: input.method || 'email_yes',
     ...(input.notes ? { offerAcceptedNotes: input.notes } : {}),
@@ -532,6 +687,7 @@ export async function acceptEnquiryOffer(
     staffNotifiedAt: nowIso,
     resolvedAt: nowIso,
     updatedAt: nowIso,
+    emailsSent: [...(enquiry.emailsSent || []), ...newEmailLogs],
     timeline: [
       ...enquiry.timeline,
       createTimelineEntry(
@@ -560,12 +716,14 @@ export async function escalateEnquiryToSarah(
     notes?: string;
     assignedCsUserName?: string;
     assignedCsUserEmail?: string;
+    respondedAt?: string;
+    isDeclinedOffer?: boolean;
   }
 ): Promise<AccountsEnquiry> {
   const enquiry = await getAccountsEnquiryById(enquiryId);
   if (!enquiry) throw new Error('Enquiry not found');
 
-  const nowIso = new Date().toISOString();
+  const nowIso = input.respondedAt || new Date().toISOString();
   const cancellationDate = nowIso.split('T')[0];
 
   const mergedReasons = Array.from(
@@ -600,12 +758,24 @@ export async function escalateEnquiryToSarah(
           cancellationNotes: input.notes || enquiry.summary,
           cancellationdate: cancellationDate,
           cancellationCategory: 'Accounts Escalation',
+          ...(input.isDeclinedOffer
+            ? {
+              fuelSurchargeOfferDecision: 'declined',
+              fuelSurchargeOfferRespondedAt: nowIso,
+            }
+            : {}),
         });
       } else {
         await ref.update({
           bucket: 'customer_success',
           serviceChangeRequested: true,
           lastServiceChangeRequestDate: nowIso,
+          ...(input.isDeclinedOffer
+            ? {
+              fuelSurchargeOfferDecision: 'declined',
+              fuelSurchargeOfferRespondedAt: nowIso,
+            }
+            : {}),
         });
       }
     }
@@ -630,17 +800,17 @@ export async function escalateEnquiryToSarah(
       requestedDate: nowIso,
       ...(requestType === 'change_of_service'
         ? {
-            serviceChangeCategories: ['Accounts / Fuel Surcharge Enquiry'],
-            requestedServices: originalServices,
-            effectiveDate: cancellationDate,
-          }
+          serviceChangeCategories: ['Accounts / Fuel Surcharge Enquiry'],
+          requestedServices: originalServices,
+          effectiveDate: cancellationDate,
+        }
         : {
-            cancellationTheme: 'Pricing / Fuel Surcharge',
-            cancellationWhy: mergedReasons.join(', ') || 'Declined surcharge offer',
-            cancellationReason: 'Fuel Surcharge / Invoicing Dispute',
-            cancellationDate,
-            trueServiceCancellationDate: cancellationDate,
-          }),
+          cancellationTheme: 'Pricing / Fuel Surcharge',
+          cancellationWhy: mergedReasons.join(', ') || 'Declined surcharge offer',
+          cancellationReason: 'Fuel Surcharge / Invoicing Dispute',
+          cancellationDate,
+          trueServiceCancellationDate: cancellationDate,
+        }),
       attachments: [],
       notes: input.notes || enquiry.summary,
       status: 'Pending',
@@ -713,19 +883,19 @@ export async function escalateEnquiryToSarah(
       contactPhone: enquiry.contactPhone,
       ...(requestType === 'change_of_service'
         ? {
-            serviceChangeCategories: ['Accounts / Fuel Surcharge Enquiry'],
-            requestedServices: originalServices,
-            effectiveDate: cancellationDate,
-            notes: input.notes || enquiry.summary,
-          }
+          serviceChangeCategories: ['Accounts / Fuel Surcharge Enquiry'],
+          requestedServices: originalServices,
+          effectiveDate: cancellationDate,
+          notes: input.notes || enquiry.summary,
+        }
         : {
-            cancellationTheme: 'Pricing / Fuel Surcharge',
-            cancellationWhy: mergedReasons.join(', ') || 'Escalated from Accounts Enquiries',
-            cancellationReason: 'Fuel Surcharge / Invoicing Enquiry',
-            cancellationNotes: input.notes || enquiry.summary,
-            cancellationDate,
-            trueServiceCancellationDate: cancellationDate,
-          }),
+          cancellationTheme: 'Pricing / Fuel Surcharge',
+          cancellationWhy: mergedReasons.join(', ') || 'Escalated from Accounts Enquiries',
+          cancellationReason: 'Fuel Surcharge / Invoicing Enquiry',
+          cancellationNotes: input.notes || enquiry.summary,
+          cancellationDate,
+          trueServiceCancellationDate: cancellationDate,
+        }),
       processedBy: input.actor,
       subjectPrefix: '[Accounts Escalation]',
     });
@@ -743,6 +913,14 @@ export async function escalateEnquiryToSarah(
     csRequestDocId,
     assignedCsUserName,
     assignedCsUserEmail,
+    currentHandler: assignedCsUserName,
+    ...(input.isDeclinedOffer
+      ? {
+        offerDecision: 'declined' as const,
+        offerRespondedAt: nowIso,
+        offerDeclinedAt: nowIso,
+      }
+      : {}),
     ...(cancellationDocId ? { cancellationDocId } : {}),
     cancellationRaisedAt: nowIso,
     updatedAt: nowIso,
@@ -848,11 +1026,11 @@ export async function recordEnquiryFollowUp(
       ),
       ...(moveToFranchisee
         ? [
-            createTimelineEntry(
-              '3 attempts reached — escalated to Franchisee (raise at next service)',
-              input.actor
-            ),
-          ]
+          createTimelineEntry(
+            '3 attempts reached — escalated to Franchisee (raise at next service)',
+            input.actor
+          ),
+        ]
         : []),
     ],
   };
@@ -884,7 +1062,8 @@ export async function updateAccountsEnquiryStatus(
     status: input.status,
     owner: meta.owner,
     colorCode: meta.colorCode,
-    ...(isFinal ? { resolvedAt: nowIso } : {}),
+    currentHandler: input.actor,
+    ...(isFinal ? { resolvedAt: nowIso, closedAt: nowIso, closedBy: input.actor } : {}),
     updatedAt: nowIso,
     timeline: [
       ...enquiry.timeline,
@@ -912,6 +1091,112 @@ export async function updateAccountsEnquiryStatus(
   return { ...enquiry, ...updates };
 }
 
+/**
+ * Syncs Customer Success outcomes (Cancellation, Saved, or Service Change)
+ * back to any matching open Accounts Enquiry so reporting stays accurate.
+ */
+export async function syncCsOutcomeToAccountsEnquiry(input: {
+  leadId?: string;
+  csRequestDocId?: string;
+  cancellationDocId?: string;
+  outcome: 'cancelled' | 'saved' | 'service_change';
+  actor: string;
+  notes?: string;
+  previousMrr?: number;
+  newMrr?: number;
+  serviceChangeSummary?: string;
+}) {
+  try {
+    const matchedDocs = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+
+    if (input.csRequestDocId) {
+      const snap = await adminDb
+        .collection(COLLECTION)
+        .where('csRequestDocId', '==', input.csRequestDocId)
+        .get();
+      snap.docs.forEach((d) => matchedDocs.set(d.id, d));
+    }
+
+    if (input.cancellationDocId) {
+      const snap = await adminDb
+        .collection(COLLECTION)
+        .where('cancellationDocId', '==', input.cancellationDocId)
+        .get();
+      snap.docs.forEach((d) => matchedDocs.set(d.id, d));
+    }
+
+    if (matchedDocs.size === 0 && input.leadId) {
+      const snap = await adminDb
+        .collection(COLLECTION)
+        .where('leadId', '==', input.leadId)
+        .get();
+      snap.docs.forEach((d) => matchedDocs.set(d.id, d));
+    }
+
+    const nowIso = new Date().toISOString();
+
+    for (const docSnap of matchedDocs.values()) {
+      const enquiry = {
+        id: docSnap.id,
+        ...(docSnap.data() as Omit<AccountsEnquiry, 'id'>),
+      };
+      if (!isOpenEnquiry(enquiry)) continue;
+
+      let nextStatus: AccountsEnquiryStatus = 'saved';
+      if (input.outcome === 'cancelled') {
+        nextStatus = 'cancelled';
+      } else if (input.outcome === 'service_change') {
+        const wasCancellationRisk =
+          enquiry.straightToSarahReasons?.includes('request_cancellation') ||
+          enquiry.straightToSarahReasons?.includes('cancelling') ||
+          Boolean(enquiry.cancellationDocId);
+        nextStatus = wasCancellationRisk
+          ? 'saved_service_change'
+          : 'service_change_completed';
+      } else {
+        nextStatus = 'saved';
+      }
+
+      const meta = getStatusMetadata(nextStatus, enquiry.sarahFollowUpAttempts?.length || 0);
+      const summaryText =
+        input.serviceChangeSummary ||
+        (input.previousMrr !== undefined && input.newMrr !== undefined
+          ? `MRR $${input.previousMrr.toFixed(2)} -> $${input.newMrr.toFixed(2)}`
+          : undefined);
+
+      await docSnap.ref.update({
+        status: nextStatus,
+        owner: meta.owner,
+        colorCode: meta.colorCode,
+        currentHandler: input.actor,
+        closedBy: input.actor,
+        closedAt: nowIso,
+        resolvedAt: nowIso,
+        updatedAt: nowIso,
+        ...(input.outcome === 'service_change'
+          ? {
+            serviceChangeDetails: {
+              ...(input.previousMrr !== undefined ? { previousMrr: input.previousMrr } : {}),
+              ...(input.newMrr !== undefined ? { newMrr: input.newMrr } : {}),
+              ...(summaryText ? { summary: summaryText } : {}),
+            },
+          }
+          : {}),
+        timeline: [
+          ...(enquiry.timeline || []),
+          createTimelineEntry(
+            `Customer Success outcome synced: ${meta.label}`,
+            input.actor,
+            input.notes || summaryText
+          ),
+        ],
+      });
+    }
+  } catch (err) {
+    console.warn('[AccountsEnquiry] Failed to sync CS outcome:', err);
+  }
+}
+
 export async function getWeeklyEnquiriesReport(
   periodStart?: string,
   periodEnd?: string
@@ -921,12 +1206,250 @@ export async function getWeeklyEnquiriesReport(
     ? new Date(periodStart)
     : new Date(end.getTime() - 7 * 24 * 60 * 60 * 1000);
 
-  const enquiries = await listAccountsEnquiries();
-  return calculateWeeklyEnquiryMetrics(
-    enquiries,
-    start.toISOString(),
-    end.toISOString()
+  const startIso = start.toISOString();
+  const endIso = end.toISOString();
+  const startMs = start.getTime();
+  const endMs = end.getTime();
+
+  const [enquiries, fsDeliveriesSnap, usersSnap] = await Promise.all([
+    listAccountsEnquiries(),
+    adminDb
+      .collection('campaign_deliveries')
+      .where('campaignName', '==', 'Fuel Surcharge Templates')
+      .get()
+      .catch(() => null),
+    adminDb
+      .collection('users')
+      .get()
+      .catch(() => null),
+  ]);
+
+  const metrics = calculateWeeklyEnquiryMetrics(enquiries, startIso, endIso);
+
+  // Build lookup of Finance role + Sarah users
+  const financeOrSarahIdentities = new Map<string, { name: string; roleLabel: string }>();
+  financeOrSarahIdentities.set('sarah.hart@mailplus.com.au', {
+    name: 'Sarah Hart',
+    roleLabel: 'Sarah (CS)',
+  });
+  financeOrSarahIdentities.set('sarah hart', {
+    name: 'Sarah Hart',
+    roleLabel: 'Sarah (CS)',
+  });
+
+  if (usersSnap) {
+    usersSnap.docs.forEach((doc) => {
+      const u = doc.data() || {};
+      const role = String(u.role || '').toLowerCase().trim();
+      const activeRole = String(u.activeRole || '').toLowerCase().trim();
+      const roles: string[] = Array.isArray(u.roles)
+        ? u.roles.map((r: any) => String(r).toLowerCase().trim())
+        : [];
+      const email = String(u.email || '').toLowerCase().trim();
+      const displayName = String(u.displayName || u.name || email).trim();
+
+      const isFinance =
+        role === 'finance' ||
+        role === 'finance manager' ||
+        role === 'finanace manager' ||
+        activeRole === 'finance' ||
+        activeRole === 'finance manager' ||
+        activeRole === 'finanace manager' ||
+        roles.some((r) => r === 'finance' || r === 'finance manager' || r === 'finanace manager');
+
+      const isSarah =
+        email === 'sarah.hart@mailplus.com.au' ||
+        displayName.toLowerCase() === 'sarah hart';
+
+      if (isFinance || isSarah) {
+        const info = {
+          name: displayName || email,
+          roleLabel: isSarah ? 'Sarah (CS)' : 'Finance',
+        };
+        if (email) financeOrSarahIdentities.set(email, info);
+        if (displayName) financeOrSarahIdentities.set(displayName.toLowerCase(), info);
+        financeOrSarahIdentities.set(doc.id.toLowerCase(), info);
+      }
+    });
+  }
+
+  // Index "Fuel Surcharge Templates" campaign_deliveries by leadId & email
+  const fsDeliveriesByLeadId = new Map<string, AccountsEnquiryEmailLog[]>();
+  const fsDeliveriesByEmail = new Map<string, AccountsEnquiryEmailLog[]>();
+
+  if (fsDeliveriesSnap) {
+    fsDeliveriesSnap.docs.forEach((doc) => {
+      const d = doc.data() || {};
+      const sentAt = String(d.sentAt || '');
+      const sentMs = new Date(sentAt).getTime();
+      if (Number.isNaN(sentMs) || sentMs < startMs || sentMs > endMs) return;
+
+      const logItem: AccountsEnquiryEmailLog = {
+        id: doc.id,
+        template: 'standard_explanation',
+        templateLabel: String(d.subject || 'Fuel Surcharge Template'),
+        campaignName: 'Fuel Surcharge Templates',
+        to: String(d.leadEmail || ''),
+        subject: String(d.subject || ''),
+        sentAt,
+        sentBy: String(d.customFrom || 'Accounts'),
+      };
+
+      if (d.leadId) {
+        const list = fsDeliveriesByLeadId.get(String(d.leadId)) || [];
+        list.push(logItem);
+        fsDeliveriesByLeadId.set(String(d.leadId), list);
+      }
+      if (d.leadEmail) {
+        const key = String(d.leadEmail).toLowerCase().trim();
+        const list = fsDeliveriesByEmail.get(key) || [];
+        list.push(logItem);
+        fsDeliveriesByEmail.set(key, list);
+      }
+    });
+  }
+
+  const enquiryById = new Map(enquiries.map((e) => [e.id, e]));
+  let totalEmailsSent = 0;
+  let totalCallsMade = 0;
+
+  await Promise.all(
+    metrics.enquiryRows.map(async (row) => {
+      const rawEnq = enquiryById.get(row.id);
+      if (!rawEnq) return;
+
+      const createdMs = new Date(rawEnq.createdAt).getTime();
+      const closedTs = !isOpenEnquiry(rawEnq)
+        ? rawEnq.closedAt || rawEnq.resolvedAt
+        : undefined;
+      const closedMs = closedTs ? new Date(closedTs).getTime() : NaN;
+
+      const activeStartMs = Number.isNaN(createdMs) ? startMs : Math.max(startMs, createdMs);
+      const activeEndMs = !Number.isNaN(closedMs) ? Math.min(endMs, closedMs) : endMs;
+
+      // Filter already-logged emailsSent to the active enquiry window [activeStartMs, activeEndMs]
+      row.emailsSent = row.emailsSent.filter((em) => {
+        const ms = new Date(em.sentAt).getTime();
+        return !Number.isNaN(ms) && ms >= activeStartMs && ms <= activeEndMs;
+      });
+
+      // 1. Merge Fuel Surcharge Templates campaign deliveries within the active window
+      const seenEmailKeys = new Set(
+        row.emailsSent.map((em) => `${em.subject}|${em.sentAt.slice(0, 16)}`)
+      );
+      const extraDeliveries = [
+        ...(rawEnq.leadId ? fsDeliveriesByLeadId.get(rawEnq.leadId) || [] : []),
+        ...(rawEnq.contactEmail
+          ? fsDeliveriesByEmail.get(rawEnq.contactEmail.toLowerCase().trim()) || []
+          : []),
+      ];
+      for (const del of extraDeliveries) {
+        const delMs = new Date(del.sentAt).getTime();
+        if (Number.isNaN(delMs) || delMs < activeStartMs || delMs > activeEndMs) continue;
+        const key = `${del.subject}|${del.sentAt.slice(0, 16)}`;
+        if (!seenEmailKeys.has(key)) {
+          seenEmailKeys.add(key);
+          row.emailsSent.push(del);
+        }
+      }
+      row.emailsSentCount = row.emailsSent.length;
+      totalEmailsSent += row.emailsSentCount;
+
+      // 2. Collect calls made by Finance role or Sarah within the active window
+      const calls: AccountsEnquiryCallLog[] = [];
+      const seenCallIds = new Set<string>();
+
+      // From Sarah's follow-up attempts (phone)
+      for (const att of rawEnq.sarahFollowUpAttempts || []) {
+        if (att.method !== 'phone') continue;
+        const attMs = new Date(att.attemptedAt).getTime();
+        if (Number.isNaN(attMs) || attMs < activeStartMs || attMs > activeEndMs) continue;
+        const callerKey = String(att.loggedBy || '').toLowerCase().trim();
+        const matchedUser =
+          financeOrSarahIdentities.get(callerKey) ||
+          (callerKey.includes('sarah') ? { name: 'Sarah Hart', roleLabel: 'Sarah (CS)' } : null);
+        if (!matchedUser) continue;
+
+        const cid = `followup-${att.attemptNumber}-${att.attemptedAt}`;
+        if (!seenCallIds.has(cid)) {
+          seenCallIds.add(cid);
+          calls.push({
+            id: cid,
+            callerName: matchedUser.name,
+            callerRole: matchedUser.roleLabel,
+            calledAt: att.attemptedAt,
+            notes: att.notes || att.outcome,
+            source: 'followup',
+          });
+        }
+      }
+
+      // From lead/company activity Call logs
+      if (rawEnq?.leadId) {
+        const [leadActSnap, compActSnap] = await Promise.all([
+          adminDb
+            .collection('leads')
+            .doc(rawEnq.leadId)
+            .collection('activity')
+            .get()
+            .catch(() => null),
+          adminDb
+            .collection('companies')
+            .doc(rawEnq.leadId)
+            .collection('activity')
+            .get()
+            .catch(() => null),
+        ]);
+
+        const actDocs = [
+          ...(leadActSnap ? leadActSnap.docs : []),
+          ...(compActSnap ? compActSnap.docs : []),
+        ];
+
+        for (const actDoc of actDocs) {
+          const act = actDoc.data() || {};
+          const isCall =
+            act.type === 'Call' ||
+            Boolean(act.aircallCallId) ||
+            Boolean(act.dialpadCallId);
+          if (!isCall) continue;
+
+          const callDateStr = String(act.date || act.createdAt || '');
+          const callMs = new Date(callDateStr).getTime();
+          if (Number.isNaN(callMs) || callMs < activeStartMs || callMs > activeEndMs) continue;
+
+          const authorKey = String(act.author || act.userEmail || act.userId || '')
+            .toLowerCase()
+            .trim();
+          const matchedUser =
+            financeOrSarahIdentities.get(authorKey) ||
+            (authorKey.includes('sarah') ? { name: 'Sarah Hart', roleLabel: 'Sarah (CS)' } : null);
+          if (!matchedUser) continue;
+
+          if (!seenCallIds.has(actDoc.id)) {
+            seenCallIds.add(actDoc.id);
+            calls.push({
+              id: actDoc.id,
+              callerName: matchedUser.name,
+              callerRole: matchedUser.roleLabel,
+              calledAt: callDateStr,
+              notes: act.notes ? String(act.notes).slice(0, 80) : undefined,
+              source: 'activity',
+            });
+          }
+        }
+      }
+
+      row.callsMade = calls;
+      row.callsMadeCount = calls.length;
+      totalCallsMade += calls.length;
+    })
   );
+
+  metrics.totalEmailsSent = totalEmailsSent;
+  metrics.totalCallsMade = totalCallsMade;
+
+  return metrics;
 }
 
 export async function sendWeeklyEnquiriesReportEmail(input: {

@@ -75,7 +75,7 @@ import { canManageDebtAllocations } from '@/lib/lead-permissions';
 import { useToast } from '@/hooks/use-toast';
 
 type WorkflowTab = 'all' | 'action_today' | 'my_accounts' | 'unassigned' | 'critical_60';
-type SortField = 'balance' | 'days_overdue' | 'name' | 'invoices_count' | 'invoice_id' | 'oldest_due_date';
+type SortField = 'balance' | 'days_overdue' | 'name' | 'invoices_count' | 'invoice_id' | 'oldest_due_date' | 'debtor_days';
 type SortDirection = 'asc' | 'desc';
 
 export default function DebtManagementDashboard() {
@@ -144,6 +144,7 @@ export default function DebtManagementDashboard() {
       const params = new URLSearchParams();
       if (user?.uid) params.set('userUid', user.uid);
       if (userRole) params.set('userRole', userRole);
+      if (isManualRefresh) params.set('refresh', '1');
 
       const res = await fetch(`/api/debt-management?${params.toString()}`, {
         headers: {
@@ -314,6 +315,8 @@ export default function DebtManagementDashboard() {
         const dateA = a.oldestDueDate || a.invoices[0]?.dueDate || a.invoices[0]?.invoiceDate || '';
         const dateB = b.oldestDueDate || b.invoices[0]?.dueDate || b.invoices[0]?.invoiceDate || '';
         comparison = dateA.localeCompare(dateB);
+      } else if (sortField === 'debtor_days') {
+        comparison = (a.debtorDays ?? -1) - (b.debtorDays ?? -1);
       }
       return sortDirection === 'asc' ? comparison : -comparison;
     });
@@ -693,6 +696,9 @@ export default function DebtManagementDashboard() {
       'Overdue Invoices Count',
       'Max Days Overdue',
       'Aging Bucket',
+      'Invoice Terms',
+      'Customer Invoice Terms',
+      'Debtor Days',
       'Debt Status',
       'Assigned Collector',
       'Next Callback Date',
@@ -718,6 +724,9 @@ export default function DebtManagementDashboard() {
       a.overdueInvoicesCount,
       a.maxDaysOverdue,
       escapeCsv(a.agingBucket),
+      escapeCsv(a.invoiceTerms || ''),
+      escapeCsv(a.customerInvoiceTerms || ''),
+      a.debtorDays != null ? a.debtorDays.toFixed(1) : '',
       escapeCsv(a.debtStatus),
       escapeCsv(a.assignedTo?.name || 'Unassigned'),
       escapeCsv(a.nextCallbackDate || ''),
@@ -1363,6 +1372,23 @@ export default function DebtManagementDashboard() {
                     )}
                   </div>
                 </th>
+                <th className="py-3 px-4 text-left whitespace-nowrap">Invoice Terms</th>
+                <th className="py-3 px-4 text-left whitespace-nowrap">Customer Invoice Terms</th>
+                <th
+                  onClick={() => toggleSort('debtor_days')}
+                  className={`py-3 px-4 text-right cursor-pointer select-none transition-colors duration-150 whitespace-nowrap ${sortField === 'debtor_days'
+                      ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
+                      : 'hover:bg-slate-100/80 text-slate-700'
+                    }`}
+                  title="Sort by Debtor Days = (Outstanding Debt Inc GST / Past 12m Revenue Inc GST) × 365"
+                >
+                  <div className="flex items-center justify-end gap-1.5">
+                    <span>Debtor Days</span>
+                    {sortField === 'debtor_days' && (
+                      sortDirection === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#095c7b] shrink-0" /> : <ArrowDown className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
+                    )}
+                  </div>
+                </th>
                 <th className="py-3 px-4 text-left">Assigned Collector</th>
                 <th className="py-3 px-4 text-left">Follow-up / Promise</th>
                 <th className="py-3 px-4 text-center">Status</th>
@@ -1399,6 +1425,15 @@ export default function DebtManagementDashboard() {
                       <div className="h-5 bg-slate-200 rounded-full w-24" />
                     </td>
                     <td className="py-3 px-4">
+                      <div className="h-5 bg-slate-200 rounded w-20" />
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="h-5 bg-slate-200 rounded w-20" />
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <div className="h-5 bg-slate-200 rounded w-16 ml-auto" />
+                    </td>
+                    <td className="py-3 px-4">
                       <div className="h-7 bg-slate-200 rounded-md w-32" />
                     </td>
                     <td className="py-3 px-4">
@@ -1414,7 +1449,7 @@ export default function DebtManagementDashboard() {
                 ))
               ) : processedAccounts.length === 0 ? (
                 <tr>
-                  <td colSpan={canDistribute ? 9 : 8} className="py-20 text-center text-slate-400">
+                  <td colSpan={canDistribute ? 12 : 11} className="py-20 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2.5 max-w-md mx-auto">
                       <div className="p-3.5 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200 shadow-xs">
                         <CheckCircle2 className="w-8 h-8" />
@@ -1665,6 +1700,58 @@ export default function DebtManagementDashboard() {
                           />
                           <span>{acc.maxDaysOverdue}d overdue</span>
                         </span>
+                      </td>
+
+                      {/* Invoice Terms */}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {acc.invoiceTerms ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium">
+                            {acc.invoiceTerms}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">—</span>
+                        )}
+                      </td>
+
+                      {/* Customer Invoice Terms */}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {acc.customerInvoiceTerms ? (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-[#095c7b] border border-blue-200/80 text-[11px] font-semibold">
+                            {acc.customerInvoiceTerms}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">—</span>
+                        )}
+                      </td>
+
+                      {/* Debtor Days */}
+                      <td
+                        className="py-3 px-4 text-right whitespace-nowrap"
+                        title={
+                          acc.debtorDays != null
+                            ? `Outstanding Debt (inc GST): ${formatCurrency(acc.outstandingDebtIncGst ?? acc.totalOverdueBalance)} | Past 12m Revenue (inc GST): ${formatCurrency(acc.past12MonthsRevenueIncGst ?? 0)}`
+                            : 'No revenue in the past 12 months to compute Debtor Days'
+                        }
+                      >
+                        {acc.debtorDays != null ? (
+                          <div className="flex flex-col items-end">
+                            <span
+                              className={`text-xs font-extrabold tabular-nums ${acc.debtorDays > 60
+                                  ? 'text-rose-700'
+                                  : acc.debtorDays > 30
+                                    ? 'text-amber-700'
+                                    : 'text-emerald-700'
+                                }`}
+                            >
+                              {acc.debtorDays.toFixed(1)}d
+                            </span>
+                            <span className="text-[10px] text-slate-400 tabular-nums">
+                              12m: {formatCurrencyRounded(acc.past12MonthsRevenueIncGst ?? 0)}
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400">—</span>
+                        )}
                       </td>
 
                       {/* Assigned Collector / Inline Reassignment */}

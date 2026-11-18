@@ -15,6 +15,7 @@ import {
   canAccessFinancialReporting,
   canAccessDebtManagement,
   canAccessDebtReporting,
+  isExcludedAccountingUser,
 } from '@/lib/lead-permissions';
 import { EMPTY_NAVIGATION_CONFIG, NavigationConfig } from '@/lib/navigation-config';
 
@@ -174,6 +175,20 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     // Explicitly restrict importLeads to superadmins only
     if (feature === 'importLeads') {
       return isSuper;
+    }
+
+    // Explicitly block restricted admin/accounting UIDs from finance & partners features even when activeRole is admin/superadmin
+    const excludedAdminFeatures = [
+      'accountingAndFinance',
+      'franchiseeCommission',
+      'financialReporting',
+      'debtManagement',
+      'debtReporting',
+      'customerInvoicing',
+      'lpoLeads',
+    ];
+    if (excludedAdminFeatures.includes(feature) && isExcludedAccountingUser(userProfile, userProfile.uid)) {
+      return false;
     }
 
     if (!userProfile.activeRole) return false;

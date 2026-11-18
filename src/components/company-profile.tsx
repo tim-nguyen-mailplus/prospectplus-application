@@ -120,6 +120,7 @@ import { EditAddressDialog } from './edit-address-dialog'
 import { ManageAdditionalAddressesDialog } from './manage-additional-addresses-dialog'
 import { CustomerRunScheduleCard } from '@/components/operations/customer-run-schedule-card'
 import type { TaggedAddress } from '@/lib/types'
+import type { ResolvedMonthlyFuelSurcharge } from '@/lib/fuel-surcharge-history'
 
 interface CompanyProfileProps {
   initialCompany: Lead;
@@ -165,6 +166,32 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const [maapBankAcctNoDraft, setMaapBankAcctNoDraft] = useState('');
   const [customerPoDraft, setCustomerPoDraft] = useState('');
   const [savingInvoicingRules, setSavingInvoicingRules] = useState(false);
+
+  const [isFuelHistoryOpen, setIsFuelHistoryOpen] = useState(false);
+  const [fuelHistoryLoading, setFuelHistoryLoading] = useState(false);
+  const [fuelHistoryTimeline, setFuelHistoryTimeline] = useState<ResolvedMonthlyFuelSurcharge[]>([]);
+  const [fuelHistoryError, setFuelHistoryError] = useState<string | null>(null);
+
+  const handleOpenFuelHistory = async () => {
+    setIsFuelHistoryOpen(true);
+    setFuelHistoryLoading(true);
+    setFuelHistoryError(null);
+    try {
+      const token = user ? await user.getIdToken() : '';
+      const res = await fetch(`/api/companies/${company.id}/fuel-surcharge-history`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to fetch fuel surcharge history');
+      }
+      setFuelHistoryTimeline(data.timeline || []);
+    } catch (err: any) {
+      setFuelHistoryError(err?.message || 'Unable to load fuel surcharge history');
+    } finally {
+      setFuelHistoryLoading(false);
+    }
+  };
 
   const handleOpenEditInvoicingRules = () => {
     if (!canManageInvoicingRules) {
@@ -225,6 +252,28 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
           await updateDoc(leadRef, updates);
         }
       } catch { }
+
+      // Record fuel surcharge history entry if rate/mode changed
+      try {
+        const token = user ? await user.getIdToken() : '';
+        if (token) {
+          await fetch(`/api/companies/${company.id}/fuel-surcharge-history`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              serviceFuelSurcharge: fuelSurchargeDraft,
+              serviceFuelSurchargeValue: updates.serviceFuelSurchargeValue,
+              source: 'profile_edit',
+              reason: 'Updated via Company Profile Invoicing Rules',
+            }),
+          });
+        }
+      } catch (histErr) {
+        console.warn('[CompanyProfile] Failed to record fuel surcharge history:', histErr);
+      }
 
       setCompany(prev => ({
         ...prev,
@@ -3668,21 +3717,32 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                       <Receipt className="w-4 h-4 text-[#095c7b]" />
                       Invoicing &amp; Fee Rules
                     </span>
-                    {canManageInvoicingRules ? (
+                    <div className="flex items-center gap-2 flex-wrap">
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={handleOpenEditInvoicingRules}
-                        className="h-7 text-xs border-slate-300 hover:bg-slate-50 gap-1.5 font-semibold text-[#095c7b]"
+                        onClick={handleOpenFuelHistory}
+                        className="h-7 text-xs border-slate-300 hover:bg-slate-50 gap-1.5 font-medium text-slate-700"
                       >
-                        <Edit className="w-3.5 h-3.5 text-[#095c7b]" />
-                        Edit Invoicing Rules
+                        <History className="w-3.5 h-3.5 text-[#095c7b]" />
+                        Fuel History
                       </Button>
-                    ) : (
-                      <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-500 border-slate-200 gap-1 font-normal">
-                        <LockIcon className="w-2.5 h-2.5 text-slate-400" /> Admin &amp; Finance Managed
-                      </Badge>
-                    )}
+                      {canManageInvoicingRules ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={handleOpenEditInvoicingRules}
+                          className="h-7 text-xs border-slate-300 hover:bg-slate-50 gap-1.5 font-semibold text-[#095c7b]"
+                        >
+                          <Edit className="w-3.5 h-3.5 text-[#095c7b]" />
+                          Edit Invoicing Rules
+                        </Button>
+                      ) : (
+                        <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-500 border-slate-200 gap-1 font-normal">
+                          <LockIcon className="w-2.5 h-2.5 text-slate-400" /> Admin &amp; Finance Managed
+                        </Badge>
+                      )}
+                    </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2 gap-3.5 sm:gap-4">
                     <DetailItem
@@ -3878,6 +3938,101 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                   >
                     {savingInvoicingRules ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1.5" /> : null}
                     Save Invoicing Rules
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+
+            {/* Fuel Surcharge History Dialog */}
+            <Dialog open={isFuelHistoryOpen} onOpenChange={setIsFuelHistoryOpen}>
+              <DialogContent className="sm:max-w-2xl bg-white max-h-[85vh] flex flex-col">
+                <DialogHeader>
+                  <DialogTitle className="text-base font-bold text-[#095c7b] flex items-center gap-2">
+                    <History className="w-4 h-4" />
+                    Fuel Surcharge History
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-slate-500">
+                    Monthly resolved fuel surcharge rates for {company.companyName || 'this customer'}, combining customer-level overrides with the official MailPlus monthly rate archive.
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="flex-1 overflow-y-auto py-2">
+                  {fuelHistoryLoading ? (
+                    <div className="flex items-center justify-center py-10 text-xs text-slate-500 gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#095c7b]" />
+                      Loading fuel surcharge history...
+                    </div>
+                  ) : fuelHistoryError ? (
+                    <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
+                      {fuelHistoryError}
+                    </div>
+                  ) : fuelHistoryTimeline.length === 0 ? (
+                    <div className="rounded-md border border-slate-200 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                      No historical fuel surcharge records found yet.
+                    </div>
+                  ) : (
+                    <div className="rounded-md border border-slate-200 overflow-hidden">
+                      <table className="w-full text-xs">
+                        <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                          <tr>
+                            <th className="text-left font-semibold px-3 py-2">Month</th>
+                            <th className="text-left font-semibold px-3 py-2">Rule / Mode</th>
+                            <th className="text-right font-semibold px-3 py-2">Rate</th>
+                            <th className="text-left font-semibold px-3 py-2">Source</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {fuelHistoryTimeline.map(row => (
+                            <tr key={row.monthKey} className="hover:bg-slate-50/60">
+                              <td className="px-3 py-2 font-medium text-slate-900 whitespace-nowrap">
+                                {row.monthLabel}
+                              </td>
+                              <td className="px-3 py-2">
+                                {row.mode === 'mailplus_standard' ? (
+                                  <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
+                                    MailPlus Monthly
+                                  </Badge>
+                                ) : row.mode === 'custom' ? (
+                                  <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">
+                                    Custom Override
+                                  </Badge>
+                                ) : (
+                                  <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-200">
+                                    Exempt
+                                  </Badge>
+                                )}
+                              </td>
+                              <td className="px-3 py-2 text-right font-semibold text-slate-900 whitespace-nowrap">
+                                {row.rate !== null ? `${row.rate.toFixed(2)}%` : '—'}
+                              </td>
+                              <td className="px-3 py-2 text-slate-500">
+                                {row.rateSource === 'mailplus_website'
+                                  ? 'mailplus.com.au/surcharges'
+                                  : row.rateSource === 'custom_override'
+                                  ? row.reason || 'Customer Override'
+                                  : row.rateSource === 'invoice_snapshot'
+                                  ? 'Historical Invoice'
+                                  : row.rateSource === 'exempt'
+                                  ? 'Exempt (0%)'
+                                  : 'Website rate unavailable'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsFuelHistoryOpen(false)}
+                    className="text-xs"
+                  >
+                    Close
                   </Button>
                 </DialogFooter>
               </DialogContent>

@@ -18,6 +18,7 @@ import { sendCancellationNotificationEmail } from './cancellation-email';
 import { sendPhysicalEmail } from './email-dispatcher';
 import { differenceInCalendarDays, parseISO, isValid, format } from 'date-fns';
 import { Firestore } from 'firebase-admin/firestore';
+import { recordCustomerFuelSurchargeChange } from '@/lib/fuel-surcharge-history-server';
 
 /**
  * Standard date string format: YYYY-MM-DD
@@ -517,38 +518,113 @@ export async function fetchOpenTicketsForCompany(
  * Server-side loader to fetch and organize all overdue accounts and overdue invoices.
  * Rule: Shows invoices strictly AFTER their due date.
  */
+const DEBT_INVOICE_SELECT_FIELDS = [
+  'invoiceDate',
+  'date',
+  'periodEndDate',
+  'endDate',
+  'createdAt',
+  'dueDate',
+  'paymentDueDate',
+  'due_date',
+  'invoiceDueDate',
+  'invoiceTerms',
+  'terms',
+  'paymentTerms',
+  'customerInvoiceTerms',
+  'invoiceTotal',
+  'totalIncGst',
+  'totalAmountIncGst',
+  'amountDue',
+  'balanceDue',
+  'balance',
+  'amountRemaining',
+  'amountPaidTotal',
+  'creditAmountTotalIncGst',
+  'subtotalExGst',
+  'gstTotal',
+  'total',
+  'amount',
+  'lines',
+  'status',
+  'invoiceStatus',
+  'paidAt',
+  'paidDate',
+  'isPaid',
+  'accountingPaid',
+  'isDeleted',
+  'invoiceDocumentID',
+  'documentId',
+  'invoiceNum',
+  'companyId',
+  'customerId',
+  'leadId',
+  'companyName',
+  'customerName',
+  'franchiseeId',
+  'franchiseeName',
+  'customerPO',
+  'poNumber',
+  'abn',
+  'companyAbn',
+  'email',
+  'billingEmail',
+  'phone',
+  'customerPhone',
+  'includeFuelSurcharge',
+  'fuelSurchargePercent',
+  'fuelSurchargeAmount',
+  'includeAdminFee',
+  'adminFeeRows',
+  'paymentWatchers',
+  'taggedCollectors',
+];
+
+const DEBT_CACHE_TTL_MS = 60_000;
+const debtAccountsCache = new Map<string, { timestamp: number; accounts: DebtAccount[] }>();
+
+export function invalidateDebtAccountsCache(): void {
+  debtAccountsCache.clear();
+}
+
 export async function loadOverdueDebtAccounts(
   db: Firestore,
-  asOfDateStr?: string
+  asOfDateStr?: string,
+  options?: { forceRefresh?: boolean }
 ): Promise<DebtAccount[]> {
   const today = asOfDateStr || getTodayDateString();
-  const invoiceDocsByPath = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+  const cacheKey = today;
 
-  // 1. Parallel Collection Group Queries
-  // Strategy A: Rolling 6 months (matches ISO 'YYYY-MM-DD' dates)
-  const recentMonths: string[] = [];
-  const curr = parseISO(today);
-  const baseDate = isValid(curr) ? curr : new Date();
-  for (let offset = 0; offset <= 6; offset++) {
-    const d = new Date(baseDate.getFullYear(), baseDate.getMonth() - offset, 1);
-    recentMonths.push(format(d, 'yyyy-MM'));
+  if (!options?.forceRefresh) {
+    const cached = debtAccountsCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < DEBT_CACHE_TTL_MS) {
+      return cached.accounts;
+    }
   }
 
-  const monthQueries = recentMonths.map((m) =>
-    db
-      .collectionGroup('invoices')
-      .where('invoiceDate', '>=', `${m}-01`)
-      .where('invoiceDate', '<=', `${m}-31`)
-      .limit(1000)
-      .get()
-      .catch(() => null)
-  );
+  const invoiceDocsByPath = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+
+  const curr = parseISO(today);
+  const baseDate = isValid(curr) ? curr : new Date();
+  const twelveMonthsAgoDate = new Date(baseDate.getFullYear(), baseDate.getMonth() - 12, baseDate.getDate());
+  const twelveMonthsAgoStr = format(twelveMonthsAgoDate, 'yyyy-MM-dd');
+
+  // 1. Parallel Collection Group Queries (with field projection) + Watchers
+  // Strategy A: Rolling 12 months (matches ISO 'YYYY-MM-DD' dates for both overdue & 12m revenue)
+  const rolling12Query = db
+    .collectionGroup('invoices')
+    .where('invoiceDate', '>=', twelveMonthsAgoStr)
+    .where('invoiceDate', '<=', today)
+    .select(...DEBT_INVOICE_SELECT_FIELDS)
+    .get()
+    .catch(() => null);
 
   // Strategy B: Order by invoiceDate desc (up to 2500)
   const descQuery = db
     .collectionGroup('invoices')
     .orderBy('invoiceDate', 'desc')
     .limit(2500)
+    .select(...DEBT_INVOICE_SELECT_FIELDS)
     .get()
     .catch(() => null);
 
@@ -557,14 +633,24 @@ export async function loadOverdueDebtAccounts(
     .collectionGroup('invoices')
     .where('invoiceDate', '<', '2000')
     .limit(1500)
+    .select(...DEBT_INVOICE_SELECT_FIELDS)
     .get()
     .catch(() => null);
 
-  const [descSnap, ddMmSnap, ...monthSnaps] = await Promise.all([
+  const watchersPromise = db.collection('invoice_payment_watchers').get().catch(() => null);
+
+  const [rolling12Snap, descSnap, ddMmSnap, watchersSnap] = await Promise.all([
+    rolling12Query,
     descQuery,
     ddMmQuery,
-    ...monthQueries,
+    watchersPromise,
   ]);
+
+  if (rolling12Snap && !rolling12Snap.empty) {
+    for (const d of rolling12Snap.docs) {
+      invoiceDocsByPath.set(d.ref.path, d);
+    }
+  }
 
   if (descSnap && !descSnap.empty) {
     for (const d of descSnap.docs) {
@@ -575,14 +661,6 @@ export async function loadOverdueDebtAccounts(
   if (ddMmSnap && !ddMmSnap.empty) {
     for (const d of ddMmSnap.docs) {
       invoiceDocsByPath.set(d.ref.path, d);
-    }
-  }
-
-  for (const mSnap of monthSnaps) {
-    if (mSnap && !mSnap.empty) {
-      for (const d of mSnap.docs) {
-        invoiceDocsByPath.set(d.ref.path, d);
-      }
     }
   }
 
@@ -625,29 +703,68 @@ export async function loadOverdueDebtAccounts(
     }
   }
 
-  // 3. Filter strictly for overdue invoices
+  // 3. Filter strictly for overdue invoices & compute per-company 12m revenue + outstanding debt in memory
   const rawOverdueInvoices: any[] = [];
+  const companyDebtorMetricsMap = new Map<string, { outstandingDebtIncGst: number; past12MonthsRevenueIncGst: number }>();
+
   for (const docSnap of invoiceDocsByPath.values()) {
     const invData = docSnap.data() || {};
-    if (isInvoiceOverdue(invData, today)) {
-      const parentId = String(
-        docSnap.ref.parent?.parent?.id ||
-        invData.companyId ||
-        invData.customerId ||
-        invData.leadId ||
-        ''
-      ).trim();
+    const parentId = String(
+      docSnap.ref.parent?.parent?.id ||
+      invData.companyId ||
+      invData.customerId ||
+      invData.leadId ||
+      ''
+    ).trim();
+    const compKey = parentId || 'unassigned-company';
 
+    // Accumulate 12m revenue and total unpaid balance for Debtor Days
+    const rawStatus = String(invData.status || invData.invoiceStatus || '').trim().toLowerCase();
+    if (
+      rawStatus !== 'void' &&
+      rawStatus !== 'voided' &&
+      rawStatus !== 'cancelled' &&
+      rawStatus !== 'canceled' &&
+      rawStatus !== 'draft' &&
+      rawStatus !== 'deleted' &&
+      invData.isDeleted !== true
+    ) {
+      let invTotal = Number(
+        invData.invoiceTotal ?? invData.totalIncGst ?? invData.totalAmountIncGst ?? invData.total ?? invData.amount ?? 0
+      );
+      if ((isNaN(invTotal) || invTotal <= 0) && Array.isArray(invData.lines) && invData.lines.length > 0) {
+        invTotal = invData.lines.reduce((sum: number, line: any) => {
+          const lineAmt = Number(line.totalAmount ?? line.amount ?? (Number(line.qty || 1) * Number(line.rate || 0)));
+          return sum + (isNaN(lineAmt) ? 0 : lineAmt);
+        }, 0);
+      }
+      const credited = Number(invData.creditAmountTotalIncGst || 0);
+      const effectiveTotalInc = Math.max(0, (isNaN(invTotal) ? 0 : invTotal) - (isNaN(credited) ? 0 : credited));
+
+      const invDate = normalizeDateString(invData.invoiceDate || invData.date || invData.periodEndDate);
+      const metrics = companyDebtorMetricsMap.get(compKey) || { outstandingDebtIncGst: 0, past12MonthsRevenueIncGst: 0 };
+      if (invDate && invDate >= twelveMonthsAgoStr && invDate <= today) {
+        metrics.past12MonthsRevenueIncGst += effectiveTotalInc;
+      }
+      const unpaidEval = evaluateInvoiceUnpaid(invData);
+      if (unpaidEval.unpaid) {
+        metrics.outstandingDebtIncGst += unpaidEval.balance;
+      }
+      companyDebtorMetricsMap.set(compKey, metrics);
+    }
+
+    if (isInvoiceOverdue(invData, today)) {
       rawOverdueInvoices.push({
         id: docSnap.id,
         refPath: docSnap.ref.path,
-        companyRefId: parentId || 'unassigned-company',
+        companyRefId: compKey,
         ...invData,
       });
     }
   }
 
   if (!rawOverdueInvoices.length) {
+    debtAccountsCache.set(cacheKey, { timestamp: Date.now(), accounts: [] });
     return [];
   }
 
@@ -665,106 +782,109 @@ export async function loadOverdueDebtAccounts(
     (id) => id && id !== 'unassigned-company'
   );
 
-  // 4. Fetch associated company and lead documents plus debt metadata in batches
+  // 4. Fetch associated company and lead documents plus debt metadata in parallel batches
   const companyDataMap = new Map<string, any>();
   const debtMetaMap = new Map<string, any>();
 
   const CHUNK_SIZE = 40;
+  const chunks: string[][] = [];
   for (let i = 0; i < uniqueCompanyIds.length; i += CHUNK_SIZE) {
-    const chunk = uniqueCompanyIds.slice(i, i + CHUNK_SIZE);
-    
-    // Check companies collection
-    const compRefs = chunk.map((id) => db.collection('companies').doc(id));
-    const compDocs = await db.getAll(...compRefs).catch(() => []);
-    const missingCompIds: string[] = [];
-    
-    compDocs.forEach((docSnap) => {
-      if (docSnap.exists) {
-        companyDataMap.set(docSnap.id, docSnap.data() || {});
-      } else {
-        missingCompIds.push(docSnap.id);
-      }
-    });
-
-    // For any IDs not found in companies, check leads collection
-    if (missingCompIds.length > 0) {
-      const leadRefs = missingCompIds.map((id) => db.collection('leads').doc(id));
-      const leadDocs = await db.getAll(...leadRefs).catch(() => []);
-      leadDocs.forEach((docSnap) => {
-        if (docSnap.exists) {
-          companyDataMap.set(docSnap.id, docSnap.data() || {});
-        }
-      });
-    }
-
-    // For any IDs not found by doc id in either collection, check secondary matching fields
-    const stillMissingIds = missingCompIds.filter((id) => !companyDataMap.has(id));
-    if (stillMissingIds.length > 0) {
-      await Promise.all(
-        stillMissingIds.map(async (missingId) => {
-          try {
-            const byCustEntity = await db
-              .collection('companies')
-              .where('customerEntityId', '==', missingId)
-              .limit(1)
-              .get()
-              .catch(() => null);
-            if (byCustEntity && !byCustEntity.empty) {
-              companyDataMap.set(missingId, byCustEntity.docs[0].data() || {});
-              return;
-            }
-
-            const byAccNum = await db
-              .collection('companies')
-              .where('accountNumber', '==', missingId)
-              .limit(1)
-              .get()
-              .catch(() => null);
-            if (byAccNum && !byAccNum.empty) {
-              companyDataMap.set(missingId, byAccNum.docs[0].data() || {});
-              return;
-            }
-
-            const byNetsuite = await db
-              .collection('companies')
-              .where('netsuiteId', '==', missingId)
-              .limit(1)
-              .get()
-              .catch(() => null);
-            if (byNetsuite && !byNetsuite.empty) {
-              companyDataMap.set(missingId, byNetsuite.docs[0].data() || {});
-              return;
-            }
-
-            const byInternalId = await db
-              .collection('companies')
-              .where('internalid', '==', missingId)
-              .limit(1)
-              .get()
-              .catch(() => null);
-            if (byInternalId && !byInternalId.empty) {
-              companyDataMap.set(missingId, byInternalId.docs[0].data() || {});
-              return;
-            }
-          } catch {
-            // Ignore secondary fallback errors
-          }
-        })
-      );
-    }
-
-    // Fetch debt_metadata
-    const metaRefs = chunk.map((id) => db.collection('debt_metadata').doc(id));
-    const metaDocs = await db.getAll(...metaRefs).catch(() => []);
-    metaDocs.forEach((docSnap) => {
-      if (docSnap.exists) {
-        debtMetaMap.set(docSnap.id, docSnap.data() || {});
-      }
-    });
+    chunks.push(uniqueCompanyIds.slice(i, i + CHUNK_SIZE));
   }
 
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      const compRefs = chunk.map((id) => db.collection('companies').doc(id));
+      const metaRefs = chunk.map((id) => db.collection('debt_metadata').doc(id));
+
+      const [compDocs, metaDocs] = await Promise.all([
+        db.getAll(...compRefs).catch(() => []),
+        db.getAll(...metaRefs).catch(() => []),
+      ]);
+
+      const missingCompIds: string[] = [];
+      compDocs.forEach((docSnap) => {
+        if (docSnap.exists) {
+          companyDataMap.set(docSnap.id, docSnap.data() || {});
+        } else {
+          missingCompIds.push(docSnap.id);
+        }
+      });
+
+      metaDocs.forEach((docSnap) => {
+        if (docSnap.exists) {
+          debtMetaMap.set(docSnap.id, docSnap.data() || {});
+        }
+      });
+
+      if (missingCompIds.length > 0) {
+        const leadRefs = missingCompIds.map((id) => db.collection('leads').doc(id));
+        const leadDocs = await db.getAll(...leadRefs).catch(() => []);
+        leadDocs.forEach((docSnap) => {
+          if (docSnap.exists) {
+            companyDataMap.set(docSnap.id, docSnap.data() || {});
+          }
+        });
+
+        const stillMissingIds = missingCompIds.filter((id) => !companyDataMap.has(id));
+        if (stillMissingIds.length > 0) {
+          await Promise.all(
+            stillMissingIds.map(async (missingId) => {
+              try {
+                const byCustEntity = await db
+                  .collection('companies')
+                  .where('customerEntityId', '==', missingId)
+                  .limit(1)
+                  .get()
+                  .catch(() => null);
+                if (byCustEntity && !byCustEntity.empty) {
+                  companyDataMap.set(missingId, byCustEntity.docs[0].data() || {});
+                  return;
+                }
+
+                const byAccNum = await db
+                  .collection('companies')
+                  .where('accountNumber', '==', missingId)
+                  .limit(1)
+                  .get()
+                  .catch(() => null);
+                if (byAccNum && !byAccNum.empty) {
+                  companyDataMap.set(missingId, byAccNum.docs[0].data() || {});
+                  return;
+                }
+
+                const byNetsuite = await db
+                  .collection('companies')
+                  .where('netsuiteId', '==', missingId)
+                  .limit(1)
+                  .get()
+                  .catch(() => null);
+                if (byNetsuite && !byNetsuite.empty) {
+                  companyDataMap.set(missingId, byNetsuite.docs[0].data() || {});
+                  return;
+                }
+
+                const byInternalId = await db
+                  .collection('companies')
+                  .where('internalid', '==', missingId)
+                  .limit(1)
+                  .get()
+                  .catch(() => null);
+                if (byInternalId && !byInternalId.empty) {
+                  companyDataMap.set(missingId, byInternalId.docs[0].data() || {});
+                  return;
+                }
+              } catch {
+                // Ignore secondary fallback errors
+              }
+            })
+          );
+        }
+      }
+    })
+  );
+
   // 5. Assemble DebtAccount models
-  const watchersSnap = await db.collection('invoice_payment_watchers').get().catch(() => null);
   const watchersByInvoiceId = new Map<string, DebtPaymentWatcher[]>();
   if (watchersSnap && !watchersSnap.empty) {
     watchersSnap.docs.forEach((d) => {
@@ -959,6 +1079,32 @@ export async function loadOverdueDebtAccounts(
     const resolvedCompanyStatus =
       String(comp.customerStatus || comp.status || '').trim() || undefined;
 
+    const resolvedInvoiceTerms =
+      String(
+        comp.invoiceTerms ||
+        rawInvoices.find((i) => i.invoiceTerms)?.invoiceTerms ||
+        ''
+      ).trim() || undefined;
+
+    const resolvedCustomerInvoiceTerms =
+      String(
+        comp.customerInvoiceTerms ||
+        rawInvoices.find((i) => i.customerInvoiceTerms)?.customerInvoiceTerms ||
+        ''
+      ).trim() || undefined;
+
+    const debtorMetrics = companyDebtorMetricsMap.get(companyId);
+    const outstandingDebtIncGst = Number(
+      Math.max(debtorMetrics?.outstandingDebtIncGst ?? 0, totalOverdue).toFixed(2)
+    );
+    const past12MonthsRevenueIncGst = Number(
+      (debtorMetrics?.past12MonthsRevenueIncGst ?? 0).toFixed(2)
+    );
+    const debtorDays =
+      past12MonthsRevenueIncGst > 0
+        ? Math.round(((outstandingDebtIncGst / past12MonthsRevenueIncGst) * 365) * 10) / 10
+        : null;
+
     accounts.push({
       companyId,
       companyName: resolvedCompanyName,
@@ -991,6 +1137,11 @@ export async function loadOverdueDebtAccounts(
       lastNoteSnippet: meta.lastNoteSnippet || null,
       cancellationRequested: Boolean(meta.cancellationRequested || comp.cancellationRequested),
       cancellationRequestId: meta.cancellationRequestId,
+      invoiceTerms: resolvedInvoiceTerms,
+      customerInvoiceTerms: resolvedCustomerInvoiceTerms,
+      outstandingDebtIncGst,
+      past12MonthsRevenueIncGst,
+      debtorDays,
       invoices,
       updatedAt: meta.updatedAt || comp.updatedAt,
     });
@@ -998,6 +1149,7 @@ export async function loadOverdueDebtAccounts(
 
   // Sort by highest overdue balance descending
   accounts.sort((a, b) => b.totalOverdueBalance - a.totalOverdueBalance);
+  debtAccountsCache.set(cacheKey, { timestamp: Date.now(), accounts });
   return accounts;
 }
 
@@ -1131,6 +1283,21 @@ export async function applyCustomerPricingAdjustment(
   });
 
   await batch.commit();
+
+  if (serviceFuelSurcharge !== undefined || serviceFuelSurchargeValue !== undefined) {
+    await recordCustomerFuelSurchargeChange({
+      companyId,
+      serviceFuelSurcharge: serviceFuelSurcharge ?? compData.serviceFuelSurcharge,
+      serviceFuelSurchargeValue:
+        serviceFuelSurchargeValue !== undefined
+          ? serviceFuelSurchargeValue
+          : compData.serviceFuelSurchargeValue,
+      source: 'debt_concession',
+      reason: customAuditNote || 'Debt management pricing concession',
+      updatedBy: author.name || author.email,
+    });
+  }
+
   return { success: true, changes: auditChanges };
 }
 
@@ -1461,7 +1628,7 @@ export async function notifyInvoicePaymentWatchers(
               <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 15px;">
                 <tr>
                   <td align="center">
-                    <a href="https://prospectplus.mailplus.com.au/admin/debt-management" style="display: inline-block; padding: 12px 28px; background-color: #095c7b; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; border-radius: 6px; box-shadow: 0 2px 4px rgba(9,92,123,0.2);">
+                    <a href="https://prospectplus.com.au/admin/debt-management" style="display: inline-block; padding: 12px 28px; background-color: #095c7b; color: #ffffff; text-decoration: none; font-size: 13px; font-weight: 700; border-radius: 6px; box-shadow: 0 2px 4px rgba(9,92,123,0.2);">
                       Open Debt Management Workbench &rarr;
                     </a>
                   </td>

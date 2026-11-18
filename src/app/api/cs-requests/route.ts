@@ -6,6 +6,7 @@ import { Lead, ServiceSelection } from '@/lib/types';
 import { sendCSRequestNotificationEmail } from '@/lib/cancellation-email';
 import { getFranchiseeInfoForLead } from '@/lib/cancellation-franchisee-email';
 import { findLeadByIdOrInternalId } from '@/lib/lead-lookup';
+import { syncCsOutcomeToAccountsEnquiry } from '@/lib/accounts-enquiry-server';
 
 const db = getFirestore(adminApp);
 
@@ -637,6 +638,17 @@ export async function PATCH(request: Request) {
             syncedWithNetSuite: false
           });
         }
+      }
+
+      if (isCancelRequestType) {
+        await syncCsOutcomeToAccountsEnquiry({
+          leadId: targetId || undefined,
+          csRequestDocId: reqRef.parent.id === 'cs_requests' ? reqRef.id : undefined,
+          cancellationDocId: reqRef.parent.id === 'cancellations' ? reqRef.id : undefined,
+          outcome: 'saved',
+          actor: userDisplayName,
+          notes: notes || 'Cancellation request withdrawn / customer saved by Customer Success',
+        });
       }
 
       return NextResponse.json({

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import {
   invalidateAccountingOverviewCache,
   syncFranchiseeBillAndLedgerForInvoice,
@@ -36,6 +37,9 @@ async function isAuthorizedRequest(req: NextRequest): Promise<{
   try {
     const decoded = await adminApp.auth().verifyIdToken(token);
     const uid = decoded.uid;
+    if (EXCLUDED_ACCOUNTING_UIDS.includes(uid)) {
+      return { authorized: false };
+    }
     if (SUPER_ADMIN_UIDS.includes(uid)) {
       return { authorized: true, uid, email: decoded.email };
     }

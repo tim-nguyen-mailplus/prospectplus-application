@@ -124,6 +124,9 @@ export interface FinancialSummaryKPIs {
   paidInvoicesCount: number;
   awaitingInvoicesCount: number;
   collectionRatePercent: number;
+  debtorDays?: number | null;
+  outstandingDebtIncGst?: number;
+  rolling12MonthsRevenueIncGst?: number;
   fuelSurcharge?: FuelSurchargeMetrics;
   topFranchisee: {
     id: string;
@@ -233,6 +236,9 @@ export interface CustomerBreakdownRow {
   franchisorRetainedExGst: number;
   marginPercent: number;
   shareOfTotalPercent: number;
+  debtorDays?: number | null;
+  outstandingDebtIncGst?: number;
+  rolling12MonthsRevenueIncGst?: number;
   invoices: CustomerLedgerInvoiceRow[];
 }
 
@@ -2105,6 +2111,14 @@ export function computeFinancialReport(
     }
   }
 
+  const rolling12Set =
+    Array.isArray(options.trendMonths) && options.trendMonths.length > 0
+      ? new Set(options.trendMonths)
+      : null;
+  let rolling12RevenueIncGst = 0;
+  let rolling12OutstandingDebtIncGst = 0;
+  const customerRolling12Map = new Map<string, { revIncGst: number; debtIncGst: number }>();
+
   let totalFuelSurchargeExGst = 0;
   let totalFuelSurchargeGst = 0;
   let totalFuelSurchargeIncGst = 0;
@@ -2219,6 +2233,20 @@ export function computeFinancialReport(
       curr.retainedExGst += effectiveRetainedEx;
       curr.invoicesCount += 1;
       trendsMap.set(m, curr);
+    }
+
+    if (!rolling12Set || (m && rolling12Set.has(m))) {
+      rolling12RevenueIncGst += effectiveTotalInc;
+      if (!isPaid) {
+        rolling12OutstandingDebtIncGst += effectiveTotalInc;
+      }
+      const cid12 = String(inv.customerId || inv.companyId || 'unassigned');
+      const c12 = customerRolling12Map.get(cid12) || { revIncGst: 0, debtIncGst: 0 };
+      c12.revIncGst += effectiveTotalInc;
+      if (!isPaid) {
+        c12.debtIncGst += effectiveTotalInc;
+      }
+      customerRolling12Map.set(cid12, c12);
     }
 
     if (hasCustomDateRange) {
@@ -2714,6 +2742,12 @@ export function computeFinancialReport(
         if (dateCmp !== 0) return dateCmp;
         return b.documentId.localeCompare(a.documentId, undefined, { numeric: true });
       });
+      const c12 = customerRolling12Map.get(c.customerId);
+      const cRev12 = c12 ? Math.round(c12.revIncGst * 100) / 100 : 0;
+      const cDebt12 = c12 ? Math.round(c12.debtIncGst * 100) / 100 : 0;
+      const cDebtorDays = cRev12 > 0
+        ? Math.round(((cDebt12 / cRev12) * 365) * 10) / 10
+        : null;
       return {
         customerId: c.customerId,
         customerEntityId: c.customerEntityId,
@@ -2733,6 +2767,9 @@ export function computeFinancialReport(
         franchisorRetainedExGst: Math.round(c.retainedEx * 100) / 100,
         marginPercent: marginPct,
         shareOfTotalPercent: sharePct,
+        debtorDays: cDebtorDays,
+        outstandingDebtIncGst: cDebt12,
+        rolling12MonthsRevenueIncGst: cRev12,
         invoices: sortedInvoices,
       };
     })
@@ -2960,6 +2997,10 @@ export function computeFinancialReport(
     }
   }
 
+  const overallDebtorDays = rolling12RevenueIncGst > 0
+    ? Math.round(((rolling12OutstandingDebtIncGst / rolling12RevenueIncGst) * 365) * 10) / 10
+    : null;
+
   const kpis: FinancialSummaryKPIs = {
     totalInvoicedExGst: Math.round(totalInvoicedExGst * 100) / 100,
     totalInvoicedGst: Math.round(totalInvoicedGst * 100) / 100,
@@ -2980,6 +3021,9 @@ export function computeFinancialReport(
     paidInvoicesCount: paidCount,
     awaitingInvoicesCount: awaitingCount,
     collectionRatePercent,
+    debtorDays: overallDebtorDays,
+    outstandingDebtIncGst: Math.round(rolling12OutstandingDebtIncGst * 100) / 100,
+    rolling12MonthsRevenueIncGst: Math.round(rolling12RevenueIncGst * 100) / 100,
     fuelSurcharge: fuelSurchargeMetrics,
     topFranchisee,
   };

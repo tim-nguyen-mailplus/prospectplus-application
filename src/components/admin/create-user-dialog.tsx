@@ -230,7 +230,7 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
       }
 
       if (values.sendWelcomeEmail) {
-        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://prospectplus.mailplus.com.au';
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://prospectplus.com.au';
         const signInLink = `${origin}/signin`;
         const fullName = `${values.firstName || ''} ${values.lastName || ''}`.trim() || values.email;
         const emailHtml = generateWelcomeEmailHtml({

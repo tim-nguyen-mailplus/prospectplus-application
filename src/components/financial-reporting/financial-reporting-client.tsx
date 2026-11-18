@@ -439,6 +439,7 @@ export default function FinancialReportingClient() {
     | 'state'
     | 'franchiseeName'
     | 'shareOfTotalPercent'
+    | 'debtorDays'
   >('totalInvoicedExGst');
   const [customerSortAsc, setCustomerSortAsc] = useState<boolean>(false);
   const [selectedCustomerForInvoices, setSelectedCustomerForInvoices] =
@@ -756,6 +757,9 @@ export default function FinancialReportingClient() {
     rows.push(`Total Invoices Count,${data.kpis.totalInvoicesCount}`);
     rows.push(`Average Invoice Value (Ex GST),$${data.kpis.averageInvoiceValueExGst.toFixed(2)}`);
     rows.push(`Collection Rate %,${data.kpis.collectionRatePercent}%`);
+    rows.push(`Debtor Days,${data.kpis.debtorDays != null ? data.kpis.debtorDays.toFixed(1) : 'N/A'}`);
+    rows.push(`Outstanding Debt (Inc GST),$${(data.kpis.outstandingDebtIncGst ?? 0).toFixed(2)}`);
+    rows.push(`Past 12m Revenue (Inc GST),$${(data.kpis.rolling12MonthsRevenueIncGst ?? 0).toFixed(2)}`);
     rows.push('');
 
     // Fuel Surcharge Metrics
@@ -1450,6 +1454,11 @@ export default function FinancialReportingClient() {
         return customerSortAsc ? aStr.localeCompare(bStr) : bStr.localeCompare(aStr);
       }
 
+      if (customerSortField === 'debtorDays') {
+        const aVal = a.debtorDays ?? -1;
+        const bVal = b.debtorDays ?? -1;
+        return customerSortAsc ? aVal - bVal : bVal - aVal;
+      }
       const aNum = Number(a[customerSortField] || 0);
       const bNum = Number(b[customerSortField] || 0);
       return customerSortAsc ? aNum - bNum : bNum - aNum;
@@ -2328,7 +2337,7 @@ export default function FinancialReportingClient() {
       ) : data ? (
         <>
           {/* Executive KPI Summary Cards */}
-          <div className={`grid grid-cols-1 sm:grid-cols-2 gap-5 ${isFranchiseeView ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
+          <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 ${isFranchiseeView ? 'xl:grid-cols-4' : 'xl:grid-cols-5'}`}>
             {/* KPI 1: Gross Invoiced Revenue */}
             <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
               <CardHeader className="pb-3">
@@ -2531,6 +2540,50 @@ export default function FinancialReportingClient() {
                   <span>State Public Holidays:</span>
                   <span className="font-semibold text-slate-700">
                     {data.dailyRevenueSummary?.stateWorkingDays?.reduce((acc, s) => acc + s.publicHolidaysCount, 0) || 0} holidays observed
+                  </span>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* KPI 5: Debtor Days */}
+            <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
+              <CardHeader className="pb-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                    Debtor Days
+                  </span>
+                  <span className="p-2 rounded-xl bg-amber-50 text-amber-700">
+                    <Clock className="w-4 h-4" />
+                  </span>
+                </div>
+                <CardTitle
+                  className={`text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums pt-1 ${
+                    data.kpis.debtorDays == null
+                      ? 'text-slate-400'
+                      : data.kpis.debtorDays > 60
+                        ? 'text-rose-700'
+                        : data.kpis.debtorDays > 30
+                          ? 'text-amber-700'
+                          : 'text-emerald-700'
+                  }`}
+                >
+                  {data.kpis.debtorDays != null ? `${data.kpis.debtorDays.toFixed(1)} days` : '—'}
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500 font-medium">
+                  (Outstanding Debt / 12m Revenue) × 365
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 space-y-1.5">
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500 font-medium">Outstanding Debt (Inc GST):</span>
+                  <span className="font-bold text-slate-900 tabular-nums">
+                    ${(data.kpis.outstandingDebtIncGst ?? 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="flex justify-between items-center text-[11px] text-slate-500">
+                  <span>12m Revenue (Inc GST):</span>
+                  <span className="font-semibold text-slate-700 tabular-nums">
+                    ${(data.kpis.rolling12MonthsRevenueIncGst ?? 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
               </CardContent>
@@ -4925,6 +4978,7 @@ export default function FinancialReportingClient() {
                           {renderCustomerSortHead('Commission Bills', 'totalCommissionExGst', 'right')}
                           {renderCustomerSortHead('Retained Margin', 'franchisorRetainedExGst', 'right')}
                           {renderCustomerSortHead('Spend Share', 'shareOfTotalPercent', 'right')}
+                          {renderCustomerSortHead('Debtor Days', 'debtorDays', 'right')}
                           <TableHead className="text-center text-[11px] uppercase tracking-wider font-semibold text-slate-600 py-3 px-3 w-24">Action</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -4932,7 +4986,7 @@ export default function FinancialReportingClient() {
                         {paginatedCustomers.length === 0 ? (
                           <TableRow>
                             <TableCell
-                              colSpan={hasLostCustomersInTable ? 16 : 15}
+                              colSpan={hasLostCustomersInTable ? 17 : 16}
                               className="text-center py-10 text-sm text-slate-500"
                             >
                               No customer accounts match search or filter criteria.
@@ -5050,6 +5104,30 @@ export default function FinancialReportingClient() {
                                 </TableCell>
                                 <TableCell className="text-right text-xs font-semibold text-slate-700 tabular-nums py-2.5 px-3">
                                   {c.shareOfTotalPercent}%
+                                </TableCell>
+                                <TableCell
+                                  className="text-right text-xs font-bold tabular-nums py-2.5 px-3 whitespace-nowrap"
+                                  title={
+                                    c.debtorDays != null
+                                      ? `Outstanding Debt (Inc GST): $${(c.outstandingDebtIncGst ?? 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} | 12m Revenue (Inc GST): $${(c.rolling12MonthsRevenueIncGst ?? 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                      : 'No revenue in the past 12 months'
+                                  }
+                                >
+                                  {c.debtorDays != null ? (
+                                    <span
+                                      className={
+                                        c.debtorDays > 60
+                                          ? 'text-rose-700'
+                                          : c.debtorDays > 30
+                                            ? 'text-amber-700'
+                                            : 'text-emerald-700'
+                                      }
+                                    >
+                                      {c.debtorDays.toFixed(1)}d
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-300">—</span>
+                                  )}
                                 </TableCell>
                                 <TableCell className="text-center py-2.5 px-3">
                                   <Button

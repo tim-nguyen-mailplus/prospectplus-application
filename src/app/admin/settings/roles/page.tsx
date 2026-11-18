@@ -14,6 +14,7 @@ import { FullScreenLoader } from '@/components/ui/loader';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useToast } from '@/hooks/use-toast';
 import { DEFAULT_ROLE_ACCESS } from '@/hooks/use-permissions';
+import { canAccessMenuAndPageAccess } from '@/lib/lead-permissions';
 import { getAllUsers } from '@/services/firebase';
 import type { UserProfile } from '@/lib/types';
 import {
@@ -49,7 +50,7 @@ const AVAILABLE_ROLES = [
 ];
 
 export default function RoleSettingsPage() {
-  const { userProfile, loading, isSuperAdmin } = useAuth();
+  const { user, userProfile, loading, isSuperAdmin } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
 
@@ -80,7 +81,7 @@ export default function RoleSettingsPage() {
 
   useEffect(() => {
     if (!loading) {
-      if (!isSuperAdmin && userProfile?.activeRole !== 'admin') {
+      if (!canAccessMenuAndPageAccess(userProfile, isSuperAdmin, user?.uid)) {
         router.push('/');
         return;
       }

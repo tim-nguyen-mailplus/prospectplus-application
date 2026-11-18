@@ -15,6 +15,9 @@ export async function POST(
       actor: body.actor || 'accounts@mailplus.com.au',
       method: body.method || 'email_yes',
       notes: body.notes,
+      offeredRate:
+        body.offeredRate !== undefined ? Number(body.offeredRate) : undefined,
+      respondedAt: body.respondedAt,
       sendConfirmationToCustomer: body.sendConfirmationToCustomer !== false,
     });
 

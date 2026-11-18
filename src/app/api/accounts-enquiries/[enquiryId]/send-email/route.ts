@@ -23,6 +23,10 @@ export async function POST(
       cc: body.cc,
       subject: body.subject,
       customMessage: body.customMessage,
+      offeredRate:
+        body.offeredRate !== undefined ? Number(body.offeredRate) : undefined,
+      acceptButtonLabel: body.acceptButtonLabel,
+      declineButtonLabel: body.declineButtonLabel,
       actor: body.actor || 'accounts@mailplus.com.au',
     });
 

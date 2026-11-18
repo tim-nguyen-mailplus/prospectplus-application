@@ -196,7 +196,7 @@ export default function AppTicketsPage() {
 
       // Send email to assigned super admin
       const adminEmail = targetTicket.assignedToEmail || "ankith.ravindran@mailplus.com.au";
-      const origin = typeof window !== "undefined" ? window.location.origin : "https://prospectplus.mailplus.com.au";
+      const origin = typeof window !== "undefined" ? window.location.origin : "https://prospectplus.com.au";
       
       const emailHtml = `
 <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px; background-color: #ffffff;">

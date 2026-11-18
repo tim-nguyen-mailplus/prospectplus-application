@@ -54,8 +54,14 @@ export function EnquiryDetailDrawer({
   const [busy, setBusy] = useState(false);
 
   const [emailTo, setEmailTo] = useState('');
+  const [offeredRateInput, setOfferedRateInput] = useState('22.8');
+  const [acceptBtnLabel, setAcceptBtnLabel] = useState('');
+  const [declineBtnLabel, setDeclineBtnLabel] = useState('Decline Offer');
   const [customMessage, setCustomMessage] = useState('');
   const [actionNotes, setActionNotes] = useState('');
+  const [responseDate, setResponseDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
   const [followUpMethod, setFollowUpMethod] = useState<'phone' | 'email'>('phone');
   const [csUsers, setCsUsers] = useState<Array<{ uid: string; displayName: string; email: string }>>([
     { uid: 'sarah-hart', displayName: 'Sarah Hart', email: 'sarah.hart@mailplus.com.au' },
@@ -77,12 +83,34 @@ export function EnquiryDetailDrawer({
   React.useEffect(() => {
     if (enquiry) {
       setEmailTo(enquiry.contactEmail || '');
+      const rateStr = String(enquiry.offeredFuelSurchargeRate ?? 22.8);
+      setOfferedRateInput(rateStr);
+      setAcceptBtnLabel(`Accept ${rateStr}% Rate`);
+      setDeclineBtnLabel('Decline Offer');
       setCustomMessage('');
       setActionNotes('');
+      setResponseDate(new Date().toISOString().slice(0, 10));
     }
   }, [enquiry]);
 
   if (!enquiry) return null;
+
+  const buildRespondedAtIso = (dateStr: string) => {
+    const now = new Date();
+    if (!dateStr) return now.toISOString();
+    const [y, m, d] = dateStr.split('-').map(Number);
+    if (!y || !m || !d) return now.toISOString();
+    const combined = new Date(
+      y,
+      m - 1,
+      d,
+      now.getHours(),
+      now.getMinutes(),
+      now.getSeconds(),
+      now.getMilliseconds()
+    );
+    return combined.toISOString();
+  };
 
   const actor = userProfile?.displayName || user?.email || 'accounts@mailplus.com.au';
   const meta = getStatusMetadata(enquiry.status, enquiry.sarahFollowUpAttempts.length);
@@ -193,6 +221,20 @@ export function EnquiryDetailDrawer({
             </div>
           </div>
 
+          {enquiry.offerDecision && (
+            <div className="flex items-center justify-between rounded-md border bg-slate-50 px-3 py-2 text-xs">
+              <span>
+                <strong>Customer Email Response:</strong>{' '}
+                {enquiry.offerDecision === 'accepted' ? 'Accepted' : 'Declined'}
+              </span>
+              {enquiry.offerRespondedAt && (
+                <span className="text-slate-500">
+                  {new Date(enquiry.offerRespondedAt).toLocaleString('en-AU')}
+                </span>
+              )}
+            </div>
+          )}
+
           {enquiry.straightToSarahReasons?.length > 0 && (
             <div className="flex items-center gap-2 rounded-md bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-800">
               <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
@@ -212,7 +254,7 @@ export function EnquiryDetailDrawer({
                 <Mail className="h-4 w-4 text-[#095c7b]" />
                 Email Templates &amp; Accounts Actions
               </h4>
-              <div className="grid grid-cols-1 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <Label className="text-xs">Recipient Email</Label>
                   <Input
@@ -223,6 +265,37 @@ export function EnquiryDetailDrawer({
                   />
                 </div>
                 <div>
+                  <Label className="text-xs">Offered Rate (%)</Label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    value={offeredRateInput}
+                    onChange={(e) => setOfferedRateInput(e.target.value)}
+                    disabled={Boolean(enquiry.offerSentAt)}
+                    className="mt-1 h-8 text-sm"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Accept Action Button Label</Label>
+                  <Input
+                    value={acceptBtnLabel}
+                    onChange={(e) => setAcceptBtnLabel(e.target.value)}
+                    disabled={Boolean(enquiry.offerSentAt)}
+                    placeholder="e.g. Accept 22.8% Rate"
+                    className="mt-1 h-8 text-sm"
+                  />
+                </div>
+                <div>
+                  <Label className="text-xs">Decline Action Button Label</Label>
+                  <Input
+                    value={declineBtnLabel}
+                    onChange={(e) => setDeclineBtnLabel(e.target.value)}
+                    disabled={Boolean(enquiry.offerSentAt)}
+                    placeholder="e.g. Decline Offer"
+                    className="mt-1 h-8 text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2">
                   <Label className="text-xs">Optional Custom Note</Label>
                   <Textarea
                     value={customMessage}
@@ -276,15 +349,19 @@ export function EnquiryDetailDrawer({
                         template: 'offer_22_8',
                         to: emailTo,
                         customMessage,
+                        offeredRate:
+                          offeredRateInput !== '' ? Number(offeredRateInput) : 22.8,
+                        acceptButtonLabel: acceptBtnLabel,
+                        declineButtonLabel: declineBtnLabel,
                       },
-                      `Sent ${enquiry.offeredFuelSurchargeRate}% offer`
+                      `Sent ${offeredRateInput || enquiry.offeredFuelSurchargeRate}% offer`
                     )
                   }
                 >
                   <Send className="h-3.5 w-3.5 mr-1.5" />
                   {enquiry.offerSentAt
-                    ? '22.8% Offer Already Sent'
-                    : `Send ${enquiry.offeredFuelSurchargeRate}% Offer (Once)`}
+                    ? `${enquiry.offeredFuelSurchargeRate}% Offer Already Sent`
+                    : `Send ${offeredRateInput || enquiry.offeredFuelSurchargeRate}% Offer (Once)`}
                 </Button>
               </div>
             </div>
@@ -296,6 +373,17 @@ export function EnquiryDetailDrawer({
               <h4 className="font-semibold text-sm text-slate-900">
                 Customer Response to {enquiry.offeredFuelSurchargeRate}% Offer
               </h4>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <Label className="text-xs">Customer Response Date (time auto-filled)</Label>
+                  <Input
+                    type="date"
+                    value={responseDate}
+                    onChange={(e) => setResponseDate(e.target.value)}
+                    className="mt-1 h-8 bg-white text-sm"
+                  />
+                </div>
+              </div>
               <Textarea
                 value={actionNotes}
                 onChange={(e) => setActionNotes(e.target.value)}
@@ -311,13 +399,21 @@ export function EnquiryDetailDrawer({
                   onClick={() =>
                     callEndpoint(
                       `/api/accounts-enquiries/${enquiry.id}/accept-offer`,
-                      { method: 'email_yes', notes: actionNotes },
+                      {
+                        method: 'email_yes',
+                        notes: actionNotes,
+                        respondedAt: buildRespondedAtIso(responseDate),
+                        offeredRate:
+                          offeredRateInput !== ''
+                            ? Number(offeredRateInput)
+                            : enquiry.offeredFuelSurchargeRate,
+                      },
                       'Offer accepted! Rate updated & staff notified.'
                     )
                   }
                 >
                   <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" />
-                  Record &ldquo;Yes&rdquo; &amp; Apply {enquiry.offeredFuelSurchargeRate}%
+                  Record &ldquo;Yes&rdquo; &amp; Apply {offeredRateInput || enquiry.offeredFuelSurchargeRate}%
                 </Button>
 
                 <Button
@@ -336,12 +432,16 @@ export function EnquiryDetailDrawer({
                   onClick={() =>
                     callEndpoint(
                       `/api/accounts-enquiries/${enquiry.id}/escalate-sarah`,
-                      { notes: actionNotes || 'Customer declined 22.8% offer' },
-                      'Cancellation request raised to Sarah'
+                      {
+                        notes: actionNotes || 'Customer declined offer',
+                        respondedAt: buildRespondedAtIso(responseDate),
+                        isDeclinedOffer: true,
+                      },
+                      'Decline recorded & escalated to Customer Success'
                     )
                   }
                 >
-                  Customer Declined &rarr; Sarah Takes Over
+                  Customer Declined &rarr; Escalate to CS
                 </Button>
               </div>
             </div>

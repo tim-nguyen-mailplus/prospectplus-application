@@ -9,6 +9,7 @@ export type AccountsEnquiryType =
 export type AccountsEnquiryChannel = 'phone' | 'email';
 
 export type AccountsEnquiryStatus =
+  | 'logged_not_actioned'
   | 'logged_explaining'
   | 'resolved_full_rate'
   | 'offer_sent'
@@ -17,11 +18,20 @@ export type AccountsEnquiryStatus =
   | 'franchisee_followup'
   | 'sarah_cancellation_risk'
   | 'saved'
+  | 'saved_service_change'
+  | 'service_change_completed'
   | 'cancelled';
 
 export type AccountsEnquiryOwner = 'Accounts' | 'Sarah' | 'Franchisee';
 
-export type AccountsEnquiryColor = 'green' | 'red' | 'amber';
+export type AccountsEnquiryColor =
+  | 'green'
+  | 'teal'
+  | 'blue'
+  | 'indigo'
+  | 'red'
+  | 'amber'
+  | 'slate';
 
 export type StraightToSarahReason =
   | 'request_cancellation'
@@ -46,6 +56,31 @@ export interface SarahFollowUpAttempt {
   outcome: SarahFollowUpOutcome;
   notes?: string;
   loggedBy: string;
+}
+
+export interface AccountsEnquiryEmailLog {
+  id: string;
+  template:
+    | 'standard_explanation'
+    | 'offer_22_8'
+    | 'offer_accepted_confirmation'
+    | 'staff_rate_updated'
+    | 'cs_escalation';
+  templateLabel: string;
+  campaignName?: string;
+  to: string;
+  subject: string;
+  sentAt: string;
+  sentBy: string;
+}
+
+export interface AccountsEnquiryCallLog {
+  id: string;
+  callerName: string;
+  callerRole: string;
+  calledAt: string;
+  notes?: string;
+  source: 'activity' | 'followup';
 }
 
 export interface AccountsEnquiryTimelineEntry {
@@ -89,7 +124,11 @@ export interface AccountsEnquiry {
 
   standardTemplateSentAt?: string;
   offerSentAt?: string;
+  offerResponseToken?: string;
+  offerDecision?: 'accepted' | 'declined';
+  offerRespondedAt?: string;
   offerAcceptedAt?: string;
+  offerDeclinedAt?: string;
   offerAcceptedMethod?: 'email_yes' | 'phone' | 'franchisee_honoured';
   offerAcceptedNotes?: string;
   rateUpdatedAt?: string;
@@ -107,9 +146,19 @@ export interface AccountsEnquiry {
   cancellationRaisedAt?: string;
   resolvedAt?: string;
 
+  currentHandler?: string;
+  closedBy?: string;
+  closedAt?: string;
+  serviceChangeDetails?: {
+    previousMrr?: number;
+    newMrr?: number;
+    summary?: string;
+  };
+
   loggedBy: string;
   createdAt: string;
   updatedAt: string;
+  emailsSent?: AccountsEnquiryEmailLog[];
   timeline: AccountsEnquiryTimelineEntry[];
 }
 
@@ -167,4 +216,58 @@ export interface WeeklyEnquiryReportMetrics {
     cancelledCount: number;
     cancelledMonthlyRevenue: number;
   };
+  funnelCounts: {
+    notActionedCount: number;
+    openInProgressCount: number;
+    closedCount: number;
+    byOpenStage: {
+      notActioned: number;
+      explaining: number;
+      offerSent: number;
+      sarahFollowup: number;
+      franchiseeFollowup: number;
+      csPending: number;
+    };
+  };
+  outcomeBreakdown: {
+    savedSameRate: { count: number; mrr: number };
+    savedLowerRate: { count: number; mrr: number };
+    savedServiceChange: { count: number; mrr: number };
+    changeOfService: { count: number; mrr: number };
+    processedCancellation: { count: number; mrr: number };
+  };
+  byHandler: Array<{
+    handler: string;
+    openCount: number;
+    mrrAtStake: number;
+  }>;
+  byCloser: Array<{
+    closer: string;
+    closedCount: number;
+    savedCount: number;
+    cancelledCount: number;
+    saveRatePercent: number;
+  }>;
+  enquiryRows: Array<{
+    id: string;
+    companyName: string;
+    franchisee: string;
+    enquiryType: AccountsEnquiryType;
+    channel: AccountsEnquiryChannel;
+    status: AccountsEnquiryStatus;
+    owner: AccountsEnquiryOwner;
+    colorCode: AccountsEnquiryColor;
+    currentHandler: string;
+    closedBy?: string;
+    monthlySpend: number;
+    createdAt: string;
+    closedAt?: string;
+    serviceChangeSummary?: string;
+    emailsSentCount: number;
+    emailsSent: AccountsEnquiryEmailLog[];
+    callsMadeCount: number;
+    callsMade: AccountsEnquiryCallLog[];
+  }>;
+  totalEmailsSent: number;
+  totalCallsMade: number;
 }

@@ -47,7 +47,7 @@ import {
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { cn } from '@/lib/utils';
-import { canManageInvoiceTemplatesImport } from '@/lib/lead-permissions';
+import { canAccessAccountingAndFinance, canManageInvoiceTemplatesImport } from '@/lib/lead-permissions';
 
 const DataDeletionTable = dynamic(() => import('@/components/admin/data-deletion-table').then(m => m.DataDeletionTable));
 const GranularDeletion = dynamic(() => import('@/components/admin/granular-deletion').then(m => m.GranularDeletion));
@@ -286,6 +286,11 @@ export default function AdminDataPage() {
     isSuperAdmin,
     user?.uid
   );
+  const canAccessFinanceDataTools = canAccessAccountingAndFinance(
+    userProfile,
+    isSuperAdmin,
+    user?.uid
+  );
 
   const hasAdminAccess =
     isSuperAdmin ||
@@ -399,73 +404,78 @@ export default function AdminDataPage() {
         icon: Download,
         render: () => <BulkExportLeads />,
       },
-      {
-        id: 'bulk-export-invoices',
-        title: 'Bulk Export Invoices (CSV)',
-        description:
-          'Export customer invoices to CSV with date & minimum total filters, mapped to Customer Firebase ID, Entity ID, NetSuite Internal ID, and company details.',
-        category: 'import-export',
-        badge: 'CSV Export',
-        keywords: ['export', 'invoices', 'csv', 'download', 'billing', 'netsuite'],
-        icon: FileSpreadsheet,
-        render: () => <BulkExportInvoices />,
-      },
-      {
-        id: 'bulk-import-invoices',
-        title: 'Bulk Import Invoices (CSV)',
-        description:
-          'Upload a NetSuite or standard CSV file to bulk import or update records in the customer invoices database.',
-        category: 'import-export',
-        badge: 'CSV Import',
-        keywords: ['import', 'upload', 'invoices', 'csv', 'billing'],
-        icon: Upload,
-        render: () => <BulkImportInvoices />,
-      },
-      {
-        id: 'bulk-import-bills',
-        title: 'Bulk Import Franchisee Bills (CSV)',
-        description:
-          'Upload a NetSuite or standard CSV file to bulk import franchisee commission bills and automatically link them with customer invoices.',
-        category: 'import-export',
-        badge: 'CSV Import',
-        keywords: ['import', 'bills', 'franchisee bills', 'vendor bills', 'csv', 'invoice linking', 'commissions'],
-        icon: Receipt,
-        render: () => <BulkImportBills />,
-      },
-      {
-        id: 'bulk-import-payments',
-        title: 'Bulk Import Customer Payments (CSV)',
-        description:
-          'Upload NetSuite customer payments CSV to store records in customer_payments and automatically link them to customer invoices.',
-        category: 'import-export',
-        badge: 'CSV Import',
-        keywords: ['import', 'payments', 'customer payments', 'csv', 'invoice linking', 'netsuite', 'paid'],
-        icon: CreditCard,
-        render: () => <BulkImportPayments />,
-      },
-      {
-        id: 'bulk-import-credit-memos',
-        title: 'Bulk Import Credit Memos (CSV)',
-        description:
-          'Upload NetSuite Credit Memo CSVs to create customer_credit_memos documents, reduce invoice AR balances (full/partial), and post GL entries.',
-        category: 'import-export',
-        badge: 'CSV Import',
-        keywords: ['import', 'credit memo', 'credit memos', 'ar', 'csv', 'netsuite', 'refund', 'credit'],
-        icon: FileText,
-        render: () => <BulkImportCreditMemos />,
-      },
-      {
-        id: 'bulk-import-bill-credits',
-        title: 'Bulk Import Bill Credits (CSV)',
-        description:
-          'Upload NetSuite Bill Credit CSVs to create franchisee_bill_credits documents, link to Credit Memos, reduce franchisee bill payables, and detect post-transfer clawbacks.',
-        category: 'import-export',
-        badge: 'CSV Import',
-        keywords: ['import', 'bill credit', 'bill credits', 'ap', 'franchisee', 'clawback', 'csv', 'netsuite'],
-        icon: Receipt,
-        render: () => <BulkImportBillCredits />,
-      },
     ];
+
+    if (canAccessFinanceDataTools) {
+      list.push(
+        {
+          id: 'bulk-export-invoices',
+          title: 'Bulk Export Invoices (CSV)',
+          description:
+            'Export customer invoices to CSV with date & minimum total filters, mapped to Customer Firebase ID, Entity ID, NetSuite Internal ID, and company details.',
+          category: 'import-export',
+          badge: 'CSV Export',
+          keywords: ['export', 'invoices', 'csv', 'download', 'billing', 'netsuite'],
+          icon: FileSpreadsheet,
+          render: () => <BulkExportInvoices />,
+        },
+        {
+          id: 'bulk-import-invoices',
+          title: 'Bulk Import Invoices (CSV)',
+          description:
+            'Upload a NetSuite or standard CSV file to bulk import or update records in the customer invoices database.',
+          category: 'import-export',
+          badge: 'CSV Import',
+          keywords: ['import', 'upload', 'invoices', 'csv', 'billing'],
+          icon: Upload,
+          render: () => <BulkImportInvoices />,
+        },
+        {
+          id: 'bulk-import-bills',
+          title: 'Bulk Import Franchisee Bills (CSV)',
+          description:
+            'Upload a NetSuite or standard CSV file to bulk import franchisee commission bills and automatically link them with customer invoices.',
+          category: 'import-export',
+          badge: 'CSV Import',
+          keywords: ['import', 'bills', 'franchisee bills', 'vendor bills', 'csv', 'invoice linking', 'commissions'],
+          icon: Receipt,
+          render: () => <BulkImportBills />,
+        },
+        {
+          id: 'bulk-import-payments',
+          title: 'Bulk Import Customer Payments (CSV)',
+          description:
+            'Upload NetSuite customer payments CSV to store records in customer_payments and automatically link them to customer invoices.',
+          category: 'import-export',
+          badge: 'CSV Import',
+          keywords: ['import', 'payments', 'customer payments', 'csv', 'invoice linking', 'netsuite', 'paid'],
+          icon: CreditCard,
+          render: () => <BulkImportPayments />,
+        },
+        {
+          id: 'bulk-import-credit-memos',
+          title: 'Bulk Import Credit Memos (CSV)',
+          description:
+            'Upload NetSuite Credit Memo CSVs to create customer_credit_memos documents, reduce invoice AR balances (full/partial), and post GL entries.',
+          category: 'import-export',
+          badge: 'CSV Import',
+          keywords: ['import', 'credit memo', 'credit memos', 'ar', 'csv', 'netsuite', 'refund', 'credit'],
+          icon: FileText,
+          render: () => <BulkImportCreditMemos />,
+        },
+        {
+          id: 'bulk-import-bill-credits',
+          title: 'Bulk Import Bill Credits (CSV)',
+          description:
+            'Upload NetSuite Bill Credit CSVs to create franchisee_bill_credits documents, link to Credit Memos, reduce franchisee bill payables, and detect post-transfer clawbacks.',
+          category: 'import-export',
+          badge: 'CSV Import',
+          keywords: ['import', 'bill credit', 'bill credits', 'ap', 'franchisee', 'clawback', 'csv', 'netsuite'],
+          icon: Receipt,
+          render: () => <BulkImportBillCredits />,
+        }
+      );
+    }
 
     if (canImportInvoiceTemplates) {
       list.push({
@@ -481,65 +491,70 @@ export default function AdminDataPage() {
       });
     }
 
+    if (canAccessFinanceDataTools) {
+      list.push(
+        {
+          id: 'bulk-import-products',
+          title: 'Bulk Import Products & Price Plans (CSV)',
+          description:
+            'Upload a CSV file to bulk import or update the products database (Internal ID, Name, Delivery Speeds, Price Plans, Carrier, Weight, Type, Sales/Purchase Prices, Partner Commission Rate).',
+          category: 'import-export',
+          badge: 'Catalog Sync',
+          keywords: ['import', 'products', 'price plans', 'carrier', 'satchel', 'commission', 'catalog'],
+          icon: Package,
+          render: () => (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-[#095c7b]/5 rounded-xl border border-[#095c7b]/20 text-xs">
+                <span className="text-slate-700 font-medium">
+                  Looking to view or edit products, price plans, or franchisee partner commission rates directly?
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-xs h-8 bg-white text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b] hover:text-white shrink-0 gap-1.5"
+                  onClick={() => router.push('/admin/services?tab=products')}
+                >
+                  Open Products & Price Plans Catalog
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+              <BulkImportProducts />
+            </div>
+          ),
+        },
+        {
+          id: 'bulk-import-services',
+          title: 'Bulk Import Services & Line Items (CSV)',
+          description:
+            'Upload a CSV file to bulk import or update the services database. Required columns: Internal ID, Name, NetSuite Item.',
+          category: 'import-export',
+          badge: 'Catalog Sync',
+          keywords: ['import', 'services', 'line items', 'ampo', 'netsuite item', 'commission'],
+          icon: Wrench,
+          render: () => (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-[#095c7b]/5 rounded-xl border border-[#095c7b]/20 text-xs">
+                <span className="text-slate-700 font-medium">
+                  Looking to edit existing services, default rates, or franchisee commission structures directly?
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="text-xs h-8 bg-white text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b] hover:text-white shrink-0 gap-1.5"
+                  onClick={() => router.push('/admin/services')}
+                >
+                  Open Service Line Items Catalog
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+              <BulkImportServices />
+            </div>
+          ),
+        }
+      );
+    }
+
     list.push(
-      {
-        id: 'bulk-import-products',
-        title: 'Bulk Import Products & Price Plans (CSV)',
-        description:
-          'Upload a CSV file to bulk import or update the products database (Internal ID, Name, Delivery Speeds, Price Plans, Carrier, Weight, Type, Sales/Purchase Prices, Partner Commission Rate).',
-        category: 'import-export',
-        badge: 'Catalog Sync',
-        keywords: ['import', 'products', 'price plans', 'carrier', 'satchel', 'commission', 'catalog'],
-        icon: Package,
-        render: () => (
-          <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-[#095c7b]/5 rounded-xl border border-[#095c7b]/20 text-xs">
-              <span className="text-slate-700 font-medium">
-                Looking to view or edit products, price plans, or franchisee partner commission rates directly?
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                className="text-xs h-8 bg-white text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b] hover:text-white shrink-0 gap-1.5"
-                onClick={() => router.push('/admin/services?tab=products')}
-              >
-                Open Products & Price Plans Catalog
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-            <BulkImportProducts />
-          </div>
-        ),
-      },
-      {
-        id: 'bulk-import-services',
-        title: 'Bulk Import Services & Line Items (CSV)',
-        description:
-          'Upload a CSV file to bulk import or update the services database. Required columns: Internal ID, Name, NetSuite Item.',
-        category: 'import-export',
-        badge: 'Catalog Sync',
-        keywords: ['import', 'services', 'line items', 'ampo', 'netsuite item', 'commission'],
-        icon: Wrench,
-        render: () => (
-          <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-[#095c7b]/5 rounded-xl border border-[#095c7b]/20 text-xs">
-              <span className="text-slate-700 font-medium">
-                Looking to edit existing services, default rates, or franchisee commission structures directly?
-              </span>
-              <Button
-                size="sm"
-                variant="outline"
-                className="text-xs h-8 bg-white text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b] hover:text-white shrink-0 gap-1.5"
-                onClick={() => router.push('/admin/services')}
-              >
-                Open Service Line Items Catalog
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-            <BulkImportServices />
-          </div>
-        ),
-      },
 
       // 4. Danger Zone — Permanent Data Deletion
       {
@@ -629,7 +644,7 @@ export default function AdminDataPage() {
     );
 
     return list;
-  }, [canImportInvoiceTemplates, router]);
+  }, [canImportInvoiceTemplates, canAccessFinanceDataTools, router]);
 
   const filteredTools = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

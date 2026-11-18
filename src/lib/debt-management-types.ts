@@ -133,6 +133,11 @@ export interface DebtAccount {
   lastNoteSnippet: string | null;
   cancellationRequested: boolean;
   cancellationRequestId?: string;
+  invoiceTerms?: string;
+  customerInvoiceTerms?: string;
+  outstandingDebtIncGst?: number;
+  past12MonthsRevenueIncGst?: number;
+  debtorDays?: number | null;
   invoices: DebtInvoice[];
   updatedAt?: string;
 }

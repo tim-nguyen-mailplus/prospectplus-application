@@ -10,10 +10,12 @@ import { UserProfile } from '@/lib/types';
 import { Settings, Calendar as CalendarIcon, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { canAccessAmCalendars } from '@/lib/lead-permissions';
 
 export default function AdminAMCalendarSettingsPage() {
   const router = useRouter();
-  const { isSuperAdmin } = useAuth();
+  const { user, userProfile, isSuperAdmin } = useAuth();
+  const hasAccess = canAccessAmCalendars(userProfile, isSuperAdmin, user?.uid);
   const [loading, setLoading] = useState(true);
   const [ams, setAms] = useState<UserProfile[]>([]);
 
@@ -44,12 +46,12 @@ export default function AdminAMCalendarSettingsPage() {
       }
     }
 
-    if (isSuperAdmin) {
+    if (hasAccess) {
       fetchAms();
     }
-  }, [isSuperAdmin]);
+  }, [hasAccess]);
 
-  if (!isSuperAdmin) {
+  if (!hasAccess) {
     return <div className="p-6">You do not have permission to view this page.</div>;
   }
 

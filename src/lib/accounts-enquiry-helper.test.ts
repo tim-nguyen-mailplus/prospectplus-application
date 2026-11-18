@@ -40,8 +40,11 @@ test('getStatusMetadata returns expected owner and colour codes', () => {
   assert.equal(getStatusMetadata('resolved_full_rate').colorCode, 'green');
   assert.equal(getStatusMetadata('resolved_full_rate').owner, 'Accounts');
 
-  assert.equal(getStatusMetadata('offer_applied').colorCode, 'green');
+  assert.equal(getStatusMetadata('offer_applied').colorCode, 'teal');
   assert.equal(getStatusMetadata('saved').colorCode, 'green');
+  assert.equal(getStatusMetadata('saved_service_change').colorCode, 'blue');
+  assert.equal(getStatusMetadata('service_change_completed').colorCode, 'indigo');
+  assert.equal(getStatusMetadata('logged_not_actioned').colorCode, 'slate');
 
   assert.equal(getStatusMetadata('sarah_cancellation_risk').colorCode, 'red');
   assert.equal(getStatusMetadata('sarah_cancellation_risk').owner, 'Sarah');
@@ -156,4 +159,10 @@ test('calculateWeeklyEnquiryMetrics summarizes received, conceded, and at-risk e
   assert.equal(report.atRisk.straightToSarahCount, 1);
   assert.equal(report.outcomes.savedCount, 1);
   assert.equal(report.outcomes.savedMonthlyRevenue, 200);
+  assert.equal(report.funnelCounts.openInProgressCount, 1);
+  assert.equal(report.funnelCounts.closedCount, 3);
+  assert.equal(report.outcomeBreakdown.savedSameRate.count, 2);
+  assert.equal(report.outcomeBreakdown.savedLowerRate.count, 1);
+  assert.equal(report.byHandler.length, 1);
+  assert.equal(report.byCloser.length, 1);
 });
