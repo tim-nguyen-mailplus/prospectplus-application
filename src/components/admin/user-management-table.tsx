@@ -21,7 +21,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Loader } from '../ui/loader';
 import { getAllUsers, updateUser, getAllFranchisees, deleteUserCompletely, unlinkUserFromFranchiseeCompletely } from '@/services/firebase';
-import { Lock, Mail, MailCheck, UserX, UserCheck, Edit, Search, ArrowUpDown, ArrowUp, ArrowDown, LogOut, LogIn, CheckSquare, X, BellRing, Clock, ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, Trash2, Unlink, Key, RefreshCw, Plus, Building2, Store, Smartphone, Filter, User, RotateCcw, ChevronsUpDown, Check, Phone, Copy, ExternalLink, Send, Eye, EyeOff, Receipt, MoreHorizontal, Globe, Sparkles, Ban, ChevronLeft, ChevronRight, SlidersHorizontal } from 'lucide-react';
+import { Lock, Mail, MailCheck, UserX, UserCheck, Edit, Search, ArrowUpDown, ArrowUp, ArrowDown, LogOut, LogIn, CheckSquare, X, BellRing, Clock, ShieldAlert, ShieldCheck, CheckCircle2, AlertTriangle, Trash2, Unlink, Key, RefreshCw, Plus, Building2, Store, Smartphone, Filter, User, RotateCcw, ChevronsUpDown, Check, Phone, Copy, ExternalLink, Send, Eye, EyeOff, Receipt, MoreHorizontal, Globe, Sparkles, Ban, ChevronLeft, ChevronRight, SlidersHorizontal, Download } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { hasFranchiseeCustomerInvoicingAccess } from '@/lib/lead-permissions';
@@ -1347,6 +1347,132 @@ export function UserManagementTable({
     setCurrentPage(1);
   };
 
+  const handleExportUsers = useCallback((usersToExport: UserProfile[], scopeLabel: 'filtered' | 'selected' = 'filtered') => {
+    if (usersToExport.length === 0) {
+      toast({
+        title: 'No users to export',
+        description: 'Adjust your filters or status tab to include at least one user.',
+      });
+      return;
+    }
+
+    const escapeCsvCell = (value: unknown): string => {
+      const str = String(value ?? '');
+      const safeStr = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${safeStr.replace(/"/g, '""')}"`;
+    };
+
+    const headers = [
+      'UID',
+      'Display Name',
+      'First Name',
+      'Last Name',
+      'Email',
+      'Personal Email',
+      'Mobile Number',
+      'Phone Number',
+      'Status',
+      'Primary Role',
+      'Assigned Roles',
+      'Franchisee',
+      'Franchisee ID',
+      'Franchisee State',
+      'Email Verified',
+      '2FA Status',
+      'Franchisee 2FA Readiness',
+      'Customer Invoicing Access',
+      'Telephony Provider',
+      'Dialpad Phone',
+      'AirCall Phone',
+      'Linked Sales Rep',
+      'Linked BDR',
+    ];
+
+    const rows = usersToExport.map((u) => {
+      const displayName = u.displayName || u.name || `${u.firstName || ''} ${u.lastName || ''}`.trim();
+      const primaryRole = u.defaultRole || u.role || '';
+      const assignedRoles = Array.isArray(u.assignedRoles) && u.assignedRoles.length > 0
+        ? u.assignedRoles.join('; ')
+        : primaryRole;
+      const franchiseeLabel = Array.isArray(u.linkedFranchisees) && u.linkedFranchisees.length > 0
+        ? u.linkedFranchisees.map((f) => `${f.franchiseeName} (${f.relationship})`).join('; ')
+        : (u.franchisee || '');
+      const isEmailVerified = Boolean(verificationMap[u.uid]?.emailVerified || u.emailVerified);
+      const has2FA = isUser2FAActive(u);
+      const twoFactorLabel = !has2FA
+        ? 'Off'
+        : u.twoFactorMethod === 'totp'
+        ? 'Google Auth (TOTP)'
+        : u.twoFactorMethod === 'sms'
+        ? 'SMS 2FA'
+        : 'Auth / SMS';
+
+      let franchisee2FAReadiness = '';
+      if (isFranchiseeUser(u)) {
+        const hasMobile = Boolean((u.mobileNumber || u.phoneNumber || '').toString().trim());
+        const hasPersonalEmail = Boolean((u.personalEmail || '').toString().trim());
+        const isConfirmed = Boolean(u.contactDetailsConfirmed || u.mobileVerified);
+        if (isConfirmed) {
+          franchisee2FAReadiness = 'Confirmed';
+        } else if (hasMobile && hasPersonalEmail) {
+          franchisee2FAReadiness = 'Pending Confirmation';
+        } else {
+          franchisee2FAReadiness = 'Missing Mobile/Email';
+        }
+      }
+
+      const invoicingLabel = isFranchiseeUser(u)
+        ? (hasFranchiseeCustomerInvoicingAccess(u) ? 'Allowed' : 'Off')
+        : '';
+
+      return [
+        u.uid,
+        displayName,
+        u.firstName || '',
+        u.lastName || '',
+        u.email || '',
+        u.personalEmail || '',
+        u.mobileNumber || '',
+        u.phoneNumber || '',
+        u.disabled ? 'Disabled' : 'Active',
+        primaryRole,
+        assignedRoles,
+        franchiseeLabel,
+        u.franchiseeId || '',
+        u.franchiseeState || u.state || '',
+        isEmailVerified ? 'Verified' : 'Unverified',
+        twoFactorLabel,
+        franchisee2FAReadiness,
+        invoicingLabel,
+        u.preferredTelephonyProvider || 'default',
+        u.dialpadPhoneNumber || '',
+        u.aircallPhoneNumber || '',
+        u.linkedSalesRep || '',
+        u.linkedBDR || '',
+      ].map(escapeCsvCell).join(',');
+    });
+
+    const csvContent = '\uFEFF' + [headers.map(escapeCsvCell).join(','), ...rows].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const dateStamp = new Date().toISOString().split('T')[0];
+    const fileSuffix = scopeLabel === 'selected' ? 'selected' : activeTab;
+    const filename = `users_export_${fileSuffix}_${dateStamp}.csv`;
+
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+
+    toast({
+      title: 'Export Complete',
+      description: `Exported ${usersToExport.length} ${scopeLabel === 'selected' ? 'selected' : 'filtered'} user${usersToExport.length === 1 ? '' : 's'} to ${filename}.`,
+    });
+  }, [activeTab, isFranchiseeUser, isUser2FAActive, toast, verificationMap]);
+
   const activeBDRs = useMemo(() => {
     return users.filter(u => u.assignedRoles?.includes('user') && !u.disabled);
   }, [users]);
@@ -1521,6 +1647,19 @@ export function UserManagementTable({
               type="button"
               variant="outline"
               size="sm"
+              onClick={() => handleExportUsers(processedUsers, 'filtered')}
+              disabled={loading || processedUsers.length === 0}
+              className="h-9 rounded-xl bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-xs font-semibold gap-1.5 px-3 text-[#095c7b] hover:bg-[#095c7b]/10 dark:text-[#38bdf8]"
+              title={`Export ${processedUsers.length} filtered user(s) to CSV`}
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Export CSV ({processedUsers.length})</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
               onClick={fetchUsers}
               className="h-9 rounded-xl bg-white dark:bg-slate-950 border-slate-200 dark:border-slate-800 text-xs font-medium px-2.5"
               title="Refresh user directory"
@@ -1619,6 +1758,16 @@ export function UserManagementTable({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => handleExportUsers(processedUsers.filter(u => selectedUserIds.includes(u.uid)), 'selected')}
+                className="h-8 text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20"
+                title="Export selected users to CSV"
+              >
+                <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                Export Selected
+              </Button>
               <Button
                 variant="secondary"
                 size="sm"

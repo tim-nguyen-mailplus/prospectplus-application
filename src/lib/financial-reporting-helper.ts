@@ -3744,24 +3744,43 @@ export function buildPnLLedger(
       }
 
       const lines = Array.isArray(j.lines) ? j.lines : [];
-      const lineItems: InvoiceLineItemDetail[] = lines.map((line) => ({
-        itemName: line.account || `${line.accountCode} ${line.accountName}`.trim(),
-        itemCode: line.accountCode || undefined,
-        category: line.accountClass || 'Other',
-        qty: 1,
-        unitRateExGst: round2(Number(line.netImpact ?? Number(line.credit || 0) - Number(line.debit || 0))),
-        lineTotalExGst: round2(Number(line.netImpact ?? Number(line.credit || 0) - Number(line.debit || 0))),
-        commissionTotalExGst: 0,
-        retainedExGst: round2(Number(line.netImpact ?? Number(line.credit || 0) - Number(line.debit || 0))),
-        isJournal: true,
-        debit: round2(Number(line.debit || 0)),
-        credit: round2(Number(line.credit || 0)),
-        memo: line.memo || j.headerMemo || '',
-      }));
+      const isRevenueLine = (line: { accountCode?: string; account?: string; accountClass?: string }) => {
+        const code = String(line.accountCode || line.account || '').trim();
+        return code.startsWith('4') || line.accountClass === 'Revenue';
+      };
+      const revenueLines = lines.filter(isRevenueLine);
+      if (revenueLines.length === 0) {
+        continue;
+      }
 
-      const netImpact = round2(
-        Number(j.netImpact ?? Number(j.totalCredit || 0) - Number(j.totalDebit || 0))
+      const revenueImpact = round2(
+        revenueLines.reduce(
+          (sum, line) => sum + (Number(line.credit || 0) - Number(line.debit || 0)),
+          0
+        )
       );
+
+      const lineItems: InvoiceLineItemDetail[] = lines.map((line) => {
+        const lineCredit = round2(Number(line.credit || 0));
+        const lineDebit = round2(Number(line.debit || 0));
+        const lineNet = round2(lineCredit - lineDebit);
+        return {
+          itemName: line.account || `${line.accountCode} ${line.accountName}`.trim(),
+          itemCode: line.accountCode || undefined,
+          category: line.accountClass || 'Other',
+          qty: 1,
+          unitRateExGst: lineNet,
+          lineTotalExGst: lineNet,
+          commissionTotalExGst: 0,
+          retainedExGst: lineNet,
+          isJournal: true,
+          debit: lineDebit,
+          credit: lineCredit,
+          memo: line.memo || j.headerMemo || '',
+        };
+      });
+
+      const netImpact = revenueImpact;
 
       journalRows.push({
         entryType: 'journal',

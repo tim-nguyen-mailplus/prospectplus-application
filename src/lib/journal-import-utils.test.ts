@@ -8,6 +8,8 @@ import {
   normalizeJournalDateIso,
   parseAccountParts,
 } from './journal-import-utils';
+import { buildPnLLedger } from './financial-reporting-helper';
+import type { ManualJournalEntry } from './accounting-types';
 
 describe('journal-import-utils', () => {
   it('disambiguates duplicate NetSuite headers (Internal ID and Memo)', () => {
@@ -146,5 +148,91 @@ describe('journal-import-utils', () => {
     });
     assert.equal(parseAccountParts('52010 Freight Cost').accountCode, '52010');
     assert.equal(parseAccountParts('52010 Freight Cost').accountClass, 'Expense');
+  });
+
+  it('computes Revenue P&L impact for balanced double-entry journals (JNL30370 and JNL30498)', () => {
+    const jnl30370: ManualJournalEntry = {
+      id: 'JNL-5504536',
+      internalId: '5504536',
+      documentNumber: 'JNL30370',
+      entryDate: '2026-10-01',
+      entryMonth: '2026-10',
+      status: 'Approved for Posting',
+      headerMemo: 'Star Track accrual Sep26',
+      totalDebit: 41384.68,
+      totalCredit: 41384.68,
+      netImpact: 0,
+      lineCount: 5,
+      lines: [
+        { lineNumber: 1, account: '41122 Operating income : Product Sales - Star Track', accountCode: '41122', accountName: 'Operating income', accountClass: 'Revenue', memo: 'Star Track accrual Sep26', debit: 41384.68, credit: 0, netImpact: -41384.68 },
+        { lineNumber: 2, account: '31134 COGS', accountCode: '31134', accountName: 'COGS', accountClass: 'Expense', memo: 'Star Track accrual Sep26', debit: 0, credit: 1422.9, netImpact: 1422.9 },
+        { lineNumber: 3, account: '31118 COGS', accountCode: '31118', accountName: 'COGS', accountClass: 'Expense', memo: 'Star Track accrual Sep26', debit: 0, credit: 2890.74, netImpact: 2890.74 },
+        { lineNumber: 4, account: '31197 COGS', accountCode: '31197', accountName: 'COGS', accountClass: 'Expense', memo: 'Star Track accrual Sep26', debit: 0, credit: 32826.98, netImpact: 32826.98 },
+        { lineNumber: 5, account: '20005 General Accruals', accountCode: '20005', accountName: 'General Accruals', accountClass: 'Liability', memo: 'Star Track accrual Sep26', debit: 0, credit: 4244.06, netImpact: 4244.06 },
+      ],
+      hiddenFromFranchisees: true,
+      source: 'csv_journal_import',
+      createdAt: '2026-11-19T00:00:00Z',
+      updatedAt: '2026-11-19T00:00:00Z',
+    };
+
+    const jnl30498: ManualJournalEntry = {
+      id: 'JNL-5526326',
+      internalId: '5526326',
+      documentNumber: 'JNL30498',
+      entryDate: '2026-10-31',
+      entryMonth: '2026-10',
+      status: 'Approved for Posting',
+      headerMemo: 'Star Track accrual Oct26',
+      totalDebit: 67776.07,
+      totalCredit: 67776.07,
+      netImpact: 0,
+      lineCount: 5,
+      lines: [
+        { lineNumber: 1, account: '41122 Operating income : Product Sales - Star Track', accountCode: '41122', accountName: 'Operating income', accountClass: 'Revenue', memo: 'Star Track accrual Oct26', debit: 0, credit: 67776.07, netImpact: 67776.07 },
+        { lineNumber: 2, account: '20005 General Accruals', accountCode: '20005', accountName: 'General Accruals', accountClass: 'Liability', memo: 'Star Track accrual Oct26', debit: 67776.07, credit: 0, netImpact: -67776.07 },
+      ],
+      hiddenFromFranchisees: true,
+      source: 'csv_journal_import',
+      createdAt: '2026-11-19T00:00:00Z',
+      updatedAt: '2026-11-19T00:00:00Z',
+    };
+
+    const balanceSheetOnly: ManualJournalEntry = {
+      id: 'JNL-9999999',
+      internalId: '9999999',
+      documentNumber: 'JNL99999',
+      entryDate: '2026-10-15',
+      entryMonth: '2026-10',
+      status: 'Approved for Posting',
+      headerMemo: 'Bank Transfer',
+      totalDebit: 500,
+      totalCredit: 500,
+      netImpact: 0,
+      lineCount: 2,
+      lines: [
+        { lineNumber: 1, account: '11000 Bank', accountCode: '11000', accountName: 'Bank', accountClass: 'Asset', memo: 'Transfer', debit: 500, credit: 0, netImpact: -500 },
+        { lineNumber: 2, account: '20005 General Accruals', accountCode: '20005', accountName: 'General Accruals', accountClass: 'Liability', memo: 'Transfer', debit: 0, credit: 500, netImpact: 500 },
+      ],
+      hiddenFromFranchisees: true,
+      source: 'csv_journal_import',
+      createdAt: '2026-11-19T00:00:00Z',
+      updatedAt: '2026-11-19T00:00:00Z',
+    };
+
+    const result = buildPnLLedger([], [], [], new Map(), {
+      month: '2026-10',
+      entryType: 'journal',
+      journals: [jnl30370, jnl30498, balanceSheetOnly],
+      includeJournals: true,
+    });
+
+    assert.equal(result.rows.length, 2);
+    assert.equal(result.rows[0].documentId, 'JNL30498');
+    assert.equal(result.rows[0].subtotalExGst, 67776.07);
+    assert.equal(result.rows[1].documentId, 'JNL30370');
+    assert.equal(result.rows[1].subtotalExGst, -41384.68);
+    assert.equal(result.totals.journalsCount, 2);
+    assert.equal(result.totals.journalsNetExGst, 26391.39);
   });
 });

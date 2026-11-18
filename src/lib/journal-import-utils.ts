@@ -150,11 +150,17 @@ export function matrixToJournalRows(matrix: unknown[][]): {
   return { headers, rows };
 }
 
-export function inferAccountClass(accountCode: string): GLAccountType | 'Other' {
+export function inferAccountClass(accountCode: string, accountName = ''): GLAccountType | 'Other' {
   const first = accountCode.trim().charAt(0);
+  const lowerName = accountName.toLowerCase();
   if (first === '1') return 'Asset';
   if (first === '2') return 'Liability';
-  if (first === '3') return 'Equity';
+  if (first === '3') {
+    if (lowerName.includes('cogs') || lowerName.includes('cost') || lowerName.includes('commission')) {
+      return 'Expense';
+    }
+    return 'Equity';
+  }
   if (first === '4') return 'Revenue';
   if (first === '5' || first === '6' || first === '7' || first === '8') return 'Expense';
   return 'Other';
@@ -175,7 +181,7 @@ export function parseAccountParts(rawAccount: string): {
       account: trimmed,
       accountCode,
       accountName,
-      accountClass: inferAccountClass(accountCode),
+      accountClass: inferAccountClass(accountCode, accountName),
     };
   }
   return {

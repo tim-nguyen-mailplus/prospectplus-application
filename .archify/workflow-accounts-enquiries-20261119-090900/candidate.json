@@ -1,0 +1,225 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Accounts Enquiries Process Workflow (Parallel Tracks & Franchisee Chase)",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-accounts-enquiries-20261119-090900/accounts-enquiries-workflow.html",
+    "repository": {
+      "url": "https://github.com/ankith88/prospectplus-application.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "c085a81c886a02e79ca089eb01fe99218cbabbd2"
+    }
+  },
+  "lanes": [
+    { "id": "customer_franchisee", "label": "Customer & Franchisee" },
+    { "id": "enquiry_engine", "label": "Enquiry Engine & Cron" },
+    { "id": "accounts_finance", "label": "Accounts & Finance Team" },
+    { "id": "cs_stores", "label": "Customer Success & Stores" }
+  ],
+  "phases": [
+    { "id": "intake_triage", "label": "1. Multi-Type Log & Triage", "fromCol": 0, "toCol": 1 },
+    { "id": "parallel_execution", "label": "2. Parallel Tracks & Outreach", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "resolve_close", "label": "3. Track Resolution & Close", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": [
+    "customer_enquiry",
+    "log_enquiry",
+    "triage_tracks",
+    "send_offer_email",
+    "accept_offer",
+    "apply_surcharge",
+    "close_enquiry"
+  ],
+  "nodes": [
+    {
+      "id": "customer_enquiry",
+      "lane": "customer_franchisee",
+      "col": 0,
+      "type": "external",
+      "label": "Customer Enquiry",
+      "sublabel": "phone, email, invoice",
+      "sources": [
+        { "path": "src/app/api/accounts-enquiries/route.ts", "line": 22, "end_line": 44 }
+      ]
+    },
+    {
+      "id": "log_enquiry",
+      "lane": "accounts_finance",
+      "col": 0,
+      "type": "frontend",
+      "label": "Log Multi-Type Enquiry",
+      "sublabel": "customer-search + types",
+      "sources": [
+        { "path": "src/app/api/accounts-enquiries/customer-search/route.ts", "line": 1, "end_line": 25 },
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 335, "end_line": 346 }
+      ]
+    },
+    {
+      "id": "triage_tracks",
+      "lane": "enquiry_engine",
+      "col": 1,
+      "type": "security",
+      "label": "Triage & Parallel Eval",
+      "sublabel": "Sarah gate + track split",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 347, "end_line": 374 }
+      ]
+    },
+    {
+      "id": "chase_franchisee",
+      "lane": "accounts_finance",
+      "col": 2,
+      "type": "messagebus",
+      "label": "Finance Franchisee Chase",
+      "sublabel": "chase-franchisee-email",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 1471, "end_line": 1525 },
+        { "path": "src/app/api/accounts-enquiries/[enquiryId]/chase-franchisee-email/route.ts", "line": 1, "end_line": 30 }
+      ]
+    },
+    {
+      "id": "send_offer_email",
+      "lane": "enquiry_engine",
+      "col": 2,
+      "type": "messagebus",
+      "label": "Send Offer / Info Email",
+      "sublabel": "Accept/Decline buttons",
+      "sources": [
+        { "path": "src/app/api/accounts-enquiries/[enquiryId]/send-email/route.ts", "line": 20, "end_line": 35 }
+      ]
+    },
+    {
+      "id": "escalate_cs",
+      "lane": "cs_stores",
+      "col": 2,
+      "type": "security",
+      "label": "CS Track (Sarah)",
+      "sublabel": "cancellation / change doc",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 1014, "end_line": 1075 }
+      ]
+    },
+    {
+      "id": "accept_offer",
+      "lane": "customer_franchisee",
+      "col": 3,
+      "type": "external",
+      "label": "Customer Accepts Offer",
+      "sublabel": "email Yes / phone",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 754, "end_line": 775 }
+      ]
+    },
+    {
+      "id": "three_day_cron",
+      "lane": "enquiry_engine",
+      "col": 3,
+      "type": "cloud",
+      "label": "3-Day Reminder Cron",
+      "sublabel": "nudge open enquiries",
+      "sources": [
+        { "path": "src/app/api/cron/accounts-enquiry-reminders/route.ts", "line": 6, "end_line": 23 }
+      ]
+    },
+    {
+      "id": "cs_retention",
+      "lane": "cs_stores",
+      "col": 3,
+      "type": "frontend",
+      "label": "CS Retention Follow-up",
+      "sublabel": "save or confirm cancel",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 1303, "end_line": 1320 }
+      ]
+    },
+    {
+      "id": "resolve_tracks",
+      "lane": "accounts_finance",
+      "col": 4,
+      "type": "backend",
+      "label": "Resolve / Undo Tracks",
+      "sublabel": "resolve_cs, finance, undo",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 2481, "end_line": 2540 },
+        { "path": "src/app/api/accounts-enquiries/[enquiryId]/tracks/route.ts", "line": 1, "end_line": 36 }
+      ]
+    },
+    {
+      "id": "apply_surcharge",
+      "lane": "enquiry_engine",
+      "col": 4,
+      "type": "database",
+      "label": "Update Rate & Templates",
+      "sublabel": "companies, leads, invoice",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 782, "end_line": 825 }
+      ]
+    },
+    {
+      "id": "close_enquiry",
+      "lane": "enquiry_engine",
+      "col": 5,
+      "type": "backend",
+      "label": "Close & Sync Outcome",
+      "sublabel": "resolved, applied, saved, cancel",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 1564, "end_line": 1615 }
+      ]
+    },
+    {
+      "id": "weekly_report",
+      "lane": "cs_stores",
+      "col": 5,
+      "type": "cloud",
+      "label": "Weekly Enquiries Report",
+      "sublabel": "aggregated outcomes",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 1849, "end_line": 1865 }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "cust-to-log", "from": "customer_enquiry", "to": "log_enquiry", "label": "enquiry", "variant": "emphasis" },
+    { "id": "log-to-triage", "from": "log_enquiry", "to": "triage_tracks", "label": "create", "variant": "emphasis" },
+    { "id": "triage-to-offer", "from": "triage_tracks", "to": "send_offer_email", "label": "standard", "variant": "emphasis" },
+    { "id": "triage-to-chase", "from": "triage_tracks", "to": "chase_franchisee", "label": "finance track", "variant": "dashed", "role": "branch" },
+    { "id": "triage-to-cs", "from": "triage_tracks", "to": "escalate_cs", "label": "CS track", "variant": "security", "role": "branch" },
+    { "id": "offer-to-accept", "from": "send_offer_email", "to": "accept_offer", "label": "offer link", "variant": "emphasis" },
+    { "id": "offer-to-cron", "from": "send_offer_email", "to": "three_day_cron", "label": "no reply", "variant": "dashed", "role": "async" },
+    { "id": "accept-to-apply", "from": "accept_offer", "to": "apply_surcharge", "label": "acceptOffer", "variant": "emphasis" },
+    { "id": "apply-to-close", "from": "apply_surcharge", "to": "close_enquiry", "label": "offer_applied", "variant": "emphasis" },
+    { "id": "chase-to-resolve", "from": "chase_franchisee", "to": "resolve_tracks", "label": "chased", "variant": "default" },
+    { "id": "cs-to-retention", "from": "escalate_cs", "to": "cs_retention", "label": "CS queue", "variant": "security" },
+    { "id": "retention-to-resolve", "from": "cs_retention", "to": "resolve_tracks", "label": "CS outcome", "variant": "default", "toSide": "bottom" },
+    { "id": "resolve-to-close", "from": "resolve_tracks", "to": "close_enquiry", "label": "tracks done", "variant": "emphasis" },
+    { "id": "close-to-report", "from": "close_enquiry", "to": "weekly_report", "label": "report", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Multi-Type Intake & Parallel Tracks",
+      "items": [
+        "Supports multi-select enquiry types (/types), customer-search lookup, and automatic franchisee email resolution",
+        "evaluateParallelTracks can run CS (Sarah) and Finance Franchisee Chase tracks concurrently"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Franchisee Chase, Offer & Undo",
+      "items": [
+        "Finance can send templated franchisee chase emails (sendFranchiseeChaseEmail) with full chase logs",
+        "updateEnquiryTrack supports resolve_cs, resolve_finance_chase, reopen, and undo_last state rollback"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Closure & Reporting",
+      "items": [
+        "Accepting an offer updates companies, leads, surcharge history, and invoice_templates",
+        "Closed enquiries sync cancellation docs and feed the Weekly Enquiries Report"
+      ]
+    }
+  ]
+}
