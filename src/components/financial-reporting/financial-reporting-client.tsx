@@ -553,6 +553,7 @@ export default function FinancialReportingClient() {
 
   // Invoice-Level Ledger Tab States
   const [invoiceSearch, setInvoiceSearch] = useState('');
+  const [ledgerEntryType, setLedgerEntryType] = useState<'all' | 'invoice' | 'credit_memo'>('all');
   const [invoicePage, setInvoicePage] = useState<number>(1);
   const [invoicePageSize, setInvoicePageSize] = useState<number>(25);
   const [invoiceSortField, setInvoiceSortField] = useState<
@@ -574,11 +575,23 @@ export default function FinancialReportingClient() {
   const [invoiceSortAsc, setInvoiceSortAsc] = useState<boolean>(false);
   const [expandedInvoiceIds, setExpandedInvoiceIds] = useState<Set<string>>(() => new Set());
 
-  // On-demand server-paginated Invoices tab state
+  // On-demand server-paginated P&L Ledger (Invoices & Credit Memos) tab state
   const [remoteInvoices, setRemoteInvoices] = useState<InvoiceLedgerRow[]>([]);
   const [remoteInvoicesTotal, setRemoteInvoicesTotal] = useState<number>(0);
   const [remoteInvoicesTotalPages, setRemoteInvoicesTotalPages] = useState<number>(1);
   const [remoteInvoicesTotals, setRemoteInvoicesTotals] = useState<{
+    invoicesCount?: number;
+    creditMemosCount?: number;
+    grossSubtotalExGst?: number;
+    grossGstAmount?: number;
+    grossTotalIncGst?: number;
+    grossCommissionExGst?: number;
+    grossRetainedExGst?: number;
+    creditMemosExGst?: number;
+    creditMemosGstAmount?: number;
+    creditMemosIncGst?: number;
+    creditMemosCommissionExGst?: number;
+    creditMemosRetainedExGst?: number;
     subtotalExGst: number;
     gstAmount: number;
     totalIncGst: number;
@@ -586,6 +599,18 @@ export default function FinancialReportingClient() {
     retainedExGst: number;
     lineItemsCount: number;
   }>({
+    invoicesCount: 0,
+    creditMemosCount: 0,
+    grossSubtotalExGst: 0,
+    grossGstAmount: 0,
+    grossTotalIncGst: 0,
+    grossCommissionExGst: 0,
+    grossRetainedExGst: 0,
+    creditMemosExGst: 0,
+    creditMemosGstAmount: 0,
+    creditMemosIncGst: 0,
+    creditMemosCommissionExGst: 0,
+    creditMemosRetainedExGst: 0,
     subtotalExGst: 0,
     gstAmount: 0,
     totalIncGst: 0,
@@ -1044,6 +1069,7 @@ export default function FinancialReportingClient() {
         params.set('pageSize', String(invoicePageSize));
         params.set('sortField', invoiceSortField);
         params.set('sortAsc', invoiceSortAsc ? '1' : '0');
+        params.set('entryType', ledgerEntryType);
         if (invoiceSearch.trim()) {
           params.set('search', invoiceSearch.trim());
         }
@@ -1087,6 +1113,7 @@ export default function FinancialReportingClient() {
     invoiceSortField,
     invoiceSortAsc,
     invoiceSearch,
+    ledgerEntryType,
     remoteInvoicesReloadTick,
   ]);
 
@@ -1232,18 +1259,20 @@ export default function FinancialReportingClient() {
     params.set('export', 'invoices');
     params.set('sortField', invoiceSortField);
     params.set('sortAsc', invoiceSortAsc ? '1' : '0');
+    params.set('entryType', ledgerEntryType);
     if (invoiceSearch.trim()) params.set('search', invoiceSearch.trim());
     window.location.href = `/api/financial-reporting/invoices?${params.toString()}`;
-  }, [buildAppliedFilterParams, invoiceSortField, invoiceSortAsc, invoiceSearch]);
+  }, [buildAppliedFilterParams, invoiceSortField, invoiceSortAsc, invoiceSearch, ledgerEntryType]);
 
   const handleExportInvoiceLineItemsCsv = useCallback(() => {
     const params = buildAppliedFilterParams();
     params.set('export', 'lineItems');
     params.set('sortField', invoiceSortField);
     params.set('sortAsc', invoiceSortAsc ? '1' : '0');
+    params.set('entryType', ledgerEntryType);
     if (invoiceSearch.trim()) params.set('search', invoiceSearch.trim());
     window.location.href = `/api/financial-reporting/invoices?${params.toString()}`;
-  }, [buildAppliedFilterParams, invoiceSortField, invoiceSortAsc, invoiceSearch]);
+  }, [buildAppliedFilterParams, invoiceSortField, invoiceSortAsc, invoiceSearch, ledgerEntryType]);
 
   // Executive Print View
   const handlePrint = useCallback(() => {
@@ -2657,7 +2686,7 @@ export default function FinancialReportingClient() {
               </TabsTrigger>
               <TabsTrigger value="invoices" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
                 <FileText className="w-3.5 h-3.5 mr-1.5" />
-                Invoices ({data.kpis.totalInvoicesCount})
+                P&amp;L Ledger ({activeTab === 'invoices' && remoteInvoicesTotal > 0 ? remoteInvoicesTotal : data.kpis.totalInvoicesCount})
               </TabsTrigger>
               <TabsTrigger value="variance" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
                 <TrendingUp className="w-3.5 h-3.5 mr-1.5" />
@@ -5241,27 +5270,162 @@ export default function FinancialReportingClient() {
 
             {/* TAB: Invoice-Level Ledger & Line Items */}
             <TabsContent value="invoices" className="space-y-4">
+              {/* Finance Manager P&L Reconciliation Strip */}
+              {(() => {
+                const grossEx = remoteInvoicesTotals.grossSubtotalExGst ?? remoteInvoicesTotals.subtotalExGst;
+                const cmEx = remoteInvoicesTotals.creditMemosExGst ?? 0;
+                const netEx = remoteInvoicesTotals.subtotalExGst;
+                const netInc = remoteInvoicesTotals.totalIncGst;
+                const netComm = remoteInvoicesTotals.commissionExGst;
+                const netRetained = remoteInvoicesTotals.retainedExGst;
+                const invCnt = remoteInvoicesTotals.invoicesCount ?? 0;
+                const cmCnt = remoteInvoicesTotals.creditMemosCount ?? 0;
+                const creditRatePct = grossEx > 0 ? Math.round((cmEx / grossEx) * 1000) / 10 : 0;
+                const netMarginPct = netEx > 0 ? Math.round((netRetained / netEx) * 1000) / 10 : 0;
+
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                    <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl p-4">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        Gross Invoiced (Ex GST)
+                      </p>
+                      <p className="text-xl font-bold text-slate-900 tabular-nums mt-1">
+                        {formatSignedAud(grossEx)}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                        {invCnt.toLocaleString()} positive invoice{invCnt === 1 ? '' : 's'}
+                      </p>
+                    </Card>
+
+                    <Card className="bg-white border-rose-200/70 shadow-sm rounded-xl p-4">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-700">
+                        Less: Credit Memos (Ex GST)
+                      </p>
+                      <p className="text-xl font-bold text-rose-700 tabular-nums mt-1">
+                        {cmEx > 0 ? formatSignedAud(-cmEx) : '$0.00'}
+                      </p>
+                      <p className="text-xs text-rose-600/80 mt-1 tabular-nums">
+                        {cmCnt.toLocaleString()} credit memo{cmCnt === 1 ? '' : 's'} &bull; {creditRatePct}% of gross
+                      </p>
+                    </Card>
+
+                    <Card className="bg-white border-[#095c7b]/30 shadow-sm rounded-xl p-4 ring-1 ring-[#095c7b]/10">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#095c7b]">
+                        Net P&amp;L Revenue (Ex GST)
+                      </p>
+                      <p className="text-xl font-bold text-[#095c7b] tabular-nums mt-1">
+                        {formatSignedAud(netEx)}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                        {formatSignedAud(netInc)} Inc GST
+                      </p>
+                    </Card>
+
+                    <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl p-4">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
+                        Net Commission (Ex GST)
+                      </p>
+                      <p className="text-xl font-bold text-emerald-700 tabular-nums mt-1">
+                        {formatSignedAud(netComm)}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                        After credit memo clawbacks
+                      </p>
+                    </Card>
+
+                    <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl p-4">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        Net Retained Margin
+                      </p>
+                      <p className="text-xl font-bold text-[#095c7b] tabular-nums mt-1">
+                        {formatSignedAud(netRetained)}
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1 tabular-nums">
+                        {netMarginPct}% net franchisor margin
+                      </p>
+                    </Card>
+                  </div>
+                );
+              })()}
+
               <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl overflow-hidden">
-                <CardHeader className="p-5 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <CardHeader className="p-5 border-b border-slate-100 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <CardTitle className="text-lg font-bold text-slate-900">
-                        Invoice-Level Ledger &amp; Line Items
+                        P&amp;L Revenue Ledger (Invoices &amp; Credit Memos)
                       </CardTitle>
                       <Badge className="bg-slate-100 text-slate-700 text-xs tabular-nums">
-                        {totalInvoicesMatchingCount.toLocaleString()} Invoices
+                        {totalInvoicesMatchingCount.toLocaleString()} Entries
                       </Badge>
                       {remoteInvoicesLoading && (
                         <Loader2 className="w-4 h-4 animate-spin text-[#095c7b]" />
                       )}
                     </div>
                     <CardDescription className="text-xs text-slate-500">
-                      Click any invoice row to inspect its line items, quantities, unit rates, and totals. Click column headers to sort.
+                      Chronological revenue &amp; contra-revenue ledger. Invoices appear as positive revenue (+); Credit Memos appear as negative deductions (-). Click any row to inspect line items.
                     </CardDescription>
                   </div>
 
                   {/* Table Controls */}
                   <div className="flex flex-wrap items-center gap-2 no-print">
+                    {/* Segmented Entry Type Filter */}
+                    <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLedgerEntryType('all');
+                          setInvoicePage(1);
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                          ledgerEntryType === 'all'
+                            ? 'bg-[#095c7b] text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        All Entries
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLedgerEntryType('invoice');
+                          setInvoicePage(1);
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                          ledgerEntryType === 'invoice'
+                            ? 'bg-[#095c7b] text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        Invoices
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLedgerEntryType('credit_memo');
+                          setInvoicePage(1);
+                        }}
+                        className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-1 ${
+                          ledgerEntryType === 'credit_memo'
+                            ? 'bg-rose-700 text-white shadow-xs'
+                            : 'text-rose-700 hover:bg-rose-50'
+                        }`}
+                      >
+                        Credit Memos
+                        {(remoteInvoicesTotals.creditMemosCount ?? 0) > 0 && (
+                          <span
+                            className={`px-1.5 py-0 rounded-full text-[10px] font-semibold tabular-nums ${
+                              ledgerEntryType === 'credit_memo'
+                                ? 'bg-white/20 text-white'
+                                : 'bg-rose-100 text-rose-800'
+                            }`}
+                          >
+                            {remoteInvoicesTotals.creditMemosCount}
+                          </span>
+                        )}
+                      </button>
+                    </div>
+
                     <Button
                       type="button"
                       variant="outline"
@@ -5314,7 +5478,7 @@ export default function FinancialReportingClient() {
                       className="h-8 text-xs bg-white text-slate-700 hover:bg-slate-50 border-slate-200"
                     >
                       <Download className="w-3.5 h-3.5 mr-1" />
-                      Export Invoices
+                      Export P&amp;L Ledger
                     </Button>
 
                     <Button
@@ -5332,7 +5496,7 @@ export default function FinancialReportingClient() {
                     <div className="relative w-full sm:w-56">
                       <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
                       <Input
-                        placeholder="Search invoice #, customer, item..."
+                        placeholder="Search doc #, credit memo, customer..."
                         value={invoiceSearch}
                         onChange={(e) => {
                           setInvoiceSearch(e.target.value);
@@ -5363,9 +5527,9 @@ export default function FinancialReportingClient() {
                       <TableHeader className="bg-slate-50/95 border-b border-slate-200">
                         <TableRow className="hover:bg-transparent">
                           <TableHead className="w-10 py-3 px-2" />
-                          {renderInvoiceSortHead('Invoice ID', 'id', 'left')}
+                          {renderInvoiceSortHead('Entry ID', 'id', 'left')}
                           {renderInvoiceSortHead('Document ID', 'documentId', 'left')}
-                          {renderInvoiceSortHead('Invoice Date', 'invoiceDate', 'left')}
+                          {renderInvoiceSortHead('Date', 'invoiceDate', 'left')}
                           {renderInvoiceSortHead('Customer', 'customerName', 'left')}
                           {renderInvoiceSortHead('State', 'state', 'left')}
                           {renderInvoiceSortHead('Franchisee', 'franchiseeName', 'left')}
@@ -5418,12 +5582,13 @@ export default function FinancialReportingClient() {
                               colSpan={15}
                               className="text-center py-10 text-sm text-slate-500"
                             >
-                              No invoices match your search or filter criteria.
+                              No ledger entries match your search or filter criteria.
                             </TableCell>
                           </TableRow>
                         ) : (
                           paginatedInvoices.map((inv: InvoiceLedgerRow, idx: number) => {
-                            const rowKey = inv.id || inv.documentId || String(idx);
+                            const isCreditMemoRow = inv.entryType === 'credit_memo';
+                            const rowKey = `${inv.entryType || 'invoice'}-${inv.id || inv.documentId || idx}`;
                             const isExpanded = expandedInvoiceIds.has(rowKey);
                             const sumQty = inv.lineItems.reduce((acc, li) => acc + li.qty, 0);
                             const sumLinesEx = inv.lineItems.reduce((acc, li) => acc + li.lineTotalExGst, 0);
@@ -5434,8 +5599,15 @@ export default function FinancialReportingClient() {
                               <React.Fragment key={rowKey}>
                                 <TableRow
                                   onClick={() => toggleInvoiceExpanded(rowKey)}
-                                  className={`cursor-pointer transition-colors ${isExpanded ? 'bg-[#095c7b]/[0.04]' : 'hover:bg-slate-50/80'
-                                    }`}
+                                  className={`cursor-pointer transition-colors ${
+                                    isExpanded
+                                      ? isCreditMemoRow
+                                        ? 'bg-rose-50/80'
+                                        : 'bg-[#095c7b]/[0.04]'
+                                      : isCreditMemoRow
+                                        ? 'bg-rose-50/40 hover:bg-rose-50/70'
+                                        : 'hover:bg-slate-50/80'
+                                  }`}
                                 >
                                   <TableCell className="py-2.5 px-2 text-center">
                                     <button
@@ -5455,10 +5627,31 @@ export default function FinancialReportingClient() {
                                     </button>
                                   </TableCell>
                                   <TableCell className="font-mono text-xs text-slate-600 py-2.5 px-3 whitespace-nowrap">
-                                    {inv.id || '—'}
+                                    <div className="flex items-center gap-1.5">
+                                      <Badge
+                                        variant="outline"
+                                        className={`text-[10px] font-semibold px-1.5 py-0 ${
+                                          isCreditMemoRow
+                                            ? 'bg-rose-100 text-rose-800 border-rose-200'
+                                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                                        }`}
+                                      >
+                                        {isCreditMemoRow ? 'CM' : 'INV'}
+                                      </Badge>
+                                      <span className="truncate max-w-[110px]" title={inv.id}>
+                                        {inv.id || '—'}
+                                      </span>
+                                    </div>
                                   </TableCell>
-                                  <TableCell className="font-semibold text-slate-900 text-sm py-2.5 px-3 whitespace-nowrap tabular-nums">
-                                    {inv.documentId || '—'}
+                                  <TableCell className="font-semibold text-sm py-2.5 px-3 whitespace-nowrap tabular-nums">
+                                    <div className={isCreditMemoRow ? 'text-rose-800' : 'text-slate-900'}>
+                                      {inv.documentId || '—'}
+                                    </div>
+                                    {isCreditMemoRow && inv.linkedInvoiceDocumentId && (
+                                      <div className="text-[10px] font-normal text-rose-600/80">
+                                        &crarr; Ref: {inv.linkedInvoiceDocumentId}
+                                      </div>
+                                    )}
                                   </TableCell>
                                   <TableCell className="text-sm text-slate-600 py-2.5 px-3 whitespace-nowrap tabular-nums">
                                     {inv.invoiceDate ? formatCancellationDate(inv.invoiceDate) : '—'}
@@ -5478,7 +5671,14 @@ export default function FinancialReportingClient() {
                                     {inv.franchiseeName}
                                   </TableCell>
                                   <TableCell className="py-2.5 px-3 whitespace-nowrap">
-                                    <Badge variant="outline" className="text-[11px] font-medium border-slate-200 text-slate-700 bg-white">
+                                    <Badge
+                                      variant="outline"
+                                      className={`text-[11px] font-medium ${
+                                        isCreditMemoRow
+                                          ? 'border-rose-200 text-rose-700 bg-rose-50'
+                                          : 'border-slate-200 text-slate-700 bg-white'
+                                      }`}
+                                    >
                                       {inv.invoiceType}
                                     </Badge>
                                   </TableCell>
@@ -5491,24 +5691,50 @@ export default function FinancialReportingClient() {
                                     </Badge>
                                   </TableCell>
                                   <TableCell className="text-right py-2.5 px-3 tabular-nums">
-                                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-[#095c7b]/10 text-[#095c7b]">
+                                    <span
+                                      className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold ${
+                                        isCreditMemoRow
+                                          ? 'bg-rose-100 text-rose-700'
+                                          : 'bg-[#095c7b]/10 text-[#095c7b]'
+                                      }`}
+                                    >
                                       {inv.lineItemsCount}
                                     </span>
                                   </TableCell>
-                                  <TableCell className="text-right font-semibold text-slate-900 text-sm tabular-nums py-2.5 px-3 whitespace-nowrap">
-                                    ${inv.subtotalExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  <TableCell
+                                    className={`text-right font-semibold text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${
+                                      isCreditMemoRow ? 'text-rose-700' : 'text-slate-900'
+                                    }`}
+                                  >
+                                    {formatSignedAud(inv.subtotalExGst)}
                                   </TableCell>
-                                  <TableCell className="text-right text-slate-600 text-sm tabular-nums py-2.5 px-3 whitespace-nowrap">
-                                    ${inv.gstAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  <TableCell
+                                    className={`text-right text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${
+                                      isCreditMemoRow ? 'text-rose-600' : 'text-slate-600'
+                                    }`}
+                                  >
+                                    {formatSignedAud(inv.gstAmount)}
                                   </TableCell>
-                                  <TableCell className="text-right font-medium text-slate-800 text-sm tabular-nums py-2.5 px-3 whitespace-nowrap">
-                                    ${inv.totalIncGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  <TableCell
+                                    className={`text-right font-medium text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${
+                                      isCreditMemoRow ? 'text-rose-700' : 'text-slate-800'
+                                    }`}
+                                  >
+                                    {formatSignedAud(inv.totalIncGst)}
                                   </TableCell>
-                                  <TableCell className="text-right font-semibold text-emerald-700 text-sm tabular-nums py-2.5 px-3 whitespace-nowrap">
-                                    ${inv.commissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  <TableCell
+                                    className={`text-right font-semibold text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${
+                                      isCreditMemoRow ? 'text-rose-700' : 'text-emerald-700'
+                                    }`}
+                                  >
+                                    {formatSignedAud(inv.commissionExGst)}
                                   </TableCell>
-                                  <TableCell className="text-right font-medium text-[#095c7b] text-sm tabular-nums py-2.5 px-3 whitespace-nowrap">
-                                    ${inv.retainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  <TableCell
+                                    className={`text-right font-medium text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${
+                                      isCreditMemoRow ? 'text-rose-700' : 'text-[#095c7b]'
+                                    }`}
+                                  >
+                                    {formatSignedAud(inv.retainedExGst)}
                                   </TableCell>
                                 </TableRow>
 
@@ -5625,29 +5851,99 @@ export default function FinancialReportingClient() {
                           })
                         )}
                         {paginatedInvoices.length > 0 && (
-                          <TableRow className="bg-slate-50/95 hover:bg-slate-50/95 border-t-2 border-slate-200 font-bold">
-                            <TableCell colSpan={9} className="text-right text-xs uppercase tracking-wider text-slate-600 py-3 px-3">
-                              Total ({totalInvoicesMatchingCount.toLocaleString()} Invoice{totalInvoicesMatchingCount === 1 ? '' : 's'})
-                            </TableCell>
-                            <TableCell className="text-right text-slate-700 text-xs tabular-nums py-3 px-3 whitespace-nowrap">
-                              {remoteInvoicesTotals.lineItemsCount.toLocaleString('en-AU')} lines
-                            </TableCell>
-                            <TableCell className="text-right text-slate-900 text-sm tabular-nums py-3 px-3 whitespace-nowrap">
-                              ${remoteInvoicesTotals.subtotalExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </TableCell>
-                            <TableCell className="text-right text-slate-700 text-sm tabular-nums py-3 px-3 whitespace-nowrap">
-                              ${remoteInvoicesTotals.gstAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </TableCell>
-                            <TableCell className="text-right text-slate-900 text-sm tabular-nums py-3 px-3 whitespace-nowrap">
-                              ${remoteInvoicesTotals.totalIncGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </TableCell>
-                            <TableCell className="text-right text-emerald-700 text-sm tabular-nums py-3 px-3 whitespace-nowrap">
-                              ${remoteInvoicesTotals.commissionExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </TableCell>
-                            <TableCell className="text-right text-[#095c7b] text-sm tabular-nums py-3 px-3 whitespace-nowrap">
-                              ${remoteInvoicesTotals.retainedExGst.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                            </TableCell>
-                          </TableRow>
+                          <>
+                            {ledgerEntryType === 'all' && (remoteInvoicesTotals.creditMemosCount ?? 0) > 0 && (
+                              <>
+                                <TableRow className="bg-slate-50/70 hover:bg-slate-50/70 border-t-2 border-slate-200 text-xs">
+                                  <TableCell colSpan={10} className="text-right font-semibold uppercase tracking-wider text-slate-500 py-2 px-3">
+                                    Gross Invoices ({(remoteInvoicesTotals.invoicesCount ?? 0).toLocaleString()})
+                                  </TableCell>
+                                  <TableCell className="text-right font-semibold text-slate-800 tabular-nums py-2 px-3 whitespace-nowrap">
+                                    {formatSignedAud(remoteInvoicesTotals.grossSubtotalExGst ?? 0)}
+                                  </TableCell>
+                                  <TableCell className="text-right text-slate-600 tabular-nums py-2 px-3 whitespace-nowrap">
+                                    {formatSignedAud(remoteInvoicesTotals.grossGstAmount ?? 0)}
+                                  </TableCell>
+                                  <TableCell className="text-right font-medium text-slate-800 tabular-nums py-2 px-3 whitespace-nowrap">
+                                    {formatSignedAud(remoteInvoicesTotals.grossTotalIncGst ?? 0)}
+                                  </TableCell>
+                                  <TableCell className="text-right font-semibold text-emerald-700 tabular-nums py-2 px-3 whitespace-nowrap">
+                                    {formatSignedAud(remoteInvoicesTotals.grossCommissionExGst ?? 0)}
+                                  </TableCell>
+                                  <TableCell className="text-right font-medium text-[#095c7b] tabular-nums py-2 px-3 whitespace-nowrap">
+                                    {formatSignedAud(remoteInvoicesTotals.grossRetainedExGst ?? 0)}
+                                  </TableCell>
+                                </TableRow>
+                                <TableRow className="bg-rose-50/50 hover:bg-rose-50/50 text-xs">
+                                  <TableCell colSpan={10} className="text-right font-semibold uppercase tracking-wider text-rose-700 py-2 px-3">
+                                    Less: Credit Memos ({(remoteInvoicesTotals.creditMemosCount ?? 0).toLocaleString()})
+                                  </TableCell>
+                                  <TableCell className="text-right font-semibold text-rose-700 tabular-nums py-2 px-3 whitespace-nowrap">
+                                    {formatSignedAud(-(remoteInvoicesTotals.creditMemosExGst ?? 0))}
+                                  </TableCell>
+                                  <TableCell className="text-right text-rose-600 tabular-nums py-2 px-3 whitespace-nowrap">
+                                    {formatSignedAud(-(remoteInvoicesTotals.creditMemosGstAmount ?? 0))}
+                                  </TableCell>
+                                  <TableCell className="text-right font-medium text-rose-700 tabular-nums py-2 px-3 whitespace-nowrap">
+                                    {formatSignedAud(-(remoteInvoicesTotals.creditMemosIncGst ?? 0))}
+                                  </TableCell>
+                                  <TableCell className="text-right font-semibold text-rose-700 tabular-nums py-2 px-3 whitespace-nowrap">
+                                    {formatSignedAud(-(remoteInvoicesTotals.creditMemosCommissionExGst ?? 0))}
+                                  </TableCell>
+                                  <TableCell className="text-right font-medium text-rose-700 tabular-nums py-2 px-3 whitespace-nowrap">
+                                    {formatSignedAud(-(remoteInvoicesTotals.creditMemosRetainedExGst ?? 0))}
+                                  </TableCell>
+                                </TableRow>
+                              </>
+                            )}
+                            <TableRow className="bg-slate-100/90 hover:bg-slate-100/90 border-t-2 border-slate-300 font-bold">
+                              <TableCell colSpan={9} className="text-right text-xs uppercase tracking-wider text-slate-700 py-3 px-3">
+                                {ledgerEntryType === 'credit_memo'
+                                  ? `Credit Memos Total (${totalInvoicesMatchingCount.toLocaleString()})`
+                                  : ledgerEntryType === 'invoice'
+                                    ? `Gross Invoices Total (${totalInvoicesMatchingCount.toLocaleString()})`
+                                    : `Net P&L Ledger Total (${totalInvoicesMatchingCount.toLocaleString()} Entries)`}
+                              </TableCell>
+                              <TableCell className="text-right text-slate-700 text-xs tabular-nums py-3 px-3 whitespace-nowrap">
+                                {remoteInvoicesTotals.lineItemsCount.toLocaleString('en-AU')} lines
+                              </TableCell>
+                              <TableCell
+                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${
+                                  remoteInvoicesTotals.subtotalExGst < 0 ? 'text-rose-700' : 'text-slate-900'
+                                }`}
+                              >
+                                {formatSignedAud(remoteInvoicesTotals.subtotalExGst)}
+                              </TableCell>
+                              <TableCell
+                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${
+                                  remoteInvoicesTotals.gstAmount < 0 ? 'text-rose-600' : 'text-slate-700'
+                                }`}
+                              >
+                                {formatSignedAud(remoteInvoicesTotals.gstAmount)}
+                              </TableCell>
+                              <TableCell
+                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${
+                                  remoteInvoicesTotals.totalIncGst < 0 ? 'text-rose-700' : 'text-slate-900'
+                                }`}
+                              >
+                                {formatSignedAud(remoteInvoicesTotals.totalIncGst)}
+                              </TableCell>
+                              <TableCell
+                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${
+                                  remoteInvoicesTotals.commissionExGst < 0 ? 'text-rose-700' : 'text-emerald-700'
+                                }`}
+                              >
+                                {formatSignedAud(remoteInvoicesTotals.commissionExGst)}
+                              </TableCell>
+                              <TableCell
+                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${
+                                  remoteInvoicesTotals.retainedExGst < 0 ? 'text-rose-700' : 'text-[#095c7b]'
+                                }`}
+                              >
+                                {formatSignedAud(remoteInvoicesTotals.retainedExGst)}
+                              </TableCell>
+                            </TableRow>
+                          </>
                         )}
                       </TableBody>
                     </Table>
@@ -5669,7 +5965,7 @@ export default function FinancialReportingClient() {
                         <span className="font-semibold text-slate-800">
                           {totalInvoicesMatchingCount.toLocaleString()}
                         </span>{' '}
-                        invoices
+                        ledger entries
                       </p>
 
                       <div className="flex items-center gap-1.5">

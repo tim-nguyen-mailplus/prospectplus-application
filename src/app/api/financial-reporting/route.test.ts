@@ -6,10 +6,12 @@ import {
   formatMonthLabel,
   resolveCustomerPartnerChannel,
   computeFinancialReport,
+  buildPnLLedger,
   isFuelSurchargeItem,
   extractInvoiceFuelSurcharge,
   RawInvoiceData,
   RawFranchiseeBillData,
+  RawCreditMemoData,
 } from '../../../lib/financial-reporting-helper';
 
 async function runTests() {
@@ -1481,6 +1483,85 @@ async function runTests() {
   assert.equal(allTypesReport.invoicesLedger.length, 1);
   assert.equal(allTypesReport.kpis.paidInvoicesCount, 1);
   assert.equal(allTypesReport.invoicesLedger[0].invoiceType, 'MP Shop');
+  passed++;
+
+  // 38. P&L Ledger combines Gross Invoices (+) and Credit Memos (-) without double counting
+  const pnlCreditMemos: RawCreditMemoData[] = [
+    {
+      id: 'CM-9001',
+      creditMemoNumber: 'CM-9001',
+      creditDate: '2026-10-31',
+      creditMonth: '2026-10',
+      linkedInvoiceId: 'INV-CM-CREDITED',
+      invoiceDocumentNumber: 'INV1373095',
+      linkedCompanyId: 'CUST-CM-1',
+      companyName: '31 May Pty Ltd',
+      franchiseeId: 'FRAN-WIL',
+      franchiseeName: 'Willoughby',
+      state: 'NSW',
+      amountExGst: 500,
+      gstAmount: 50,
+      amountIncGst: 550,
+      creditType: 'Full',
+      lines: [
+        {
+          lineNumber: 1,
+          itemName: 'Monthly Pickup',
+          itemRate: 500,
+          quantity: 1,
+          amountExGst: 500,
+          taxItem: 'GST',
+          gstAmount: 50,
+          amountIncGst: 550,
+        },
+      ],
+    },
+    {
+      id: 'CM-9002',
+      creditMemoNumber: 'CM-9002',
+      creditDate: '2026-10-29',
+      creditMonth: '2026-10',
+      linkedInvoiceId: 'INV-PREV-MONTH',
+      invoiceDocumentNumber: 'INV1300001',
+      linkedCompanyId: 'CUST-CM-2',
+      companyName: 'Prior Month Co',
+      franchiseeId: 'FRAN-WIL',
+      franchiseeName: 'Willoughby',
+      state: 'NSW',
+      amountExGst: 100,
+      gstAmount: 10,
+      amountIncGst: 110,
+      creditType: 'Partial',
+    },
+  ];
+  const pnlResult = buildPnLLedger(cmInvoices, [], pnlCreditMemos, stateMap, {
+    month: '2026-10',
+  });
+  // 2 invoices + 2 credit memos (CM-9001 embedded on INV-CM-CREDITED is deduped against standalone CM-9001!)
+  assert.equal(pnlResult.rows.length, 4);
+  assert.equal(pnlResult.totals.invoicesCount, 2);
+  assert.equal(pnlResult.totals.creditMemosCount, 2);
+  // Gross: 262.94 + 500 = 762.94 ex GST; Credits: 500 + 100 = 600 ex GST; Net: 162.94
+  assert.equal(pnlResult.totals.grossSubtotalExGst, 762.94);
+  assert.equal(pnlResult.totals.creditMemosExGst, 600);
+  assert.equal(pnlResult.totals.subtotalExGst, 162.94);
+  const cmLedgerRow = pnlResult.rows.find((r) => r.documentId === 'CM-9001');
+  assert.ok(cmLedgerRow, 'Credit memo CM-9001 should appear as a ledger row');
+  assert.equal(cmLedgerRow.entryType, 'credit_memo');
+  assert.equal(cmLedgerRow.subtotalExGst, -500);
+  assert.equal(cmLedgerRow.linkedInvoiceDocumentId, 'INV1373095');
+  passed++;
+
+  // 39. P&L Ledger entryType filter ('credit_memo' vs 'invoice')
+  const cmOnlyResult = buildPnLLedger(cmInvoices, [], pnlCreditMemos, stateMap, {
+    month: '2026-10',
+    entryType: 'credit_memo',
+  });
+  assert.equal(cmOnlyResult.rows.length, 2);
+  assert.ok(cmOnlyResult.rows.every((r) => r.entryType === 'credit_memo'));
+  // Totals still report gross & credit memo counts accurately
+  assert.equal(cmOnlyResult.totals.creditMemosCount, 2);
+  assert.equal(cmOnlyResult.totals.invoicesCount, 2);
   passed++;
 
   console.log(`✓ All ${passed} financial reporting helper and aggregation tests passed!`);

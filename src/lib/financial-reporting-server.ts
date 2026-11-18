@@ -5,6 +5,7 @@ import {
   resolveCustomerPartnerChannel,
   type RawInvoiceData,
   type RawFranchiseeBillData,
+  type RawCreditMemoData,
 } from '@/lib/financial-reporting-helper';
 
 const MASTER_CACHE_TTL_MS = 600_000; // 10 minutes
@@ -29,6 +30,8 @@ let inFlightBills: Promise<RawFranchiseeBillData[]> | null = null;
 
 const monthInvoicesCache = new Map<string, CacheEntry<RawInvoiceData[]>>();
 const inFlightMonthInvoices = new Map<string, Promise<RawInvoiceData[]>>();
+
+const monthCreditMemosCache = new Map<string, CacheEntry<RawCreditMemoData[]>>();
 
 const COMPANY_FIELDS = [
   'companyName',
@@ -156,6 +159,7 @@ export function invalidateFinancialReportingCache(): void {
   inFlightBills = null;
   monthInvoicesCache.clear();
   inFlightMonthInvoices.clear();
+  monthCreditMemosCache.clear();
 }
 
 export function getOffsetMonth(m: string, offsetMonths: number): string {
@@ -685,4 +689,172 @@ export async function loadFinancialReportData(
   }
 
   return { lookups, rawBills, rawInvoices: merged };
+}
+
+const CREDIT_MEMO_FIELDS = [
+  'id',
+  'creditMemoInternalId',
+  'creditMemoNumber',
+  'creditDate',
+  'creditMonth',
+  'invoiceInternalId',
+  'invoiceDocumentNumber',
+  'linkedInvoiceId',
+  'linkedCompanyId',
+  'customerInternalId',
+  'companyName',
+  'franchiseeId',
+  'franchiseeName',
+  'amountExGst',
+  'gstAmount',
+  'amountIncGst',
+  'creditType',
+  'lines',
+  'linkedBillCreditIds',
+  'source',
+] as const;
+
+export async function loadCreditMemosForMonths(
+  db: Firestore,
+  months: string[],
+  lookups: MasterLookups,
+  forceRefresh = false
+): Promise<RawCreditMemoData[]> {
+  const uniqueMonths = Array.from(new Set(months.filter((m) => /^\d{4}-\d{2}$/.test(m)))).sort();
+  if (uniqueMonths.length === 0) return [];
+
+  const now = Date.now();
+  const uncachedMonths = uniqueMonths.filter((m) => {
+    if (forceRefresh) return true;
+    const existing = monthCreditMemosCache.get(m);
+    return !existing || now - existing.timestamp >= DATA_CACHE_TTL_MS;
+  });
+
+  if (uncachedMonths.length > 0) {
+    const minMonth = uncachedMonths[0];
+    const maxMonth = uncachedMonths[uncachedMonths.length - 1];
+    const rangeMonths =
+      uncachedMonths.length === 1 ? [minMonth] : enumerateMonthRange(minMonth, maxMonth);
+
+    const [byDateSnap, byMonthSnaps] = await Promise.all([
+      db
+        .collection('customer_credit_memos')
+        .where('creditDate', '>=', `${minMonth}-01`)
+        .where('creditDate', '<=', `${maxMonth}-31\uf8ff`)
+        .select(...CREDIT_MEMO_FIELDS)
+        .get()
+        .catch((err) => {
+          console.warn(`Credit memo creditDate query for ${minMonth}..${maxMonth} failed:`, err);
+          return null;
+        }),
+      Promise.all(
+        Array.from({ length: Math.ceil(rangeMonths.length / 10) }, (_, idx) =>
+          rangeMonths.slice(idx * 10, (idx + 1) * 10)
+        ).map((chunk) =>
+          db
+            .collection('customer_credit_memos')
+            .where('creditMonth', 'in', chunk)
+            .select(...CREDIT_MEMO_FIELDS)
+            .get()
+            .catch(() => null)
+        )
+      ),
+    ]);
+
+    const buckets = new Map<string, RawCreditMemoData[]>();
+    for (const m of rangeMonths) {
+      buckets.set(m, []);
+    }
+
+    const seenDocIds = new Set<string>();
+    const allSnaps: Array<QuerySnapshot | null> = [byDateSnap, ...byMonthSnaps];
+    for (const snap of allSnaps) {
+      if (!snap || snap.empty) continue;
+      for (const doc of snap.docs) {
+        if (seenDocIds.has(doc.id)) continue;
+        seenDocIds.add(doc.id);
+        const data = doc.data() || {};
+        const compId = String(data.linkedCompanyId || '').trim();
+        const comp = compId ? lookups.companiesMap.get(compId) || {} : {};
+        const rawFranId = String(
+          data.franchiseeId || comp.franchiseeId || comp.franchisee_id || ''
+        ).trim();
+        const matchedFran = rawFranId ? lookups.franchiseesMap.get(rawFranId) : undefined;
+        const finalFranId = matchedFran?.id || rawFranId;
+        const finalFranName =
+          matchedFran?.name ||
+          String(data.franchiseeName || comp.franchiseeName || comp.franchisee || '').trim() ||
+          'MailPlus';
+        const finalState = normalizeState(
+          comp.state ||
+            (finalFranId ? lookups.franchiseeStateMap.get(finalFranId) : undefined) ||
+            (finalFranName ? lookups.franchiseeStateMap.get(finalFranName.toLowerCase()) : undefined)
+        );
+        const rawCompStatus = String(comp.status || comp.customerStatus || '').trim();
+        const isAlreadyLost =
+          rawCompStatus.toLowerCase() === 'lost' ||
+          rawCompStatus.toLowerCase() === 'lost customer';
+        const hasScheduledCancellation =
+          !isAlreadyLost &&
+          Boolean(
+            comp.cancellationRequested === true ||
+              rawCompStatus === 'Cancellation Requested' ||
+              rawCompStatus === 'Cancellation Pending'
+          );
+
+        const mapped: RawCreditMemoData = {
+          id: doc.id,
+          creditMemoInternalId: data.creditMemoInternalId ? String(data.creditMemoInternalId) : undefined,
+          creditMemoNumber: String(data.creditMemoNumber || doc.id).trim(),
+          creditDate: String(data.creditDate || '').trim(),
+          creditMonth: String(data.creditMonth || '').trim() || undefined,
+          invoiceInternalId: data.invoiceInternalId ? String(data.invoiceInternalId) : undefined,
+          invoiceDocumentNumber: data.invoiceDocumentNumber ? String(data.invoiceDocumentNumber).trim() : undefined,
+          linkedInvoiceId: data.linkedInvoiceId ? String(data.linkedInvoiceId).trim() : undefined,
+          linkedCompanyId: compId || undefined,
+          customerInternalId: data.customerInternalId ? String(data.customerInternalId) : undefined,
+          companyName: String(data.companyName || comp.companyName || comp.name || '').trim() || undefined,
+          franchiseeId: finalFranId || undefined,
+          franchiseeName: finalFranName,
+          state: finalState,
+          partnerChannel: resolveCustomerPartnerChannel(comp, data),
+          companyStatus: String(comp.status || comp.customerStatus || comp.stage || '').trim() || undefined,
+          hasScheduledCancellation,
+          commissionRate: matchedFran?.commissionRate || comp.commissionRate || 70,
+          amountExGst: Number(data.amountExGst || 0),
+          gstAmount: Number(data.gstAmount || 0),
+          amountIncGst: Number(data.amountIncGst || 0),
+          creditType: data.creditType ? String(data.creditType) : undefined,
+          lines: Array.isArray(data.lines) ? data.lines : undefined,
+          linkedBillCreditIds: Array.isArray(data.linkedBillCreditIds) ? data.linkedBillCreditIds : undefined,
+          source: data.source ? String(data.source) : undefined,
+        };
+
+        const m =
+          (mapped.creditMonth && /^\d{4}-\d{2}$/.test(mapped.creditMonth)
+            ? mapped.creditMonth
+            : '') || extractBillingMonth(mapped.creditDate);
+        if (m && buckets.has(m)) {
+          buckets.get(m)!.push(mapped);
+        }
+      }
+    }
+
+    const cacheTs = Date.now();
+    for (const [m, list] of buckets.entries()) {
+      monthCreditMemosCache.set(m, { value: list, timestamp: cacheTs });
+    }
+  }
+
+  const merged: RawCreditMemoData[] = [];
+  const seenIds = new Set<string>();
+  for (const m of uniqueMonths) {
+    const list = monthCreditMemosCache.get(m)?.value || [];
+    for (const cm of list) {
+      if (seenIds.has(cm.id)) continue;
+      seenIds.add(cm.id);
+      merged.push(cm);
+    }
+  }
+  return merged;
 }

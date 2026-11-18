@@ -242,6 +242,70 @@ export interface CustomerBreakdownRow {
   invoices: CustomerLedgerInvoiceRow[];
 }
 
+export interface RawCreditMemoData {
+  id: string;
+  creditMemoInternalId?: string;
+  creditMemoNumber: string;
+  creditDate: string; // YYYY-MM-DD
+  creditMonth?: string;
+  invoiceInternalId?: string;
+  invoiceDocumentNumber?: string;
+  linkedInvoiceId?: string;
+  linkedCompanyId?: string;
+  customerInternalId?: string;
+  companyName?: string;
+  franchiseeId?: string;
+  franchiseeName?: string;
+  state?: string;
+  partnerChannel?: CustomerPartnerChannel;
+  companyStatus?: string;
+  hasScheduledCancellation?: boolean;
+  commissionRate?: number;
+  amountExGst: number;
+  gstAmount: number;
+  amountIncGst: number;
+  creditType?: 'Full' | 'Partial' | string;
+  lines?: Array<{
+    lineNumber?: number;
+    itemName?: string;
+    itemRate?: number;
+    quantity?: number;
+    amountExGst?: number;
+    taxItem?: string;
+    gstAmount?: number;
+    amountIncGst?: number;
+  }>;
+  linkedBillCreditIds?: string[];
+  source?: string;
+}
+
+export interface PnLLedgerTotals {
+  invoicesCount: number;
+  creditMemosCount: number;
+  grossSubtotalExGst: number;
+  grossGstAmount: number;
+  grossTotalIncGst: number;
+  grossCommissionExGst: number;
+  grossRetainedExGst: number;
+  creditMemosExGst: number;
+  creditMemosGstAmount: number;
+  creditMemosIncGst: number;
+  creditMemosCommissionExGst: number;
+  creditMemosRetainedExGst: number;
+  subtotalExGst: number;
+  gstAmount: number;
+  totalIncGst: number;
+  commissionExGst: number;
+  retainedExGst: number;
+  lineItemsCount: number;
+}
+
+export interface PnLLedgerResult {
+  selectedMonth: string;
+  rows: InvoiceLedgerRow[];
+  totals: PnLLedgerTotals;
+}
+
 export interface InvoiceLineItemDetail {
   itemName: string;
   itemCode?: string;
@@ -255,9 +319,12 @@ export interface InvoiceLineItemDetail {
 }
 
 export interface InvoiceLedgerRow {
+  entryType?: 'invoice' | 'credit_memo';
+  linkedInvoiceId?: string;
+  linkedInvoiceDocumentId?: string;
   id: string;
   documentId: string;
-  invoiceDate: string; // normalized YYYY-MM-DD when parseable, else raw string
+  invoiceDate: string; // normalized YYYY-MM-DD when parseable, else raw string (or creditDate for credit memos)
   customerId: string;
   customerName: string;
   state: string;
@@ -3251,5 +3318,448 @@ export function computeFinancialReport(
     yearlyTrends,
     executiveCommentary: commentary,
     generatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Builds a Finance-Manager-grade P&L Ledger combining Gross Invoices (+) and
+ * Credit Memos (-) as distinct chronological entries with zero double-counting.
+ */
+export function buildPnLLedger(
+  invoices: RawInvoiceData[],
+  bills: RawFranchiseeBillData[],
+  creditMemos: RawCreditMemoData[],
+  franchiseeStateMap: Map<string, string>,
+  options: FilterOptions & { entryType?: 'all' | 'invoice' | 'credit_memo' } = {}
+): PnLLedgerResult {
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const fuelSurchargeMode = options.fuelSurchargeMode === 'without_fuel' ? 'without_fuel' : 'with_fuel';
+  const entryTypeFilter = options.entryType || 'all';
+
+  // Preserve original invoice status & map for credit memo cross-referencing
+  const originalInvoiceById = new Map<string, RawInvoiceData>();
+  const originalInvoiceByDocId = new Map<string, RawInvoiceData>();
+  const grossInvoicesInput: RawInvoiceData[] = invoices.map((inv) => {
+    if (inv.id) originalInvoiceById.set(String(inv.id), inv);
+    const docId = String(inv.invoiceDocumentID || inv.documentId || '').trim();
+    if (docId) originalInvoiceByDocId.set(docId.toUpperCase(), inv);
+    return {
+      ...inv,
+      creditAmountTotalExGst: 0,
+      creditAmountTotalIncGst: 0,
+      creditMemos: undefined,
+    } as RawInvoiceData;
+  });
+
+  const grossBillsInput: RawFranchiseeBillData[] = bills.map((b) => ({
+    ...b,
+    billCreditTotalExGst: 0,
+    billCreditTotalIncGst: 0,
+  }));
+
+  const grossReport = computeFinancialReport(
+    grossInvoicesInput,
+    grossBillsInput,
+    franchiseeStateMap,
+    {
+      ...options,
+      includeInvoices: true,
+    }
+  );
+
+  const invoiceRows: InvoiceLedgerRow[] = grossReport.invoicesLedger.map((row) => ({
+    ...row,
+    entryType: 'invoice',
+  }));
+
+  // Build filter sets for credit memos matching computeFinancialReport semantics
+  const hasCustomDateRange = Boolean(
+    (options.startDate && /^\d{4}-\d{2}-\d{2}$/.test(options.startDate)) ||
+      (options.endDate && /^\d{4}-\d{2}-\d{2}$/.test(options.endDate))
+  );
+  const startDate = options.startDate?.trim() || '';
+  const endDate = options.endDate?.trim() || '';
+
+  const normalizeMultiFilter = (val?: string | string[]): string[] => {
+    if (!val) return [];
+    const arr = Array.isArray(val) ? val : val.split(',');
+    return arr.map((v) => v.trim()).filter((v) => v && v.toLowerCase() !== 'all');
+  };
+
+  const explicitMonths = Array.isArray(options.months)
+    ? options.months.map((m) => m.trim()).filter((m) => /^\d{4}-\d{2}$/.test(m))
+    : normalizeMultiFilter(options.month).filter((m) => /^\d{4}-\d{2}$/.test(m));
+  const selectedMonthsSet: Set<string> | null =
+    !hasCustomDateRange && explicitMonths.length > 0 ? new Set(explicitMonths) : null;
+
+  const statesList = normalizeMultiFilter(options.state).map((s) => s.toUpperCase());
+  const selectedStatesSet = statesList.length > 0 ? new Set(statesList) : null;
+
+  const franchiseesList = normalizeMultiFilter(options.franchiseeId);
+  const selectedFranchiseesSet =
+    franchiseesList.length > 0
+      ? new Set(franchiseesList.map((f) => f.toLowerCase()))
+      : null;
+
+  const customersList = normalizeMultiFilter(options.customerId);
+  const selectedCustomersSet = customersList.length > 0 ? new Set(customersList) : null;
+
+  const invoiceTypesList = normalizeMultiFilter(options.invoiceType);
+  const selectedInvoiceTypesSet =
+    invoiceTypesList.length > 0 ? new Set(invoiceTypesList.map((t) => t.toLowerCase())) : null;
+
+  const statusesList = normalizeMultiFilter(options.status).map((s) => s.toLowerCase());
+  const selectedStatusesSet = statusesList.length > 0 ? new Set(statusesList) : null;
+
+  const partnerChannelsList = normalizeMultiFilter(options.partnerChannel);
+  const selectedPartnerChannelsSet =
+    partnerChannelsList.length > 0 ? new Set(partnerChannelsList) : null;
+
+  const companyStatusesList = normalizeMultiFilter(options.companyStatus);
+  const selectedCompanyStatusesSet =
+    companyStatusesList.length > 0 ? new Set(companyStatusesList) : null;
+
+  const schedCancelList = normalizeMultiFilter(options.scheduledCancellation).map((s) =>
+    s.toLowerCase()
+  );
+  const selectedSchedCancelSet = schedCancelList.length > 0 ? new Set(schedCancelList) : null;
+
+  // Map bills by linkedInvoiceId for accurate commission clawback lookup
+  const billByInvoiceId = new Map<string, RawFranchiseeBillData>();
+  for (const b of bills) {
+    if (b.linkedInvoiceId) {
+      billByInvoiceId.set(String(b.linkedInvoiceId), b);
+    }
+  }
+
+  const seenCmKeys = new Set<string>();
+  const creditMemoRows: InvoiceLedgerRow[] = [];
+
+  const pushCreditMemoRow = (cm: RawCreditMemoData, linkedInv?: RawInvoiceData) => {
+    const cmDocNum = String(cm.creditMemoNumber || cm.id || '').trim();
+    const dedupeKey = (cm.creditMemoInternalId || cmDocNum || cm.id || '').toUpperCase();
+    if (dedupeKey && seenCmKeys.has(dedupeKey)) return;
+    if (dedupeKey) seenCmKeys.add(dedupeKey);
+
+    const cmDateIso = normalizeDateIso(cm.creditDate) || String(cm.creditDate || '').trim();
+    const cmMonth =
+      (cm.creditMonth && /^\d{4}-\d{2}$/.test(cm.creditMonth) ? cm.creditMonth : '') ||
+      extractBillingMonth(cmDateIso);
+
+    if (hasCustomDateRange) {
+      if (!cmDateIso) return;
+      if (startDate && cmDateIso < startDate) return;
+      if (endDate && cmDateIso > endDate) return;
+    } else if (selectedMonthsSet) {
+      if (!cmMonth || !selectedMonthsSet.has(cmMonth)) return;
+    }
+
+    const franId = String(cm.franchiseeId || linkedInv?.franchiseeId || '').trim();
+    const franName = String(cm.franchiseeName || linkedInv?.franchiseeName || 'MailPlus').trim();
+    const resolvedState = normalizeState(
+      cm.state ||
+        linkedInv?.state ||
+        (franId ? franchiseeStateMap.get(franId) : undefined) ||
+        (franName ? franchiseeStateMap.get(franName.toLowerCase()) : undefined)
+    );
+
+    if (selectedStatesSet && !selectedStatesSet.has(resolvedState.toUpperCase())) return;
+    if (selectedFranchiseesSet) {
+      const fIdLow = franId.toLowerCase();
+      const fNameLow = franName.toLowerCase();
+      const matched =
+        (fIdLow && selectedFranchiseesSet.has(fIdLow)) ||
+        (fNameLow && selectedFranchiseesSet.has(fNameLow));
+      if (!matched) return;
+    }
+
+    const cid = String(
+      cm.linkedCompanyId || linkedInv?.customerId || linkedInv?.companyId || cm.customerInternalId || 'unassigned'
+    );
+    if (selectedCustomersSet) {
+      const candidates = [
+        cid,
+        cm.linkedCompanyId,
+        cm.customerInternalId,
+        linkedInv?.customerId,
+        linkedInv?.companyId,
+        linkedInv?.customerEntityId,
+      ]
+        .map((v) => String(v || '').trim())
+        .filter(Boolean);
+      if (!candidates.some((c) => selectedCustomersSet.has(c))) return;
+    }
+
+    const partnerChannel =
+      cm.partnerChannel || linkedInv?.partnerChannel || ('Standard (BAU)' as CustomerPartnerChannel);
+    if (selectedPartnerChannelsSet && !selectedPartnerChannelsSet.has(partnerChannel)) return;
+
+    const compStatus = cm.companyStatus ?? linkedInv?.companyStatus;
+    const hasSchedCancel = cm.hasScheduledCancellation ?? linkedInv?.hasScheduledCancellation;
+    if (
+      !matchesCompanyAndCancellationFilters(
+        { companyStatus: compStatus, hasScheduledCancellation: hasSchedCancel } as RawInvoiceData,
+        options.companyStatus,
+        options.scheduledCancellation
+      )
+    ) {
+      return;
+    }
+
+    const linkedNormType = linkedInv
+      ? normalizeInvoiceType(linkedInv.invoiceType)
+      : 'Credit Memo';
+    if (selectedInvoiceTypesSet) {
+      const matchesLinked = selectedInvoiceTypesSet.has(linkedNormType.toLowerCase());
+      const matchesCm = selectedInvoiceTypesSet.has('credit memo');
+      if (!matchesLinked && !matchesCm) return;
+    }
+
+    if (selectedStatusesSet) {
+      const wantsPaidOnly = selectedStatusesSet.has('paid') && !selectedStatusesSet.has('unpaid') && !selectedStatusesSet.has('credited');
+      const wantsUnpaidOnly = selectedStatusesSet.has('unpaid') && !selectedStatusesSet.has('paid') && !selectedStatusesSet.has('credited');
+      if (wantsPaidOnly || wantsUnpaidOnly) return;
+    }
+
+    const rawLines = Array.isArray(cm.lines) ? cm.lines : [];
+    const filteredLines =
+      fuelSurchargeMode === 'without_fuel'
+        ? rawLines.filter((l) => !isFuelSurchargeItem({ itemName: l.itemName }))
+        : rawLines;
+
+    let cmEx = Number(cm.amountExGst || 0);
+    let cmGst = Number(cm.gstAmount || 0);
+    let cmInc = Number(cm.amountIncGst || 0);
+
+    if (fuelSurchargeMode === 'without_fuel' && rawLines.length > 0 && filteredLines.length !== rawLines.length) {
+      cmEx = filteredLines.reduce((s, l) => s + Math.abs(Number(l.amountExGst || 0)), 0);
+      cmGst = filteredLines.reduce((s, l) => s + Math.abs(Number(l.gstAmount || 0)), 0);
+      cmInc = filteredLines.reduce((s, l) => s + Math.abs(Number(l.amountIncGst || 0)), 0);
+      if (cmInc === 0 && cmEx > 0) cmInc = cmEx + cmGst;
+    } else {
+      cmEx = Math.abs(cmEx);
+      cmGst = Math.abs(cmGst);
+      cmInc = Math.abs(cmInc);
+      if (cmEx === 0 && cmInc > 0) {
+        cmEx = cmInc / 1.1;
+        cmGst = cmInc - cmEx;
+      }
+      if (cmInc === 0 && cmEx > 0) {
+        cmInc = cmEx + cmGst;
+      }
+    }
+
+    if (!(cmEx > 0) && !(cmInc > 0)) return;
+
+    const linkedBill = cm.linkedInvoiceId ? billByInvoiceId.get(String(cm.linkedInvoiceId)) : undefined;
+    const rawRate =
+      cm.commissionRate ??
+      linkedInv?.commissionRate ??
+      (linkedBill && linkedBill.customerInvoiceSubtotalExGst && linkedBill.billSubtotalExGst
+        ? (linkedBill.billSubtotalExGst / linkedBill.customerInvoiceSubtotalExGst) * 100
+        : 70);
+    const commRatio = rawRate > 1 ? rawRate / 100 : rawRate > 0 ? rawRate : 0.7;
+
+    const totalBillCreditEx = Number((linkedBill as any)?.billCreditTotalExGst || 0);
+    const totalInvCreditEx = Number((linkedInv as any)?.creditAmountTotalExGst || 0);
+    const cmCommEx =
+      totalBillCreditEx > 0 && totalInvCreditEx > 0
+        ? totalBillCreditEx * Math.min(1, cmEx / totalInvCreditEx)
+        : cmEx * commRatio;
+    const cmRetainedEx = cmEx - cmCommEx;
+
+    const lineItems: InvoiceLineItemDetail[] =
+      filteredLines.length > 0
+        ? filteredLines.map((l) => {
+            const lineEx = Math.abs(Number(l.amountExGst || 0));
+            const qty = Math.abs(Number(l.quantity || 1)) || 1;
+            const unitEx =
+              l.itemRate !== undefined && l.itemRate !== null
+                ? Math.abs(Number(l.itemRate))
+                : lineEx / qty;
+            const lineComm = cmEx > 0 ? cmCommEx * (lineEx / cmEx) : lineEx * commRatio;
+            const lineRetained = lineEx - lineComm;
+            return {
+              itemName: l.itemName || 'Credit Memo Adjustment',
+              category: 'Credit Memo',
+              qty,
+              unitRateExGst: -round2(unitEx),
+              lineTotalExGst: -round2(lineEx),
+              commissionTotalExGst: -round2(lineComm),
+              retainedExGst: -round2(lineRetained),
+              isCreditMemo: true,
+            };
+          })
+        : [
+            {
+              itemName: `Credit Memo ${cmDocNum}${cm.invoiceDocumentNumber ? ` (Ref: ${cm.invoiceDocumentNumber})` : ''}`,
+              itemCode: cmDocNum || undefined,
+              category: 'Credit Memo',
+              qty: 1,
+              unitRateExGst: -round2(cmEx),
+              lineTotalExGst: -round2(cmEx),
+              commissionTotalExGst: -round2(cmCommEx),
+              retainedExGst: -round2(cmRetainedEx),
+              isCreditMemo: true,
+            },
+          ];
+
+    const creditTypeLabel =
+      cm.creditType === 'Full'
+        ? 'Full Credit'
+        : cm.creditType === 'Partial'
+          ? 'Partial Credit'
+          : 'Credit Memo';
+
+    creditMemoRows.push({
+      entryType: 'credit_memo',
+      linkedInvoiceId: cm.linkedInvoiceId || linkedInv?.id,
+      linkedInvoiceDocumentId:
+        cm.invoiceDocumentNumber ||
+        String(linkedInv?.invoiceDocumentID || linkedInv?.documentId || '').trim() ||
+        undefined,
+      id: cm.id || cmDocNum,
+      documentId: cmDocNum,
+      invoiceDate: cmDateIso,
+      customerId: cid,
+      customerName: String(cm.companyName || linkedInv?.customerName || linkedInv?.companyName || 'Corporate Client').trim(),
+      state: resolvedState,
+      franchiseeName: franName,
+      invoiceType: creditTypeLabel,
+      status: 'Credit Applied',
+      isPaid: false,
+      subtotalExGst: -round2(cmEx),
+      gstAmount: -round2(cmGst),
+      totalIncGst: -round2(cmInc),
+      commissionExGst: -round2(cmCommEx),
+      retainedExGst: -round2(cmRetainedEx),
+      marginPercent: cmEx > 0 ? Math.round((cmRetainedEx / cmEx) * 1000) / 10 : 0,
+      lineItemsCount: lineItems.length,
+      lineItems,
+    });
+  };
+
+  // 1. Add all standalone customer_credit_memos docs
+  for (const cm of creditMemos) {
+    const linkedInv =
+      (cm.linkedInvoiceId ? originalInvoiceById.get(String(cm.linkedInvoiceId)) : undefined) ||
+      (cm.invoiceDocumentNumber
+        ? originalInvoiceByDocId.get(String(cm.invoiceDocumentNumber).trim().toUpperCase())
+        : undefined);
+    pushCreditMemoRow(cm, linkedInv);
+  }
+
+  // 2. Fallback: synthesize any embedded inv.creditMemos not already present in customer_credit_memos
+  for (const inv of invoices) {
+    const rawCMs = Array.isArray((inv as any).creditMemos)
+      ? ((inv as any).creditMemos as Array<Record<string, any>>)
+      : [];
+    for (const rawCm of rawCMs) {
+      const cmEx =
+        Number(rawCm.amountExGst ?? rawCm.creditAmountExGst ?? rawCm.subtotalExGst ?? 0) ||
+        Number(rawCm.amountIncGst ?? rawCm.creditAmountIncGst ?? rawCm.totalAmount ?? 0) / 1.1;
+      const cmInc =
+        Number(rawCm.amountIncGst ?? rawCm.creditAmountIncGst ?? rawCm.totalAmount ?? 0) ||
+        cmEx * 1.1;
+      const cmGst = Number(rawCm.gstAmount ?? Math.max(0, cmInc - cmEx));
+      const cmNum = String(
+        rawCm.creditMemoNumber || rawCm.documentNumber || rawCm.creditMemoId || rawCm.id || ''
+      ).trim();
+      if (!cmNum && !(cmEx > 0)) continue;
+      pushCreditMemoRow(
+        {
+          id: String(rawCm.creditMemoId || rawCm.id || cmNum || `${inv.id}-CM`),
+          creditMemoInternalId: rawCm.creditMemoInternalId,
+          creditMemoNumber: cmNum || `CM-${inv.id}`,
+          creditDate: String(rawCm.creditDate || inv.invoiceDate || ''),
+          creditMonth: rawCm.creditMonth,
+          linkedInvoiceId: inv.id,
+          invoiceDocumentNumber: String(inv.invoiceDocumentID || inv.documentId || '').trim(),
+          linkedCompanyId: inv.companyId || inv.customerId,
+          companyName: inv.companyName || inv.customerName,
+          franchiseeId: inv.franchiseeId,
+          franchiseeName: inv.franchiseeName,
+          state: inv.state,
+          partnerChannel: inv.partnerChannel,
+          companyStatus: inv.companyStatus,
+          hasScheduledCancellation: inv.hasScheduledCancellation,
+          commissionRate: inv.commissionRate,
+          amountExGst: cmEx,
+          gstAmount: cmGst,
+          amountIncGst: cmInc,
+          creditType: rawCm.creditType,
+          lines: Array.isArray(rawCm.lines) ? rawCm.lines : undefined,
+        },
+        inv
+      );
+    }
+  }
+
+  // Compute P&L totals across both Gross Invoices and Credit Memos
+  const grossTotals = invoiceRows.reduce(
+    (acc, r) => {
+      acc.subtotalExGst += r.subtotalExGst;
+      acc.gstAmount += r.gstAmount;
+      acc.totalIncGst += r.totalIncGst;
+      acc.commissionExGst += r.commissionExGst;
+      acc.retainedExGst += r.retainedExGst;
+      acc.lineItemsCount += r.lineItemsCount;
+      return acc;
+    },
+    { subtotalExGst: 0, gstAmount: 0, totalIncGst: 0, commissionExGst: 0, retainedExGst: 0, lineItemsCount: 0 }
+  );
+
+  const cmTotals = creditMemoRows.reduce(
+    (acc, r) => {
+      acc.subtotalExGst += Math.abs(r.subtotalExGst);
+      acc.gstAmount += Math.abs(r.gstAmount);
+      acc.totalIncGst += Math.abs(r.totalIncGst);
+      acc.commissionExGst += Math.abs(r.commissionExGst);
+      acc.retainedExGst += Math.abs(r.retainedExGst);
+      acc.lineItemsCount += r.lineItemsCount;
+      return acc;
+    },
+    { subtotalExGst: 0, gstAmount: 0, totalIncGst: 0, commissionExGst: 0, retainedExGst: 0, lineItemsCount: 0 }
+  );
+
+  const combinedRows =
+    entryTypeFilter === 'invoice'
+      ? invoiceRows
+      : entryTypeFilter === 'credit_memo'
+        ? creditMemoRows
+        : [...invoiceRows, ...creditMemoRows];
+
+  combinedRows.sort((a, b) => {
+    if (a.invoiceDate !== b.invoiceDate) {
+      return a.invoiceDate > b.invoiceDate ? -1 : 1;
+    }
+    return fastNumericCollator.compare(b.documentId, a.documentId);
+  });
+
+  const activeLineItemsCount = combinedRows.reduce((s, r) => s + r.lineItemsCount, 0);
+
+  return {
+    selectedMonth: grossReport.selectedMonth,
+    rows: combinedRows,
+    totals: {
+      invoicesCount: invoiceRows.length,
+      creditMemosCount: creditMemoRows.length,
+      grossSubtotalExGst: round2(grossTotals.subtotalExGst),
+      grossGstAmount: round2(grossTotals.gstAmount),
+      grossTotalIncGst: round2(grossTotals.totalIncGst),
+      grossCommissionExGst: round2(grossTotals.commissionExGst),
+      grossRetainedExGst: round2(grossTotals.retainedExGst),
+      creditMemosExGst: round2(cmTotals.subtotalExGst),
+      creditMemosGstAmount: round2(cmTotals.gstAmount),
+      creditMemosIncGst: round2(cmTotals.totalIncGst),
+      creditMemosCommissionExGst: round2(cmTotals.commissionExGst),
+      creditMemosRetainedExGst: round2(cmTotals.retainedExGst),
+      subtotalExGst: round2(grossTotals.subtotalExGst - cmTotals.subtotalExGst),
+      gstAmount: round2(grossTotals.gstAmount - cmTotals.gstAmount),
+      totalIncGst: round2(grossTotals.totalIncGst - cmTotals.totalIncGst),
+      commissionExGst: round2(grossTotals.commissionExGst - cmTotals.commissionExGst),
+      retainedExGst: round2(grossTotals.retainedExGst - cmTotals.retainedExGst),
+      lineItemsCount: activeLineItemsCount,
+    },
   };
 }

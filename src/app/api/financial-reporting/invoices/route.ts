@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
-  computeFinancialReport,
+  buildPnLLedger,
   formatMonthLabel,
   type FilterOptions,
   type InvoiceLedgerRow,
 } from '@/lib/financial-reporting-helper';
 import {
   loadFinancialReportData,
+  loadCreditMemosForMonths,
   getOffsetMonth,
 } from '@/lib/financial-reporting-server';
 import {
@@ -81,6 +82,9 @@ export async function GET(req: NextRequest) {
     const scheduledCancellation = readMultiParam('scheduledCancellation');
     const fuelSurchargeMode: 'with_fuel' | 'without_fuel' =
       searchParams.get('fuel') === 'without_fuel' ? 'without_fuel' : 'with_fuel';
+    const rawEntryType = (searchParams.get('entryType') || 'all').trim();
+    const entryType: 'all' | 'invoice' | 'credit_memo' =
+      rawEntryType === 'invoice' || rawEntryType === 'credit_memo' ? rawEntryType : 'all';
     const uid = (searchParams.get('uid') || '').trim();
 
     let effectiveState: string | string[] = rawState;
@@ -235,17 +239,25 @@ export async function GET(req: NextRequest) {
     };
 
     // Hits warm in-memory cache with 0 extra Firestore reads when overview has loaded
+    const targetMonthsArr = Array.from(targetMonthsSet);
     const { lookups, rawBills, rawInvoices } = await loadFinancialReportData(
       db,
-      Array.from(targetMonthsSet),
+      targetMonthsArr,
+      false
+    );
+    const rawCreditMemos = await loadCreditMemosForMonths(
+      db,
+      targetMonthsArr,
+      lookups,
       false
     );
 
-    const report = computeFinancialReport(
+    const pnlLedger = buildPnLLedger(
       rawInvoices,
       rawBills,
+      rawCreditMemos,
       lookups.franchiseeStateMap,
-      filters
+      { ...filters, entryType }
     );
 
     // Search & sort
@@ -253,12 +265,14 @@ export async function GET(req: NextRequest) {
     const sortField = (searchParams.get('sortField') || 'invoiceDate').trim() as keyof InvoiceLedgerRow;
     const sortAsc = searchParams.get('sortAsc') === '1';
 
-    let rows: InvoiceLedgerRow[] = report.invoicesLedger || [];
+    let rows: InvoiceLedgerRow[] = pnlLedger.rows || [];
     if (search) {
       rows = rows.filter(
         (inv) =>
           inv.id.toLowerCase().includes(search) ||
           inv.documentId.toLowerCase().includes(search) ||
+          (inv.linkedInvoiceDocumentId || '').toLowerCase().includes(search) ||
+          (inv.entryType === 'credit_memo' ? 'credit memo' : 'invoice').includes(search) ||
           inv.customerName.toLowerCase().includes(search) ||
           inv.franchiseeName.toLowerCase().includes(search) ||
           inv.state.toLowerCase().includes(search) ||
@@ -311,20 +325,23 @@ export async function GET(req: NextRequest) {
     // Server-side CSV exports for large datasets (handles 73k+ rows safely)
     const exportType = (searchParams.get('export') || '').trim();
     if (exportType === 'invoices' || exportType === 'lineItems') {
-      const periodStr = formatMonthLabel(report.selectedMonth || 'all');
+      const periodStr = formatMonthLabel(pnlLedger.selectedMonth || 'all');
       const lines: string[] = [];
       if (exportType === 'invoices') {
-        lines.push(`MailPlus Invoice-Level Ledger - Period: ${periodStr}`);
-        lines.push(`Exported: ${new Date().toLocaleString('en-AU')} | Total Invoices: ${rows.length}`);
+        lines.push(`MailPlus P&L Ledger (Invoices & Credit Memos) - Period: ${periodStr}`);
+        lines.push(`Exported: ${new Date().toLocaleString('en-AU')} | Total Entries: ${rows.length}`);
         lines.push('');
         lines.push(
-          'Invoice ID,Document ID,Invoice Date,Customer,State,Servicing Franchisee,Type,Status,Line Items Count,Subtotal (Ex GST),GST,Total (Inc GST),Commission (Ex GST),Retained Margin (Ex GST),Margin %'
+          'Entry Type,Entry ID,Document ID,Linked Invoice,Date,Customer,State,Servicing Franchisee,Type,Status,Line Items Count,Subtotal (Ex GST),GST,Total (Inc GST),Commission (Ex GST),Retained Margin (Ex GST),Margin %'
         );
         for (const inv of rows) {
+          const isCm = inv.entryType === 'credit_memo';
           lines.push(
             [
+              csvEsc(isCm ? 'Credit Memo' : 'Invoice'),
               csvEsc(inv.id),
               csvEsc(inv.documentId),
+              csvEsc(inv.linkedInvoiceDocumentId || ''),
               csvEsc(inv.invoiceDate),
               csvEsc(inv.customerName),
               csvEsc(inv.state),
@@ -342,55 +359,83 @@ export async function GET(req: NextRequest) {
           );
         }
         if (rows.length > 0) {
-          const invTotals = rows.reduce(
-            (acc, inv) => {
-              acc.lineItemsCount += inv.lineItemsCount;
-              acc.subtotalExGst += inv.subtotalExGst;
-              acc.gstAmount += inv.gstAmount;
-              acc.totalIncGst += inv.totalIncGst;
-              acc.commissionExGst += inv.commissionExGst;
-              acc.retainedExGst += inv.retainedExGst;
-              return acc;
-            },
-            {
-              lineItemsCount: 0,
-              subtotalExGst: 0,
-              gstAmount: 0,
-              totalIncGst: 0,
-              commissionExGst: 0,
-              retainedExGst: 0,
-            }
-          );
+          const invOnly = rows.filter((r) => r.entryType !== 'credit_memo');
+          const cmOnly = rows.filter((r) => r.entryType === 'credit_memo');
+          const sumRows = (list: InvoiceLedgerRow[]) =>
+            list.reduce(
+              (acc, inv) => {
+                acc.lineItemsCount += inv.lineItemsCount;
+                acc.subtotalExGst += inv.subtotalExGst;
+                acc.gstAmount += inv.gstAmount;
+                acc.totalIncGst += inv.totalIncGst;
+                acc.commissionExGst += inv.commissionExGst;
+                acc.retainedExGst += inv.retainedExGst;
+                return acc;
+              },
+              {
+                lineItemsCount: 0,
+                subtotalExGst: 0,
+                gstAmount: 0,
+                totalIncGst: 0,
+                commissionExGst: 0,
+                retainedExGst: 0,
+              }
+            );
+          const grossT = sumRows(invOnly);
+          const cmT = sumRows(cmOnly);
+          const netT = sumRows(rows);
           const totalMarginPct =
-            invTotals.subtotalExGst > 0
-              ? Math.round((invTotals.retainedExGst / invTotals.subtotalExGst) * 1000) / 10
+            netT.subtotalExGst > 0
+              ? Math.round((netT.retainedExGst / netT.subtotalExGst) * 1000) / 10
               : 0;
+          if (cmOnly.length > 0) {
+            lines.push(
+              [
+                csvEsc(`GROSS INVOICES (${invOnly.length})`),
+                '', '', '', '', '', '', '', '', '',
+                grossT.lineItemsCount,
+                grossT.subtotalExGst.toFixed(2),
+                grossT.gstAmount.toFixed(2),
+                grossT.totalIncGst.toFixed(2),
+                grossT.commissionExGst.toFixed(2),
+                grossT.retainedExGst.toFixed(2),
+                '',
+              ].join(',')
+            );
+            lines.push(
+              [
+                csvEsc(`LESS CREDIT MEMOS (${cmOnly.length})`),
+                '', '', '', '', '', '', '', '', '',
+                cmT.lineItemsCount,
+                cmT.subtotalExGst.toFixed(2),
+                cmT.gstAmount.toFixed(2),
+                cmT.totalIncGst.toFixed(2),
+                cmT.commissionExGst.toFixed(2),
+                cmT.retainedExGst.toFixed(2),
+                '',
+              ].join(',')
+            );
+          }
           lines.push(
             [
-              csvEsc(`TOTAL (${rows.length} Invoices)`),
-              '',
-              '',
-              '',
-              '',
-              '',
-              '',
-              '',
-              invTotals.lineItemsCount,
-              invTotals.subtotalExGst.toFixed(2),
-              invTotals.gstAmount.toFixed(2),
-              invTotals.totalIncGst.toFixed(2),
-              invTotals.commissionExGst.toFixed(2),
-              invTotals.retainedExGst.toFixed(2),
+              csvEsc(`NET P&L TOTAL (${rows.length} Entries)`),
+              '', '', '', '', '', '', '', '', '',
+              netT.lineItemsCount,
+              netT.subtotalExGst.toFixed(2),
+              netT.gstAmount.toFixed(2),
+              netT.totalIncGst.toFixed(2),
+              netT.commissionExGst.toFixed(2),
+              netT.retainedExGst.toFixed(2),
               `${totalMarginPct}%`,
             ].join(',')
           );
         }
       } else {
-        lines.push(`MailPlus Invoice Line Items Export - Period: ${periodStr}`);
-        lines.push(`Exported: ${new Date().toLocaleString('en-AU')} | Invoices: ${rows.length}`);
+        lines.push(`MailPlus P&L Line Items Export - Period: ${periodStr}`);
+        lines.push(`Exported: ${new Date().toLocaleString('en-AU')} | Entries: ${rows.length}`);
         lines.push('');
         lines.push(
-          'Invoice ID,Document ID,Invoice Date,Customer,State,Servicing Franchisee,Invoice Type,Status,Item / Service,Item Code,Category,Qty,Unit Rate (Ex GST),Line Total (Ex GST),Commission (Ex GST),Retained Margin (Ex GST)'
+          'Entry Type,Entry ID,Document ID,Linked Invoice,Date,Customer,State,Servicing Franchisee,Type,Status,Item / Service,Item Code,Category,Qty,Unit Rate (Ex GST),Line Total (Ex GST),Commission (Ex GST),Retained Margin (Ex GST)'
         );
         let totalQty = 0;
         let totalLineExGst = 0;
@@ -398,6 +443,7 @@ export async function GET(req: NextRequest) {
         let totalLineRetainedExGst = 0;
         let lineCount = 0;
         for (const inv of rows) {
+          const isCm = inv.entryType === 'credit_memo';
           for (const li of inv.lineItems) {
             lineCount += 1;
             totalQty += li.qty;
@@ -406,8 +452,10 @@ export async function GET(req: NextRequest) {
             totalLineRetainedExGst += li.retainedExGst;
             lines.push(
               [
+                csvEsc(isCm ? 'Credit Memo' : 'Invoice'),
                 csvEsc(inv.id),
                 csvEsc(inv.documentId),
+                csvEsc(inv.linkedInvoiceDocumentId || ''),
                 csvEsc(inv.invoiceDate),
                 csvEsc(inv.customerName),
                 csvEsc(inv.state),
@@ -430,16 +478,7 @@ export async function GET(req: NextRequest) {
           lines.push(
             [
               csvEsc(`TOTAL (${lineCount} Line Items)`),
-              '',
-              '',
-              '',
-              '',
-              '',
-              '',
-              '',
-              '',
-              '',
-              '',
+              '', '', '', '', '', '', '', '', '', '', '', '',
               totalQty,
               '',
               totalLineExGst.toFixed(2),
@@ -451,8 +490,8 @@ export async function GET(req: NextRequest) {
       }
       const filename =
         exportType === 'invoices'
-          ? `mailplus-invoices-ledger-${report.selectedMonth || 'all'}.csv`
-          : `mailplus-invoice-line-items-${report.selectedMonth || 'all'}.csv`;
+          ? `mailplus-pnl-ledger-${pnlLedger.selectedMonth || 'all'}.csv`
+          : `mailplus-pnl-line-items-${pnlLedger.selectedMonth || 'all'}.csv`;
 
       return new NextResponse(lines.join('\n'), {
         status: 200,
@@ -464,8 +503,24 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const totals = rows.reduce(
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const filteredTotals = rows.reduce(
       (acc, inv) => {
+        if (inv.entryType === 'credit_memo') {
+          acc.creditMemosCount += 1;
+          acc.creditMemosExGst += Math.abs(inv.subtotalExGst);
+          acc.creditMemosGstAmount += Math.abs(inv.gstAmount);
+          acc.creditMemosIncGst += Math.abs(inv.totalIncGst);
+          acc.creditMemosCommissionExGst += Math.abs(inv.commissionExGst);
+          acc.creditMemosRetainedExGst += Math.abs(inv.retainedExGst);
+        } else {
+          acc.invoicesCount += 1;
+          acc.grossSubtotalExGst += inv.subtotalExGst;
+          acc.grossGstAmount += inv.gstAmount;
+          acc.grossTotalIncGst += inv.totalIncGst;
+          acc.grossCommissionExGst += inv.commissionExGst;
+          acc.grossRetainedExGst += inv.retainedExGst;
+        }
         acc.subtotalExGst += inv.subtotalExGst;
         acc.gstAmount += inv.gstAmount;
         acc.totalIncGst += inv.totalIncGst;
@@ -475,6 +530,18 @@ export async function GET(req: NextRequest) {
         return acc;
       },
       {
+        invoicesCount: 0,
+        creditMemosCount: 0,
+        grossSubtotalExGst: 0,
+        grossGstAmount: 0,
+        grossTotalIncGst: 0,
+        grossCommissionExGst: 0,
+        grossRetainedExGst: 0,
+        creditMemosExGst: 0,
+        creditMemosGstAmount: 0,
+        creditMemosIncGst: 0,
+        creditMemosCommissionExGst: 0,
+        creditMemosRetainedExGst: 0,
         subtotalExGst: 0,
         gstAmount: 0,
         totalIncGst: 0,
@@ -483,7 +550,6 @@ export async function GET(req: NextRequest) {
         lineItemsCount: 0,
       }
     );
-    const round2 = (n: number) => Math.round(n * 100) / 100;
 
     const page = Math.max(1, Number(searchParams.get('page') || 1));
     const pageSizeRaw = Number(searchParams.get('pageSize') || 25);
@@ -494,6 +560,38 @@ export async function GET(req: NextRequest) {
     const start = (safePage - 1) * pageSize;
     const paginated = pageSizeRaw >= 999999 ? rows : rows.slice(start, start + pageSize);
 
+    // When search is empty & entryType is all, pnlTotals matches pnlLedger.totals; otherwise use search-scoped totals
+    const summaryTotals = search
+      ? {
+          invoicesCount: filteredTotals.invoicesCount,
+          creditMemosCount: filteredTotals.creditMemosCount,
+          grossSubtotalExGst: round2(filteredTotals.grossSubtotalExGst),
+          grossGstAmount: round2(filteredTotals.grossGstAmount),
+          grossTotalIncGst: round2(filteredTotals.grossTotalIncGst),
+          grossCommissionExGst: round2(filteredTotals.grossCommissionExGst),
+          grossRetainedExGst: round2(filteredTotals.grossRetainedExGst),
+          creditMemosExGst: round2(filteredTotals.creditMemosExGst),
+          creditMemosGstAmount: round2(filteredTotals.creditMemosGstAmount),
+          creditMemosIncGst: round2(filteredTotals.creditMemosIncGst),
+          creditMemosCommissionExGst: round2(filteredTotals.creditMemosCommissionExGst),
+          creditMemosRetainedExGst: round2(filteredTotals.creditMemosRetainedExGst),
+          subtotalExGst: round2(filteredTotals.subtotalExGst),
+          gstAmount: round2(filteredTotals.gstAmount),
+          totalIncGst: round2(filteredTotals.totalIncGst),
+          commissionExGst: round2(filteredTotals.commissionExGst),
+          retainedExGst: round2(filteredTotals.retainedExGst),
+          lineItemsCount: filteredTotals.lineItemsCount,
+        }
+      : {
+          ...pnlLedger.totals,
+          subtotalExGst: round2(filteredTotals.subtotalExGst),
+          gstAmount: round2(filteredTotals.gstAmount),
+          totalIncGst: round2(filteredTotals.totalIncGst),
+          commissionExGst: round2(filteredTotals.commissionExGst),
+          retainedExGst: round2(filteredTotals.retainedExGst),
+          lineItemsCount: filteredTotals.lineItemsCount,
+        };
+
     return NextResponse.json(
       {
         success: true,
@@ -501,14 +599,7 @@ export async function GET(req: NextRequest) {
         page: safePage,
         pageSize: pageSizeRaw,
         totalPages,
-        totals: {
-          subtotalExGst: round2(totals.subtotalExGst),
-          gstAmount: round2(totals.gstAmount),
-          totalIncGst: round2(totals.totalIncGst),
-          commissionExGst: round2(totals.commissionExGst),
-          retainedExGst: round2(totals.retainedExGst),
-          lineItemsCount: totals.lineItemsCount,
-        },
+        totals: summaryTotals,
         invoices: paginated,
       },
       {
