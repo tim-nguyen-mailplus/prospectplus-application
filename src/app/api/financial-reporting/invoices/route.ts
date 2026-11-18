@@ -10,6 +10,7 @@ import {
 import {
   loadFinancialReportData,
   loadCreditMemosForMonths,
+  loadManualJournalsForMonths,
   getOffsetMonth,
 } from '@/lib/financial-reporting-server';
 import {
@@ -83,12 +84,15 @@ export async function GET(req: NextRequest) {
     const fuelSurchargeMode: 'with_fuel' | 'without_fuel' =
       searchParams.get('fuel') === 'without_fuel' ? 'without_fuel' : 'with_fuel';
     const rawEntryType = (searchParams.get('entryType') || 'all').trim();
-    const entryType: 'all' | 'invoice' | 'credit_memo' =
-      rawEntryType === 'invoice' || rawEntryType === 'credit_memo' ? rawEntryType : 'all';
+    let entryType: 'all' | 'invoice' | 'credit_memo' | 'journal' =
+      rawEntryType === 'invoice' || rawEntryType === 'credit_memo' || rawEntryType === 'journal'
+        ? rawEntryType
+        : 'all';
     const uid = (searchParams.get('uid') || '').trim();
 
     let effectiveState: string | string[] = rawState;
     let effectiveFranchisee: string | string[] = rawFranchisee;
+    let canViewJournals = false;
 
     if (uid) {
       const userSnap = await db.collection('users').doc(uid).get().catch(() => null);
@@ -105,6 +109,10 @@ export async function GET(req: NextRequest) {
           isFranchiseeRole(userProfile) ||
           roleLower === 'franchisee' ||
           Boolean(userProfile.franchiseeId || (userProfile as any).franchiseeInternalId);
+
+        if (!(isFranchisee && !isFinance)) {
+          canViewJournals = true;
+        }
 
         if (isFranchisee && !isFinance) {
           if (!hasFranchiseeCustomerInvoicingAccess(userProfile)) {
@@ -238,6 +246,10 @@ export async function GET(req: NextRequest) {
       includeInvoices: true,
     };
 
+    if (!canViewJournals && entryType === 'journal') {
+      entryType = 'all';
+    }
+
     // Hits warm in-memory cache with 0 extra Firestore reads when overview has loaded
     const targetMonthsArr = Array.from(targetMonthsSet);
     const { lookups, rawBills, rawInvoices } = await loadFinancialReportData(
@@ -245,19 +257,22 @@ export async function GET(req: NextRequest) {
       targetMonthsArr,
       false
     );
-    const rawCreditMemos = await loadCreditMemosForMonths(
-      db,
-      targetMonthsArr,
-      lookups,
-      false
-    );
+    const [rawCreditMemos, rawJournals] = await Promise.all([
+      loadCreditMemosForMonths(db, targetMonthsArr, lookups, false),
+      canViewJournals ? loadManualJournalsForMonths(db, targetMonthsArr, false) : Promise.resolve([]),
+    ]);
 
     const pnlLedger = buildPnLLedger(
       rawInvoices,
       rawBills,
       rawCreditMemos,
       lookups.franchiseeStateMap,
-      { ...filters, entryType }
+      {
+        ...filters,
+        entryType,
+        journals: rawJournals,
+        includeJournals: canViewJournals,
+      }
     );
 
     // Search & sort
@@ -272,7 +287,13 @@ export async function GET(req: NextRequest) {
           inv.id.toLowerCase().includes(search) ||
           inv.documentId.toLowerCase().includes(search) ||
           (inv.linkedInvoiceDocumentId || '').toLowerCase().includes(search) ||
-          (inv.entryType === 'credit_memo' ? 'credit memo' : 'invoice').includes(search) ||
+          (inv.journalMemo || '').toLowerCase().includes(search) ||
+          (inv.entryType === 'journal'
+            ? 'journal'
+            : inv.entryType === 'credit_memo'
+              ? 'credit memo'
+              : 'invoice'
+          ).includes(search) ||
           inv.customerName.toLowerCase().includes(search) ||
           inv.franchiseeName.toLowerCase().includes(search) ||
           inv.state.toLowerCase().includes(search) ||
@@ -282,6 +303,8 @@ export async function GET(req: NextRequest) {
           inv.lineItems.some(
             (li) =>
               li.itemName.toLowerCase().includes(search) ||
+              (li.itemCode || '').toLowerCase().includes(search) ||
+              (li.memo || '').toLowerCase().includes(search) ||
               li.category.toLowerCase().includes(search)
           )
       );
@@ -335,10 +358,15 @@ export async function GET(req: NextRequest) {
           'Entry Type,Entry ID,Document ID,Linked Invoice,Date,Customer,State,Servicing Franchisee,Type,Status,Line Items Count,Subtotal (Ex GST),GST,Total (Inc GST),Commission (Ex GST),Retained Margin (Ex GST),Margin %'
         );
         for (const inv of rows) {
-          const isCm = inv.entryType === 'credit_memo';
+          const entryLabel =
+            inv.entryType === 'journal'
+              ? 'Journal Entry'
+              : inv.entryType === 'credit_memo'
+                ? 'Credit Memo'
+                : 'Invoice';
           lines.push(
             [
-              csvEsc(isCm ? 'Credit Memo' : 'Invoice'),
+              csvEsc(entryLabel),
               csvEsc(inv.id),
               csvEsc(inv.documentId),
               csvEsc(inv.linkedInvoiceDocumentId || ''),
@@ -506,7 +534,10 @@ export async function GET(req: NextRequest) {
     const round2 = (n: number) => Math.round(n * 100) / 100;
     const filteredTotals = rows.reduce(
       (acc, inv) => {
-        if (inv.entryType === 'credit_memo') {
+        if (inv.entryType === 'journal') {
+          acc.journalsCount += 1;
+          acc.journalsNetExGst += inv.subtotalExGst;
+        } else if (inv.entryType === 'credit_memo') {
           acc.creditMemosCount += 1;
           acc.creditMemosExGst += Math.abs(inv.subtotalExGst);
           acc.creditMemosGstAmount += Math.abs(inv.gstAmount);
@@ -532,6 +563,7 @@ export async function GET(req: NextRequest) {
       {
         invoicesCount: 0,
         creditMemosCount: 0,
+        journalsCount: 0,
         grossSubtotalExGst: 0,
         grossGstAmount: 0,
         grossTotalIncGst: 0,
@@ -542,6 +574,7 @@ export async function GET(req: NextRequest) {
         creditMemosIncGst: 0,
         creditMemosCommissionExGst: 0,
         creditMemosRetainedExGst: 0,
+        journalsNetExGst: 0,
         subtotalExGst: 0,
         gstAmount: 0,
         totalIncGst: 0,
@@ -565,6 +598,7 @@ export async function GET(req: NextRequest) {
       ? {
           invoicesCount: filteredTotals.invoicesCount,
           creditMemosCount: filteredTotals.creditMemosCount,
+          journalsCount: filteredTotals.journalsCount,
           grossSubtotalExGst: round2(filteredTotals.grossSubtotalExGst),
           grossGstAmount: round2(filteredTotals.grossGstAmount),
           grossTotalIncGst: round2(filteredTotals.grossTotalIncGst),
@@ -575,6 +609,7 @@ export async function GET(req: NextRequest) {
           creditMemosIncGst: round2(filteredTotals.creditMemosIncGst),
           creditMemosCommissionExGst: round2(filteredTotals.creditMemosCommissionExGst),
           creditMemosRetainedExGst: round2(filteredTotals.creditMemosRetainedExGst),
+          journalsNetExGst: round2(filteredTotals.journalsNetExGst),
           subtotalExGst: round2(filteredTotals.subtotalExGst),
           gstAmount: round2(filteredTotals.gstAmount),
           totalIncGst: round2(filteredTotals.totalIncGst),

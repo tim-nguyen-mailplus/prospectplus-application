@@ -13617,6 +13617,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       <LogEnquiryDialog
         open={isLogEnquiryDialogOpen}
         onOpenChange={setIsLogEnquiryDialogOpen}
+        source="customer_profile"
         preselectedCustomer={lead ? {
           leadId: lead.id,
           netsuiteId: (lead as any).netsuiteId,

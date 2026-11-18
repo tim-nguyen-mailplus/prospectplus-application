@@ -4071,24 +4071,78 @@ async function getAllFranchisees(forceRefresh = false): Promise<import('@/lib/ty
     return cachedFranchiseesPromise;
 }
 
-async function getOperatorsForFranchisee(franchiseeId: string): Promise<import('@/lib/types').Operator[]> {
+function extractOperatorFranchiseeTokens(raw: unknown): string[] {
+    if (raw === null || raw === undefined) return [];
+    if (Array.isArray(raw)) {
+        return raw.flatMap(extractOperatorFranchiseeTokens);
+    }
+    if (typeof raw === 'object') {
+        const obj = raw as Record<string, unknown>;
+        return [
+            ...extractOperatorFranchiseeTokens(obj.internalId),
+            ...extractOperatorFranchiseeTokens(obj.franchiseeId),
+            ...extractOperatorFranchiseeTokens(obj.id),
+            ...extractOperatorFranchiseeTokens(obj.franchiseeName),
+            ...extractOperatorFranchiseeTokens(obj.name),
+        ];
+    }
+    const str = String(raw).trim();
+    if (!str) return [];
+    if (str.includes(',')) {
+        return str.split(',').map(s => s.trim()).filter(Boolean);
+    }
+    return [str];
+}
+
+async function getOperatorsForFranchisee(
+    franchiseeId: string | number,
+    options?: { franchiseeName?: string; aliasIds?: Array<string | number | undefined | null> }
+): Promise<import('@/lib/types').Operator[]> {
     try {
-        const qMain = query(collection(firestore, 'operators'), where('mainFranchiseeId', '==', franchiseeId));
-        const qLinked = query(collection(firestore, 'operators'), where('linkedFranchiseeIds', 'array-contains', franchiseeId));
+        const targetIds = new Set<string>();
+        const addId = (val: string | number | undefined | null) => {
+            if (val === null || val === undefined) return;
+            const s = String(val).trim();
+            if (s) targetIds.add(s);
+        };
+        addId(franchiseeId);
+        options?.aliasIds?.forEach(addId);
 
-        const [mainSnap, linkedSnap] = await Promise.all([getDocs(qMain), getDocs(qLinked)]);
+        const targetName = (options?.franchiseeName || '').trim().toLowerCase();
+        if (targetIds.size === 0 && !targetName) return [];
 
+        const snap = await getDocs(collection(firestore, 'operators'));
         const operatorsMap = new Map<string, import('@/lib/types').Operator>();
 
-        mainSnap.docs.forEach(doc => {
-            operatorsMap.set(doc.id, { internalId: doc.id, ...sanitizeData(doc.data()) } as import('@/lib/types').Operator);
+        snap.docs.forEach(docSnap => {
+            const data = sanitizeData(docSnap.data()) || {};
+            const tokens = [
+                ...extractOperatorFranchiseeTokens(data.mainFranchiseeId),
+                ...extractOperatorFranchiseeTokens(data.franchiseeId),
+                ...extractOperatorFranchiseeTokens(data.linkedFranchiseeIds),
+                ...extractOperatorFranchiseeTokens(data.linkedFranchisees),
+                ...extractOperatorFranchiseeTokens(data.multipleFranchiseeIds),
+            ];
+
+            const isMatch = tokens.some(token => {
+                if (targetIds.has(token)) return true;
+                if (targetName && token.toLowerCase() === targetName) return true;
+                return false;
+            });
+
+            if (isMatch) {
+                operatorsMap.set(docSnap.id, {
+                    internalId: docSnap.id,
+                    ...data,
+                } as import('@/lib/types').Operator);
+            }
         });
 
-        linkedSnap.docs.forEach(doc => {
-            operatorsMap.set(doc.id, { internalId: doc.id, ...sanitizeData(doc.data()) } as import('@/lib/types').Operator);
+        return Array.from(operatorsMap.values()).sort((a, b) => {
+            const nameA = `${a.givenNames || ''} ${a.surname || ''}`.trim();
+            const nameB = `${b.givenNames || ''} ${b.surname || ''}`.trim();
+            return nameA.localeCompare(nameB);
         });
-
-        return Array.from(operatorsMap.values());
     } catch (error) {
         console.error("Failed to fetch operators:", error);
         return [];

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "0bcb8c0e-0b85-4de1-82c0-b6ea8cc48f1f",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/architecture-prospectplus-overview-20261119-060940/candidate.json",
+  "output": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/architecture-prospectplus-overview-20261119-060940/prospectplus-overview.html",
+  "specification": {
+    "sha256": "8d7eb4f769ac5faa21ace7593a734a2cbf32cb44019470f861b352987f38f4ad",
+    "bytes": 7993
+  },
+  "artifact": {
+    "sha256": "44c9fd43e091e293908d9ab5edc3e990e7b402c74dc40da315ba52f73512329f",
+    "bytes": 859993
+  }
+}

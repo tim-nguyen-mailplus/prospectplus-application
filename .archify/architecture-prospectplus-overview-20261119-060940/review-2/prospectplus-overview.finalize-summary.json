@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/architecture-prospectplus-overview-20261119-060940/candidate.json",
+    "sha256": "8d7eb4f769ac5faa21ace7593a734a2cbf32cb44019470f861b352987f38f4ad",
+    "bytes": 7993
+  },
+  "artifact": {
+    "path": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/architecture-prospectplus-overview-20261119-060940/prospectplus-overview.html",
+    "sha256": "44c9fd43e091e293908d9ab5edc3e990e7b402c74dc40da315ba52f73512329f",
+    "bytes": 859993
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/architecture-prospectplus-overview-20261119-060940/review-2/prospectplus-overview.finalize.json",
+    "summaryReceipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/architecture-prospectplus-overview-20261119-060940/review-2/prospectplus-overview.finalize-summary.json",
+    "browserCheckReceipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/architecture-prospectplus-overview-20261119-060940/review-2/prospectplus-overview.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2325,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

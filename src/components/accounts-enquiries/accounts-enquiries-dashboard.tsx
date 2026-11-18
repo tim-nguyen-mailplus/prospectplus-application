@@ -7,20 +7,32 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { useToast } from '@/hooks/use-toast';
-import { AccountsEnquiry } from '@/lib/accounts-enquiry-types';
+import { useAuth } from '@/hooks/use-auth';
+import {
+  AccountsEnquiry,
+  AccountsEnquiryTypeConfig,
+} from '@/lib/accounts-enquiry-types';
 import {
   ENQUIRY_TYPE_LABELS,
+  getEnquiryTypeLabel,
+  getEnquiryTypes,
   getStatusMetadata,
   STATUS_METADATA_MAP,
 } from '@/lib/accounts-enquiry-helper';
 import { LogEnquiryDialog } from './log-enquiry-dialog';
+import { ManageEnquiryTypesDialog } from './manage-enquiry-types-dialog';
 import { EnquiryDetailPanel } from './enquiry-detail-drawer';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   CircleDot,
   Clock,
+  Download,
   Loader2,
   Mail,
   Percent,
@@ -33,17 +45,47 @@ import {
 
 export function AccountsEnquiriesDashboard() {
   const { toast } = useToast();
+  const { userProfile, isSuperAdmin } = useAuth();
   const [enquiries, setEnquiries] = useState<AccountsEnquiry[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [franchiseeFilter, setFranchiseeFilter] = useState('all');
+  const [enquiryTypeFilter, setEnquiryTypeFilter] = useState<string[]>([]);
+  const [typeConfigs, setTypeConfigs] = useState<AccountsEnquiryTypeConfig[]>([]);
+  const [manageTypesOpen, setManageTypesOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
   const [ownerFilter, setOwnerFilter] = useState('all');
   const [colorFilter, setColorFilter] = useState('all');
+  const [queueScope, setQueueScope] = useState<
+    'finance_action' | 'with_cs' | 'franchisee_followup' | 'closed' | 'all'
+  >('finance_action');
+  const [sortField, setSortField] = useState<
+    'companyName' | 'franchisee' | 'enquiryType' | 'monthlySpend' | 'owner' | 'status' | 'createdAt'
+  >('createdAt');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  const toggleSort = (
+    field:
+      | 'companyName'
+      | 'franchisee'
+      | 'enquiryType'
+      | 'monthlySpend'
+      | 'owner'
+      | 'status'
+      | 'createdAt'
+  ) => {
+    if (sortField === field) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDir(field === 'createdAt' || field === 'monthlySpend' ? 'desc' : 'asc');
+    }
+  };
 
   const [logDialogOpen, setLogDialogOpen] = useState(false);
   const [selectedEnquiry, setSelectedEnquiry] = useState<AccountsEnquiry | null>(null);
+  const [openInEditMode, setOpenInEditMode] = useState(false);
 
   const loadEnquiries = async () => {
     setLoading(true);
@@ -66,6 +108,14 @@ export function AccountsEnquiriesDashboard() {
 
   useEffect(() => {
     loadEnquiries();
+    fetch('/api/accounts-enquiries/types')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && Array.isArray(d.types)) {
+          setTypeConfigs(d.types);
+        }
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -116,6 +166,24 @@ export function AccountsEnquiriesDashboard() {
     []
   );
 
+  const typeLabelMap = useMemo(() => {
+    const map: Record<string, string> = { ...ENQUIRY_TYPE_LABELS };
+    for (const t of typeConfigs) {
+      map[t.key] = t.label;
+    }
+    return map;
+  }, [typeConfigs]);
+
+  const enquiryTypeOptions = useMemo(() => {
+    if (typeConfigs.length > 0) {
+      return typeConfigs.map((t) => ({ value: t.key, label: t.label }));
+    }
+    return Object.entries(ENQUIRY_TYPE_LABELS).map(([value, label]) => ({
+      value,
+      label,
+    }));
+  }, [typeConfigs]);
+
   const colorOptions = useMemo(
     () => [
       { value: 'all', label: 'All Colours' },
@@ -130,10 +198,87 @@ export function AccountsEnquiriesDashboard() {
     []
   );
 
+  const scopeCounts = useMemo(() => {
+    const isFinanceOpen = (e: AccountsEnquiry) =>
+      ['logged_not_actioned', 'logged_explaining', 'offer_sent'].includes(e.status) ||
+      Boolean(
+        e.financeFranchiseeTrack?.enabled && e.financeFranchiseeTrack.status !== 'resolved'
+      );
+    const isCsOpen = (e: AccountsEnquiry) =>
+      ['sarah_cancellation_risk', 'sarah_followup'].includes(e.status) ||
+      Boolean(e.csTrack?.enabled && e.csTrack.status !== 'resolved');
+    const isFranchiseeOpen = (e: AccountsEnquiry) =>
+      e.status === 'franchisee_followup' ||
+      Boolean(
+        e.financeFranchiseeTrack?.enabled && e.financeFranchiseeTrack.status !== 'resolved'
+      );
+
+    const financeAction = enquiries.filter(isFinanceOpen).length;
+    const withCs = enquiries.filter(isCsOpen).length;
+    const franchiseeFollowup = enquiries.filter(isFranchiseeOpen).length;
+    const closed = enquiries.filter((e) =>
+      [
+        'resolved_full_rate',
+        'offer_applied',
+        'saved',
+        'saved_service_change',
+        'service_change_completed',
+        'cancelled',
+      ].includes(e.status) && !e.isParallelOwnership
+    ).length;
+    return {
+      financeAction,
+      withCs,
+      franchiseeFollowup,
+      closed,
+      all: enquiries.length,
+    };
+  }, [enquiries]);
+
   const filtered = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return enquiries.filter((item) => {
+      if (queueScope === 'finance_action') {
+        const finOpen =
+          ['logged_not_actioned', 'logged_explaining', 'offer_sent'].includes(item.status) ||
+          Boolean(
+            item.financeFranchiseeTrack?.enabled &&
+              item.financeFranchiseeTrack.status !== 'resolved'
+          );
+        if (!finOpen) return false;
+      } else if (queueScope === 'with_cs') {
+        const csOpen =
+          ['sarah_cancellation_risk', 'sarah_followup'].includes(item.status) ||
+          Boolean(item.csTrack?.enabled && item.csTrack.status !== 'resolved');
+        if (!csOpen) return false;
+      } else if (queueScope === 'franchisee_followup') {
+        const franOpen =
+          item.status === 'franchisee_followup' ||
+          Boolean(
+            item.financeFranchiseeTrack?.enabled &&
+              item.financeFranchiseeTrack.status !== 'resolved'
+          );
+        if (!franOpen) return false;
+      } else if (queueScope === 'closed') {
+        if (
+          item.isParallelOwnership ||
+          ![
+            'resolved_full_rate',
+            'offer_applied',
+            'saved',
+            'saved_service_change',
+            'service_change_completed',
+            'cancelled',
+          ].includes(item.status)
+        ) {
+          return false;
+        }
+      }
       if (franchiseeFilter !== 'all' && item.franchisee !== franchiseeFilter) return false;
+      if (enquiryTypeFilter.length > 0) {
+        const itemTypes = getEnquiryTypes(item);
+        if (!enquiryTypeFilter.some((t) => itemTypes.includes(t))) return false;
+      }
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
       if (ownerFilter !== 'all' && item.owner !== ownerFilter) return false;
       if (colorFilter !== 'all' && item.colorCode !== colorFilter) return false;
@@ -142,8 +287,31 @@ export function AccountsEnquiriesDashboard() {
         if (!hay.includes(q)) return false;
       }
       return true;
+    }).sort((a, b) => {
+      const dir = sortDir === 'asc' ? 1 : -1;
+      switch (sortField) {
+        case 'companyName':
+          return a.companyName.localeCompare(b.companyName) * dir;
+        case 'franchisee':
+          return (a.franchisee || '').localeCompare(b.franchisee || '') * dir;
+        case 'enquiryType':
+          return (
+            getEnquiryTypeLabel(a.enquiryType, typeLabelMap).localeCompare(
+              getEnquiryTypeLabel(b.enquiryType, typeLabelMap)
+            ) * dir
+          );
+        case 'monthlySpend':
+          return (Number(a.monthlySpend || 0) - Number(b.monthlySpend || 0)) * dir;
+        case 'owner':
+          return (a.owner || '').localeCompare(b.owner || '') * dir;
+        case 'status':
+          return getStatusMetadata(a.status).label.localeCompare(getStatusMetadata(b.status).label) * dir;
+        case 'createdAt':
+        default:
+          return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * dir;
+      }
     });
-  }, [enquiries, searchTerm, franchiseeFilter, statusFilter, ownerFilter, colorFilter]);
+  }, [enquiries, queueScope, searchTerm, franchiseeFilter, enquiryTypeFilter, statusFilter, ownerFilter, colorFilter, sortField, sortDir, typeLabelMap]);
 
   const kpis = useMemo(() => {
     const openAccounts = enquiries.filter(
@@ -152,8 +320,12 @@ export function AccountsEnquiriesDashboard() {
     const sameRateResolved = enquiries.filter((e) => e.colorCode === 'green').length;
     const lowerRateResolved = enquiries.filter((e) => e.colorCode === 'teal').length;
     const greenResolved = sameRateResolved + lowerRateResolved;
-    const sarahOrFranchiseeFollowUp = enquiries.filter(
-      (e) => e.status === 'sarah_followup' || e.status === 'franchisee_followup'
+    const csFollowUp = enquiries.filter((e) => e.status === 'sarah_followup').length;
+    const franchiseeFollowUp = enquiries.filter(
+      (e) => e.status === 'franchisee_followup'
+    ).length;
+    const franchiseeChasedCount = enquiries.filter(
+      (e) => e.status === 'franchisee_followup' && (e.franchiseeChaseCount || 0) > 0
     ).length;
     const redRiskItems = enquiries.filter((e) => e.colorCode === 'red');
     const redRiskMrr = redRiskItems.reduce(
@@ -165,7 +337,9 @@ export function AccountsEnquiriesDashboard() {
       sameRateResolved,
       lowerRateResolved,
       greenResolved,
-      sarahOrFranchiseeFollowUp,
+      csFollowUp,
+      franchiseeFollowUp,
+      franchiseeChasedCount,
       redRiskCount: redRiskItems.length,
       redRiskMrr,
     };
@@ -174,6 +348,87 @@ export function AccountsEnquiriesDashboard() {
   const handleUpdated = (updated: AccountsEnquiry) => {
     setEnquiries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
     setSelectedEnquiry(updated);
+  };
+
+  const canExport = useMemo(() => {
+    if (
+      isSuperAdmin ||
+      Boolean((userProfile as any)?.superAdmin) ||
+      Boolean((userProfile as any)?.isSuperAdmin)
+    ) {
+      return true;
+    }
+    const roleLower = String(
+      userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
+    )
+      .toLowerCase()
+      .trim();
+    return [
+      'admin',
+      'superadmin',
+      'super admin',
+      'super_admin',
+      'super user',
+      'finance manager',
+      'finanace manager',
+    ].includes(roleLower);
+  }, [userProfile, isSuperAdmin]);
+
+  const handleExportCsv = () => {
+    const rows = [
+      [
+        'Company',
+        'Franchisee',
+        'NetSuite ID',
+        'Channel',
+        'Enquiry Type',
+        'Monthly Spend ($)',
+        'Current Rate (%)',
+        'Offered Rate (%)',
+        'Owner',
+        'Status',
+        'Colour',
+        'Current Handler',
+        'Closed By',
+        'Summary',
+        'Logged At',
+        'Closed At',
+      ],
+      ...filtered.map((item) => {
+        const meta = getStatusMetadata(
+          item.status,
+          item.sarahFollowUpAttempts?.length || 0
+        );
+        return [
+          item.companyName,
+          item.franchisee,
+          item.netsuiteId || '',
+          item.channel,
+          ENQUIRY_TYPE_LABELS[item.enquiryType],
+          Number(item.monthlySpend || 0).toFixed(2),
+          String(item.currentFuelSurchargeRate ?? ''),
+          String(item.offeredFuelSurchargeRate ?? ''),
+          meta.owner,
+          meta.label,
+          meta.colorCode,
+          item.currentHandler || item.loggedBy || '',
+          item.closedBy || '',
+          item.summary || '',
+          item.createdAt,
+          item.closedAt || item.resolvedAt || '',
+        ];
+      }),
+    ];
+    const csv = rows
+      .map((r) => r.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `accounts-enquiries-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const selectedIndex = useMemo(() => {
@@ -232,16 +487,23 @@ export function AccountsEnquiriesDashboard() {
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-xl border p-4 shadow-sm">
         <div>
-          <h1 className="text-xl md:text-2xl font-bold text-slate-900">
-            Accounts Enquiries &amp; Fuel Surcharge Dashboard
+          <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">
+            Accounts Enquiries
           </h1>
           <p className="text-xs md:text-sm text-slate-600 mt-0.5">
-            Accounts makes one offer, then Sarah owns every exception.{' '}
-            <span className="text-emerald-700 font-medium">Green = resolved</span>,{' '}
-            <span className="text-rose-700 font-medium">Red = cancellation risk</span>.
+            Track customer invoice questions, franchisee follow-ups, and Customer Success handoffs in one place.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {canExport && (
+            <Button variant="outline" size="sm" onClick={handleExportCsv}>
+              <Download className="h-4 w-4 mr-1.5" />
+              Export CSV
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={() => setManageTypesOpen(true)}>
+            Manage Enquiry Types
+          </Button>
           <Button variant="outline" size="sm" onClick={loadEnquiries} disabled={loading}>
             <RefreshCw className={`h-4 w-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -254,7 +516,7 @@ export function AccountsEnquiriesDashboard() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         <Card className="bg-white">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-slate-500 uppercase flex items-center gap-1.5">
@@ -294,14 +556,30 @@ export function AccountsEnquiriesDashboard() {
         <Card className="bg-white border-l-4 border-l-amber-400">
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-amber-700 uppercase">
-              Sarah / Franchisee Follow-up
+              Sarah / CS Follow-up
             </CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold text-amber-700">
-              {kpis.sarahOrFranchiseeFollowUp}
+              {kpis.csFollowUp}
             </div>
-            <p className="text-xs text-slate-500">3 attempts or next-service ask</p>
+            <p className="text-xs text-slate-500">3 CS contact attempts</p>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white border-l-4 border-l-amber-500">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-medium text-amber-800 uppercase">
+              Franchisee Follow-up
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold text-amber-800">
+              {kpis.franchiseeFollowUp}
+            </div>
+            <p className="text-xs text-slate-500">
+              {kpis.franchiseeChasedCount} chased • next-service ask
+            </p>
           </CardContent>
         </Card>
 
@@ -323,16 +601,58 @@ export function AccountsEnquiriesDashboard() {
 
       {/* Enquiries Log */}
       <div className="space-y-4">
+          {/* Finance-First Queue Scope Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-xl border p-2 shadow-xs">
+            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Finance Queue Views">
+              {[
+                { id: 'finance_action' as const, label: 'Needs Finance Action', count: scopeCounts.financeAction },
+                { id: 'with_cs' as const, label: 'CS Follow-up (Sarah)', count: scopeCounts.withCs },
+                { id: 'franchisee_followup' as const, label: 'Franchisee Follow-up', count: scopeCounts.franchiseeFollowup },
+                { id: 'closed' as const, label: 'Closed / Resolved', count: scopeCounts.closed },
+                { id: 'all' as const, label: 'All Enquiries', count: scopeCounts.all },
+              ].map((tab) => {
+                const active = queueScope === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setQueueScope(tab.id)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+                      active
+                        ? 'bg-[#095c7b] text-white shadow-xs'
+                        : 'text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 text-[11px] tabular-nums ${
+                        active ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-700'
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <span className="text-[11px] text-slate-500 px-2">
+              Once raised to CS, Finance&rsquo;s work is complete.
+            </span>
+          </div>
+
           {/* Filter Bar */}
           <Card className="bg-white">
             <CardContent className="p-4 space-y-3">
-              <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
                 <div className="relative">
                   <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
                   <Input
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                     placeholder="Search customer, NS ID, notes..."
+                    aria-label="Search enquiries"
                     className="pl-9"
                   />
                 </div>
@@ -341,6 +661,14 @@ export function AccountsEnquiriesDashboard() {
                   onValueChange={setFranchiseeFilter}
                   options={franchiseeOptions}
                   placeholder="Franchisee"
+                />
+                <MultiSelectCombobox
+                  selected={enquiryTypeFilter}
+                  onSelectedChange={setEnquiryTypeFilter}
+                  options={enquiryTypeOptions}
+                  placeholder="All Enquiry Types"
+                  searchPlaceholder="Search enquiry types..."
+                  sortAlphabetically={false}
                 />
                 <SearchableSelect
                   value={statusFilter}
@@ -358,7 +686,7 @@ export function AccountsEnquiriesDashboard() {
                   value={colorFilter}
                   onValueChange={setColorFilter}
                   options={colorOptions}
-                  placeholder="Colour Code"
+                  placeholder="Outcome"
                 />
               </div>
 
@@ -485,8 +813,12 @@ export function AccountsEnquiriesDashboard() {
               <div className="lg:col-span-7">
                 <EnquiryDetailPanel
                   enquiry={selectedEnquiry}
+                  defaultEditMode={openInEditMode}
                   onUpdated={handleUpdated}
-                  onClose={() => setSelectedEnquiry(null)}
+                  onClose={() => {
+                    setSelectedEnquiry(null);
+                    setOpenInEditMode(false);
+                  }}
                   onPrev={handleSelectPrev}
                   onNext={handleSelectNext}
                   hasPrev={selectedIndex > 0}
@@ -515,13 +847,32 @@ export function AccountsEnquiriesDashboard() {
                     <table className="w-full text-sm">
                       <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
                         <tr>
-                          <th className="px-4 py-3 text-left">Customer</th>
-                          <th className="px-4 py-3 text-left">Franchisee</th>
-                          <th className="px-4 py-3 text-left">Channel / Type</th>
-                          <th className="px-4 py-3 text-left">Monthly Spend</th>
-                          <th className="px-4 py-3 text-left">Owner</th>
-                          <th className="px-4 py-3 text-left">Status (Colour)</th>
-                          <th className="px-4 py-3 text-left">Logged</th>
+                          {(
+                            [
+                              { key: 'companyName', label: 'Customer' },
+                              { key: 'franchisee', label: 'Franchisee' },
+                              { key: 'enquiryType', label: 'Channel / Type' },
+                              { key: 'monthlySpend', label: 'Monthly Spend' },
+                              { key: 'owner', label: 'Owner' },
+                              { key: 'status', label: 'Status (Colour)' },
+                              { key: 'createdAt', label: 'Logged' },
+                            ] as const
+                          ).map((col) => {
+                            const active = sortField === col.key;
+                            const Icon = active ? (sortDir === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
+                            return (
+                              <th key={col.key} className="px-4 py-3 text-left">
+                                <button
+                                  type="button"
+                                  onClick={() => toggleSort(col.key)}
+                                  className="inline-flex items-center gap-1 font-semibold hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] rounded"
+                                >
+                                  <span>{col.label}</span>
+                                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#095c7b]' : 'text-slate-400'}`} aria-hidden="true" />
+                                </button>
+                              </th>
+                            );
+                          })}
                           <th className="px-4 py-3 text-right">Action</th>
                         </tr>
                       </thead>
@@ -534,8 +885,15 @@ export function AccountsEnquiriesDashboard() {
                           return (
                             <tr
                               key={item.id}
+                              tabIndex={0}
                               onClick={() => setSelectedEnquiry(item)}
-                              className={`cursor-pointer hover:bg-slate-100/70 transition-colors ${meta.rowClass}`}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setSelectedEnquiry(item);
+                                }
+                              }}
+                              className={`cursor-pointer hover:bg-slate-100/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#095c7b] transition-colors ${meta.rowClass}`}
                             >
                               <td className="px-4 py-3">
                                 <div className="font-semibold text-slate-900">
@@ -547,13 +905,28 @@ export function AccountsEnquiriesDashboard() {
                               </td>
                               <td className="px-4 py-3 text-slate-700">{item.franchisee}</td>
                               <td className="px-4 py-3">
-                                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                                <div className="flex flex-wrap items-center gap-1 text-xs font-medium text-slate-700">
                                   {item.channel === 'phone' ? (
-                                    <Phone className="h-3.5 w-3.5 text-slate-500" />
+                                    <Phone className="h-3.5 w-3.5 text-slate-500 shrink-0" />
                                   ) : (
-                                    <Mail className="h-3.5 w-3.5 text-slate-500" />
+                                    <Mail className="h-3.5 w-3.5 text-slate-500 shrink-0" />
                                   )}
-                                  {ENQUIRY_TYPE_LABELS[item.enquiryType]}
+                                  {getEnquiryTypes(item)
+                                    .slice(0, 2)
+                                    .map((t) => (
+                                      <Badge
+                                        key={t}
+                                        variant="outline"
+                                        className="text-[11px] font-normal bg-white"
+                                      >
+                                        {getEnquiryTypeLabel(t, typeLabelMap)}
+                                      </Badge>
+                                    ))}
+                                  {getEnquiryTypes(item).length > 2 && (
+                                    <Badge variant="outline" className="text-[10px] bg-slate-100">
+                                      +{getEnquiryTypes(item).length - 2}
+                                    </Badge>
+                                  )}
                                 </div>
                               </td>
                               <td className="px-4 py-3">
@@ -579,21 +952,63 @@ export function AccountsEnquiriesDashboard() {
                                     : meta.owner}
                                 </span>
                               </td>
-                              <td className="px-4 py-3">{renderStatusBadge(item)}</td>
+                              <td className="px-4 py-3">
+                                <div className="flex flex-col items-start gap-1">
+                                  {renderStatusBadge(item)}
+                                  {item.isParallelOwnership && (
+                                    <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                      Parallel: CS + Finance
+                                    </span>
+                                  )}
+                                  {(item.status === 'franchisee_followup' ||
+                                    item.financeFranchiseeTrack?.enabled) && (
+                                    <span
+                                      className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                                        (item.franchiseeChaseCount || 0) > 0
+                                          ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                                          : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                      }`}
+                                    >
+                                      {(item.franchiseeChaseCount || 0) > 0
+                                        ? `Chased ${item.franchiseeChaseCount}×${
+                                            item.lastFranchiseeChasedAt
+                                              ? ` • Last ${new Date(item.lastFranchiseeChasedAt).toLocaleDateString('en-AU')}`
+                                              : ''
+                                          }`
+                                        : 'Not Chased Yet'}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
                               <td className="px-4 py-3 text-xs text-slate-500 tabular-nums">
                                 {new Date(item.createdAt).toLocaleDateString('en-AU')}
                               </td>
                               <td className="px-4 py-3 text-right">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    setSelectedEnquiry(item);
-                                  }}
-                                >
-                                  Manage
-                                </Button>
+                                <div className="inline-flex items-center gap-1.5">
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setOpenInEditMode(true);
+                                      setSelectedEnquiry(item);
+                                    }}
+                                    className="text-xs text-[#095c7b] hover:text-[#074861]"
+                                  >
+                                    Edit
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setOpenInEditMode(false);
+                                      setSelectedEnquiry(item);
+                                    }}
+                                  >
+                                    Manage
+                                  </Button>
+                                </div>
                               </td>
                             </tr>
                           );
@@ -614,6 +1029,11 @@ export function AccountsEnquiriesDashboard() {
           setEnquiries((prev) => [created, ...prev]);
           setSelectedEnquiry(created);
         }}
+      />
+      <ManageEnquiryTypesDialog
+        open={manageTypesOpen}
+        onOpenChange={setManageTypesOpen}
+        onUpdated={(types) => setTypeConfigs(types)}
       />
     </div>
   );

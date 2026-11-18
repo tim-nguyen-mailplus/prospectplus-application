@@ -2381,6 +2381,7 @@ ${refText}` : refText));
       <LogEnquiryDialog
         open={showLogEnquiryModal}
         onOpenChange={setShowLogEnquiryModal}
+        source="debt_management"
         preselectedCustomer={{
           leadId: account.companyId,
           netsuiteId: account.accountNumber,

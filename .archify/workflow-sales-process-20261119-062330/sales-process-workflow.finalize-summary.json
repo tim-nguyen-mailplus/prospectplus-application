@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-sales-process-20261119-062330/candidate.json",
+    "sha256": "918f86d50d72cc43796fecaee76a9e6ebc56bf818b90abe5759e02ff62f857af",
+    "bytes": 7269
+  },
+  "artifact": {
+    "path": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-sales-process-20261119-062330/sales-process-workflow.html",
+    "sha256": "28baf7fd82004d12d1b9ef0337f1f71ff7480bea3f0bba89bb5d354a39317749",
+    "bytes": 858091
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-sales-process-20261119-062330/sales-process-workflow.finalize.json",
+    "summaryReceipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-sales-process-20261119-062330/sales-process-workflow.finalize-summary.json",
+    "browserCheckReceipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-sales-process-20261119-062330/sales-process-workflow.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2445,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

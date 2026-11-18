@@ -1,0 +1,282 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "ProspectPlus (MailPlus CRM) Architecture",
+    "output": ".archify/architecture-prospectplus-overview-20261119-060940/prospectplus-overview.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/ankith88/prospectplus-application.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "1bf1c5723e5107ddd52b743c3d011beae9cc3d28"
+    }
+  },
+  "components": [
+    {
+      "id": "users",
+      "type": "external",
+      "label": "CRM Users & Reps",
+      "sublabel": "Sales / Field / Franchisees",
+      "pos": [40, 210],
+      "size": [155, 64],
+      "sources": [
+        { "path": "src/app/app-layout.tsx", "line": 1, "end_line": 40 }
+      ]
+    },
+    {
+      "id": "auth",
+      "type": "security",
+      "label": "Firebase Auth & Rules",
+      "sublabel": "RBAC & UID Claims",
+      "tag": "firestore.rules",
+      "pos": [40, 40],
+      "size": [165, 64],
+      "sources": [
+        { "path": "src/lib/firebase.ts", "line": 17, "end_line": 31 },
+        { "path": "firestore.rules", "line": 1, "end_line": 18 }
+      ]
+    },
+    {
+      "id": "nextjs_ui",
+      "type": "frontend",
+      "label": "Next.js 15 App Router",
+      "sublabel": "Leads, Maps, Invoicing UI",
+      "tag": "React 19 + Tailwind",
+      "pos": [285, 210],
+      "size": [175, 64],
+      "sources": [
+        { "path": "src/app/layout.tsx", "line": 63, "end_line": 80 },
+        { "path": "package.json", "line": 75, "end_line": 84 }
+      ]
+    },
+    {
+      "id": "api_routes",
+      "type": "backend",
+      "label": "Next.js API & Cron",
+      "sublabel": "REST, Webhooks, Scheduled",
+      "tag": "App Hosting",
+      "pos": [545, 210],
+      "size": [165, 64],
+      "sources": [
+        { "path": "apphosting.yaml", "line": 4, "end_line": 23 },
+        { "path": "src/app/api/ask/route.ts", "line": 1, "end_line": 20 }
+      ]
+    },
+    {
+      "id": "genkit",
+      "type": "backend",
+      "label": "Genkit AI Flows",
+      "sublabel": "Gemini 2.5 Flash",
+      "tag": "Ask + Scoring + NLP",
+      "pos": [545, 40],
+      "size": [165, 64],
+      "sources": [
+        { "path": "src/ai/genkit.ts", "line": 1, "end_line": 11 },
+        { "path": "src/ai/dev.ts", "line": 1, "end_line": 11 }
+      ]
+    },
+    {
+      "id": "firestore",
+      "type": "database",
+      "label": "Cloud Firestore",
+      "sublabel": "Leads, Invoices, Routes",
+      "tag": "Admin + Client SDK",
+      "pos": [800, 210],
+      "size": [175, 64],
+      "sources": [
+        { "path": "src/lib/firebase-admin.ts", "line": 6, "end_line": 31 },
+        { "path": "src/lib/firebase.ts", "line": 46, "end_line": 54 }
+      ]
+    },
+    {
+      "id": "cloud_functions",
+      "type": "cloud",
+      "label": "Cloud Functions",
+      "sublabel": "Triggers & Aggregators",
+      "tag": "australia-southeast1",
+      "pos": [800, 40],
+      "size": [175, 64],
+      "sources": [
+        { "path": "functions/src/index.ts", "line": 29, "end_line": 33 },
+        { "path": "functions/src/index.ts", "line": 187, "end_line": 210 }
+      ]
+    },
+    {
+      "id": "ms_graph",
+      "type": "messagebus",
+      "label": "Microsoft Graph & Teams",
+      "sublabel": "OAuth Mail & Alerts",
+      "pos": [1055, 40],
+      "size": [175, 64],
+      "sources": [
+        { "path": "src/lib/microsoft-subscription.ts", "line": 24, "end_line": 45 },
+        { "path": "functions/src/index.ts", "line": 29, "end_line": 85 }
+      ]
+    },
+    {
+      "id": "gmaps",
+      "type": "cloud",
+      "label": "Google Maps & GA4",
+      "sublabel": "Territories & Analytics",
+      "pos": [285, 380],
+      "size": [175, 64],
+      "sources": [
+        { "path": "apphosting.yaml", "line": 31, "end_line": 32 },
+        { "path": "src/app/layout.tsx", "line": 71, "end_line": 79 }
+      ]
+    },
+    {
+      "id": "telephony",
+      "type": "external",
+      "label": "Telephony & Enrichment",
+      "sublabel": "AirCall, Dialpad, Firmable",
+      "pos": [485, 380],
+      "size": [170, 64],
+      "sources": [
+        { "path": "src/lib/telephony.ts", "line": 8, "end_line": 41 },
+        { "path": "src/app/api/aircall/webhook/[secret]/route.ts", "line": 1, "end_line": 25 }
+      ]
+    },
+    {
+      "id": "netsuite",
+      "type": "external",
+      "label": "NetSuite & LocalMile",
+      "sublabel": "ERP Scriptlet 1900 & Jobs",
+      "pos": [705, 380],
+      "size": [175, 64],
+      "sources": [
+        { "path": "src/lib/netsuite-1900-helper.ts", "line": 1, "end_line": 45 },
+        { "path": "apphosting.yaml", "line": 59, "end_line": 60 }
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Firebase Platform (App Hosting, Functions, Firestore)",
+      "wraps": ["nextjs_ui", "api_routes", "genkit", "firestore", "cloud_functions"]
+    },
+    {
+      "kind": "security-group",
+      "label": "Next.js App Hosting Runtime",
+      "wraps": ["nextjs_ui", "api_routes"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "users-to-ui",
+      "from": "users",
+      "to": "nextjs_ui",
+      "label": "HTTPS",
+      "variant": "emphasis"
+    },
+    {
+      "id": "users-to-auth",
+      "from": "users",
+      "to": "auth",
+      "label": "sign-in",
+      "variant": "security",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "auth-to-ui",
+      "from": "auth",
+      "to": "nextjs_ui",
+      "label": "ID token",
+      "variant": "security"
+    },
+    {
+      "id": "ui-to-api",
+      "from": "nextjs_ui",
+      "to": "api_routes",
+      "label": "API calls",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ui-to-gmaps",
+      "from": "nextjs_ui",
+      "to": "gmaps",
+      "label": "maps / GA4",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "api-to-genkit",
+      "from": "api_routes",
+      "to": "genkit",
+      "label": "AI flows",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "api-to-firestore",
+      "from": "api_routes",
+      "to": "firestore",
+      "label": "Admin SDK",
+      "variant": "emphasis"
+    },
+    {
+      "id": "telephony-to-api",
+      "from": "telephony",
+      "to": "api_routes",
+      "label": "webhooks",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "api-to-netsuite",
+      "from": "api_routes",
+      "to": "netsuite",
+      "label": "quote / sign",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "firestore-to-functions",
+      "from": "firestore",
+      "to": "cloud_functions",
+      "label": "doc triggers",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "functions-to-msgraph",
+      "from": "cloud_functions",
+      "to": "ms_graph",
+      "label": "Teams",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Frontend & Auth",
+      "items": [
+        "Next.js 15 App Router with React 19, Tailwind, and Radix UI",
+        "Firebase Auth + firestore.rules enforce role-based access (Admin, Field Sales, Franchisee)"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Backend, AI & Background Jobs",
+      "items": [
+        "App Hosting serves Next.js API routes, webhook receivers, and secured cron jobs",
+        "Genkit + Gemini 2.5 Flash powers Ask ProspectPlus, lead scoring, and call transcript analysis",
+        "Cloud Functions (australia-southeast1) run Firestore triggers, invoice/sales aggregations, and reports"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "External Integrations",
+      "items": [
+        "AirCall, Dialpad, and Firmable stream call and enrichment events via secret-URL webhooks",
+        "NetSuite Scriptlet 1900 handles quoting and customer signing; LocalMile syncs delivery jobs",
+        "Microsoft Graph API & Teams deliver automated email subscriptions and visit-note alerts"
+      ]
+    }
+  ]
+}

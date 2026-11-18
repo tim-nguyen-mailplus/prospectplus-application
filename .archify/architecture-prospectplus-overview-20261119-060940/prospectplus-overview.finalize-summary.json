@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "ok": false,
+  "command": "finalize",
+  "status": "fail",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/architecture-prospectplus-overview-20261119-060940/candidate.json",
+    "sha256": "8d7eb4f769ac5faa21ace7593a734a2cbf32cb44019470f861b352987f38f4ad",
+    "bytes": 7993
+  },
+  "artifact": {
+    "path": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/architecture-prospectplus-overview-20261119-060940/prospectplus-overview.html",
+    "sha256": "44c9fd43e091e293908d9ab5edc3e990e7b402c74dc40da315ba52f73512329f",
+    "bytes": 859993
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "fail"
+  },
+  "failedStage": "browser-check",
+  "diagnostics": [
+    {
+      "code": "viewer/browser-check-runtime",
+      "severity": "error",
+      "message": "browser-check could not complete its Chrome inspection.",
+      "subject": {
+        "artifact": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/architecture-prospectplus-overview-20261119-060940/prospectplus-overview.html"
+      },
+      "evidence": {
+        "reason": "Chrome DevTools read pipe failed: stream ended\nChrome process: still running.\nChrome stderr:\ncrashpad.database.initialized on file /Users/ankithravindran/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)\n[1119/061028.479071:ERROR:third_party/crashpad/crashpad/util/mac/xattr.cc:41] getxattr size com.googlecode.crashpad.initialized on file /Users/ankithravindran/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)\n[1119/061028.479094:ERROR:third_party/crashpad/crashpad/util/mac/xattr.cc:66] setxattr org.chromium.crashpad.database.initialized on file /Users/ankithravindran/Library/Application Support/Google/Chrome/Crashpad: Operation not permitted (1)\n[30743:39769452:1119/061028.630765:ERROR:net/cert/internal/trust_store_mac.cc:732] SecItemCopyMatching error: Error Domain=NSOSStatusErrorDomain Code=-50 \"paramErr: error in user parameter list\" (-50)\n[30743:39769446:1119/061028.641468:ERROR:components/os_crypt/common/keychain_password_mac.mm:112] Keychain lookup failed: Error Domain=NSOSStatusErrorDomain Code=-50 \"paramErr: error in user parameter list\" (-50)\n[30743:39769446:1119/061028.646669:ERROR:mojo/public/cpp/platform/named_platform_channel_mac.cc:44] bootstrap_check_in com.google.Chrome.apps.955D5EEC56631A660802B060ED1BE2857B9C5A054E5FD2D6975218A649712E6A: Permission denied (1100)\n2026-11-19 06:10:28.665 Google Chrome[30743:39769396] NSNotificationCenter connection invalid\n2026-11-19 06:10:28.665 Google Chrome[30743:39769396] Connection to notification center invalid. ServerConnectionFailure: 1 invalidated: 0\n[30743:39769275:1119/061028.676822:ERROR:chrome/browser/mac/dock.mm:168] dock_plist is not an NSDictionary\nsandbox initialization failed: Operation not permitted\naperitif: Failed to initialize sandbox\naperitif: Failed to initialize sandbox\nsandbox initialization failed: Operation not permitted\naperitif: Failed to initialize sandbox\naperitif: Failed to initialize sandbox\naperitif: Failed to initialize sandbox\naperitif: Failed to initialize sandbox\n2026-11-19 06:10:28.844 Google Chrome Helper (Aperitif Alerts)[30766:39769484] Connection Invalid error for service com.apple.hiservices-xpcservice.\n2026-11-19 06:10:28.844 Google Chrome Helper (Aperitif Alerts)[30766:39769476] Error received in message reply handler: Connection invalid\n2026-11-19 06:10:28.946 Google Chrome Helper (Aperitif Alerts)[30766:39769484] NSNotificationCenter connection invalid\n2026-11-19 06:10:28.946 Google Chrome Helper (Aperitif Alerts)[30766:39769484] Connection to notification center invalid. ServerConnectionFailure: 1 invalidated: 0\nTrying to load the allocator multiple times. This is *not* supported.\n2026-11-19 06:10:29.101 Google Chrome[30743:39769419] Connection Invalid error for service com.apple.hiservices-xpcservice.\n2026-11-19 06:10:29.101 Google Chrome[30743:39769275] Error received in message reply handler: Connection invalid\n[30743:39769275:1119/061029.139228:ERROR:content/browser/gpu/gpu_process_host.cc:1042] GPU process exited unexpectedly: exit_code=6\n[30743:39769450:1119/061029.139851:ERROR:components/password_manager/core/browser/password_store/login_database_async_helper.cc:100] Encryption is not available.\n2026-11-19 06:10:29.143 Google Chrome[30743:39769419] Connection to notification center invalid. ServerConnectionFailure: 1 invalidated: 0\n2026-11-19 06:10:29.144 Google Chrome Helper (Aperitif Alerts)[30766:39769484] Connection to notification center invalid. ServerConnectionFailure: 1 invalidated: 0\n2026-11-19 06:10:29.144 Google Chrome[30743:39769396] Connection to notification center invalid. ServerConnectionFailure: 1 invalidated: 0\n2026-11-19 06:10:29.144 Google Chrome Helper (Aperitif Alerts)[30766:39769484] Connection to notification center invalid. ServerConnectionFailure: 1 invalidated: 0\n[30743:39769452:1119/061029.151105:ERROR:components/password_manager/core/browser/password_store/login_database_async_helper.cc:100] Encryption is not available.\nsandbox initialization failed: Operation not permitted\naperitif: Failed to initialize sandbox\naperitif: Failed to initialize sandbox\naperitif: Failed to initialize sandbox\naperitif: Failed to initialize sandbox\naperitif: Failed to initialize sandbox\n[30743:39769275:1119/061029.469974:ERROR:content/browser/network_service_instance_impl.cc:652] Network service crashed or was terminated, restarting service.\nsandbox initialization failed: Operation not permitted\naperitif: Failed to initialize sandbox\n[30743:39769456:1119/061029.616486:ERROR:net/base/network_config_watcher_apple.cc:143] SCDynamicStoreCreate failed with Error: 1100 - Permission denied\n[30743:39769456:1119/061029.616724:ERROR:net/base/network_config_watcher_apple.cc:113] Retrying SystemConfiguration registration in 1 second.\n[30743:39769458:1119/061029.617275:ERROR:net/base/network_config_watcher_apple.cc:143] SCDynamicStoreCreate failed with Error: 1100 - Permission denied\n[30743:39769458:1119/061029.617279:ERROR:net/base/network_config_watcher_apple.cc:113] Retrying SystemConfiguration registration in 1 second.\n[30743:39769472:1119/061029.667993:ERROR:net/base/network_config_watcher_apple.cc:143] SCDynamicStoreCreate failed with Error: 1100 - Permission denied\n[30743:39769472:1119/061029.668005:ERROR:net/base/network_config_watcher_apple.cc:113] Retrying SystemConfiguration registration in 1 second.\n[30743:39769474:1119/061029.673591:ERROR:net/base/network_config_watcher_apple.cc:143] SCDynamicStoreCreate failed with Error: 1100 - Permission denied\n[30743:39769474:1119/061029.673600:ERROR:net/base/network_config_watcher_apple.cc:113] Retrying SystemConfiguration registration in 1 second.\n[30743:39769451:1119/061029.865604:ERROR:base/mac/process_requirement.cc:159] Unable to derive validation category for current process. Signature validation of current process failed: Error Domain=NSOSStatusErrorDomain Code=-67061 \"(null)\" (-67061)\n[30743:39769451:1119/061029.871152:ERROR:base/mac/process_requirement.cc:542] ProcessIsSignedAndFulfillsRequirement: Error Domain=NSOSStatusErrorDomain Code=-67061 \"(null)\" (-67061)\n[30743:39769275:1119/061030.238480:ERROR:content/browser/gpu/gpu_process_host.cc:1042] GPU process exited unexpectedly: exit_code=6\nsandbox initialization failed: Operation not permitted\naperitif: Failed to initialize sandbox\n[30743:39769456:1119/061030.617905:ERROR:net/base/network_config_watcher_apple.cc:143] SCDynamicStoreCreate failed with Error: 1100 - Permission denied\n[30743:39769456:1119/061030.617922:ERROR:net/base/network_config_watcher_apple.cc:113] Retrying SystemConfiguration registration in 1 second.\n[30743:39769458:1119/061030.621904:ERROR:net/base/network_config_watcher_apple.cc:143] SCDynamicStoreCreate failed with Error: 1100 - Permission denied\n[30743:39769458:1119/061030.621911:ERROR:net/base/network_config_watcher_apple.cc:113] Retrying SystemConfiguration registration in 1 second.\n[30743:39769472:1119/061030.672725:ERROR:net/base/network_config_watcher_apple.cc:143] SCDynamicStoreCreate failed with Error: 1100 - Permission denied\n[30743:39769472:1119/061030.672740:ERROR:net/base/network_config_watcher_apple.cc:113] Retrying SystemConfiguration registration in 1 second.\n[30743:39769474:1119/061030.674075:ERROR:net/base/network_config_watcher_apple.cc:143] SCDynamicStoreCreate failed with Error: 1100 - Permission denied\n[30743:39769474:1119/061030.674081:ERROR:net/base/network_config_watcher_apple.cc:113] Retrying SystemConfiguration registration in 1 second.\naperitif: Failed to initialize sandbox\naperitif: Failed to initialize sandbox\n[30743:39769275:1119/061031.240276:ERROR:content/browser/network_service_instance_impl.cc:652] Network service crashed or was terminated, restarting service.\nsandbox initialization failed: Operation not permitted\naperitif: Failed to initialize sandbox\n[30743:39769275:1119/061031.429279:ERROR:content/browser/gpu/gpu_process_host.cc:1042] GPU process exited unexpectedly: exit_code=6\n[30743:39769275:1119/061031.429298:FATAL:content/browser/gpu/gpu_data_manager_impl_private.cc:385] GPU process isn't usable. Goodbye.\nChrome transport: Node v26.13.0, libuv 1.53.0, darwin; pid=30743, exitCode=null, signalCode=null.\nChrome read pipe: readable=false, ended=true, destroyed=false, receivedBytes=1067, messages=5, bufferedBytes=0.\nChrome write pipe: writable=true, ended=false, destroyed=false, completedWrites=3, writtenBytes=255, bufferedBytes=0."
+      },
+      "supportedFixes": [
+        "resolve the reported Chrome inspection error, then rerun browser-check"
+      ]
+    }
+  ],
+  "diagnosticSummary": {
+    "total": 1,
+    "shown": 1,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/architecture-prospectplus-overview-20261119-060940/prospectplus-overview.finalize.json",
+    "summaryReceipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/architecture-prospectplus-overview-20261119-060940/prospectplus-overview.finalize-summary.json",
+    "browserCheckReceipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/architecture-prospectplus-overview-20261119-060940/prospectplus-overview.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 8075,
+  "browserCheck": {
+    "requested": true,
+    "ran": false
+  }
+}

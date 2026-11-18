@@ -1,0 +1,200 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "ProspectPlus Sales Process Data Flow",
+    "quality_profile": "showcase",
+    "output": ".archify/dataflow-sales-process-20261119-062330/sales-process-dataflow.html",
+    "repository": {
+      "url": "https://github.com/ankith88/prospectplus-application.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "1bf1c5723e5107ddd52b743c3d011beae9cc3d28"
+    }
+  },
+  "stages": [
+    { "label": "Sources" },
+    { "label": "Validate & Enrich" },
+    { "label": "Operational Store" },
+    { "label": "Quote & Sign" },
+    { "label": "ERP & Analytics" }
+  ],
+  "nodes": [
+    {
+      "id": "lead_payloads",
+      "type": "external",
+      "label": "Lead Payloads",
+      "sublabel": "web, Firmable, LPO",
+      "stage": 0,
+      "row": 0,
+      "sources": [
+        { "path": "src/app/api/leads/route.ts", "line": 1, "end_line": 30 }
+      ]
+    },
+    {
+      "id": "call_streams",
+      "type": "external",
+      "label": "Call & Visit Events",
+      "sublabel": "AirCall, Dialpad, notes",
+      "stage": 0,
+      "row": 2,
+      "sources": [
+        { "path": "src/app/api/aircall/webhook/[secret]/route.ts", "line": 1, "end_line": 25 }
+      ]
+    },
+    {
+      "id": "dedupe_engine",
+      "type": "backend",
+      "label": "Dedupe & ID Gen",
+      "sublabel": "MP ID + AM routing",
+      "stage": 1,
+      "row": 0,
+      "sources": [
+        { "path": "src/app/api/leads/route.ts", "line": 6, "end_line": 27 }
+      ]
+    },
+    {
+      "id": "ai_enrichment",
+      "type": "backend",
+      "label": "Genkit AI Engine",
+      "sublabel": "lead score + transcript",
+      "stage": 1,
+      "row": 2,
+      "sources": [
+        { "path": "src/ai/flows/ai-lead-scoring.ts", "line": 1, "end_line": 25 }
+      ]
+    },
+    {
+      "id": "firestore_leads",
+      "type": "database",
+      "label": "Firestore Leads",
+      "sublabel": "leads, emails, notes",
+      "stage": 2,
+      "row": 1,
+      "sources": [
+        { "path": "src/lib/firebase-admin.ts", "line": 6, "end_line": 31 }
+      ]
+    },
+    {
+      "id": "quote_builder",
+      "type": "frontend",
+      "label": "SCF Quote Builder",
+      "sublabel": "rates & frequency flags",
+      "stage": 3,
+      "row": 0,
+      "sources": [
+        { "path": "src/app/api/scf/send-quote/route.ts", "line": 24, "end_line": 30 },
+        { "path": "src/lib/netsuite-1900-helper.ts", "line": 38, "end_line": 45 }
+      ]
+    },
+    {
+      "id": "sof_signer",
+      "type": "security",
+      "label": "SOF Token Signer",
+      "sublabel": "decrypt + signature URL",
+      "stage": 3,
+      "row": 2,
+      "sources": [
+        { "path": "src/app/api/sof/sign/route.ts", "line": 1, "end_line": 30 }
+      ]
+    },
+    {
+      "id": "netsuite_records",
+      "type": "cloud",
+      "label": "NetSuite ERP",
+      "sublabel": "customer + 1900 payload",
+      "stage": 4,
+      "row": 0,
+      "sources": [
+        { "path": "src/lib/netsuite-1900-helper.ts", "line": 1, "end_line": 45 }
+      ]
+    },
+    {
+      "id": "sales_snapshots",
+      "type": "database",
+      "label": "Sales Snapshots",
+      "sublabel": "aggregated metrics",
+      "stage": 4,
+      "row": 2,
+      "sources": [
+        { "path": "functions/src/index.ts", "line": 199, "end_line": 203 }
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "id": "raw-lead-flow",
+      "from": "lead_payloads",
+      "to": "dedupe_engine",
+      "label": "raw lead JSON",
+      "variant": "emphasis"
+    },
+    {
+      "id": "call-event-flow",
+      "from": "call_streams",
+      "to": "ai_enrichment",
+      "label": "call audio/text",
+      "variant": "default"
+    },
+    {
+      "id": "assigned-lead-flow",
+      "from": "dedupe_engine",
+      "to": "firestore_leads",
+      "label": "MP ID + AM UID",
+      "variant": "emphasis"
+    },
+    {
+      "id": "scored-lead-flow",
+      "from": "ai_enrichment",
+      "to": "firestore_leads",
+      "label": "AI score + notes",
+      "variant": "dashed"
+    },
+    {
+      "id": "lead-to-quote",
+      "from": "firestore_leads",
+      "to": "quote_builder",
+      "label": "lead + rates",
+      "variant": "emphasis"
+    },
+    {
+      "id": "quote-to-sign",
+      "from": "quote_builder",
+      "to": "sof_signer",
+      "label": "encrypted token",
+      "variant": "security"
+    },
+    {
+      "id": "signed-to-erp",
+      "from": "quote_builder",
+      "to": "netsuite_records",
+      "label": "1900 service flags",
+      "variant": "emphasis"
+    },
+    {
+      "id": "sof-to-snapshots",
+      "from": "sof_signer",
+      "to": "sales_snapshots",
+      "label": "signed status",
+      "variant": "dashed"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Lead & Activity Lineage",
+      "items": [
+        "Raw lead payloads are deduplicated and assigned an MPxxxxxx ID before landing in Firestore",
+        "Call webhooks and visit notes pass through Genkit AI for scoring and transcript summaries"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Tokenized Signing & ERP Sync",
+      "items": [
+        "SCF quotes carry service rates and 6-slot Mon-Fri/Adhoc frequency flags into NetSuite 1900",
+        "SOF signatures are verified via decryptLeadId(token) and aggregated into sales snapshots"
+      ]
+    }
+  ]
+}

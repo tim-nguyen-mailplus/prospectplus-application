@@ -336,3 +336,41 @@ export function getDefaultEmailSubject(
 export function formatEnquiryTypeLabel(type: AccountsEnquiry['enquiryType']): string {
   return ENQUIRY_TYPE_LABELS[type] || 'Invoicing Enquiry';
 }
+
+export function buildFranchiseeChaseEmailHtml(params: {
+  franchiseeName: string;
+  companyName: string;
+  contactName?: string;
+  offeredRate: number;
+  bodyText: string;
+  senderName: string;
+}): string {
+  const escapedBody = params.bodyText
+    .split('\n')
+    .map((line) => line.trim())
+    .map((line) => (line ? `<p style="margin: 0 0 12px;">${line}</p>` : ''))
+    .join('');
+
+  const body = `
+    <h2 style="margin: 0 0 16px; font-size: 19px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+      Customer Follow-Up Required &mdash; ${params.companyName}
+    </h2>
+    ${escapedBody}
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin: 16px 0;">
+      <tr>
+        <td style="padding: 14px 16px; font-size: 13px; color: #334155;">
+          <strong>Customer:</strong> ${params.companyName}<br />
+          <strong>Contact:</strong> ${params.contactName || 'N/A'}<br />
+          <strong>Franchisee:</strong> ${params.franchiseeName}<br />
+          <strong>Offered Fuel Surcharge Rate:</strong> ${params.offeredRate}%
+        </td>
+      </tr>
+    </table>
+    <p style="margin: 0;">
+      Kind regards,<br />
+      <strong>${params.senderName}</strong>
+    </p>
+  `;
+
+  return wrapInMailPlusEmailShell(body);
+}

@@ -553,7 +553,7 @@ export default function FinancialReportingClient() {
 
   // Invoice-Level Ledger Tab States
   const [invoiceSearch, setInvoiceSearch] = useState('');
-  const [ledgerEntryType, setLedgerEntryType] = useState<'all' | 'invoice' | 'credit_memo'>('all');
+  const [ledgerEntryType, setLedgerEntryType] = useState<'all' | 'invoice' | 'credit_memo' | 'journal'>('all');
   const [invoicePage, setInvoicePage] = useState<number>(1);
   const [invoicePageSize, setInvoicePageSize] = useState<number>(25);
   const [invoiceSortField, setInvoiceSortField] = useState<
@@ -582,6 +582,7 @@ export default function FinancialReportingClient() {
   const [remoteInvoicesTotals, setRemoteInvoicesTotals] = useState<{
     invoicesCount?: number;
     creditMemosCount?: number;
+    journalsCount?: number;
     grossSubtotalExGst?: number;
     grossGstAmount?: number;
     grossTotalIncGst?: number;
@@ -592,6 +593,7 @@ export default function FinancialReportingClient() {
     creditMemosIncGst?: number;
     creditMemosCommissionExGst?: number;
     creditMemosRetainedExGst?: number;
+    journalsNetExGst?: number;
     subtotalExGst: number;
     gstAmount: number;
     totalIncGst: number;
@@ -601,6 +603,7 @@ export default function FinancialReportingClient() {
   }>({
     invoicesCount: 0,
     creditMemosCount: 0,
+    journalsCount: 0,
     grossSubtotalExGst: 0,
     grossGstAmount: 0,
     grossTotalIncGst: 0,
@@ -611,6 +614,7 @@ export default function FinancialReportingClient() {
     creditMemosIncGst: 0,
     creditMemosCommissionExGst: 0,
     creditMemosRetainedExGst: 0,
+    journalsNetExGst: 0,
     subtotalExGst: 0,
     gstAmount: 0,
     totalIncGst: 0,
@@ -5274,6 +5278,8 @@ export default function FinancialReportingClient() {
               {(() => {
                 const grossEx = remoteInvoicesTotals.grossSubtotalExGst ?? remoteInvoicesTotals.subtotalExGst;
                 const cmEx = remoteInvoicesTotals.creditMemosExGst ?? 0;
+                const jnlNetEx = !isFranchiseeView ? (remoteInvoicesTotals.journalsNetExGst ?? 0) : 0;
+                const jnlCnt = !isFranchiseeView ? (remoteInvoicesTotals.journalsCount ?? 0) : 0;
                 const netEx = remoteInvoicesTotals.subtotalExGst;
                 const netInc = remoteInvoicesTotals.totalIncGst;
                 const netComm = remoteInvoicesTotals.commissionExGst;
@@ -5282,9 +5288,10 @@ export default function FinancialReportingClient() {
                 const cmCnt = remoteInvoicesTotals.creditMemosCount ?? 0;
                 const creditRatePct = grossEx > 0 ? Math.round((cmEx / grossEx) * 1000) / 10 : 0;
                 const netMarginPct = netEx > 0 ? Math.round((netRetained / netEx) * 1000) / 10 : 0;
+                const showJournalCard = !isFranchiseeView && jnlCnt > 0;
 
                 return (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                  <div className={`grid grid-cols-1 sm:grid-cols-2 ${showJournalCard ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-3`}>
                     <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl p-4">
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                         Gross Invoiced (Ex GST)
@@ -5308,6 +5315,20 @@ export default function FinancialReportingClient() {
                         {cmCnt.toLocaleString()} credit memo{cmCnt === 1 ? '' : 's'} &bull; {creditRatePct}% of gross
                       </p>
                     </Card>
+
+                    {showJournalCard && (
+                      <Card className="bg-white border-amber-200/80 shadow-sm rounded-xl p-4">
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800">
+                          Manual Journals (Ex GST)
+                        </p>
+                        <p className={`text-xl font-bold tabular-nums mt-1 ${jnlNetEx < 0 ? 'text-rose-700' : 'text-amber-800'}`}>
+                          {formatSignedAud(jnlNetEx)}
+                        </p>
+                        <p className="text-xs text-amber-700/80 mt-1 tabular-nums">
+                          {jnlCnt.toLocaleString()} journal entr{jnlCnt === 1 ? 'y' : 'ies'}
+                        </p>
+                      </Card>
+                    )}
 
                     <Card className="bg-white border-[#095c7b]/30 shadow-sm rounded-xl p-4 ring-1 ring-[#095c7b]/10">
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-[#095c7b]">
@@ -5353,7 +5374,9 @@ export default function FinancialReportingClient() {
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <CardTitle className="text-lg font-bold text-slate-900">
-                        P&amp;L Revenue Ledger (Invoices &amp; Credit Memos)
+                        {isFranchiseeView
+                          ? 'P&L Revenue Ledger (Invoices & Credit Memos)'
+                          : 'P&L Revenue Ledger (Invoices, Credit Memos & Journals)'}
                       </CardTitle>
                       <Badge className="bg-slate-100 text-slate-700 text-xs tabular-nums">
                         {totalInvoicesMatchingCount.toLocaleString()} Entries
@@ -5424,6 +5447,33 @@ export default function FinancialReportingClient() {
                           </span>
                         )}
                       </button>
+                      {!isFranchiseeView && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLedgerEntryType('journal');
+                            setInvoicePage(1);
+                          }}
+                          className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-1 ${
+                            ledgerEntryType === 'journal'
+                              ? 'bg-amber-700 text-white shadow-xs'
+                              : 'text-amber-800 hover:bg-amber-50'
+                          }`}
+                        >
+                          Journals
+                          {(remoteInvoicesTotals.journalsCount ?? 0) > 0 && (
+                            <span
+                              className={`px-1.5 py-0 rounded-full text-[10px] font-semibold tabular-nums ${
+                                ledgerEntryType === 'journal'
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {remoteInvoicesTotals.journalsCount}
+                            </span>
+                          )}
+                        </button>
+                      )}
                     </div>
 
                     <Button
@@ -5588,6 +5638,7 @@ export default function FinancialReportingClient() {
                         ) : (
                           paginatedInvoices.map((inv: InvoiceLedgerRow, idx: number) => {
                             const isCreditMemoRow = inv.entryType === 'credit_memo';
+                            const isJournalRow = inv.entryType === 'journal';
                             const rowKey = `${inv.entryType || 'invoice'}-${inv.id || inv.documentId || idx}`;
                             const isExpanded = expandedInvoiceIds.has(rowKey);
                             const sumQty = inv.lineItems.reduce((acc, li) => acc + li.qty, 0);
@@ -5603,10 +5654,14 @@ export default function FinancialReportingClient() {
                                     isExpanded
                                       ? isCreditMemoRow
                                         ? 'bg-rose-50/80'
-                                        : 'bg-[#095c7b]/[0.04]'
+                                        : isJournalRow
+                                          ? 'bg-amber-50/80'
+                                          : 'bg-[#095c7b]/[0.04]'
                                       : isCreditMemoRow
                                         ? 'bg-rose-50/40 hover:bg-rose-50/70'
-                                        : 'hover:bg-slate-50/80'
+                                        : isJournalRow
+                                          ? 'bg-amber-50/40 hover:bg-amber-50/70'
+                                          : 'hover:bg-slate-50/80'
                                   }`}
                                 >
                                   <TableCell className="py-2.5 px-2 text-center">
@@ -5633,10 +5688,12 @@ export default function FinancialReportingClient() {
                                         className={`text-[10px] font-semibold px-1.5 py-0 ${
                                           isCreditMemoRow
                                             ? 'bg-rose-100 text-rose-800 border-rose-200'
-                                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                                            : isJournalRow
+                                              ? 'bg-amber-100 text-amber-800 border-amber-200'
+                                              : 'bg-slate-100 text-slate-700 border-slate-200'
                                         }`}
                                       >
-                                        {isCreditMemoRow ? 'CM' : 'INV'}
+                                        {isCreditMemoRow ? 'CM' : isJournalRow ? 'JNL' : 'INV'}
                                       </Badge>
                                       <span className="truncate max-w-[110px]" title={inv.id}>
                                         {inv.id || '—'}
@@ -5644,7 +5701,7 @@ export default function FinancialReportingClient() {
                                     </div>
                                   </TableCell>
                                   <TableCell className="font-semibold text-sm py-2.5 px-3 whitespace-nowrap tabular-nums">
-                                    <div className={isCreditMemoRow ? 'text-rose-800' : 'text-slate-900'}>
+                                    <div className={isCreditMemoRow ? 'text-rose-800' : isJournalRow ? 'text-amber-900' : 'text-slate-900'}>
                                       {inv.documentId || '—'}
                                     </div>
                                     {isCreditMemoRow && inv.linkedInvoiceDocumentId && (
@@ -5746,11 +5803,21 @@ export default function FinancialReportingClient() {
                                           <TableHeader className="bg-slate-50 border-b border-slate-200/80">
                                             <TableRow className="hover:bg-transparent">
                                               <TableHead className="w-10 text-center text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">#</TableHead>
-                                              <TableHead className="text-left text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">Item / Service</TableHead>
-                                              <TableHead className="text-left text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">Category</TableHead>
-                                              <TableHead className="text-right text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">Qty</TableHead>
-                                              <TableHead className="text-right text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">Unit Rate (Ex GST)</TableHead>
-                                              <TableHead className="text-right text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">Line Total (Ex GST)</TableHead>
+                                              <TableHead className="text-left text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">
+                                                {isJournalRow ? 'GL Account & Memo' : 'Item / Service'}
+                                              </TableHead>
+                                              <TableHead className="text-left text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">
+                                                {isJournalRow ? 'Account Class' : 'Category'}
+                                              </TableHead>
+                                              <TableHead className="text-right text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">
+                                                {isJournalRow ? 'Debit' : 'Qty'}
+                                              </TableHead>
+                                              <TableHead className="text-right text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">
+                                                {isJournalRow ? 'Credit' : 'Unit Rate (Ex GST)'}
+                                              </TableHead>
+                                              <TableHead className="text-right text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">
+                                                {isJournalRow ? 'Net Impact (Ex GST)' : 'Line Total (Ex GST)'}
+                                              </TableHead>
                                               <TableHead className="text-right text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">Commission (Ex GST)</TableHead>
                                               <TableHead className="text-right text-[10px] uppercase tracking-wider font-semibold text-slate-500 py-2 px-3">Retained Margin</TableHead>
                                             </TableRow>
@@ -5762,7 +5829,9 @@ export default function FinancialReportingClient() {
                                                 className={
                                                   li.isCreditMemo
                                                     ? 'bg-rose-50/40 hover:bg-rose-50/60'
-                                                    : 'hover:bg-slate-50/60'
+                                                    : li.isJournal
+                                                      ? 'bg-amber-50/30 hover:bg-amber-50/60'
+                                                      : 'hover:bg-slate-50/60'
                                                 }
                                               >
                                                 <TableCell className="text-center text-xs text-slate-400 tabular-nums py-2 px-3">
@@ -5772,8 +5841,12 @@ export default function FinancialReportingClient() {
                                                   className={`text-xs font-medium py-2 px-3 ${li.isCreditMemo ? 'text-rose-700' : 'text-slate-800'
                                                     }`}
                                                 >
-                                                  <span>{li.itemName}</span>
-                                                  {li.itemCode ? (
+                                                  <div>{li.itemName}</div>
+                                                  {li.isJournal && li.memo ? (
+                                                    <div className="text-[11px] font-normal text-slate-500 mt-0.5">
+                                                      {li.memo}
+                                                    </div>
+                                                  ) : li.itemCode ? (
                                                     <span className="ml-1.5 text-[11px] text-slate-400">
                                                       ({li.itemCode})
                                                     </span>
@@ -5784,20 +5857,26 @@ export default function FinancialReportingClient() {
                                                     variant="outline"
                                                     className={`text-[10px] font-medium ${li.isCreditMemo
                                                       ? 'border-rose-200 text-rose-700 bg-rose-50'
-                                                      : 'border-slate-200 text-slate-600 bg-slate-50'
+                                                      : li.isJournal
+                                                        ? 'border-amber-200 text-amber-800 bg-amber-50'
+                                                        : 'border-slate-200 text-slate-600 bg-slate-50'
                                                       }`}
                                                   >
                                                     {li.category}
                                                   </Badge>
                                                 </TableCell>
                                                 <TableCell className="text-right text-xs text-slate-700 tabular-nums py-2 px-3">
-                                                  {li.qty.toLocaleString('en-AU')}
+                                                  {li.isJournal
+                                                    ? (li.debit ? formatSignedAud(li.debit) : '—')
+                                                    : li.qty.toLocaleString('en-AU')}
                                                 </TableCell>
                                                 <TableCell
                                                   className={`text-right text-xs tabular-nums py-2 px-3 whitespace-nowrap ${li.isCreditMemo ? 'text-rose-700' : 'text-slate-600'
                                                     }`}
                                                 >
-                                                  {formatSignedAud(li.unitRateExGst)}
+                                                  {li.isJournal
+                                                    ? (li.credit ? formatSignedAud(li.credit) : '—')
+                                                    : formatSignedAud(li.unitRateExGst)}
                                                 </TableCell>
                                                 <TableCell
                                                   className={`text-right text-xs font-semibold tabular-nums py-2 px-3 whitespace-nowrap ${li.isCreditMemo ? 'text-rose-700' : 'text-slate-900'
@@ -5896,13 +5975,37 @@ export default function FinancialReportingClient() {
                                 </TableRow>
                               </>
                             )}
+                            {ledgerEntryType === 'all' && !isFranchiseeView && (remoteInvoicesTotals.journalsCount ?? 0) > 0 && (
+                              <TableRow className="bg-amber-50/50 hover:bg-amber-50/50 text-xs">
+                                <TableCell colSpan={10} className="text-right font-semibold uppercase tracking-wider text-amber-800 py-2 px-3">
+                                  Manual Journals ({(remoteInvoicesTotals.journalsCount ?? 0).toLocaleString()})
+                                </TableCell>
+                                <TableCell className={`text-right font-semibold tabular-nums py-2 px-3 whitespace-nowrap ${(remoteInvoicesTotals.journalsNetExGst ?? 0) < 0 ? 'text-rose-700' : 'text-amber-800'}`}>
+                                  {formatSignedAud(remoteInvoicesTotals.journalsNetExGst ?? 0)}
+                                </TableCell>
+                                <TableCell className="text-right text-slate-500 tabular-nums py-2 px-3 whitespace-nowrap">
+                                  $0.00
+                                </TableCell>
+                                <TableCell className={`text-right font-medium tabular-nums py-2 px-3 whitespace-nowrap ${(remoteInvoicesTotals.journalsNetExGst ?? 0) < 0 ? 'text-rose-700' : 'text-amber-800'}`}>
+                                  {formatSignedAud(remoteInvoicesTotals.journalsNetExGst ?? 0)}
+                                </TableCell>
+                                <TableCell className="text-right text-slate-500 tabular-nums py-2 px-3 whitespace-nowrap">
+                                  $0.00
+                                </TableCell>
+                                <TableCell className={`text-right font-medium tabular-nums py-2 px-3 whitespace-nowrap ${(remoteInvoicesTotals.journalsNetExGst ?? 0) < 0 ? 'text-rose-700' : 'text-amber-800'}`}>
+                                  {formatSignedAud(remoteInvoicesTotals.journalsNetExGst ?? 0)}
+                                </TableCell>
+                              </TableRow>
+                            )}
                             <TableRow className="bg-slate-100/90 hover:bg-slate-100/90 border-t-2 border-slate-300 font-bold">
                               <TableCell colSpan={9} className="text-right text-xs uppercase tracking-wider text-slate-700 py-3 px-3">
                                 {ledgerEntryType === 'credit_memo'
                                   ? `Credit Memos Total (${totalInvoicesMatchingCount.toLocaleString()})`
                                   : ledgerEntryType === 'invoice'
                                     ? `Gross Invoices Total (${totalInvoicesMatchingCount.toLocaleString()})`
-                                    : `Net P&L Ledger Total (${totalInvoicesMatchingCount.toLocaleString()} Entries)`}
+                                    : ledgerEntryType === 'journal'
+                                      ? `Manual Journals Total (${totalInvoicesMatchingCount.toLocaleString()})`
+                                      : `Net P&L Ledger Total (${totalInvoicesMatchingCount.toLocaleString()} Entries)`}
                               </TableCell>
                               <TableCell className="text-right text-slate-700 text-xs tabular-nums py-3 px-3 whitespace-nowrap">
                                 {remoteInvoicesTotals.lineItemsCount.toLocaleString('en-AU')} lines

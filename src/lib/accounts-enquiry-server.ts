@@ -5,6 +5,7 @@ import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { sendCSRequestNotificationEmail } from '@/lib/cancellation-email';
 import { sendCompanyCustomerUpdateToNetSuite } from '@/services/netsuite';
 import { recordCustomerFuelSurchargeChange } from '@/lib/fuel-surcharge-history-server';
+import { getFranchiseeInfoForLead } from '@/lib/cancellation-franchisee-email';
 import {
   AccountsEnquiry,
   AccountsEnquiryCallLog,
@@ -13,6 +14,11 @@ import {
   AccountsEnquiryStatus,
   AccountsEnquiryTimelineEntry,
   AccountsEnquiryType,
+  AccountsEnquiryTypeConfig,
+  AccountsEnquiryTypeDefaultTrack,
+  CsTrackState,
+  FinanceFranchiseeTrackState,
+  FranchiseeChaseLog,
   SarahFollowUpAttempt,
   SarahFollowUpOutcome,
   StraightToSarahReason,
@@ -20,14 +26,19 @@ import {
 import {
   calculateWeeklyEnquiryMetrics,
   DEFAULT_CURRENT_FUEL_SURCHARGE_RATE,
+  DEFAULT_ENQUIRY_TYPE_CONFIGS,
   DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
   ENQUIRY_TYPE_LABELS,
+  evaluateParallelTracks,
   evaluateStraightToSarah,
+  getEnquiryTypeLabel,
+  getEnquiryTypes,
   getStatusMetadata,
   isEligibleForThreeDayReminder,
   isOpenEnquiry,
 } from './accounts-enquiry-helper';
 import {
+  buildFranchiseeChaseEmailHtml,
   buildOffer228EmailHtml,
   buildOfferAcceptedConfirmationEmailHtml,
   buildStaffRateUpdatedEmailHtml,
@@ -36,6 +47,7 @@ import {
 } from './accounts-enquiry-email';
 
 const COLLECTION = 'accounts_enquiries';
+const TYPES_COLLECTION = 'accounts_enquiry_types';
 const ACCOUNTS_STAFF_EMAIL = 'accounts@mailplus.com.au';
 const SARAH_EMAIL = 'sarah.hart@mailplus.com.au';
 const ALEX_EMAIL = 'alexandra.bathman@mailplus.com.au';
@@ -240,6 +252,8 @@ export interface CreateAccountsEnquiryInput {
   contactEmail?: string;
   contactPhone?: string;
   enquiryType: AccountsEnquiryType;
+  enquiryTypes?: AccountsEnquiryType[];
+  enableFinanceChaseAlongsideCs?: boolean;
   channel: AccountsEnquiryChannel;
   invoiceNumber?: string;
   summary: string;
@@ -253,6 +267,8 @@ export interface CreateAccountsEnquiryInput {
   loggedBy: string;
   loggedByUid?: string;
   loggedByEmail?: string;
+  source?: 'accounts_dashboard' | 'customer_profile' | 'debt_management';
+  franchiseeEmail?: string;
   immediateAction?:
   | 'log_only'
   | 'send_standard'
@@ -315,10 +331,34 @@ export async function createAccountsEnquiry(
   const offeredFuelSurchargeRate =
     input.offeredFuelSurchargeRate ?? DEFAULT_OFFERED_FUEL_SURCHARGE_RATE;
 
+  const selectedTypes =
+    Array.isArray(input.enquiryTypes) && input.enquiryTypes.length > 0
+      ? Array.from(new Set(input.enquiryTypes.filter(Boolean)))
+      : [input.enquiryType];
+  const primaryEnquiryType = selectedTypes[0] || input.enquiryType;
+
+  let typeConfigs: AccountsEnquiryTypeConfig[] = [];
+  try {
+    typeConfigs = await listEnquiryTypes(true);
+  } catch {
+    // fallback to built-in defaults if collection read fails
+  }
+
   const sarahEval = evaluateStraightToSarah({
     monthlySpend,
-    enquiryType: input.enquiryType,
+    enquiryType: primaryEnquiryType,
+    enquiryTypes: selectedTypes,
     explicitReasons: input.explicitStraightToSarahReasons,
+    typeConfigs,
+  });
+
+  const willEscalateToSarah =
+    sarahEval.isStraightToSarah || input.immediateAction === 'escalate_sarah';
+  const parallelEval = evaluateParallelTracks({
+    enquiryTypes: selectedTypes,
+    typeConfigs,
+    isSarahEscalated: willEscalateToSarah,
+    enableFinanceChaseAlongsideCs: input.enableFinanceChaseAlongsideCs,
   });
 
   const nowIso = new Date().toISOString();
@@ -342,6 +382,18 @@ export async function createAccountsEnquiry(
     ),
   ];
 
+  let resolvedFranchiseeEmail = input.franchiseeEmail?.trim() || '';
+  if (!resolvedFranchiseeEmail && (resolved.leadId || customerData)) {
+    try {
+      const fInfo = await getFranchiseeInfoForLead(resolved.leadId || '', customerData);
+      if (fInfo.franchiseeEmail) {
+        resolvedFranchiseeEmail = fInfo.franchiseeEmail;
+      }
+    } catch {
+      // ignore if franchisee email cannot be resolved at creation time
+    }
+  }
+
   const docPayload: Omit<AccountsEnquiry, 'id'> = {
     ...(resolved.leadId ? { leadId: resolved.leadId } : {}),
     ...(resolved.targetCollection ? { targetCollection: resolved.targetCollection } : {}),
@@ -350,6 +402,7 @@ export async function createAccountsEnquiry(
       : {}),
     companyName,
     franchisee,
+    ...(resolvedFranchiseeEmail ? { franchiseeEmail: resolvedFranchiseeEmail } : {}),
     contactName,
     contactEmail,
     contactPhone,
@@ -357,8 +410,31 @@ export async function createAccountsEnquiry(
     ...(customerData?.accountManagerEmail
       ? { accountManagerEmail: customerData.accountManagerEmail }
       : {}),
-    enquiryType: input.enquiryType,
+    enquiryType: primaryEnquiryType,
+    enquiryTypes: selectedTypes,
     channel: input.channel,
+    source: input.source || 'accounts_dashboard',
+    ...(parallelEval.needsCsTrack
+      ? {
+          csTrack: {
+            enabled: true,
+            status: 'pending',
+            assignedToName: input.assignedCsUserName || 'Sarah Hart',
+            assignedToEmail: input.assignedCsUserEmail || SARAH_EMAIL,
+            reasons: sarahEval.reasons,
+          },
+        }
+      : {}),
+    ...(parallelEval.needsFinanceFranchiseeTrack
+      ? {
+          financeFranchiseeTrack: {
+            enabled: true,
+            status: 'pending_chase',
+            reasons: parallelEval.financeChaseReasons,
+          },
+        }
+      : {}),
+    isParallelOwnership: parallelEval.isParallelOwnership,
     ...(input.invoiceNumber ? { invoiceNumber: input.invoiceNumber } : {}),
     summary: input.summary,
     monthlySpend,
@@ -403,6 +479,8 @@ export async function createAccountsEnquiry(
       notes: input.escalationNotes?.trim() || input.summary,
       assignedCsUserName: input.assignedCsUserName,
       assignedCsUserEmail: input.assignedCsUserEmail,
+      keepFinanceFranchiseeChaseOpen: parallelEval.needsFinanceFranchiseeTrack,
+      financeChaseReasons: parallelEval.financeChaseReasons,
     });
   } else if (input.immediateAction === 'apply_new_offer') {
     const shouldSendCustomerEmail =
@@ -943,6 +1021,8 @@ export async function escalateEnquiryToSarah(
     assignedCsUserEmail?: string;
     respondedAt?: string;
     isDeclinedOffer?: boolean;
+    keepFinanceFranchiseeChaseOpen?: boolean;
+    financeChaseReasons?: string[];
   }
 ): Promise<AccountsEnquiry> {
   const enquiry = await getAccountsEnquiryById(enquiryId);
@@ -1131,16 +1211,63 @@ export async function escalateEnquiryToSarah(
   }
 
   const meta = getStatusMetadata('sarah_cancellation_risk');
+  const nextCsTrack: CsTrackState = {
+    enabled: true,
+    status: enquiry.csTrack?.status === 'resolved' ? 'resolved' : 'pending',
+    assignedToName: assignedCsUserName,
+    assignedToEmail: assignedCsUserEmail,
+    reasons: mergedReasons,
+  };
+  const existingFinanceTrack = enquiry.financeFranchiseeTrack;
+  const shouldKeepFinanceOpen =
+    Boolean(input.keepFinanceFranchiseeChaseOpen) ||
+    Boolean(existingFinanceTrack?.enabled && existingFinanceTrack.status !== 'resolved');
+  const nextFinanceTrack: FinanceFranchiseeTrackState | undefined = shouldKeepFinanceOpen
+    ? {
+        enabled: true,
+        status:
+          existingFinanceTrack?.status && existingFinanceTrack.status !== 'not_required'
+            ? existingFinanceTrack.status
+            : 'pending_chase',
+        reasons:
+          input.financeChaseReasons && input.financeChaseReasons.length > 0
+            ? input.financeChaseReasons
+            : existingFinanceTrack?.reasons || [],
+        notes: existingFinanceTrack?.notes,
+      }
+    : existingFinanceTrack;
+
   const updates: Partial<AccountsEnquiry> = {
     status: 'sarah_cancellation_risk',
     owner: meta.owner,
     colorCode: meta.colorCode,
     straightToSarahReasons: mergedReasons,
     isStraightToSarah: enquiry.isStraightToSarah || mergedReasons.length > 0,
+    csTrack: nextCsTrack,
+    ...(nextFinanceTrack ? { financeFranchiseeTrack: nextFinanceTrack } : {}),
+    isParallelOwnership:
+      nextCsTrack.enabled &&
+      nextCsTrack.status !== 'resolved' &&
+      Boolean(nextFinanceTrack?.enabled && nextFinanceTrack.status !== 'resolved'),
     csRequestDocId,
     assignedCsUserName,
     assignedCsUserEmail,
     currentHandler: assignedCsUserName,
+    previousState: {
+      status: enquiry.status,
+      owner: enquiry.owner,
+      colorCode: enquiry.colorCode,
+      ...(enquiry.currentHandler ? { currentHandler: enquiry.currentHandler } : {}),
+      ...(enquiry.isParallelOwnership !== undefined
+        ? { isParallelOwnership: enquiry.isParallelOwnership }
+        : {}),
+      ...(enquiry.csTrack ? { csTrack: enquiry.csTrack } : {}),
+      ...(enquiry.financeFranchiseeTrack
+        ? { financeFranchiseeTrack: enquiry.financeFranchiseeTrack }
+        : {}),
+      actionLabel: `Escalated to ${assignedCsUserName}`,
+      savedAt: nowIso,
+    },
     ...(input.isDeclinedOffer
       ? {
         offerDecision: 'declined' as const,
@@ -1176,9 +1303,9 @@ export async function escalateEnquiryToSarah(
 export async function recordEnquiryFollowUp(
   enquiryId: string,
   input: {
-    stage: 'sarah' | 'franchisee';
-    method?: 'phone' | 'email';
-    outcome: SarahFollowUpOutcome | 'offer_honoured' | 'declined';
+    stage: 'sarah' | 'franchisee' | 'franchisee_chase';
+    method?: 'phone' | 'email' | 'sms';
+    outcome?: SarahFollowUpOutcome | 'offer_honoured' | 'declined' | 'chased';
     notes?: string;
     actor: string;
   }
@@ -1187,6 +1314,50 @@ export async function recordEnquiryFollowUp(
   if (!enquiry) throw new Error('Enquiry not found');
 
   const nowIso = new Date().toISOString();
+
+  if (input.stage === 'franchisee_chase') {
+    const method: 'phone' | 'email' | 'sms' = input.method || 'phone';
+    const existingLogs = Array.isArray(enquiry.franchiseeChaseLogs)
+      ? enquiry.franchiseeChaseLogs
+      : [];
+    const newLog: FranchiseeChaseLog = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      chasedAt: nowIso,
+      chasedBy: input.actor,
+      method,
+      ...(input.notes?.trim() ? { notes: input.notes.trim() } : {}),
+    };
+    const updatedLogs = [...existingLogs, newLog];
+    const nextFinanceTrack: FinanceFranchiseeTrackState | undefined =
+      enquiry.financeFranchiseeTrack?.enabled && enquiry.financeFranchiseeTrack.status !== 'resolved'
+        ? {
+            ...enquiry.financeFranchiseeTrack,
+            status: 'chasing_franchisee',
+          }
+        : enquiry.financeFranchiseeTrack;
+    const updates: Partial<AccountsEnquiry> = {
+      franchiseeChaseLogs: updatedLogs,
+      franchiseeChaseCount: updatedLogs.length,
+      lastFranchiseeChasedAt: nowIso,
+      ...(nextFinanceTrack ? { financeFranchiseeTrack: nextFinanceTrack } : {}),
+      updatedAt: nowIso,
+      timeline: [
+        ...enquiry.timeline,
+        createTimelineEntry(
+          `Franchisee chased via ${method.toUpperCase()} (#${updatedLogs.length})`,
+          input.actor,
+          input.notes?.trim()
+        ),
+      ],
+    };
+    await adminDb.collection(COLLECTION).doc(enquiryId).update(updates);
+    await appendLeadActivity(
+      enquiry.leadId,
+      `Franchisee (${enquiry.franchisee}) chased via ${method.toUpperCase()} for accounts enquiry`,
+      input.actor
+    );
+    return { ...enquiry, ...updates };
+  }
 
   if (input.stage === 'franchisee') {
     if (input.outcome === 'offer_honoured') {
@@ -1222,7 +1393,7 @@ export async function recordEnquiryFollowUp(
   const newAttempt: SarahFollowUpAttempt = {
     attemptNumber: nextAttemptNum,
     attemptedAt: nowIso,
-    method: input.method || 'phone',
+    method: input.method === 'email' ? 'email' : 'phone',
     outcome: input.outcome as SarahFollowUpOutcome,
     ...(input.notes ? { notes: input.notes } : {}),
     loggedBy: input.actor,
@@ -1266,6 +1437,130 @@ export async function recordEnquiryFollowUp(
   return { ...enquiry, ...updates };
 }
 
+export async function resolveFranchiseeEmailForEnquiry(
+  enquiry: AccountsEnquiry
+): Promise<{ franchiseeEmail: string; franchiseeName: string }> {
+  let franchiseeEmail = enquiry.franchiseeEmail?.trim() || '';
+  let franchiseeName = enquiry.franchisee || 'Franchisee';
+
+  if (!franchiseeEmail && enquiry.leadId) {
+    try {
+      const info = await getFranchiseeInfoForLead(enquiry.leadId);
+      if (info.franchiseeEmail) franchiseeEmail = info.franchiseeEmail;
+      if (info.franchiseeName) franchiseeName = info.franchiseeName;
+    } catch {
+      // continue to fallback
+    }
+  }
+
+  if (!franchiseeEmail && enquiry.franchisee && enquiry.franchisee !== 'Unassigned') {
+    const snap = await adminDb
+      .collection('franchisees')
+      .where('name', '==', enquiry.franchisee)
+      .limit(1)
+      .get();
+    if (!snap.empty) {
+      const data = snap.docs[0].data();
+      franchiseeEmail = data?.email || data?.contactEmail || data?.franchiseeEmail || '';
+    }
+  }
+
+  return { franchiseeEmail, franchiseeName };
+}
+
+export async function sendFranchiseeChaseEmail(
+  enquiryId: string,
+  input: {
+    to?: string;
+    fromEmail?: string;
+    subject: string;
+    bodyText: string;
+    templateKey?: string;
+    actor: string;
+  }
+): Promise<AccountsEnquiry> {
+  const enquiry = await getAccountsEnquiryById(enquiryId);
+  if (!enquiry) throw new Error('Enquiry not found');
+
+  const resolved = await resolveFranchiseeEmailForEnquiry(enquiry);
+  const toEmail = input.to?.trim() || resolved.franchiseeEmail;
+  if (!toEmail) {
+    throw new Error('No email address found for the linked franchisee. Please enter a recipient email.');
+  }
+
+  const fromEmail = input.fromEmail?.trim() || ACCOUNTS_STAFF_EMAIL;
+  const html = buildFranchiseeChaseEmailHtml({
+    franchiseeName: resolved.franchiseeName,
+    companyName: enquiry.companyName,
+    contactName: enquiry.contactName,
+    offeredRate:
+      enquiry.offeredFuelSurchargeRate ?? DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
+    bodyText: input.bodyText.trim(),
+    senderName: input.actor,
+  });
+
+  await sendPhysicalEmail({
+    to: toEmail,
+    subject: input.subject.trim(),
+    html,
+    customFrom: fromEmail,
+    leadId: enquiry.leadId,
+    skipTracking: true,
+    campaignId: 'accounts_enquiry_franchisee_chase',
+    campaignName: 'Accounts Enquiry Franchisee Chase',
+    trackingCategory: 'accounts_enquiry',
+  });
+
+  const nowIso = new Date().toISOString();
+  const existingLogs = Array.isArray(enquiry.franchiseeChaseLogs)
+    ? enquiry.franchiseeChaseLogs
+    : [];
+  const newLog: FranchiseeChaseLog = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    chasedAt: nowIso,
+    chasedBy: input.actor,
+    method: 'email',
+    toEmail,
+    fromEmail,
+    subject: input.subject.trim(),
+    notes: input.bodyText.trim().slice(0, 300),
+  };
+  const updatedLogs = [...existingLogs, newLog];
+  const nextFinanceTrack: FinanceFranchiseeTrackState | undefined =
+    enquiry.financeFranchiseeTrack?.enabled && enquiry.financeFranchiseeTrack.status !== 'resolved'
+      ? {
+          ...enquiry.financeFranchiseeTrack,
+          status: 'chasing_franchisee',
+        }
+      : enquiry.financeFranchiseeTrack;
+
+  const updates: Partial<AccountsEnquiry> = {
+    franchiseeEmail: toEmail,
+    franchiseeChaseLogs: updatedLogs,
+    franchiseeChaseCount: updatedLogs.length,
+    lastFranchiseeChasedAt: nowIso,
+    ...(nextFinanceTrack ? { financeFranchiseeTrack: nextFinanceTrack } : {}),
+    updatedAt: nowIso,
+    timeline: [
+      ...enquiry.timeline,
+      createTimelineEntry(
+        `Chased franchisee via email (#${updatedLogs.length})`,
+        input.actor,
+        `To: ${toEmail} | From: ${fromEmail} | Subject: ${input.subject.trim()}`
+      ),
+    ],
+  };
+
+  await adminDb.collection(COLLECTION).doc(enquiryId).update(updates);
+  await appendLeadActivity(
+    enquiry.leadId,
+    `Chased franchisee (${resolved.franchiseeName}) via email (${toEmail}) from ${fromEmail}: "${input.subject.trim()}"`,
+    input.actor
+  );
+
+  return { ...enquiry, ...updates };
+}
+
 export async function updateAccountsEnquiryStatus(
   enquiryId: string,
   input: {
@@ -1290,6 +1585,21 @@ export async function updateAccountsEnquiryStatus(
     owner: meta.owner,
     colorCode: meta.colorCode,
     currentHandler: input.actor,
+    previousState: {
+      status: enquiry.status,
+      owner: enquiry.owner,
+      colorCode: enquiry.colorCode,
+      ...(enquiry.currentHandler ? { currentHandler: enquiry.currentHandler } : {}),
+      ...(enquiry.isParallelOwnership !== undefined
+        ? { isParallelOwnership: enquiry.isParallelOwnership }
+        : {}),
+      ...(enquiry.csTrack ? { csTrack: enquiry.csTrack } : {}),
+      ...(enquiry.financeFranchiseeTrack
+        ? { financeFranchiseeTrack: enquiry.financeFranchiseeTrack }
+        : {}),
+      actionLabel: `Moved to ${meta.label}`,
+      savedAt: nowIso,
+    },
     ...(isFinal ? { resolvedAt: nowIso, closedAt: nowIso, closedBy: input.actor } : {}),
     updatedAt: nowIso,
     timeline: [
@@ -1313,6 +1623,118 @@ export async function updateAccountsEnquiryStatus(
     } catch (err) {
       console.warn('[AccountsEnquiry] Failed to sync cancellation doc status:', err);
     }
+  }
+
+  return { ...enquiry, ...updates };
+}
+
+export async function updateAccountsEnquiryDetails(
+  enquiryId: string,
+  input: {
+    summary?: string;
+    invoiceNumber?: string;
+    enquiryTypes?: string[];
+    note?: string;
+    actor: string;
+  }
+): Promise<AccountsEnquiry> {
+  const enquiry = await getAccountsEnquiryById(enquiryId);
+  if (!enquiry) throw new Error('Enquiry not found');
+
+  const nowIso = new Date().toISOString();
+  const nextTypes =
+    Array.isArray(input.enquiryTypes) && input.enquiryTypes.length > 0
+      ? Array.from(new Set(input.enquiryTypes.map((t) => t.trim()).filter(Boolean)))
+      : getEnquiryTypes(enquiry);
+  const nextPrimaryType = nextTypes[0] || enquiry.enquiryType;
+
+  let typeConfigs: AccountsEnquiryTypeConfig[] = [];
+  try {
+    typeConfigs = await listEnquiryTypes(true);
+  } catch {
+    // ignore
+  }
+
+  const csCurrentlyOpen =
+    Boolean(enquiry.csTrack?.enabled && enquiry.csTrack.status !== 'resolved') ||
+    ['sarah_cancellation_risk', 'sarah_followup'].includes(enquiry.status);
+  const parallelEval = evaluateParallelTracks({
+    enquiryTypes: nextTypes,
+    typeConfigs,
+    isSarahEscalated: csCurrentlyOpen,
+    enableFinanceChaseAlongsideCs:
+      enquiry.financeFranchiseeTrack?.enabled &&
+      enquiry.financeFranchiseeTrack.status !== 'resolved',
+  });
+
+  const nextFinanceTrack: FinanceFranchiseeTrackState | undefined =
+    parallelEval.needsFinanceFranchiseeTrack
+      ? enquiry.financeFranchiseeTrack?.enabled
+        ? enquiry.financeFranchiseeTrack
+        : {
+            enabled: true,
+            status: 'pending_chase',
+            reasons: parallelEval.financeChaseReasons,
+          }
+      : enquiry.financeFranchiseeTrack;
+
+  const newTimelineEntries: AccountsEnquiryTimelineEntry[] = [];
+  if (input.note?.trim()) {
+    newTimelineEntries.push(
+      createTimelineEntry('Note added', input.actor, input.note.trim())
+    );
+  }
+
+  const changedFields: string[] = [];
+  if (input.summary !== undefined && input.summary.trim() !== enquiry.summary) {
+    changedFields.push('summary');
+  }
+  if (
+    input.invoiceNumber !== undefined &&
+    input.invoiceNumber.trim() !== (enquiry.invoiceNumber || '')
+  ) {
+    changedFields.push('invoice #');
+  }
+  if (
+    Array.isArray(input.enquiryTypes) &&
+    input.enquiryTypes.length > 0 &&
+    JSON.stringify(nextTypes) !== JSON.stringify(getEnquiryTypes(enquiry))
+  ) {
+    changedFields.push('enquiry types');
+  }
+  if (changedFields.length > 0) {
+    newTimelineEntries.push(
+      createTimelineEntry(
+        `Enquiry updated (${changedFields.join(', ')})`,
+        input.actor
+      )
+    );
+  }
+
+  const updates: Partial<AccountsEnquiry> = {
+    ...(input.summary !== undefined && input.summary.trim()
+      ? { summary: input.summary.trim() }
+      : {}),
+    ...(input.invoiceNumber !== undefined
+      ? { invoiceNumber: input.invoiceNumber.trim() }
+      : {}),
+    enquiryType: nextPrimaryType,
+    enquiryTypes: nextTypes,
+    ...(nextFinanceTrack ? { financeFranchiseeTrack: nextFinanceTrack } : {}),
+    isParallelOwnership:
+      csCurrentlyOpen &&
+      Boolean(nextFinanceTrack?.enabled && nextFinanceTrack.status !== 'resolved'),
+    updatedAt: nowIso,
+    timeline: [...enquiry.timeline, ...newTimelineEntries],
+  };
+
+  await adminDb.collection(COLLECTION).doc(enquiryId).update(updates);
+  if (input.note?.trim()) {
+    await appendLeadActivity(
+      enquiry.leadId,
+      `Accounts Enquiry note: ${input.note.trim()}`,
+      input.actor
+    );
   }
 
   return { ...enquiry, ...updates };
@@ -1924,4 +2346,363 @@ export async function processAccountsEnquiryThreeDayReminders(
     skipped,
     errors,
   };
+}
+
+export async function listEnquiryTypes(
+  includeInactive = false
+): Promise<AccountsEnquiryTypeConfig[]> {
+  const snap = await adminDb.collection(TYPES_COLLECTION).get();
+  const nowIso = new Date().toISOString();
+
+  if (snap.empty) {
+    const batch = adminDb.batch();
+    const seeded: AccountsEnquiryTypeConfig[] = [];
+    for (const def of DEFAULT_ENQUIRY_TYPE_CONFIGS) {
+      const ref = adminDb.collection(TYPES_COLLECTION).doc(def.key);
+      const docData: Omit<AccountsEnquiryTypeConfig, 'id'> = {
+        ...def,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      batch.set(ref, docData);
+      seeded.push({ id: def.key, ...docData });
+    }
+    await batch.commit();
+    return seeded.sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  const items = snap.docs.map((doc) => ({
+    id: doc.id,
+    ...(doc.data() as Omit<AccountsEnquiryTypeConfig, 'id'>),
+  }));
+
+  return items
+    .filter((item) => (includeInactive ? true : item.active !== false))
+    .sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999) || a.label.localeCompare(b.label));
+}
+
+export async function createEnquiryType(input: {
+  label: string;
+  description?: string;
+  defaultTrack?: AccountsEnquiryTypeDefaultTrack;
+  triggersSarahEscalation?: boolean;
+  requiresFranchiseeChase?: boolean;
+}): Promise<AccountsEnquiryTypeConfig> {
+  const label = input.label.trim();
+  if (!label) throw new Error('Enquiry type label is required');
+
+  const existing = await listEnquiryTypes(true);
+  const baseSlug = label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '') || 'custom_type';
+
+  let key = baseSlug;
+  let suffix = 2;
+  while (existing.some((t) => t.key === key || t.id === key)) {
+    key = `${baseSlug}_${suffix}`;
+    suffix += 1;
+  }
+
+  const nowIso = new Date().toISOString();
+  const defaultTrack: AccountsEnquiryTypeDefaultTrack = input.defaultTrack || 'accounts';
+  const docData: Omit<AccountsEnquiryTypeConfig, 'id'> = {
+    key,
+    label,
+    ...(input.description?.trim() ? { description: input.description.trim() } : {}),
+    defaultTrack,
+    triggersSarahEscalation:
+      input.triggersSarahEscalation ??
+      (defaultTrack === 'cs' || defaultTrack === 'dual'),
+    requiresFranchiseeChase:
+      input.requiresFranchiseeChase ??
+      (defaultTrack === 'franchisee_chase' || defaultTrack === 'dual'),
+    active: true,
+    isSystem: false,
+    sortOrder: existing.length + 1,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+  };
+
+  await adminDb.collection(TYPES_COLLECTION).doc(key).set(docData);
+  return { id: key, ...docData };
+}
+
+export async function updateEnquiryType(
+  typeId: string,
+  input: {
+    label?: string;
+    description?: string;
+    defaultTrack?: AccountsEnquiryTypeDefaultTrack;
+    triggersSarahEscalation?: boolean;
+    requiresFranchiseeChase?: boolean;
+    active?: boolean;
+  }
+): Promise<AccountsEnquiryTypeConfig> {
+  await listEnquiryTypes(true);
+  const ref = adminDb.collection(TYPES_COLLECTION).doc(typeId);
+  const snap = await ref.get();
+  if (!snap.exists) {
+    throw new Error('Enquiry type not found');
+  }
+  const current = snap.data() as Omit<AccountsEnquiryTypeConfig, 'id'>;
+  const nowIso = new Date().toISOString();
+  const nextTrack = input.defaultTrack ?? current.defaultTrack;
+
+  const updates: Partial<AccountsEnquiryTypeConfig> = {
+    ...(input.label !== undefined && input.label.trim()
+      ? { label: input.label.trim() }
+      : {}),
+    ...(input.description !== undefined
+      ? { description: input.description.trim() }
+      : {}),
+    ...(input.defaultTrack !== undefined ? { defaultTrack: nextTrack } : {}),
+    ...(input.triggersSarahEscalation !== undefined
+      ? { triggersSarahEscalation: input.triggersSarahEscalation }
+      : input.defaultTrack !== undefined
+      ? { triggersSarahEscalation: nextTrack === 'cs' || nextTrack === 'dual' }
+      : {}),
+    ...(input.requiresFranchiseeChase !== undefined
+      ? { requiresFranchiseeChase: input.requiresFranchiseeChase }
+      : input.defaultTrack !== undefined
+      ? {
+          requiresFranchiseeChase:
+            nextTrack === 'franchisee_chase' || nextTrack === 'dual',
+        }
+      : {}),
+    ...(input.active !== undefined ? { active: input.active } : {}),
+    updatedAt: nowIso,
+  };
+
+  await ref.update(updates);
+  return { id: typeId, ...current, ...updates };
+}
+
+export async function updateEnquiryTrack(
+  enquiryId: string,
+  input: {
+    action:
+      | 'resolve_cs'
+      | 'resolve_finance_chase'
+      | 'enable_finance_chase'
+      | 'reopen_cs'
+      | 'reopen_finance_chase'
+      | 'update_enquiry_types'
+      | 'undo_last';
+    outcome?: string;
+    notes?: string;
+    enquiryTypes?: string[];
+    actor: string;
+  }
+): Promise<AccountsEnquiry> {
+  const enquiry = await getAccountsEnquiryById(enquiryId);
+  if (!enquiry) throw new Error('Enquiry not found');
+
+  const nowIso = new Date().toISOString();
+
+  if (input.action === 'undo_last') {
+    const prev = enquiry.previousState;
+    if (!prev) {
+      throw new Error('Nothing to undo for this enquiry');
+    }
+    const undoActionLabel = `Undid: ${prev.actionLabel}`;
+    const firestoreUpdates: Record<string, any> = {
+      status: prev.status,
+      owner: prev.owner,
+      colorCode: prev.colorCode,
+      currentHandler: prev.currentHandler || prev.owner,
+      isParallelOwnership: Boolean(prev.isParallelOwnership),
+      csTrack: prev.csTrack ?? FieldValue.delete(),
+      financeFranchiseeTrack: prev.financeFranchiseeTrack ?? FieldValue.delete(),
+      previousState: FieldValue.delete(),
+      closedAt: FieldValue.delete(),
+      closedBy: FieldValue.delete(),
+      resolvedAt: FieldValue.delete(),
+      updatedAt: nowIso,
+      timeline: [
+        ...enquiry.timeline,
+        createTimelineEntry(undoActionLabel, input.actor),
+      ],
+    };
+    await adminDb.collection(COLLECTION).doc(enquiryId).update(firestoreUpdates);
+    await appendLeadActivity(enquiry.leadId, undoActionLabel, input.actor);
+    const {
+      previousState: _removedPrev,
+      closedAt: _removedClosedAt,
+      closedBy: _removedClosedBy,
+      resolvedAt: _removedResolvedAt,
+      ...rest
+    } = enquiry;
+    return {
+      ...rest,
+      status: prev.status,
+      owner: prev.owner,
+      colorCode: prev.colorCode,
+      currentHandler: prev.currentHandler || prev.owner,
+      isParallelOwnership: Boolean(prev.isParallelOwnership),
+      ...(prev.csTrack ? { csTrack: prev.csTrack } : { csTrack: undefined }),
+      ...(prev.financeFranchiseeTrack
+        ? { financeFranchiseeTrack: prev.financeFranchiseeTrack }
+        : { financeFranchiseeTrack: undefined }),
+      updatedAt: nowIso,
+      timeline: firestoreUpdates.timeline,
+    };
+  }
+  let csTrack: CsTrackState | undefined = enquiry.csTrack
+    ? { ...enquiry.csTrack }
+    : undefined;
+  let financeTrack: FinanceFranchiseeTrackState | undefined = enquiry.financeFranchiseeTrack
+    ? { ...enquiry.financeFranchiseeTrack }
+    : undefined;
+  let nextEnquiryTypes = getEnquiryTypes(enquiry);
+  let nextPrimaryType = enquiry.enquiryType;
+  let actionLabel = '';
+
+  if (input.action === 'update_enquiry_types') {
+    const cleaned = Array.from(
+      new Set((input.enquiryTypes || []).map((t) => t.trim()).filter(Boolean))
+    );
+    if (cleaned.length === 0) {
+      throw new Error('At least one enquiry type is required');
+    }
+    nextEnquiryTypes = cleaned;
+    nextPrimaryType = cleaned[0];
+    actionLabel = `Enquiry types updated (${cleaned
+      .map((t) => getEnquiryTypeLabel(t))
+      .join(', ')})`;
+  } else if (input.action === 'enable_finance_chase') {
+    financeTrack = {
+      enabled: true,
+      status: 'pending_chase',
+      reasons: financeTrack?.reasons || nextEnquiryTypes,
+      notes: input.notes?.trim() || financeTrack?.notes,
+    };
+    actionLabel = 'Finance Franchisee Chase track enabled alongside CS';
+  } else if (input.action === 'resolve_finance_chase') {
+    financeTrack = {
+      enabled: true,
+      status: 'resolved',
+      reasons: financeTrack?.reasons || [],
+      outcome: input.outcome?.trim() || 'franchisee_chase_resolved',
+      notes: input.notes?.trim(),
+      resolvedAt: nowIso,
+      resolvedBy: input.actor,
+    };
+    actionLabel = `Finance Franchisee Chase track resolved (${financeTrack.outcome})`;
+  } else if (input.action === 'resolve_cs') {
+    csTrack = {
+      enabled: true,
+      status: 'resolved',
+      assignedToName: csTrack?.assignedToName || enquiry.assignedCsUserName || 'Sarah Hart',
+      assignedToEmail: csTrack?.assignedToEmail || enquiry.assignedCsUserEmail || SARAH_EMAIL,
+      reasons: csTrack?.reasons || enquiry.straightToSarahReasons,
+      outcome: input.outcome?.trim() || 'saved',
+      notes: input.notes?.trim(),
+      resolvedAt: nowIso,
+      resolvedBy: input.actor,
+    };
+    actionLabel = `CS / Sarah track resolved (${csTrack.outcome})`;
+  } else if (input.action === 'reopen_finance_chase') {
+    financeTrack = {
+      enabled: true,
+      status: 'chasing_franchisee',
+      reasons: financeTrack?.reasons || [],
+      notes: input.notes?.trim(),
+    };
+    actionLabel = 'Finance Franchisee Chase track reopened';
+  } else if (input.action === 'reopen_cs') {
+    csTrack = {
+      enabled: true,
+      status: 'in_progress',
+      assignedToName: csTrack?.assignedToName || enquiry.assignedCsUserName || 'Sarah Hart',
+      assignedToEmail: csTrack?.assignedToEmail || enquiry.assignedCsUserEmail || SARAH_EMAIL,
+      reasons: csTrack?.reasons || enquiry.straightToSarahReasons,
+      notes: input.notes?.trim(),
+    };
+    actionLabel = 'CS / Sarah track reopened';
+  }
+
+  const csOpen = Boolean(csTrack?.enabled && csTrack.status !== 'resolved');
+  const finOpen = Boolean(financeTrack?.enabled && financeTrack.status !== 'resolved');
+  const isParallelOwnership = csOpen && finOpen;
+
+  let nextStatus = enquiry.status;
+  let nextOwner = enquiry.owner;
+  let nextColor = enquiry.colorCode;
+  let nextHandler = enquiry.currentHandler;
+  let closedAt = enquiry.closedAt;
+  let closedBy = enquiry.closedBy;
+  let resolvedAt = enquiry.resolvedAt;
+
+  if (input.action !== 'update_enquiry_types') {
+    if (!csOpen && !finOpen && (csTrack?.enabled || financeTrack?.enabled)) {
+      // All active tracks are now resolved — close the parent enquiry
+      if (csTrack?.outcome === 'cancelled') {
+        nextStatus = 'cancelled';
+      } else if (csTrack?.outcome === 'saved_service_change') {
+        nextStatus = 'saved_service_change';
+      } else {
+        nextStatus = 'saved';
+      }
+      const meta = getStatusMetadata(nextStatus);
+      nextOwner = meta.owner;
+      nextColor = meta.colorCode;
+      closedAt = nowIso;
+      closedBy = input.actor;
+      resolvedAt = nowIso;
+    } else if (finOpen && !csOpen) {
+      nextOwner = 'Accounts';
+      nextHandler = 'Accounts Team';
+      if (enquiry.status === 'saved' || enquiry.status === 'cancelled') {
+        nextStatus = 'franchisee_followup';
+        nextColor = 'amber';
+        closedAt = undefined;
+        closedBy = undefined;
+      }
+    } else if (csOpen && !finOpen) {
+      nextOwner = 'Sarah';
+      nextHandler = csTrack?.assignedToName || 'Sarah Hart';
+    }
+  }
+
+  const updates: Partial<AccountsEnquiry> = {
+    enquiryType: nextPrimaryType,
+    enquiryTypes: nextEnquiryTypes,
+    ...(csTrack ? { csTrack } : {}),
+    ...(financeTrack ? { financeFranchiseeTrack: financeTrack } : {}),
+    isParallelOwnership,
+    status: nextStatus,
+    owner: nextOwner,
+    colorCode: nextColor,
+    currentHandler: nextHandler,
+    ...(closedAt ? { closedAt, closedBy, resolvedAt } : {}),
+    ...(input.action !== 'update_enquiry_types'
+      ? {
+          previousState: {
+            status: enquiry.status,
+            owner: enquiry.owner,
+            colorCode: enquiry.colorCode,
+            ...(enquiry.currentHandler ? { currentHandler: enquiry.currentHandler } : {}),
+            ...(enquiry.isParallelOwnership !== undefined
+              ? { isParallelOwnership: enquiry.isParallelOwnership }
+              : {}),
+            ...(enquiry.csTrack ? { csTrack: enquiry.csTrack } : {}),
+            ...(enquiry.financeFranchiseeTrack
+              ? { financeFranchiseeTrack: enquiry.financeFranchiseeTrack }
+              : {}),
+            actionLabel,
+            savedAt: nowIso,
+          },
+        }
+      : {}),
+    updatedAt: nowIso,
+    timeline: [
+      ...enquiry.timeline,
+      createTimelineEntry(actionLabel, input.actor, input.notes?.trim()),
+    ],
+  };
+
+  await adminDb.collection(COLLECTION).doc(enquiryId).update(updates);
+  await appendLeadActivity(enquiry.leadId, actionLabel, input.actor);
+  return { ...enquiry, ...updates };
 }

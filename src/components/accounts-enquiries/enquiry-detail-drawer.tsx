@@ -14,12 +14,15 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import {
   AccountsEnquiry,
+  AccountsEnquiryTypeConfig,
   SarahFollowUpOutcome,
 } from '@/lib/accounts-enquiry-types';
 import {
@@ -27,6 +30,8 @@ import {
   ENQUIRY_TYPE_LABELS,
   estimateMonthlyConcessionDollars,
   FINAL_CLOSED_STATUSES,
+  getEnquiryTypeLabel,
+  getEnquiryTypes,
   getStatusMetadata,
   STRAIGHT_TO_SARAH_LABELS,
 } from '@/lib/accounts-enquiry-helper';
@@ -44,6 +49,10 @@ import {
   Send,
   ShieldAlert,
   UserCheck,
+  Users,
+  Pencil,
+  MessageSquarePlus,
+  RotateCcw,
   X,
 } from 'lucide-react';
 
@@ -58,6 +67,7 @@ export interface EnquiryDetailPanelProps {
   positionLabel?: string;
   /** Used when rendered inside an always-mounted drawer; defaults to true for inline panel */
   active?: boolean;
+  defaultEditMode?: boolean;
 }
 
 interface EnquiryDetailDrawerProps {
@@ -81,6 +91,7 @@ export function EnquiryDetailPanel({
   hasNext = false,
   positionLabel,
   active = true,
+  defaultEditMode = false,
 }: EnquiryDetailPanelProps) {
   const { toast } = useToast();
   const { user, userProfile } = useAuth();
@@ -98,10 +109,20 @@ export function EnquiryDetailPanel({
   const [responseDate, setResponseDate] = useState(() =>
     new Date().toISOString().slice(0, 10)
   );
-  const [actionNotes, setActionNotes] = useState('');
+  const [resolveNotes, setResolveNotes] = useState('');
+  const [csFollowUpNotes, setCsFollowUpNotes] = useState('');
+  const [franchiseeOutcomeNotes, setFranchiseeOutcomeNotes] = useState('');
+  const [escalateNotes, setEscalateNotes] = useState('');
+  const [adminOverrideNotes, setAdminOverrideNotes] = useState('');
+  const [confirmAdminCancel, setConfirmAdminCancel] = useState(false);
 
   // Email & offer state
   const [emailTo, setEmailTo] = useState('');
+  const [emailCc, setEmailCc] = useState('');
+  const [companyContacts, setCompanyContacts] = useState<
+    Array<{ email: string; name?: string; role?: string }>
+  >([]);
+  const [showEmailPreview, setShowEmailPreview] = useState(false);
   const [emailTouched, setEmailTouched] = useState(false);
   const [offeredRateInput, setOfferedRateInput] = useState('22.8');
   const [acceptBtnLabel, setAcceptBtnLabel] = useState('');
@@ -128,6 +149,150 @@ export function EnquiryDetailPanel({
   ]);
   const [selectedCsEmail, setSelectedCsEmail] = useState('sarah.hart@mailplus.com.au');
 
+  // Franchisee chase & email state
+  const [chaseMethod, setChaseMethod] = useState<'phone' | 'email' | 'sms'>('phone');
+  const [chaseNotes, setChaseNotes] = useState('');
+  const [franchiseeToEmail, setFranchiseeToEmail] = useState('');
+  const [franchiseeEmailFrom, setFranchiseeEmailFrom] = useState('accounts@mailplus.com.au');
+  const [franchiseeEmailTemplate, setFranchiseeEmailTemplate] = useState<
+    'next_service_followup' | 'urgent_second_chase' | 'custom'
+  >('next_service_followup');
+  const [franchiseeEmailSubject, setFranchiseeEmailSubject] = useState('');
+  const [franchiseeEmailBody, setFranchiseeEmailBody] = useState('');
+  const [typeConfigs, setTypeConfigs] = useState<AccountsEnquiryTypeConfig[]>([]);
+  const [editingTypes, setEditingTypes] = useState(false);
+  const [draftEnquiryTypes, setDraftEnquiryTypes] = useState<string[]>([]);
+  const [editEnquiryOpen, setEditEnquiryOpen] = useState(defaultEditMode);
+  const [draftSummary, setDraftSummary] = useState('');
+  const [draftInvoiceNumber, setDraftInvoiceNumber] = useState('');
+  const [quickNoteText, setQuickNoteText] = useState('');
+  const [keepFinanceChaseOpen, setKeepFinanceChaseOpen] = useState(false);
+
+  const applyFranchiseeTemplate = (
+    tpl: 'next_service_followup' | 'urgent_second_chase' | 'custom',
+    targetEnquiry: AccountsEnquiry
+  ) => {
+    setFranchiseeEmailTemplate(tpl);
+    const rate = targetEnquiry.offeredFuelSurchargeRate ?? DEFAULT_OFFERED_FUEL_SURCHARGE_RATE;
+    const invPart = targetEnquiry.invoiceNumber ? ` (Invoice ${targetEnquiry.invoiceNumber})` : '';
+    if (tpl === 'next_service_followup') {
+      setFranchiseeEmailSubject(
+        `Action Required: Raise ${rate}% Fuel Surcharge Offer with ${targetEnquiry.companyName}${invPart}`
+      );
+      setFranchiseeEmailBody(
+        `Hi ${targetEnquiry.franchisee || 'Team'},\n\nWe have been unable to reach ${targetEnquiry.companyName} after 3 follow-up attempts regarding their recent accounts enquiry${invPart}.\n\nCould you please raise the ${rate}% fuel surcharge offer with them at your next scheduled service and let us know their response?\n\nThank you,\nAccounts Team`
+      );
+    } else if (tpl === 'urgent_second_chase') {
+      setFranchiseeEmailSubject(
+        `Follow-up Reminder: ${targetEnquiry.companyName} Enquiry${invPart}`
+      );
+      setFranchiseeEmailBody(
+        `Hi ${targetEnquiry.franchisee || 'Team'},\n\nFollowing up on our previous request regarding ${targetEnquiry.companyName}${invPart}.\n\nHave you had a chance to speak with the customer at their recent service regarding the ${rate}% fuel surcharge offer? Please reply with an update so we can close or escalate this enquiry.\n\nThanks,\nAccounts Team`
+      );
+    }
+  };
+
+  useEffect(() => {
+    if (!active) return;
+    fetch('/api/accounts-enquiries/types')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && Array.isArray(d.types)) {
+          setTypeConfigs(d.types);
+        }
+      })
+      .catch(() => { });
+  }, [active]);
+
+  useEffect(() => {
+    if (!enquiry) return;
+    setDraftEnquiryTypes(getEnquiryTypes(enquiry));
+    setDraftSummary(enquiry.summary || '');
+    setDraftInvoiceNumber(enquiry.invoiceNumber || '');
+    setQuickNoteText('');
+    setResolveNotes('');
+    setCsFollowUpNotes('');
+    setFranchiseeOutcomeNotes('');
+    setEscalateNotes('');
+    setAdminOverrideNotes('');
+    setConfirmAdminCancel(false);
+    setEmailCc('');
+    setShowEmailPreview(false);
+    setKeepFinanceChaseOpen(
+      enquiry.status === 'franchisee_followup' ||
+      Boolean(
+        enquiry.financeFranchiseeTrack?.enabled &&
+        enquiry.financeFranchiseeTrack.status !== 'resolved'
+      )
+    );
+    setEditEnquiryOpen(defaultEditMode);
+
+    if (enquiry.leadId || enquiry.companyName) {
+      const qs = new URLSearchParams();
+      if (enquiry.leadId) qs.set('leadId', enquiry.leadId);
+      if (enquiry.netsuiteId) qs.set('netsuiteId', enquiry.netsuiteId);
+      if (enquiry.companyName) qs.set('companyName', enquiry.companyName);
+      fetch(`/api/accounts-enquiries/customer-contacts?${qs.toString()}`)
+        .then((r) => r.json())
+        .then((d) => {
+          const fetched: Array<{ email: string; name?: string; role?: string }> =
+            d.success && Array.isArray(d.contacts) ? d.contacts : [];
+          if (
+            enquiry.contactEmail &&
+            !fetched.some(
+              (c) => c.email.toLowerCase() === enquiry.contactEmail!.trim().toLowerCase()
+            )
+          ) {
+            fetched.unshift({
+              email: enquiry.contactEmail.trim(),
+              name: enquiry.contactName || undefined,
+              role: 'Enquiry Contact',
+            });
+          }
+          setCompanyContacts(fetched);
+        })
+        .catch(() => {
+          setCompanyContacts(
+            enquiry.contactEmail
+              ? [
+                  {
+                    email: enquiry.contactEmail.trim(),
+                    name: enquiry.contactName || undefined,
+                    role: 'Enquiry Contact',
+                  },
+                ]
+              : []
+          );
+        });
+    } else {
+      setCompanyContacts([]);
+    }
+  }, [enquiry?.id, defaultEditMode]);
+
+  useEffect(() => {
+    if (
+      !enquiry ||
+      (enquiry.status !== 'franchisee_followup' && !enquiry.financeFranchiseeTrack?.enabled)
+    ) {
+      return;
+    }
+    setFranchiseeToEmail(enquiry.franchiseeEmail || '');
+    setFranchiseeEmailFrom('accounts@mailplus.com.au');
+    setChaseNotes('');
+    applyFranchiseeTemplate('next_service_followup', enquiry);
+
+    if (!enquiry.franchiseeEmail) {
+      fetch(`/api/accounts-enquiries/${enquiry.id}/chase-franchisee-email`)
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.success && d.franchiseeEmail) {
+            setFranchiseeToEmail(d.franchiseeEmail);
+          }
+        })
+        .catch(() => { });
+    }
+  }, [enquiry?.id, enquiry?.status]);
+
   useEffect(() => {
     if (!active) return;
     fetch('/api/accounts-enquiries/cs-users')
@@ -137,7 +302,7 @@ export function EnquiryDetailPanel({
           setCsUsers(d.users);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     setLoadingTemplates(true);
     fetch('/api/accounts-enquiries/templates')
@@ -154,7 +319,7 @@ export function EnquiryDetailPanel({
           }
         }
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoadingTemplates(false));
   }, [active]);
 
@@ -173,7 +338,11 @@ export function EnquiryDetailPanel({
     setDeclineBtnLabel('Decline Offer');
     setCustomMessage('');
     setIsEmailSubjectEdited(false);
-    setActionNotes('');
+    setResolveNotes('');
+    setCsFollowUpNotes('');
+    setFranchiseeOutcomeNotes('');
+    setEscalateNotes('');
+    setAdminOverrideNotes('');
     setResponseDate(new Date().toISOString().slice(0, 10));
     setSendConfirmEmail(Boolean(enquiry.contactEmail));
     setResolutionMethod(enquiry.channel === 'email' ? 'email_yes' : 'phone');
@@ -299,7 +468,7 @@ export function EnquiryDetailPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           status,
-          notes: notesOverride ?? actionNotes,
+          notes: notesOverride ?? adminOverrideNotes,
           actor,
         }),
       });
@@ -326,7 +495,7 @@ export function EnquiryDetailPanel({
       patchStatus(
         'resolved_full_rate',
         `Resolved at ${currentRate}%`,
-        actionNotes.trim() || defaultNote
+        resolveNotes.trim() || defaultNote
       );
       return;
     }
@@ -344,9 +513,8 @@ export function EnquiryDetailPanel({
       {
         method: resolutionMethod,
         notes:
-          actionNotes.trim() ||
-          `Resolved at ${
-            resolutionMode === 'custom_rate' ? 'custom' : 'offered'
+          resolveNotes.trim() ||
+          `Resolved at ${resolutionMode === 'custom_rate' ? 'custom' : 'offered'
           } fuel surcharge rate (${rateToApply}%)`,
         respondedAt: buildRespondedAtIso(responseDate),
         offeredRate: rateToApply,
@@ -382,7 +550,17 @@ export function EnquiryDetailPanel({
             )}
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant={editEnquiryOpen ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={() => setEditEnquiryOpen((v) => !v)}
+              className="h-7 px-2.5 text-xs gap-1"
+            >
+              <Pencil className="h-3 w-3" aria-hidden="true" />
+              {editEnquiryOpen ? 'Close Edit' : 'Edit Enquiry'}
+            </Button>
             {(onPrev || onNext) && (
               <div className="flex items-center border border-slate-200 rounded-md overflow-hidden mr-1">
                 <button
@@ -426,769 +604,1213 @@ export function EnquiryDetailPanel({
             {meta.label}
           </Badge>
         </div>
-        <p className="text-xs text-slate-600 mt-1">
-          {ENQUIRY_TYPE_LABELS[enquiry.enquiryType]} &bull; Logged via{' '}
-          {enquiry.channel.toUpperCase()} &bull; Owner:{' '}
-          <span className="font-semibold text-slate-800">{meta.owner}</span>
-        </p>
+        <div className="mt-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+            {getEnquiryTypes(enquiry).map((t) => (
+              <Badge key={t} variant="outline" className="text-[11px] bg-white font-normal">
+                {getEnquiryTypeLabel(
+                  t,
+                  Object.fromEntries(typeConfigs.map((c) => [c.key, c.label]))
+                )}
+              </Badge>
+            ))}
+            <span>&bull; Logged via {enquiry.channel.toUpperCase()} &bull; Owner:</span>
+            <span className="font-semibold text-slate-800">{meta.owner}</span>
+          </div>
+        </div>
       </div>
 
       <div className="px-5 py-5 space-y-5">
-          {/* Account & Rate Snapshot (single tonal container, no nested cards) */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/80 divide-y divide-slate-200">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 px-4 py-3">
-              <div>
-                <div className="text-[11px] font-medium text-slate-600">
-                  Monthly Spend
-                </div>
-                <div className="mt-0.5 flex items-center gap-1.5">
-                  <span className="text-sm font-bold text-slate-900 tabular-nums">
-                    ${monthlySpend.toFixed(2)}
-                  </span>
-                  {enquiry.isHighValue500Plus && (
-                    <Badge variant="destructive" className="text-[10px] px-1.5 py-0">
-                      $500+
-                    </Badge>
-                  )}
-                </div>
+        {/* Edit Enquiry & Add Note Panel */}
+        {editEnquiryOpen && (
+          <div className="rounded-xl border border-[#095c7b]/30 bg-sky-50/40 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-[#095c7b]">
+                Edit Enquiry Details / Add Note
+              </h3>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-medium text-slate-700">
+                  Enquiry Type(s)
+                </Label>
+                <MultiSelectCombobox
+                  options={
+                    typeConfigs.length > 0
+                      ? typeConfigs.map((t) => ({ value: t.key, label: t.label }))
+                      : Object.entries(ENQUIRY_TYPE_LABELS).map(([value, label]) => ({
+                        value,
+                        label,
+                      }))
+                  }
+                  selected={draftEnquiryTypes}
+                  onSelectedChange={setDraftEnquiryTypes}
+                  placeholder="Select enquiry types..."
+                  sortAlphabetically={false}
+                />
               </div>
-              <div>
-                <div className="text-[11px] font-medium text-slate-600">
-                  Current Rate
-                </div>
-                <div className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
-                  {currentRate}%
-                </div>
-              </div>
-              <div>
-                <div className="text-[11px] font-medium text-slate-600">
-                  Offered Rate
-                </div>
-                <div className="mt-0.5 text-sm font-bold text-emerald-700 tabular-nums">
-                  {offeredRate}%
-                </div>
-              </div>
-              <div className="min-w-0">
-                <div className="text-[11px] font-medium text-slate-600">
-                  Franchisee
-                </div>
-                <div
-                  className="mt-0.5 text-sm font-semibold text-slate-900 truncate"
-                  title={enquiry.franchisee}
-                >
-                  {enquiry.franchisee || 'N/A'}
-                </div>
+              <div className="space-y-1">
+                <Label className="text-xs font-medium text-slate-700">
+                  Invoice # <span className="text-rose-600">*</span>
+                </Label>
+                <Input
+                  value={draftInvoiceNumber}
+                  onChange={(e) => setDraftInvoiceNumber(e.target.value)}
+                  placeholder="e.g. INV-12345"
+                  className="bg-white h-9 text-xs"
+                />
               </div>
             </div>
-
-            <div className="px-4 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700">
-              <span className="font-semibold text-slate-900">
-                {enquiry.contactName || 'No contact name'}
-              </span>
-              {enquiry.contactEmail ? (
-                <a
-                  href={`mailto:${enquiry.contactEmail}`}
-                  className="inline-flex items-center gap-1 text-[#095c7b] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] rounded"
-                >
-                  <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{enquiry.contactEmail}</span>
-                </a>
-              ) : (
-                <span className="text-slate-500">No email</span>
-              )}
-              {enquiry.contactPhone ? (
-                <a
-                  href={`tel:${enquiry.contactPhone}`}
-                  className="inline-flex items-center gap-1 text-slate-700 hover:text-slate-900 hover:underline tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] rounded"
-                >
-                  <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{enquiry.contactPhone}</span>
-                </a>
-              ) : (
-                <span className="text-slate-500">No phone</span>
-              )}
+            <div className="space-y-1">
+              <Label className="text-xs font-medium text-slate-700">
+                Enquiry Summary
+              </Label>
+              <Textarea
+                value={draftSummary}
+                onChange={(e) => setDraftSummary(e.target.value)}
+                rows={2}
+                className="bg-white text-xs"
+              />
             </div>
+            <div className="space-y-1">
+              <Label className="text-xs font-medium text-slate-700">
+                Add Note to Timeline <span className="text-slate-400 font-normal">(Optional)</span>
+              </Label>
+              <Textarea
+                value={quickNoteText}
+                onChange={(e) => setQuickNoteText(e.target.value)}
+                placeholder="Add an update, customer call note, or additional issue on this invoice..."
+                rows={2}
+                className="bg-white text-xs"
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setEditEnquiryOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="bg-[#095c7b] hover:bg-[#074861] text-white"
+                disabled={
+                  busy ||
+                  draftEnquiryTypes.length === 0 ||
+                  !draftSummary.trim() ||
+                  !draftInvoiceNumber.trim()
+                }
+                onClick={async () => {
+                  await callEndpoint(
+                    `/api/accounts-enquiries/${enquiry.id}`,
+                    {
+                      summary: draftSummary.trim(),
+                      invoiceNumber: draftInvoiceNumber.trim(),
+                      enquiryTypes: draftEnquiryTypes,
+                      ...(quickNoteText.trim() ? { note: quickNoteText.trim() } : {}),
+                    },
+                    'Enquiry updated'
+                  );
+                  setQuickNoteText('');
+                  setEditEnquiryOpen(false);
+                }}
+              >
+                Save Changes
+              </Button>
+            </div>
+          </div>
+        )}
 
-            {enquiry.summary && (
-              <div className="px-4 py-3 text-sm text-slate-800 leading-relaxed">
-                {enquiry.summary}
+        {/* Quick Add Note Bar (always visible for open enquiries) */}
+        {!isClosed && !editEnquiryOpen && (
+          <div className="flex items-center gap-2">
+            <Input
+              value={quickNoteText}
+              onChange={(e) => setQuickNoteText(e.target.value)}
+              placeholder="Add a quick note to this enquiry..."
+              aria-label="Quick note"
+              className="h-8 text-xs bg-white"
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy || !quickNoteText.trim()}
+              onClick={async () => {
+                await callEndpoint(
+                  `/api/accounts-enquiries/${enquiry.id}`,
+                  { note: quickNoteText.trim() },
+                  'Note added to enquiry'
+                );
+                setQuickNoteText('');
+              }}
+              className="h-8 px-3 text-xs shrink-0 gap-1"
+            >
+              <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" />
+              Add Note
+            </Button>
+          </div>
+        )}
+
+        {/* Undo Last Action Bar */}
+        {enquiry.previousState && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/50 px-3.5 py-2 text-xs">
+            <span className="text-slate-800">
+              Last change:{' '}
+              <strong className="font-semibold text-slate-900">
+                {enquiry.previousState.actionLabel}
+              </strong>
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() =>
+                callEndpoint(
+                  `/api/accounts-enquiries/${enquiry.id}/tracks`,
+                  { action: 'undo_last' },
+                  `Reverted: ${enquiry.previousState?.actionLabel}`
+                )
+              }
+              className="h-7 px-2.5 text-xs bg-white border-amber-300 text-slate-800 hover:bg-amber-100/60 gap-1.5"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              Undo
+            </Button>
+          </div>
+        )}
+
+        {/* Account & Rate Snapshot (single tonal container, no nested cards) */}
+        {(() => {
+          const isFuelSurcharge = getEnquiryTypes(enquiry).includes('fuel_surcharge');
+          return (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/80 divide-y divide-slate-200">
+          <div className={`grid grid-cols-2 ${isFuelSurcharge ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-3 px-4 py-3`}>
+            <div>
+              <div className="text-[11px] font-medium text-slate-600">
+                Monthly Spend
               </div>
+              <div className="mt-0.5 flex items-center gap-1.5">
+                <span className="text-sm font-bold text-slate-900 tabular-nums">
+                  ${monthlySpend.toFixed(2)}
+                </span>
+                {enquiry.isHighValue500Plus && (
+                  <Badge variant="destructive" className="text-[10px] px-1.5 py-0">
+                    $500+
+                  </Badge>
+                )}
+              </div>
+            </div>
+            {isFuelSurcharge && (
+              <>
+                <div>
+                  <div className="text-[11px] font-medium text-slate-600">
+                    Current Rate
+                  </div>
+                  <div className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
+                    {currentRate}%
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-medium text-slate-600">
+                    Offered Rate
+                  </div>
+                  <div className="mt-0.5 text-sm font-bold text-emerald-700 tabular-nums">
+                    {offeredRate}%
+                  </div>
+                </div>
+              </>
+            )}
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-slate-600">
+                Franchisee
+              </div>
+              <div
+                className="mt-0.5 text-sm font-semibold text-slate-900 truncate"
+                title={enquiry.franchisee}
+              >
+                {enquiry.franchisee || 'N/A'}
+              </div>
+            </div>
+          </div>
+
+          <div className="px-4 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-700">
+            <span className="font-semibold text-slate-900">
+              {enquiry.contactName || 'No contact name'}
+            </span>
+            {enquiry.contactEmail ? (
+              <a
+                href={`mailto:${enquiry.contactEmail}`}
+                className="inline-flex items-center gap-1 text-[#095c7b] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] rounded"
+              >
+                <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{enquiry.contactEmail}</span>
+              </a>
+            ) : (
+              <span className="text-slate-500">No email</span>
+            )}
+            {enquiry.contactPhone ? (
+              <a
+                href={`tel:${enquiry.contactPhone}`}
+                className="inline-flex items-center gap-1 text-slate-700 hover:text-slate-900 hover:underline tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] rounded"
+              >
+                <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{enquiry.contactPhone}</span>
+              </a>
+            ) : (
+              <span className="text-slate-500">No phone</span>
             )}
           </div>
 
-          {/* Contextual Alerts */}
-          {enquiry.offerDecision && (
-            <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
-              <span className="text-slate-800">
-                <strong className="font-semibold">Customer Email Response:</strong>{' '}
-                {enquiry.offerDecision === 'accepted' ? 'Accepted' : 'Declined'}
-              </span>
-              {enquiry.offerRespondedAt && (
-                <span className="text-slate-600 tabular-nums">
-                  {new Date(enquiry.offerRespondedAt).toLocaleString('en-AU')}
-                </span>
-              )}
+          {enquiry.summary && (
+            <div className="px-4 py-3 text-sm text-slate-800 leading-relaxed">
+              {enquiry.summary}
             </div>
           )}
+        </div>
+          );
+        })()}
 
-          {enquiry.straightToSarahReasons?.length > 0 && (
-            <div className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-xs text-rose-900">
-              <AlertTriangle
-                className="h-4 w-4 text-rose-600 shrink-0 mt-0.5"
-                aria-hidden="true"
-              />
-              <span>
-                <strong className="font-semibold">Escalation Triggers:</strong>{' '}
-                {enquiry.straightToSarahReasons
-                  .map((r) => STRAIGHT_TO_SARAH_LABELS[r])
-                  .join(', ')}
+        {/* Contextual Alerts */}
+        {enquiry.offerDecision && (
+          <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-xs">
+            <span className="text-slate-800">
+              <strong className="font-semibold">Customer Email Response:</strong>{' '}
+              {enquiry.offerDecision === 'accepted' ? 'Accepted' : 'Declined'}
+            </span>
+            {enquiry.offerRespondedAt && (
+              <span className="text-slate-600 tabular-nums">
+                {new Date(enquiry.offerRespondedAt).toLocaleString('en-AU')}
               </span>
-            </div>
-          )}
+            )}
+          </div>
+        )}
 
-          {/* Closed Banner OR Action Workspace */}
-          {isClosed ? (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 flex items-start gap-3">
-              <CheckCircle2
-                className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5"
-                aria-hidden="true"
-              />
-              <div className="text-xs space-y-1">
-                <div className="font-semibold text-sm text-slate-900">
-                  Enquiry Closed — {meta.label}
+        {enquiry.straightToSarahReasons?.length > 0 && (
+          <div className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50/70 px-3.5 py-2.5 text-xs text-rose-900">
+            <AlertTriangle
+              className="h-4 w-4 text-rose-600 shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <span>
+              <strong className="font-semibold">Escalation Triggers:</strong>{' '}
+              {enquiry.straightToSarahReasons
+                .map((r) => STRAIGHT_TO_SARAH_LABELS[r])
+                .join(', ')}
+            </span>
+          </div>
+        )}
+
+        {(enquiry.isParallelOwnership ||
+          enquiry.csTrack?.enabled ||
+          enquiry.financeFranchiseeTrack?.enabled) && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-semibold text-slate-900">
+                  Who&rsquo;s Working This Enquiry
                 </div>
-                <p className="text-slate-700">
-                  {enquiry.closedBy ? `Closed by ${enquiry.closedBy}` : 'Resolved'}
-                  {(enquiry.closedAt || enquiry.resolvedAt) && (
-                    <span className="tabular-nums">
-                      {' '}
-                      on{' '}
-                      {new Date(
-                        enquiry.closedAt || enquiry.resolvedAt || ''
-                      ).toLocaleString('en-AU')}
+                {enquiry.isParallelOwnership && (
+                  <Badge className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 text-[11px] font-medium">
+                    Shared: CS + Finance
+                  </Badge>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-900">
+                      Customer Success ({enquiry.csTrack?.assignedToName || enquiry.assignedCsUserName || 'Sarah Hart'})
                     </span>
+                    <Badge
+                      variant="outline"
+                      className={
+                        enquiry.csTrack?.status === 'resolved'
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]'
+                          : enquiry.csTrack?.enabled
+                            ? 'bg-rose-50 text-rose-800 border-rose-200 text-[10px]'
+                            : 'bg-slate-50 text-slate-500 text-[10px]'
+                      }
+                    >
+                      {enquiry.csTrack?.status === 'resolved'
+                        ? 'Done'
+                        : enquiry.csTrack?.enabled
+                          ? 'In Progress'
+                          : 'Not Needed'}
+                    </Badge>
+                  </div>
+                  {enquiry.csTrack?.enabled && enquiry.csTrack.status !== 'resolved' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        callEndpoint(
+                          `/api/accounts-enquiries/${enquiry.id}/tracks`,
+                          { action: 'resolve_cs', outcome: 'saved' },
+                          'Customer Success part marked done'
+                        )
+                      }
+                      className="h-7 text-[11px] w-full"
+                    >
+                      Mark CS Done
+                    </Button>
                   )}
-                  .
-                </p>
+                </div>
+
+                <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-900">
+                      Finance (Franchisee Follow-up)
+                    </span>
+                    <Badge
+                      variant="outline"
+                      className={
+                        enquiry.financeFranchiseeTrack?.status === 'resolved'
+                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200 text-[10px]'
+                          : enquiry.financeFranchiseeTrack?.enabled
+                            ? 'bg-sky-50 text-sky-800 border-sky-200 text-[10px]'
+                            : 'bg-slate-50 text-slate-500 text-[10px]'
+                      }
+                    >
+                      {enquiry.financeFranchiseeTrack?.status === 'resolved'
+                        ? 'Done'
+                        : enquiry.financeFranchiseeTrack?.status === 'chasing_franchisee'
+                          ? 'Chasing Franchisee'
+                          : enquiry.financeFranchiseeTrack?.enabled
+                            ? 'Needs Follow-up'
+                            : 'Not Needed'}
+                    </Badge>
+                  </div>
+                  {enquiry.financeFranchiseeTrack?.enabled ? (
+                    enquiry.financeFranchiseeTrack.status !== 'resolved' && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() =>
+                          callEndpoint(
+                            `/api/accounts-enquiries/${enquiry.id}/tracks`,
+                            {
+                              action: 'resolve_finance_chase',
+                              outcome: 'franchisee_chase_resolved',
+                            },
+                            'Franchisee follow-up marked done'
+                          )
+                        }
+                        className="h-7 text-[11px] w-full"
+                      >
+                        Mark Franchisee Follow-up Done
+                      </Button>
+                    )
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() =>
+                        callEndpoint(
+                          `/api/accounts-enquiries/${enquiry.id}/tracks`,
+                          { action: 'enable_finance_chase' },
+                          'Franchisee follow-up added for Finance'
+                        )
+                      }
+                      className="h-7 text-[11px] w-full text-[#095c7b] border-[#095c7b]/30 hover:bg-sky-50"
+                    >
+                      Also Follow Up with Franchisee
+                    </Button>
+                  )}
+                </div>
               </div>
             </div>
-          ) : (
-            <Tabs
-              value={activeTab}
-              onValueChange={(v) => setActiveTab(v as ActionTab)}
-              className="w-full"
-            >
-              <TabsList className="grid w-full grid-cols-3 h-10">
-                <TabsTrigger value="resolve" className="text-xs sm:text-sm">
-                  Resolve
-                </TabsTrigger>
-                <TabsTrigger value="email" className="text-xs sm:text-sm">
-                  Email &amp; Offer
-                </TabsTrigger>
-                <TabsTrigger value="escalate" className="text-xs sm:text-sm">
-                  Follow-up &amp; CS
-                </TabsTrigger>
-              </TabsList>
+          )}
 
-              {/* TAB 1: RESOLVE (Current Rate or New Rate) */}
-              <TabsContent value="resolve" className="mt-4 space-y-4">
-                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
-                  <div>
-                    <h3 className="text-sm font-semibold text-slate-900">
-                      Resolve Enquiry
-                    </h3>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      Close this enquiry by keeping the current rate or applying a new
-                      agreed rate.
-                    </p>
-                  </div>
+        {/* Closed Banner OR Action Workspace */}
+        {isClosed ? (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4 flex items-start gap-3">
+            <CheckCircle2
+              className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5"
+              aria-hidden="true"
+            />
+            <div className="text-xs space-y-1">
+              <div className="font-semibold text-sm text-slate-900">
+                Enquiry Closed — {meta.label}
+              </div>
+              <p className="text-slate-700">
+                {enquiry.closedBy ? `Closed by ${enquiry.closedBy}` : 'Resolved'}
+                {(enquiry.closedAt || enquiry.resolvedAt) && (
+                  <span className="tabular-nums">
+                    {' '}
+                    on{' '}
+                    {new Date(
+                      enquiry.closedAt || enquiry.resolvedAt || ''
+                    ).toLocaleString('en-AU')}
+                  </span>
+                )}
+                .
+              </p>
+            </div>
+          </div>
+        ) : (
+          <Tabs
+            value={activeTab}
+            onValueChange={(v) => setActiveTab(v as ActionTab)}
+            className="w-full"
+          >
+            <TabsList className="grid w-full grid-cols-3 h-auto p-1 rounded-xl bg-slate-100 border border-slate-200/80 gap-1">
+              <TabsTrigger
+                value="resolve"
+                className="rounded-lg py-2 px-2.5 text-xs sm:text-sm font-medium text-slate-700 transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs inline-flex items-center justify-center gap-1.5"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Close &amp; Resolve</span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="email"
+                className="rounded-lg py-2 px-2.5 text-xs sm:text-sm font-medium text-slate-700 transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs inline-flex items-center justify-center gap-1.5"
+              >
+                <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Email Customer</span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="escalate"
+                className="rounded-lg py-2 px-2.5 text-xs sm:text-sm font-medium text-slate-700 transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs inline-flex items-center justify-center gap-1.5"
+              >
+                <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Franchisee &amp; CS</span>
+              </TabsTrigger>
+            </TabsList>
 
-                  {/* Mode Selector */}
-                  <div
-                    role="radiogroup"
-                    aria-label="Resolution rate option"
-                    className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
-                  >
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={resolutionMode === 'current_rate'}
-                      onClick={() => setResolutionMode('current_rate')}
-                      className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
-                        resolutionMode === 'current_rate'
-                          ? 'border-[#095c7b] bg-[#095c7b]/5'
-                          : 'border-slate-200 hover:border-slate-300 bg-white'
-                      }`}
-                    >
-                      <div className="text-xs font-semibold text-slate-900">
-                        Current Rate
+            {/* TAB 1: RESOLVE */}
+            <TabsContent value="resolve" className="mt-4 space-y-4">
+              {(() => {
+                const isFuelSurcharge = getEnquiryTypes(enquiry).includes('fuel_surcharge');
+                if (!isFuelSurcharge) {
+                  return (
+                    <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
+                      <div>
+                        <h3 className="text-sm font-semibold text-slate-900">
+                          Resolve Enquiry
+                        </h3>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          Record how this enquiry was resolved and close it out.
+                        </p>
                       </div>
-                      <div className="text-base font-bold text-slate-900 tabular-nums mt-0.5">
-                        {currentRate}%
-                      </div>
-                      <p className="text-[11px] text-slate-600 mt-1">
-                        Keep existing rate
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={resolutionMode === 'offered_rate'}
-                      onClick={() => setResolutionMode('offered_rate')}
-                      className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
-                        resolutionMode === 'offered_rate'
-                          ? 'border-emerald-600 bg-emerald-50/60'
-                          : 'border-slate-200 hover:border-slate-300 bg-white'
-                      }`}
-                    >
-                      <div className="text-xs font-semibold text-slate-900">
-                        Offered Rate
-                      </div>
-                      <div className="text-base font-bold text-emerald-700 tabular-nums mt-0.5">
-                        {offeredRate}%
-                      </div>
-                      <p className="text-[11px] text-slate-600 mt-1">
-                        Apply standard offer
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={resolutionMode === 'custom_rate'}
-                      onClick={() => {
-                        setResolutionMode('custom_rate');
-                        setTimeout(() => customRateInputRef.current?.focus(), 0);
-                      }}
-                      className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
-                        resolutionMode === 'custom_rate'
-                          ? 'border-[#095c7b] bg-[#095c7b]/5'
-                          : 'border-slate-200 hover:border-slate-300 bg-white'
-                      }`}
-                    >
-                      <div className="text-xs font-semibold text-slate-900">
-                        Custom Rate
-                      </div>
-                      <div className="text-base font-bold text-[#095c7b] tabular-nums mt-0.5">
-                        {resolutionMode === 'custom_rate' && !newRateError
-                          ? `${parsedNewRate}%`
-                          : 'Enter %'}
-                      </div>
-                      <p className="text-[11px] text-slate-600 mt-1">
-                        Any agreed rate
-                      </p>
-                    </button>
-                  </div>
-
-                  {resolutionMode === 'current_rate' ? (
-                    <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 px-3.5 py-2.5 flex items-center justify-between text-xs">
-                      <span className="text-emerald-900 font-medium">
-                        Revenue retained at current {currentRate}% rate
-                      </span>
-                      <span className="font-bold text-emerald-800 tabular-nums">
-                        ${monthlySpend.toFixed(2)}/mo
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="space-y-3.5 pt-1">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        {resolutionMode === 'custom_rate' && (
-                          <div>
-                            <Label
-                              htmlFor="resolve-new-rate"
-                              className="text-xs font-medium text-slate-700"
-                            >
-                              Custom Fuel Surcharge Rate (%)
-                            </Label>
-                            <Input
-                              ref={customRateInputRef}
-                              id="resolve-new-rate"
-                              type="number"
-                              step="0.1"
-                              min="0"
-                              max="100"
-                              placeholder="e.g. 25.0"
-                              value={newRateInput}
-                              onChange={(e) => setNewRateInput(e.target.value)}
-                              onBlur={() => setNewRateTouched(true)}
-                              aria-invalid={Boolean(newRateTouched && newRateError)}
-                              aria-describedby={
-                                newRateTouched && newRateError
-                                  ? 'resolve-new-rate-error'
-                                  : undefined
-                              }
-                              className="mt-1 h-9 text-sm tabular-nums"
-                            />
-                            {newRateTouched && newRateError && (
-                              <p
-                                id="resolve-new-rate-error"
-                                className="mt-1 text-xs text-rose-600"
-                              >
-                                {newRateError}
-                              </p>
-                            )}
-                            <div className="flex flex-wrap gap-1.5 mt-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setNewRateInput(String(offeredRate));
-                                  setNewRateTouched(true);
-                                }}
-                                className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 tabular-nums"
-                              >
-                                {offeredRate}%
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setNewRateInput('0');
-                                  setNewRateTouched(true);
-                                }}
-                                className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 tabular-nums"
-                              >
-                                0% (Waive)
-                              </button>
-                            </div>
-                          </div>
-                        )}
-
-                        <div
-                          className={
-                            resolutionMode === 'offered_rate' ? 'sm:col-span-2' : ''
-                          }
+                      <div>
+                        <Label
+                          htmlFor="resolve-notes"
+                          className="text-xs font-medium text-slate-700"
                         >
+                          Resolution Notes
+                        </Label>
+                        <Textarea
+                          id="resolve-notes"
+                          value={resolveNotes}
+                          onChange={(e) => setResolveNotes(e.target.value)}
+                          placeholder="e.g. Sent invoice copy / credit memo issued / billing query answered."
+                          rows={3}
+                          className="mt-1 text-sm"
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          patchStatus(
+                            'resolved_full_rate',
+                            'Resolved',
+                            resolveNotes.trim() || 'Enquiry resolved'
+                          )
+                        }
+                        className="w-full text-white bg-[#095c7b] hover:bg-[#07475f]"
+                      >
+                        {busy ? (
+                          <Loader2
+                            className="h-4 w-4 mr-2 animate-spin"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <CheckCircle2 className="h-4 w-4 mr-2" aria-hidden="true" />
+                        )}
+                        Mark Enquiry Resolved
+                      </Button>
+                    </div>
+                  );
+                }
+                return (
+              <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Resolve Enquiry
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Close this enquiry by keeping the current rate or applying a new
+                    agreed rate.
+                  </p>
+                </div>
+
+                {/* Mode Selector */}
+                <div
+                  role="radiogroup"
+                  aria-label="Resolution rate option"
+                  className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={resolutionMode === 'current_rate'}
+                    onClick={() => setResolutionMode('current_rate')}
+                    className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${resolutionMode === 'current_rate'
+                      ? 'border-[#095c7b] bg-[#095c7b]/5'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                      }`}
+                  >
+                    <div className="text-xs font-semibold text-slate-900">
+                      Current Rate
+                    </div>
+                    <div className="text-base font-bold text-slate-900 tabular-nums mt-0.5">
+                      {currentRate}%
+                    </div>
+                    <p className="text-[11px] text-slate-600 mt-1">
+                      Keep existing rate
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={resolutionMode === 'offered_rate'}
+                    onClick={() => setResolutionMode('offered_rate')}
+                    className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${resolutionMode === 'offered_rate'
+                      ? 'border-emerald-600 bg-emerald-50/60'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                      }`}
+                  >
+                    <div className="text-xs font-semibold text-slate-900">
+                      Offered Rate
+                    </div>
+                    <div className="text-base font-bold text-emerald-700 tabular-nums mt-0.5">
+                      {offeredRate}%
+                    </div>
+                    <p className="text-[11px] text-slate-600 mt-1">
+                      Apply standard offer
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={resolutionMode === 'custom_rate'}
+                    onClick={() => {
+                      setResolutionMode('custom_rate');
+                      setTimeout(() => customRateInputRef.current?.focus(), 0);
+                    }}
+                    className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${resolutionMode === 'custom_rate'
+                      ? 'border-[#095c7b] bg-[#095c7b]/5'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                      }`}
+                  >
+                    <div className="text-xs font-semibold text-slate-900">
+                      Custom Rate
+                    </div>
+                    <div className="text-base font-bold text-[#095c7b] tabular-nums mt-0.5">
+                      {resolutionMode === 'custom_rate' && !newRateError
+                        ? `${parsedNewRate}%`
+                        : 'Enter %'}
+                    </div>
+                    <p className="text-[11px] text-slate-600 mt-1">
+                      Any agreed rate
+                    </p>
+                  </button>
+                </div>
+
+                {resolutionMode === 'current_rate' ? (
+                  <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 px-3.5 py-2.5 flex items-center justify-between text-xs">
+                    <span className="text-emerald-900 font-medium">
+                      Revenue retained at current {currentRate}% rate
+                    </span>
+                    <span className="font-bold text-emerald-800 tabular-nums">
+                      ${monthlySpend.toFixed(2)}/mo
+                    </span>
+                  </div>
+                ) : (
+                  <div className="space-y-3.5 pt-1">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {resolutionMode === 'custom_rate' && (
+                        <div>
                           <Label
-                            htmlFor="resolve-response-date"
+                            htmlFor="resolve-new-rate"
                             className="text-xs font-medium text-slate-700"
                           >
-                            Agreement Date
+                            Custom Fuel Surcharge Rate (%)
                           </Label>
                           <Input
-                            id="resolve-response-date"
-                            type="date"
-                            value={responseDate}
-                            onChange={(e) => setResponseDate(e.target.value)}
+                            ref={customRateInputRef}
+                            id="resolve-new-rate"
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            max="100"
+                            placeholder="e.g. 25.0"
+                            value={newRateInput}
+                            onChange={(e) => setNewRateInput(e.target.value)}
+                            onBlur={() => setNewRateTouched(true)}
+                            aria-invalid={Boolean(newRateTouched && newRateError)}
+                            aria-describedby={
+                              newRateTouched && newRateError
+                                ? 'resolve-new-rate-error'
+                                : undefined
+                            }
                             className="mt-1 h-9 text-sm tabular-nums"
                           />
-                        </div>
-                      </div>
-
-                      {/* Impact preview */}
-                      {!(resolutionMode === 'custom_rate' && newRateError) && (
-                        <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <span className="inline-flex items-center gap-1.5 font-medium text-slate-800 tabular-nums">
-                            <span>{currentRate}%</span>
-                            <ArrowRight
-                              className="h-3.5 w-3.5 text-slate-500"
-                              aria-hidden="true"
-                            />
-                            <span className="font-bold text-emerald-700">
-                              {effectiveNewRate}%
-                            </span>
-                          </span>
-                          <span className="text-slate-700 tabular-nums">
-                            Est. monthly concession:{' '}
-                            <strong className="text-slate-900">
-                              ${estimatedConcession.toFixed(2)}/mo
-                            </strong>
-                          </span>
+                          {newRateTouched && newRateError && (
+                            <p
+                              id="resolve-new-rate-error"
+                              className="mt-1 text-xs text-rose-600"
+                            >
+                              {newRateError}
+                            </p>
+                          )}
+                          <div className="flex flex-wrap gap-1.5 mt-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNewRateInput(String(offeredRate));
+                                setNewRateTouched(true);
+                              }}
+                              className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 tabular-nums"
+                            >
+                              {offeredRate}%
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNewRateInput('0');
+                                setNewRateTouched(true);
+                              }}
+                              className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 tabular-nums"
+                            >
+                              0% (Waive)
+                            </button>
+                          </div>
                         </div>
                       )}
 
-                      {/* Resolution Channel */}
-                      <div>
-                        <Label className="text-xs font-medium text-slate-700">
-                          Agreed Via
+                      <div
+                        className={
+                          resolutionMode === 'offered_rate' ? 'sm:col-span-2' : ''
+                        }
+                      >
+                        <Label
+                          htmlFor="resolve-response-date"
+                          className="text-xs font-medium text-slate-700"
+                        >
+                          Agreement Date
                         </Label>
-                        <div className="mt-1.5 flex flex-wrap gap-2">
-                          {(
-                            [
-                              { id: 'phone', label: 'Phone' },
-                              { id: 'email_yes', label: 'Email' },
-                              { id: 'franchisee_honoured', label: 'Franchisee' },
-                            ] as const
-                          ).map((opt) => (
-                            <Button
-                              key={opt.id}
-                              type="button"
-                              size="sm"
-                              variant={
-                                resolutionMethod === opt.id ? 'default' : 'outline'
-                              }
-                              className={
-                                resolutionMethod === opt.id
-                                  ? 'bg-[#095c7b] hover:bg-[#07475f] text-white h-8 text-xs'
-                                  : 'h-8 text-xs'
-                              }
-                              onClick={() => setResolutionMethod(opt.id)}
-                            >
-                              {opt.label}
-                            </Button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Confirmation email switch */}
-                      <div className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5">
-                        <div className="pr-3">
-                          <Label
-                            htmlFor="send-confirm-switch"
-                            className="text-xs font-medium text-slate-900 cursor-pointer"
-                          >
-                            Email rate confirmation to customer
-                          </Label>
-                          <p className="text-[11px] text-slate-600">
-                            {enquiry.contactEmail
-                              ? `Sends confirmation to ${enquiry.contactEmail}`
-                              : 'No customer email on file'}
-                          </p>
-                        </div>
-                        <Switch
-                          id="send-confirm-switch"
-                          checked={sendConfirmEmail && Boolean(enquiry.contactEmail)}
-                          disabled={!enquiry.contactEmail}
-                          onCheckedChange={setSendConfirmEmail}
+                        <Input
+                          id="resolve-response-date"
+                          type="date"
+                          value={responseDate}
+                          onChange={(e) => setResponseDate(e.target.value)}
+                          className="mt-1 h-9 text-sm tabular-nums"
                         />
                       </div>
+                    </div>
+
+                    {/* Impact preview */}
+                    {!(resolutionMode === 'custom_rate' && newRateError) && (
+                      <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="inline-flex items-center gap-1.5 font-medium text-slate-800 tabular-nums">
+                          <span>{currentRate}%</span>
+                          <ArrowRight
+                            className="h-3.5 w-3.5 text-slate-500"
+                            aria-hidden="true"
+                          />
+                          <span className="font-bold text-emerald-700">
+                            {effectiveNewRate}%
+                          </span>
+                        </span>
+                        <span className="text-slate-700 tabular-nums">
+                          Est. monthly concession:{' '}
+                          <strong className="text-slate-900">
+                            ${estimatedConcession.toFixed(2)}/mo
+                          </strong>
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Resolution Channel */}
+                    <div>
+                      <Label className="text-xs font-medium text-slate-700">
+                        Agreed Via
+                      </Label>
+                      <div className="mt-1.5 flex flex-wrap gap-2">
+                        {(
+                          [
+                            { id: 'phone', label: 'Phone' },
+                            { id: 'email_yes', label: 'Email' },
+                            { id: 'franchisee_honoured', label: 'Franchisee' },
+                          ] as const
+                        ).map((opt) => (
+                          <Button
+                            key={opt.id}
+                            type="button"
+                            size="sm"
+                            variant={
+                              resolutionMethod === opt.id ? 'default' : 'outline'
+                            }
+                            className={
+                              resolutionMethod === opt.id
+                                ? 'bg-[#095c7b] hover:bg-[#07475f] text-white h-8 text-xs'
+                                : 'h-8 text-xs'
+                            }
+                            onClick={() => setResolutionMethod(opt.id)}
+                          >
+                            {opt.label}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Confirmation email switch */}
+                    <div className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5">
+                      <div className="pr-3">
+                        <Label
+                          htmlFor="send-confirm-switch"
+                          className="text-xs font-medium text-slate-900 cursor-pointer"
+                        >
+                          Email rate confirmation to customer
+                        </Label>
+                        <p className="text-[11px] text-slate-600">
+                          {enquiry.contactEmail
+                            ? `Sends confirmation to ${enquiry.contactEmail}`
+                            : 'No customer email on file'}
+                        </p>
+                      </div>
+                      <Switch
+                        id="send-confirm-switch"
+                        checked={sendConfirmEmail && Boolean(enquiry.contactEmail)}
+                        disabled={!enquiry.contactEmail}
+                        onCheckedChange={setSendConfirmEmail}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <Label
+                    htmlFor="resolve-notes"
+                    className="text-xs font-medium text-slate-700"
+                  >
+                    Resolution Notes
+                  </Label>
+                  <Textarea
+                    id="resolve-notes"
+                    value={resolveNotes}
+                    onChange={(e) => setResolveNotes(e.target.value)}
+                    placeholder={
+                      resolutionMode === 'current_rate'
+                        ? 'e.g. Explained surcharge calculation on phone; customer happy to continue.'
+                        : 'e.g. Customer agreed to revised rate via phone/email.'
+                    }
+                    rows={2}
+                    className="mt-1 text-sm"
+                  />
+                </div>
+
+                <Button
+                  type="button"
+                  disabled={
+                    busy ||
+                    (resolutionMode === 'custom_rate' && Boolean(newRateError))
+                  }
+                  onClick={handleResolveSubmit}
+                  className={`w-full text-white ${resolutionMode === 'current_rate'
+                    ? 'bg-[#095c7b] hover:bg-[#07475f]'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                    }`}
+                >
+                  {busy ? (
+                    <Loader2
+                      className="h-4 w-4 mr-2 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4 mr-2" aria-hidden="true" />
+                  )}
+                  {resolutionMode === 'current_rate'
+                    ? `Resolve at ${currentRate}% (Current Rate)`
+                    : resolutionMode === 'offered_rate'
+                      ? `Apply ${offeredRate}% & Resolve`
+                      : `Apply ${newRateError ? '...' : `${parsedNewRate}%`
+                      } Custom Rate & Resolve`}
+                </Button>
+              </div>
+                );
+              })()}
+            </TabsContent>
+
+            {/* TAB 2: EMAIL & OFFER */}
+            <TabsContent value="email" className="mt-4 space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3.5">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
+                    <Mail
+                      className="h-4 w-4 text-[#095c7b]"
+                      aria-hidden="true"
+                    />
+                    Fuel Surcharge Templates
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Select an email template from the{' '}
+                    <strong className="font-semibold">
+                      Fuel Surcharge Templates
+                    </strong>{' '}
+                    campaign bucket or send a one-time interactive rate offer.
+                  </p>
+                </div>
+
+                {/* Campaign Bucket Template Selector */}
+                <div>
+                  <Label className="text-xs font-medium text-slate-700">
+                    Email Template (Fuel Surcharge Templates)
+                  </Label>
+                  <div className="mt-1">
+                    {loadingTemplates ? (
+                      <div className="h-9 rounded-md border border-slate-200 px-3 flex items-center gap-2 text-xs text-slate-600">
+                        <Loader2
+                          className="h-3.5 w-3.5 animate-spin"
+                          aria-hidden="true"
+                        />
+                        Loading Fuel Surcharge Templates...
+                      </div>
+                    ) : campaignTemplates.length === 0 ? (
+                      <div className="rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+                        No templates found in the{' '}
+                        <strong>Fuel Surcharge Templates</strong> campaign bucket.
+                      </div>
+                    ) : (
+                      <SearchableSelect
+                        value={selectedCampaignTemplateId}
+                        onValueChange={(val) => {
+                          setSelectedCampaignTemplateId(val);
+                          setIsEmailSubjectEdited(false);
+                        }}
+                        options={campaignTemplates.map((t) => ({
+                          value: t.id,
+                          label: t.name,
+                          sublabel: t.subject || 'No subject',
+                        }))}
+                        placeholder="Select a template from Fuel Surcharge Templates..."
+                      />
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <Label
+                      htmlFor="email-recipient"
+                      className="text-xs font-medium text-slate-700"
+                    >
+                      Recipient Email
+                    </Label>
+                    {companyContacts.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1 mb-1">
+                        {companyContacts.map((c) => {
+                          const selected =
+                            emailTo.trim().toLowerCase() === c.email.toLowerCase();
+                          return (
+                            <button
+                              key={c.email}
+                              type="button"
+                              onClick={() => setEmailTo(c.email)}
+                              className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors ${selected
+                                ? 'bg-[#095c7b] text-white border-[#095c7b]'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                }`}
+                            >
+                              {c.name ? `${c.name} (${c.email})` : c.email}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <Input
+                      id="email-recipient"
+                      type="email"
+                      value={emailTo}
+                      onChange={(e) => setEmailTo(e.target.value)}
+                      onBlur={() => setEmailTouched(true)}
+                      placeholder="customer@company.com"
+                      aria-invalid={Boolean(emailTouched && emailError)}
+                      aria-describedby={
+                        emailTouched && emailError
+                          ? 'email-recipient-error'
+                          : undefined
+                      }
+                      className="mt-1 h-9 text-sm"
+                    />
+                    {emailTouched && emailError && (
+                      <p
+                        id="email-recipient-error"
+                        className="mt-1 text-xs text-rose-600"
+                      >
+                        {emailError}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <Label
+                      htmlFor="email-cc"
+                      className="text-xs font-medium text-slate-700"
+                    >
+                      CC <span className="text-slate-400 font-normal">(Optional)</span>
+                    </Label>
+                    <Input
+                      id="email-cc"
+                      type="text"
+                      value={emailCc}
+                      onChange={(e) => setEmailCc(e.target.value)}
+                      placeholder="colleague@company.com"
+                      className="mt-1 h-9 text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <Label
+                      htmlFor="offer-rate-input"
+                      className="text-xs font-medium text-slate-700"
+                    >
+                      Offered Rate (%)
+                    </Label>
+                    <Input
+                      id="offer-rate-input"
+                      type="number"
+                      step="0.1"
+                      min="0"
+                      max="100"
+                      value={offeredRateInput}
+                      onChange={(e) => setOfferedRateInput(e.target.value)}
+                      disabled={Boolean(enquiry.offerSentAt)}
+                      className="mt-1 h-9 text-sm tabular-nums"
+                    />
+                  </div>
+
+                  {selectedCampaignTemplateId && (
+                    <div className="flex items-end">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setShowEmailPreview((v) => !v)}
+                        className="h-9 text-xs text-[#095c7b]"
+                      >
+                        {showEmailPreview ? 'Hide Template Preview' : 'Preview Template'}
+                      </Button>
+                    </div>
+                  )}
+
+                  {showEmailPreview && selectedCampaignTemplateId && (
+                    <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50/80 p-3 text-xs space-y-1">
+                      <div className="font-semibold text-slate-800">
+                        Subject:{' '}
+                        {emailSubject ||
+                          campaignTemplates.find((t) => t.id === selectedCampaignTemplateId)
+                            ?.subject ||
+                          'No subject'}
+                      </div>
+                      <p className="text-slate-600 whitespace-pre-wrap max-h-36 overflow-y-auto">
+                        {campaignTemplates
+                          .find((t) => t.id === selectedCampaignTemplateId)
+                          ?.body?.replace(/<[^>]+>/g, ' ')
+                          .replace(/\s+/g, ' ')
+                          .trim() || 'HTML template'}
+                      </p>
+                    </div>
+                  )}
+
+                  {campaignTemplates.length > 0 && (
+                    <div className="sm:col-span-2">
+                      <Label
+                        htmlFor="campaign-email-subject"
+                        className="text-xs font-medium text-slate-700"
+                      >
+                        Email Subject
+                      </Label>
+                      <Input
+                        id="campaign-email-subject"
+                        value={emailSubject}
+                        onChange={(e) => {
+                          setEmailSubject(e.target.value);
+                          setIsEmailSubjectEdited(true);
+                        }}
+                        placeholder="Email subject line..."
+                        className="mt-1 h-9 text-sm"
+                      />
                     </div>
                   )}
 
                   <div>
                     <Label
-                      htmlFor="resolve-notes"
+                      htmlFor="accept-btn-label"
                       className="text-xs font-medium text-slate-700"
                     >
-                      Resolution Notes
+                      Accept Button Label
+                    </Label>
+                    <Input
+                      id="accept-btn-label"
+                      value={acceptBtnLabel}
+                      onChange={(e) => setAcceptBtnLabel(e.target.value)}
+                      disabled={Boolean(enquiry.offerSentAt)}
+                      placeholder="e.g. Accept 22.8% Rate"
+                      className="mt-1 h-9 text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <Label
+                      htmlFor="decline-btn-label"
+                      className="text-xs font-medium text-slate-700"
+                    >
+                      Decline Button Label
+                    </Label>
+                    <Input
+                      id="decline-btn-label"
+                      value={declineBtnLabel}
+                      onChange={(e) => setDeclineBtnLabel(e.target.value)}
+                      disabled={Boolean(enquiry.offerSentAt)}
+                      placeholder="e.g. Decline Offer"
+                      className="mt-1 h-9 text-sm"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <Label
+                      htmlFor="custom-email-note"
+                      className="text-xs font-medium text-slate-700"
+                    >
+                      Optional Custom Note
                     </Label>
                     <Textarea
-                      id="resolve-notes"
-                      value={actionNotes}
-                      onChange={(e) => setActionNotes(e.target.value)}
-                      placeholder={
-                        resolutionMode === 'current_rate'
-                          ? 'e.g. Explained surcharge calculation on phone; customer happy to continue.'
-                          : 'e.g. Customer agreed to revised rate via phone/email.'
-                      }
+                      id="custom-email-note"
+                      value={customMessage}
+                      onChange={(e) => setCustomMessage(e.target.value)}
+                      placeholder="Personal note included in the email..."
                       rows={2}
                       className="mt-1 text-sm"
                     />
                   </div>
+                </div>
+
+                {enquiry.offerSentAt && (
+                  <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+                    A {offeredRate}% offer was already sent on{' '}
+                    <span className="tabular-nums">
+                      {new Date(enquiry.offerSentAt).toLocaleDateString('en-AU')}
+                    </span>
+                    . Use the <strong>Resolve</strong> tab to record their
+                    acceptance or apply a new rate.
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="bg-[#095c7b] hover:bg-[#07475f] text-white"
+                    disabled={
+                      busy ||
+                      Boolean(emailError) ||
+                      !selectedCampaignTemplateId
+                    }
+                    onClick={() => {
+                      setEmailTouched(true);
+                      if (emailError || !selectedCampaignTemplateId) return;
+                      const tpl = campaignTemplates.find(
+                        (t) => t.id === selectedCampaignTemplateId
+                      );
+                      callEndpoint(
+                        `/api/accounts-enquiries/${enquiry.id}/send-email`,
+                        {
+                          template: selectedCampaignTemplateId,
+                          marketingTemplateId: selectedCampaignTemplateId,
+                          to: emailTo.trim(),
+                          cc: emailCc.trim() || undefined,
+                          subject: emailSubject.trim() || undefined,
+                          customMessage,
+                          offeredRate:
+                            offeredRateInput !== ''
+                              ? Number(offeredRateInput)
+                              : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
+                        },
+                        `Sent "${tpl?.name || 'Template'}"`
+                      );
+                    }}
+                  >
+                    <Send className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                    Send Selected Template
+                  </Button>
 
                   <Button
                     type="button"
+                    size="sm"
+                    variant="outline"
                     disabled={
-                      busy ||
-                      (resolutionMode === 'custom_rate' && Boolean(newRateError))
+                      busy || Boolean(emailError) || Boolean(enquiry.offerSentAt)
                     }
-                    onClick={handleResolveSubmit}
-                    className={`w-full text-white ${
-                      resolutionMode === 'current_rate'
-                        ? 'bg-[#095c7b] hover:bg-[#07475f]'
-                        : 'bg-emerald-600 hover:bg-emerald-700'
-                    }`}
+                    onClick={() => {
+                      setEmailTouched(true);
+                      if (emailError) return;
+                      callEndpoint(
+                        `/api/accounts-enquiries/${enquiry.id}/send-email`,
+                        {
+                          template: 'offer_22_8',
+                          to: emailTo.trim(),
+                          cc: emailCc.trim() || undefined,
+                          customMessage,
+                          offeredRate:
+                            offeredRateInput !== ''
+                              ? Number(offeredRateInput)
+                              : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
+                          acceptButtonLabel: acceptBtnLabel,
+                          declineButtonLabel: declineBtnLabel,
+                        },
+                        `Sent ${offeredRateInput || offeredRate}% offer`
+                      );
+                    }}
                   >
-                    {busy ? (
-                      <Loader2
-                        className="h-4 w-4 mr-2 animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <CheckCircle2 className="h-4 w-4 mr-2" aria-hidden="true" />
-                    )}
-                    {resolutionMode === 'current_rate'
-                      ? `Resolve at ${currentRate}% (Current Rate)`
-                      : resolutionMode === 'offered_rate'
-                        ? `Apply ${offeredRate}% & Resolve`
-                        : `Apply ${
-                            newRateError ? '...' : `${parsedNewRate}%`
-                          } Custom Rate & Resolve`}
+                    <Send className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                    {enquiry.offerSentAt
+                      ? `${offeredRate}% Offer Sent`
+                      : `Send ${offeredRateInput || offeredRate}% Offer (Once)`}
                   </Button>
                 </div>
-              </TabsContent>
+              </div>
+            </TabsContent>
 
-              {/* TAB 2: EMAIL & OFFER */}
-              <TabsContent value="email" className="mt-4 space-y-4">
-                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3.5">
-                  <div>
-                    <h3 className="text-sm font-semibold text-slate-900 flex items-center gap-1.5">
-                      <Mail
-                        className="h-4 w-4 text-[#095c7b]"
-                        aria-hidden="true"
-                      />
-                      Fuel Surcharge Templates
-                    </h3>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      Select an email template from the{' '}
-                      <strong className="font-semibold">
-                        Fuel Surcharge Templates
-                      </strong>{' '}
-                      campaign bucket or send a one-time interactive rate offer.
-                    </p>
-                  </div>
-
-                  {/* Campaign Bucket Template Selector */}
-                  <div>
-                    <Label className="text-xs font-medium text-slate-700">
-                      Email Template (Fuel Surcharge Templates)
-                    </Label>
-                    <div className="mt-1">
-                      {loadingTemplates ? (
-                        <div className="h-9 rounded-md border border-slate-200 px-3 flex items-center gap-2 text-xs text-slate-600">
-                          <Loader2
-                            className="h-3.5 w-3.5 animate-spin"
-                            aria-hidden="true"
-                          />
-                          Loading Fuel Surcharge Templates...
-                        </div>
-                      ) : campaignTemplates.length === 0 ? (
-                        <div className="rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
-                          No templates found in the{' '}
-                          <strong>Fuel Surcharge Templates</strong> campaign bucket.
-                        </div>
-                      ) : (
-                        <SearchableSelect
-                          value={selectedCampaignTemplateId}
-                          onValueChange={(val) => {
-                            setSelectedCampaignTemplateId(val);
-                            setIsEmailSubjectEdited(false);
-                          }}
-                          options={campaignTemplates.map((t) => ({
-                            value: t.id,
-                            label: t.name,
-                            sublabel: t.subject || 'No subject',
-                          }))}
-                          placeholder="Select a template from Fuel Surcharge Templates..."
-                        />
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <Label
-                        htmlFor="email-recipient"
-                        className="text-xs font-medium text-slate-700"
-                      >
-                        Recipient Email
-                      </Label>
-                      <Input
-                        id="email-recipient"
-                        type="email"
-                        value={emailTo}
-                        onChange={(e) => setEmailTo(e.target.value)}
-                        onBlur={() => setEmailTouched(true)}
-                        placeholder="customer@company.com"
-                        aria-invalid={Boolean(emailTouched && emailError)}
-                        aria-describedby={
-                          emailTouched && emailError
-                            ? 'email-recipient-error'
-                            : undefined
-                        }
-                        className="mt-1 h-9 text-sm"
-                      />
-                      {emailTouched && emailError && (
-                        <p
-                          id="email-recipient-error"
-                          className="mt-1 text-xs text-rose-600"
-                        >
-                          {emailError}
-                        </p>
-                      )}
-                    </div>
-
-                    <div>
-                      <Label
-                        htmlFor="offer-rate-input"
-                        className="text-xs font-medium text-slate-700"
-                      >
-                        Offered Rate (%)
-                      </Label>
-                      <Input
-                        id="offer-rate-input"
-                        type="number"
-                        step="0.1"
-                        min="0"
-                        max="100"
-                        value={offeredRateInput}
-                        onChange={(e) => setOfferedRateInput(e.target.value)}
-                        disabled={Boolean(enquiry.offerSentAt)}
-                        className="mt-1 h-9 text-sm tabular-nums"
-                      />
-                    </div>
-
-                    {campaignTemplates.length > 0 && (
-                      <div className="sm:col-span-2">
-                        <Label
-                          htmlFor="campaign-email-subject"
-                          className="text-xs font-medium text-slate-700"
-                        >
-                          Email Subject
-                        </Label>
-                        <Input
-                          id="campaign-email-subject"
-                          value={emailSubject}
-                          onChange={(e) => {
-                            setEmailSubject(e.target.value);
-                            setIsEmailSubjectEdited(true);
-                          }}
-                          placeholder="Email subject line..."
-                          className="mt-1 h-9 text-sm"
-                        />
-                      </div>
-                    )}
-
-                    <div>
-                      <Label
-                        htmlFor="accept-btn-label"
-                        className="text-xs font-medium text-slate-700"
-                      >
-                        Accept Button Label
-                      </Label>
-                      <Input
-                        id="accept-btn-label"
-                        value={acceptBtnLabel}
-                        onChange={(e) => setAcceptBtnLabel(e.target.value)}
-                        disabled={Boolean(enquiry.offerSentAt)}
-                        placeholder="e.g. Accept 22.8% Rate"
-                        className="mt-1 h-9 text-sm"
-                      />
-                    </div>
-
-                    <div>
-                      <Label
-                        htmlFor="decline-btn-label"
-                        className="text-xs font-medium text-slate-700"
-                      >
-                        Decline Button Label
-                      </Label>
-                      <Input
-                        id="decline-btn-label"
-                        value={declineBtnLabel}
-                        onChange={(e) => setDeclineBtnLabel(e.target.value)}
-                        disabled={Boolean(enquiry.offerSentAt)}
-                        placeholder="e.g. Decline Offer"
-                        className="mt-1 h-9 text-sm"
-                      />
-                    </div>
-
-                    <div className="sm:col-span-2">
-                      <Label
-                        htmlFor="custom-email-note"
-                        className="text-xs font-medium text-slate-700"
-                      >
-                        Optional Custom Note
-                      </Label>
-                      <Textarea
-                        id="custom-email-note"
-                        value={customMessage}
-                        onChange={(e) => setCustomMessage(e.target.value)}
-                        placeholder="Personal note included in the email..."
-                        rows={2}
-                        className="mt-1 text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  {enquiry.offerSentAt && (
-                    <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
-                      A {offeredRate}% offer was already sent on{' '}
-                      <span className="tabular-nums">
-                        {new Date(enquiry.offerSentAt).toLocaleDateString('en-AU')}
-                      </span>
-                      . Use the <strong>Resolve</strong> tab to record their
-                      acceptance or apply a new rate.
-                    </div>
-                  )}
-
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="bg-[#095c7b] hover:bg-[#07475f] text-white"
-                      disabled={
-                        busy ||
-                        Boolean(emailError) ||
-                        !selectedCampaignTemplateId
-                      }
-                      onClick={() => {
-                        setEmailTouched(true);
-                        if (emailError || !selectedCampaignTemplateId) return;
-                        const tpl = campaignTemplates.find(
-                          (t) => t.id === selectedCampaignTemplateId
-                        );
-                        callEndpoint(
-                          `/api/accounts-enquiries/${enquiry.id}/send-email`,
-                          {
-                            template: selectedCampaignTemplateId,
-                            marketingTemplateId: selectedCampaignTemplateId,
-                            to: emailTo.trim(),
-                            subject: emailSubject.trim() || undefined,
-                            customMessage,
-                            offeredRate:
-                              offeredRateInput !== ''
-                                ? Number(offeredRateInput)
-                                : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
-                          },
-                          `Sent "${tpl?.name || 'Template'}"`
-                        );
-                      }}
-                    >
-                      <Send className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                      Send Selected Template
-                    </Button>
-
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={
-                        busy || Boolean(emailError) || Boolean(enquiry.offerSentAt)
-                      }
-                      onClick={() => {
-                        setEmailTouched(true);
-                        if (emailError) return;
-                        callEndpoint(
-                          `/api/accounts-enquiries/${enquiry.id}/send-email`,
-                          {
-                            template: 'offer_22_8',
-                            to: emailTo.trim(),
-                            customMessage,
-                            offeredRate:
-                              offeredRateInput !== ''
-                                ? Number(offeredRateInput)
-                                : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
-                            acceptButtonLabel: acceptBtnLabel,
-                            declineButtonLabel: declineBtnLabel,
-                          },
-                          `Sent ${offeredRateInput || offeredRate}% offer`
-                        );
-                      }}
-                    >
-                      <Send className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                      {enquiry.offerSentAt
-                        ? `${offeredRate}% Offer Sent`
-                        : `Send ${offeredRateInput || offeredRate}% Offer (Once)`}
-                    </Button>
-                  </div>
-                </div>
-              </TabsContent>
-
-              {/* TAB 3: FOLLOW-UP & ESCALATE */}
-              <TabsContent value="escalate" className="mt-4 space-y-4">
-                {/* Offer Sent -> No response handoff */}
-                {enquiry.status === 'offer_sent' && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-2.5">
+            {/* TAB 3: FOLLOW-UP & ESCALATE */}
+            <TabsContent value="escalate" className="mt-4 space-y-4">
+              {/* Direct move to Franchisee Follow-up / Chase */}
+              {enquiry.status !== 'franchisee_followup' &&
+                !enquiry.financeFranchiseeTrack?.enabled &&
+                enquiry.status !== 'sarah_cancellation_risk' && (
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5 shadow-2xs">
                     <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                      <Clock
-                        className="h-4 w-4 text-amber-700"
-                        aria-hidden="true"
-                      />
-                      Awaiting Customer Response
+                      <UserCheck className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                      Follow Up with {enquiry.franchisee}
                     </div>
-                    <p className="text-xs text-slate-700">
-                      If the customer has not responded to the {offeredRate}% offer,
-                      hand off to Customer Success for 3-attempt follow-up.
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      Need the franchisee to check a missed service, extra charge, or
+                      rate? Move this enquiry to <strong>Franchisee Follow-up</strong> to
+                      log calls and email them directly.
                     </p>
                     <Button
                       type="button"
@@ -1196,372 +1818,776 @@ export function EnquiryDetailPanel({
                       variant="outline"
                       disabled={busy}
                       onClick={() =>
-                        patchStatus('sarah_followup', 'CS Follow-up')
+                        patchStatus('franchisee_followup', 'Franchisee Follow-up')
                       }
+                      className="bg-white border-[#095c7b]/30 text-[#095c7b] hover:bg-sky-50"
                     >
-                      No Response &rarr; Hand to CS Follow-up
+                      Move to Franchisee Follow-up
                     </Button>
                   </div>
                 )}
 
-                {/* Sarah 3 Follow-Up Attempts */}
-                {enquiry.status === 'sarah_followup' && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="font-semibold text-sm text-slate-900">
-                        CS Follow-up Tracker (3 Attempts)
-                      </h3>
-                      <Badge variant="outline" className="tabular-nums">
-                        {enquiry.sarahFollowUpAttempts.length} / 3 Attempts
-                      </Badge>
-                    </div>
+              {/* Offer Sent -> No response handoff */}
+              {enquiry.status === 'offer_sent' && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-2.5">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                    <Clock
+                      className="h-4 w-4 text-amber-700"
+                      aria-hidden="true"
+                    />
+                    Awaiting Customer Response
+                  </div>
+                  <p className="text-xs text-slate-700">
+                    If the customer has not responded to the {offeredRate}% offer,
+                    hand off to Customer Success for 3-attempt follow-up.
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      patchStatus('sarah_followup', 'CS Follow-up')
+                    }
+                  >
+                    No Response &rarr; Hand to CS Follow-up
+                  </Button>
+                </div>
+              )}
 
-                    {enquiry.sarahFollowUpAttempts.length > 0 && (
-                      <div className="space-y-1.5">
-                        {enquiry.sarahFollowUpAttempts.map((att) => (
-                          <div
-                            key={att.attemptNumber}
-                            className="text-xs bg-white border border-slate-200 rounded-md px-3 py-2 flex justify-between gap-2"
+              {/* Sarah 3 Follow-Up Attempts */}
+              {enquiry.status === 'sarah_followup' && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-semibold text-sm text-slate-900">
+                      CS Follow-up Tracker (3 Attempts)
+                    </h3>
+                    <Badge variant="outline" className="tabular-nums">
+                      {enquiry.sarahFollowUpAttempts.length} / 3 Attempts
+                    </Badge>
+                  </div>
+
+                  {enquiry.sarahFollowUpAttempts.length > 0 && (
+                    <div className="space-y-1.5">
+                      {enquiry.sarahFollowUpAttempts.map((att) => (
+                        <div
+                          key={att.attemptNumber}
+                          className="text-xs bg-white border border-slate-200 rounded-md px-3 py-2 flex justify-between gap-2"
+                        >
+                          <span className="text-slate-800">
+                            <strong>Attempt {att.attemptNumber}:</strong>{' '}
+                            {att.method.toUpperCase()} &mdash;{' '}
+                            {att.outcome.replace('_', ' ')}
+                            {att.notes ? ` (${att.notes})` : ''}
+                          </span>
+                          <span className="text-slate-600 tabular-nums shrink-0">
+                            {new Date(att.attemptedAt).toLocaleDateString('en-AU')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      aria-pressed={followUpMethod === 'phone'}
+                      variant={followUpMethod === 'phone' ? 'default' : 'outline'}
+                      className={
+                        followUpMethod === 'phone'
+                          ? 'bg-[#095c7b] hover:bg-[#07475f] text-white'
+                          : ''
+                      }
+                      onClick={() => setFollowUpMethod('phone')}
+                    >
+                      <Phone className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                      Phone
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      aria-pressed={followUpMethod === 'email'}
+                      variant={followUpMethod === 'email' ? 'default' : 'outline'}
+                      className={
+                        followUpMethod === 'email'
+                          ? 'bg-[#095c7b] hover:bg-[#07475f] text-white'
+                          : ''
+                      }
+                      onClick={() => setFollowUpMethod('email')}
+                    >
+                      <Mail className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                      Email
+                    </Button>
+                  </div>
+
+                  <Textarea
+                    value={csFollowUpNotes}
+                    onChange={(e) => setCsFollowUpNotes(e.target.value)}
+                    placeholder="Notes from this contact attempt..."
+                    aria-label="CS contact attempt notes"
+                    rows={2}
+                    className="bg-white text-sm"
+                  />
+
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        {
+                          outcome: 'no_answer',
+                          label: 'Log No Answer',
+                          variant: 'outline',
+                        },
+                        {
+                          outcome: 'voicemail',
+                          label: 'Log Voicemail',
+                          variant: 'outline',
+                        },
+                        {
+                          outcome: 'accepted',
+                          label: `Customer Accepted (${offeredRate}%)`,
+                          variant: 'default',
+                        },
+                        {
+                          outcome: 'declined',
+                          label: 'Declined (Cancellation Risk)',
+                          variant: 'destructive',
+                        },
+                      ] as Array<{
+                        outcome: SarahFollowUpOutcome;
+                        label: string;
+                        variant: any;
+                      }>
+                    ).map((btn) => (
+                      <Button
+                        key={btn.outcome}
+                        type="button"
+                        size="sm"
+                        variant={btn.variant}
+                        disabled={busy}
+                        onClick={() =>
+                          callEndpoint(
+                            `/api/accounts-enquiries/${enquiry.id}/follow-up`,
+                            {
+                              stage: 'sarah',
+                              method: followUpMethod,
+                              outcome: btn.outcome,
+                              notes: csFollowUpNotes,
+                            },
+                            `Recorded: ${btn.label}`
+                          )
+                        }
+                      >
+                        {btn.label}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Franchisee Step */}
+              {(enquiry.status === 'franchisee_followup' ||
+                (enquiry.financeFranchiseeTrack?.enabled &&
+                  enquiry.financeFranchiseeTrack.status !== 'resolved')) && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-1.5">
+                        <UserCheck
+                          className="h-4 w-4 text-amber-700"
+                          aria-hidden="true"
+                        />
+                        Franchisee Follow-up ({enquiry.franchisee})
+                      </h3>
+                      <div className="flex items-center gap-1.5">
+                        {enquiry.previousState ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={busy}
+                            onClick={() =>
+                              callEndpoint(
+                                `/api/accounts-enquiries/${enquiry.id}/tracks`,
+                                { action: 'undo_last' },
+                                `Reverted: ${enquiry.previousState?.actionLabel}`
+                              )
+                            }
+                            className="h-6 px-2 text-[11px] text-slate-700 hover:bg-amber-100 gap-1"
                           >
-                            <span className="text-slate-800">
-                              <strong>Attempt {att.attemptNumber}:</strong>{' '}
-                              {att.method.toUpperCase()} &mdash;{' '}
-                              {att.outcome.replace('_', ' ')}
-                              {att.notes ? ` (${att.notes})` : ''}
-                            </span>
-                            <span className="text-slate-600 tabular-nums shrink-0">
-                              {new Date(att.attemptedAt).toLocaleDateString('en-AU')}
-                            </span>
-                          </div>
-                        ))}
+                            <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                            Undo
+                          </Button>
+                        ) : (
+                          enquiry.status === 'franchisee_followup' && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() =>
+                                patchStatus('logged_explaining', 'Logged / Explaining')
+                              }
+                              className="h-6 px-2 text-[11px] text-slate-700 hover:bg-amber-100 gap-1"
+                            >
+                              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                              Return to Finance
+                            </Button>
+                          )
+                        )}
+                        <Badge
+                          variant="outline"
+                          className={
+                            (enquiry.franchiseeChaseCount || 0) > 0
+                              ? 'bg-sky-50 text-sky-800 border-sky-200 text-[11px]'
+                              : 'bg-white text-slate-600 border-slate-200 text-[11px]'
+                          }
+                        >
+                          {(enquiry.franchiseeChaseCount || 0) > 0
+                            ? `Chased ${enquiry.franchiseeChaseCount}×${enquiry.lastFranchiseeChasedAt
+                              ? ` • Last ${new Date(enquiry.lastFranchiseeChasedAt).toLocaleDateString('en-AU')}`
+                              : ''
+                            }`
+                            : 'Not Chased Yet'}
+                        </Badge>
+                      </div>
+                    </div>
+                    <p className="text-xs text-slate-700">
+                      3 CS contact attempts had no response. The assigned franchisee
+                      should raise the {offeredRate}% offer at the next service.
+                    </p>
+
+                    {/* Chase History */}
+                    {(enquiry.franchiseeChaseLogs?.length || 0) > 0 && (
+                      <div className="rounded-lg border border-amber-200/80 bg-white p-2.5 space-y-1.5">
+                        <div className="text-[11px] font-semibold uppercase text-slate-500">
+                          Franchisee Chase History
+                        </div>
+                        <div className="space-y-1 max-h-28 overflow-y-auto">
+                          {enquiry.franchiseeChaseLogs!.map((log) => (
+                            <div
+                              key={log.id}
+                              className="text-xs text-slate-700 flex items-start justify-between gap-2 border-b border-slate-100 last:border-0 pb-1 last:pb-0"
+                            >
+                              <div>
+                                <span className="font-medium uppercase text-[10px] px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 mr-1.5">
+                                  {log.method}
+                                </span>
+                                {log.subject ? (
+                                  <span className="font-medium">{log.subject}</span>
+                                ) : (
+                                  <span>{log.notes || 'Chased franchisee'}</span>
+                                )}
+                                <div className="text-[11px] text-slate-500">
+                                  By {log.chasedBy}
+                                  {log.toEmail ? ` → ${log.toEmail}` : ''}
+                                </div>
+                              </div>
+                              <span className="text-[11px] text-slate-500 shrink-0 tabular-nums">
+                                {new Date(log.chasedAt).toLocaleDateString('en-AU')}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
 
-                    <div className="flex gap-2">
+                    {/* Log Franchisee Chase (Phone / Email / SMS) */}
+                    <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2.5">
+                      <div className="text-xs font-semibold text-slate-800">
+                        Log Franchisee Chase
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {(['phone', 'email', 'sms'] as const).map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setChaseMethod(m)}
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium uppercase transition-colors ${chaseMethod === m
+                              ? 'bg-[#095c7b] text-white'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                              }`}
+                          >
+                            {m}
+                          </button>
+                        ))}
+                      </div>
+                      <Textarea
+                        value={chaseNotes}
+                        onChange={(e) => setChaseNotes(e.target.value)}
+                        placeholder="Notes from chasing the franchisee (e.g., left voicemail, promised to visit Thursday)..."
+                        rows={2}
+                        className="bg-white text-xs"
+                      />
                       <Button
                         type="button"
                         size="sm"
-                        variant={followUpMethod === 'phone' ? 'default' : 'outline'}
-                        className={
-                          followUpMethod === 'phone'
-                            ? 'bg-[#095c7b] hover:bg-[#07475f] text-white'
-                            : ''
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() =>
+                          callEndpoint(
+                            `/api/accounts-enquiries/${enquiry.id}/follow-up`,
+                            {
+                              stage: 'franchisee_chase',
+                              method: chaseMethod,
+                              outcome: 'chased',
+                              notes: chaseNotes,
+                            },
+                            'Franchisee chase logged'
+                          )
                         }
-                        onClick={() => setFollowUpMethod('phone')}
                       >
-                        <Phone className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-                        Phone
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={followUpMethod === 'email' ? 'default' : 'outline'}
-                        className={
-                          followUpMethod === 'email'
-                            ? 'bg-[#095c7b] hover:bg-[#07475f] text-white'
-                            : ''
-                        }
-                        onClick={() => setFollowUpMethod('email')}
-                      >
-                        <Mail className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-                        Email
+                        Log Franchisee Chase
                       </Button>
                     </div>
 
-                    <Textarea
-                      value={actionNotes}
-                      onChange={(e) => setActionNotes(e.target.value)}
-                      placeholder="Notes from this contact attempt..."
-                      rows={2}
-                      className="bg-white text-sm"
-                    />
+                    {/* Email Linked Franchisee Directly */}
+                    <div className="rounded-lg border border-sky-200 bg-white p-3 space-y-2.5">
+                      <div className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                        <Mail className="h-3.5 w-3.5 text-[#095c7b]" />
+                        Email Linked Franchisee ({enquiry.franchisee})
+                      </div>
 
-                    <div className="flex flex-wrap gap-2">
-                      {(
-                        [
-                          {
-                            outcome: 'no_answer',
-                            label: 'Log No Answer',
-                            variant: 'outline',
-                          },
-                          {
-                            outcome: 'voicemail',
-                            label: 'Log Voicemail',
-                            variant: 'outline',
-                          },
-                          {
-                            outcome: 'accepted',
-                            label: `Customer Accepted (${offeredRate}%)`,
-                            variant: 'default',
-                          },
-                          {
-                            outcome: 'declined',
-                            label: 'Declined (Cancellation Risk)',
-                            variant: 'destructive',
-                          },
-                        ] as Array<{
-                          outcome: SarahFollowUpOutcome;
-                          label: string;
-                          variant: any;
-                        }>
-                      ).map((btn) => (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div className="space-y-1">
+                          <Label className="text-[11px] text-slate-600">To (Franchisee Email)</Label>
+                          <Input
+                            value={franchiseeToEmail}
+                            onChange={(e) => setFranchiseeToEmail(e.target.value)}
+                            placeholder="franchisee@mailplus.com.au"
+                            className="h-8 text-xs bg-white"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[11px] text-slate-600">From</Label>
+                          <SearchableSelect
+                            value={franchiseeEmailFrom}
+                            onValueChange={setFranchiseeEmailFrom}
+                            options={[
+                              { value: 'accounts@mailplus.com.au', label: 'accounts@mailplus.com.au (Default)' },
+                              ...(user?.email && user.email !== 'accounts@mailplus.com.au'
+                                ? [{ value: user.email, label: `${user.email} (My Email)` }]
+                                : []),
+                            ]}
+                            placeholder="Select sender email"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label className="text-[11px] text-slate-600">Template</Label>
+                        <SearchableSelect
+                          value={franchiseeEmailTemplate}
+                          onValueChange={(val) =>
+                            applyFranchiseeTemplate(
+                              val as 'next_service_followup' | 'urgent_second_chase' | 'custom',
+                              enquiry
+                            )
+                          }
+                          options={[
+                            { value: 'next_service_followup', label: 'Next-Service Offer Follow-up' },
+                            { value: 'urgent_second_chase', label: 'Urgent Second Chase' },
+                            { value: 'custom', label: 'Custom Email' },
+                          ]}
+                          placeholder="Choose template"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label className="text-[11px] text-slate-600">Subject</Label>
+                        <Input
+                          value={franchiseeEmailSubject}
+                          onChange={(e) => {
+                            setFranchiseeEmailTemplate('custom');
+                            setFranchiseeEmailSubject(e.target.value);
+                          }}
+                          placeholder="Email subject..."
+                          className="h-8 text-xs bg-white"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <Label className="text-[11px] text-slate-600">Message</Label>
+                        <Textarea
+                          value={franchiseeEmailBody}
+                          onChange={(e) => {
+                            setFranchiseeEmailTemplate('custom');
+                            setFranchiseeEmailBody(e.target.value);
+                          }}
+                          rows={4}
+                          placeholder="Write message to franchisee..."
+                          className="text-xs bg-white"
+                        />
+                      </div>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="bg-[#095c7b] hover:bg-[#074861] text-white"
+                        disabled={
+                          busy ||
+                          !franchiseeToEmail.trim() ||
+                          !franchiseeEmailSubject.trim() ||
+                          !franchiseeEmailBody.trim()
+                        }
+                        onClick={() =>
+                          callEndpoint(
+                            `/api/accounts-enquiries/${enquiry.id}/chase-franchisee-email`,
+                            {
+                              to: franchiseeToEmail.trim(),
+                              fromEmail: franchiseeEmailFrom,
+                              subject: franchiseeEmailSubject.trim(),
+                              bodyText: franchiseeEmailBody.trim(),
+                              templateKey: franchiseeEmailTemplate,
+                            },
+                            `Chase email sent to ${franchiseeToEmail.trim()}`
+                          )
+                        }
+                      >
+                        <Send className="h-3.5 w-3.5 mr-1.5" />
+                        Send &amp; Log Chase Email
+                      </Button>
+                    </div>
+
+                    {/* Franchisee Outcome Resolution */}
+                    <div className="pt-2 border-t border-amber-200 space-y-2.5">
+                      <div className="text-xs font-semibold text-slate-800">
+                        Record Franchisee Outcome
+                      </div>
+                      <Textarea
+                        value={franchiseeOutcomeNotes}
+                        onChange={(e) => setFranchiseeOutcomeNotes(e.target.value)}
+                        placeholder="Franchisee feedback / outcome notes..."
+                        aria-label="Franchisee outcome notes"
+                        rows={2}
+                        className="bg-white text-sm"
+                      />
+                      <div className="flex flex-wrap gap-2">
                         <Button
-                          key={btn.outcome}
                           type="button"
                           size="sm"
-                          variant={btn.variant}
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white"
                           disabled={busy}
                           onClick={() =>
                             callEndpoint(
                               `/api/accounts-enquiries/${enquiry.id}/follow-up`,
                               {
-                                stage: 'sarah',
-                                method: followUpMethod,
-                                outcome: btn.outcome,
-                                notes: actionNotes,
+                                stage: 'franchisee',
+                                outcome: 'offer_honoured',
+                                notes: franchiseeOutcomeNotes,
                               },
-                              `Recorded: ${btn.label}`
+                              `Offer honoured! Rate updated to ${offeredRate}%.`
                             )
                           }
                         >
-                          {btn.label}
+                          Offer Honoured (Apply {offeredRate}%)
                         </Button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Franchisee Step */}
-                {enquiry.status === 'franchisee_followup' && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-4 space-y-3">
-                    <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-1.5">
-                      <UserCheck
-                        className="h-4 w-4 text-amber-700"
-                        aria-hidden="true"
-                      />
-                      Franchisee Asks at Next Service ({enquiry.franchisee})
-                    </h3>
-                    <p className="text-xs text-slate-700">
-                      3 CS contact attempts had no response. The assigned franchisee
-                      should raise the {offeredRate}% offer at the next service.
-                    </p>
-                    <Textarea
-                      value={actionNotes}
-                      onChange={(e) => setActionNotes(e.target.value)}
-                      placeholder="Franchisee feedback / outcome notes..."
-                      rows={2}
-                      className="bg-white text-sm"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                        disabled={busy}
-                        onClick={() =>
-                          callEndpoint(
-                            `/api/accounts-enquiries/${enquiry.id}/follow-up`,
-                            {
-                              stage: 'franchisee',
-                              outcome: 'offer_honoured',
-                              notes: actionNotes,
-                            },
-                            `Offer honoured! Rate updated to ${offeredRate}%.`
-                          )
-                        }
-                      >
-                        Offer Honoured (Apply {offeredRate}%)
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="destructive"
-                        disabled={busy}
-                        onClick={() =>
-                          callEndpoint(
-                            `/api/accounts-enquiries/${enquiry.id}/follow-up`,
-                            {
-                              stage: 'franchisee',
-                              outcome: 'declined',
-                              notes: actionNotes,
-                            },
-                            'Escalated to CS cancellation risk'
-                          )
-                        }
-                      >
-                        Declined &rarr; CS Takes Over
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Sarah Cancellation Risk (Red) -> Saved or Cancelled */}
-                {enquiry.status === 'sarah_cancellation_risk' && (
-                  <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-4 space-y-3">
-                    <h3 className="font-semibold text-sm text-rose-900 flex items-center gap-1.5">
-                      <ShieldAlert
-                        className="h-4 w-4 text-rose-600"
-                        aria-hidden="true"
-                      />
-                      Customer Success Owns Cancellation Risk
-                    </h3>
-                    {enquiry.cancellationDocId && (
-                      <p className="text-xs text-rose-800">
-                        Linked Cancellation Ticket:{' '}
-                        <code className="font-mono bg-white/80 px-1.5 py-0.5 rounded border border-rose-200">
-                          {enquiry.cancellationDocId}
-                        </code>
-                      </p>
-                    )}
-                    <Textarea
-                      value={actionNotes}
-                      onChange={(e) => setActionNotes(e.target.value)}
-                      placeholder="Resolution notes (Saved or Cancelled)..."
-                      rows={2}
-                      className="bg-white text-sm"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white"
-                        disabled={busy}
-                        onClick={() => patchStatus('saved', 'Saved (Same Rate)')}
-                      >
-                        Mark Saved
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="destructive"
-                        disabled={busy}
-                        onClick={() =>
-                          patchStatus('cancelled', 'Processed for Cancellation')
-                        }
-                      >
-                        Mark Cancelled
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Escalate to Customer Success */}
-                {enquiry.status !== 'sarah_cancellation_risk' && (
-                  <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-                    <div>
-                      <h3 className="text-sm font-semibold text-slate-900">
-                        Escalate to Customer Success
-                      </h3>
-                      <p className="text-xs text-slate-600 mt-0.5">
-                        Hand this enquiry over if the customer requests
-                        cancellation, mentions a competitor, or declines an offer.
-                      </p>
-                    </div>
-
-                    <div>
-                      <Label className="text-xs font-medium text-slate-700">
-                        Customer Success Assignee
-                      </Label>
-                      <div className="mt-1">
-                        <SearchableSelect
-                          value={selectedCsEmail}
-                          onValueChange={setSelectedCsEmail}
-                          options={csUsers.map((u) => ({
-                            value: u.email,
-                            label: u.displayName,
-                            sublabel: u.email,
-                          }))}
-                          placeholder="Select Customer Success user..."
-                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          disabled={busy}
+                          onClick={() =>
+                            callEndpoint(
+                              `/api/accounts-enquiries/${enquiry.id}/follow-up`,
+                              {
+                                stage: 'franchisee',
+                                outcome: 'declined',
+                                notes: franchiseeOutcomeNotes,
+                              },
+                              'Escalated to CS cancellation risk'
+                            )
+                          }
+                        >
+                          Declined &rarr; CS Takes Over
+                        </Button>
                       </div>
                     </div>
-
-                    <div>
-                      <Label
-                        htmlFor="escalate-notes"
-                        className="text-xs font-medium text-slate-700"
-                      >
-                        Escalation Notes
-                      </Label>
-                      <Textarea
-                        id="escalate-notes"
-                        value={actionNotes}
-                        onChange={(e) => setActionNotes(e.target.value)}
-                        placeholder="Context for Customer Success (reason, customer feedback)..."
-                        rows={2}
-                        className="mt-1 text-sm"
-                      />
-                    </div>
-
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="w-full border-rose-300 text-rose-700 hover:bg-rose-50 hover:text-rose-800"
-                      disabled={busy}
-                      onClick={() =>
-                        callEndpoint(
-                          `/api/accounts-enquiries/${enquiry.id}/escalate-sarah`,
-                          {
-                            notes:
-                              actionNotes.trim() ||
-                              'Escalated to Customer Success',
-                            assignedCsUserEmail: selectedCsEmail,
-                            assignedCsUserName:
-                              csUsers.find((u) => u.email === selectedCsEmail)
-                                ?.displayName || 'Sarah Hart',
-                          },
-                          'Escalated to Customer Success'
-                        )
-                      }
-                    >
-                      {busy && (
-                        <Loader2
-                          className="h-3.5 w-3.5 mr-1.5 animate-spin"
-                          aria-hidden="true"
-                        />
-                      )}
-                      Escalate to Customer Success
-                    </Button>
                   </div>
                 )}
-              </TabsContent>
-            </Tabs>
-          )}
 
-          {/* Activity Timeline */}
-          <div className="border-t border-slate-200 pt-5">
-            <h3 className="font-semibold text-xs uppercase tracking-wider text-slate-600 mb-3">
-              Activity Timeline
-            </h3>
-            <div className="border-l border-slate-200 ml-1.5 pl-4 space-y-3">
-              {(enquiry.timeline || [])
-                .slice()
-                .reverse()
-                .map((entry) => (
-                  <div key={entry.id} className="relative text-xs">
-                    <span
-                      className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-slate-400 ring-2 ring-white"
+              {/* Sarah Cancellation Risk (Red) -> Handed off to CS (Finance work complete) */}
+              {enquiry.status === 'sarah_cancellation_risk' && (
+                <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-4 space-y-3">
+                  <div className="flex items-start gap-2.5">
+                    <ShieldAlert
+                      className="h-5 w-5 text-rose-600 shrink-0 mt-0.5"
                       aria-hidden="true"
                     />
-                    <div className="flex items-baseline justify-between gap-2">
-                      <strong className="text-slate-900 font-semibold">
-                        {entry.action}
-                      </strong>
-                      <span className="text-slate-600 tabular-nums shrink-0 text-[11px]">
-                        {new Date(entry.timestamp).toLocaleString('en-AU')}
-                      </span>
+                    <div className="space-y-1">
+                      <h3 className="font-semibold text-sm text-rose-950">
+                        With Customer Success &mdash; Finance Work Complete
+                      </h3>
+                      <p className="text-xs text-rose-900 leading-relaxed">
+                        This enquiry has been handed off to{' '}
+                        <strong>{enquiry.assignedCsUserName || 'Sarah Hart'}</strong>{' '}
+                        (Customer Success). No further Finance action is required—when CS
+                        processes the cancellation or service change in Customer Success, this
+                        enquiry will update automatically.
+                      </p>
                     </div>
-                    <div className="text-slate-600 mt-0.5">By: {entry.actor}</div>
-                    {entry.details && (
-                      <div className="text-slate-700 mt-1 leading-relaxed">
-                        {entry.details}
-                      </div>
-                    )}
                   </div>
-                ))}
-            </div>
+                  {(enquiry.csRequestDocId || enquiry.cancellationDocId) && (
+                    <div className="flex flex-wrap gap-2 text-xs text-rose-800">
+                      {enquiry.csRequestDocId && (
+                        <span>
+                          CS Request ID:{' '}
+                          <code className="font-mono bg-white/80 px-1.5 py-0.5 rounded border border-rose-200">
+                            {enquiry.csRequestDocId}
+                          </code>
+                        </span>
+                      )}
+                      {enquiry.cancellationDocId && (
+                        <span>
+                          Cancellation Ticket:{' '}
+                          <code className="font-mono bg-white/80 px-1.5 py-0.5 rounded border border-rose-200">
+                            {enquiry.cancellationDocId}
+                          </code>
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <details className="pt-2 border-t border-rose-200/70">
+                    <summary className="text-xs font-medium text-rose-800 cursor-pointer hover:underline">
+                      Admin / Manual Status Override
+                    </summary>
+                    <div className="mt-2.5 space-y-2.5">
+                      <Textarea
+                        value={adminOverrideNotes}
+                        onChange={(e) => setAdminOverrideNotes(e.target.value)}
+                        placeholder="Resolution notes (Saved or Cancelled)..."
+                        aria-label="Admin override notes"
+                        rows={2}
+                        className="bg-white text-sm"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                          disabled={busy}
+                          onClick={() =>
+                            patchStatus('saved', 'Saved (Same Rate)', adminOverrideNotes)
+                          }
+                        >
+                          Mark Saved
+                        </Button>
+                        {confirmAdminCancel ? (
+                          <div className="flex items-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs">
+                            <span className="font-medium text-rose-900">
+                              Mark as Cancelled?
+                            </span>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="destructive"
+                              className="h-6 px-2 text-xs"
+                              disabled={busy}
+                              onClick={() => {
+                                setConfirmAdminCancel(false);
+                                patchStatus(
+                                  'cancelled',
+                                  'Processed for Cancellation',
+                                  adminOverrideNotes
+                                );
+                              }}
+                            >
+                              Confirm Cancel
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="h-6 px-2 text-xs"
+                              onClick={() => setConfirmAdminCancel(false)}
+                            >
+                              Keep Open
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="destructive"
+                            disabled={busy}
+                            onClick={() => setConfirmAdminCancel(true)}
+                          >
+                            Mark Cancelled
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </details>
+                </div>
+              )}
+
+              {/* Escalate to Customer Success */}
+              {enquiry.status !== 'sarah_cancellation_risk' && (
+                <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">
+                      Escalate to Customer Success
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      Hand this enquiry over if the customer requests
+                      cancellation, mentions a competitor, or declines an offer.
+                    </p>
+                  </div>
+
+                  <div>
+                    <Label className="text-xs font-medium text-slate-700">
+                      Customer Success Assignee
+                    </Label>
+                    <div className="mt-1">
+                      <SearchableSelect
+                        value={selectedCsEmail}
+                        onValueChange={setSelectedCsEmail}
+                        options={csUsers.map((u) => ({
+                          value: u.email,
+                          label: u.displayName,
+                          sublabel: u.email,
+                        }))}
+                        placeholder="Select Customer Success user..."
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <Label
+                      htmlFor="escalate-notes"
+                      className="text-xs font-medium text-slate-700"
+                    >
+                      Escalation Notes
+                    </Label>
+                    <Textarea
+                      id="escalate-notes"
+                      value={escalateNotes}
+                      onChange={(e) => setEscalateNotes(e.target.value)}
+                      placeholder="Context for Customer Success (reason, customer feedback)..."
+                      rows={2}
+                      className="mt-1 text-sm"
+                    />
+                  </div>
+
+                  <div
+                    className={`rounded-xl border p-3.5 transition-colors ${keepFinanceChaseOpen
+                      ? 'border-[#095c7b]/40 bg-[#095c7b]/[0.04]'
+                      : 'border-slate-200 bg-slate-50/70'
+                      }`}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <label
+                        htmlFor="escalate-keep-finance-chase"
+                        className="space-y-1 cursor-pointer select-none"
+                      >
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                          <UserCheck
+                            className={`h-3.5 w-3.5 shrink-0 ${keepFinanceChaseOpen ? 'text-[#095c7b]' : 'text-slate-500'
+                              }`}
+                            aria-hidden="true"
+                          />
+                          <span>Keep following up with the franchisee too</span>
+                        </div>
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                          Leave this on if Finance still needs to check a missed service,
+                          extra charge, or rate with{' '}
+                          <span className="font-medium text-slate-800">
+                            {enquiry.franchisee || 'the franchisee'}
+                          </span>{' '}
+                          while{' '}
+                          <span className="font-medium text-slate-800">
+                            {csUsers.find((u) => u.email === selectedCsEmail)?.displayName ||
+                              'Sarah Hart'}
+                          </span>{' '}
+                          speaks with the customer.
+                        </p>
+                      </label>
+                      <Switch
+                        id="escalate-keep-finance-chase"
+                        checked={keepFinanceChaseOpen}
+                        onCheckedChange={setKeepFinanceChaseOpen}
+                        className="shrink-0 mt-0.5 data-[state=checked]:bg-[#095c7b]"
+                      />
+                    </div>
+                  </div>
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="w-full border-rose-300 text-rose-700 hover:bg-rose-50 hover:text-rose-800 font-medium"
+                    disabled={busy}
+                    onClick={() =>
+                      callEndpoint(
+                        `/api/accounts-enquiries/${enquiry.id}/escalate-sarah`,
+                        {
+                          notes:
+                            escalateNotes.trim() ||
+                            'Escalated to Customer Success',
+                          assignedCsUserEmail: selectedCsEmail,
+                          assignedCsUserName:
+                            csUsers.find((u) => u.email === selectedCsEmail)
+                              ?.displayName || 'Sarah Hart',
+                          keepFinanceFranchiseeChaseOpen: keepFinanceChaseOpen,
+                        },
+                        keepFinanceChaseOpen
+                          ? 'Sent to Customer Success — Finance will keep following up with the franchisee'
+                          : 'Handed over to Customer Success'
+                      )
+                    }
+                  >
+                    {busy && (
+                      <Loader2
+                        className="h-3.5 w-3.5 mr-1.5 animate-spin"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {keepFinanceChaseOpen
+                      ? `Send to ${csUsers.find((u) => u.email === selectedCsEmail)?.displayName ||
+                      'Sarah Hart'
+                      } & Keep Chasing Franchisee`
+                      : `Hand Over to ${csUsers.find((u) => u.email === selectedCsEmail)?.displayName ||
+                      'Sarah Hart'
+                      }`}
+                  </Button>
+                </div>
+              )}
+            </TabsContent>
+          </Tabs>
+        )}
+
+        {/* Activity Timeline */}
+        <div className="border-t border-slate-200 pt-5">
+          <h3 className="font-semibold text-xs uppercase tracking-wider text-slate-600 mb-3">
+            Activity Timeline
+          </h3>
+          <div className="border-l border-slate-200 ml-1.5 pl-4 space-y-3">
+            {(enquiry.timeline || [])
+              .slice()
+              .reverse()
+              .map((entry) => (
+                <div key={entry.id} className="relative text-xs">
+                  <span
+                    className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-slate-400 ring-2 ring-white"
+                    aria-hidden="true"
+                  />
+                  <div className="flex items-baseline justify-between gap-2">
+                    <strong className="text-slate-900 font-semibold">
+                      {entry.action}
+                    </strong>
+                    <span className="text-slate-600 tabular-nums shrink-0 text-[11px]">
+                      {new Date(entry.timestamp).toLocaleString('en-AU')}
+                    </span>
+                  </div>
+                  <div className="text-slate-600 mt-0.5">By: {entry.actor}</div>
+                  {entry.details && (
+                    <div className="text-slate-700 mt-1 leading-relaxed">
+                      {entry.details}
+                    </div>
+                  )}
+                </div>
+              ))}
           </div>
+        </div>
       </div>
     </div>
   );

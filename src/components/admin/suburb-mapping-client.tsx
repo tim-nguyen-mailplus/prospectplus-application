@@ -136,13 +136,20 @@ export default function SuburbMappingClient() {
       return;
     }
 
-    const franchisee = franchisees.find(f => f.internalId === selectedFranchiseeId) || null;
+    const franchisee = franchisees.find(f => String(f.internalId) === String(selectedFranchiseeId)) || null;
     setSelectedFranchisee(franchisee);
+
+    let cancelled = false;
     
     if (franchisee) {
-      // Load operators
-      getOperatorsForFranchisee(franchisee.internalId).then(ops => {
-        setOperators(ops);
+      // Load operators (including operators linked to multiple franchisees)
+      getOperatorsForFranchisee(franchisee.internalId, {
+        franchiseeName: franchisee.name,
+        aliasIds: [franchisee.id, (franchisee as any).prospectPlusId],
+      }).then(ops => {
+        if (!cancelled) {
+          setOperators(ops);
+        }
       });
       
       // Load linked LPO Parents for this franchisee
@@ -170,6 +177,10 @@ export default function SuburbMappingClient() {
       setExpressLodgement(parseLodgementPoints(franchisee.mpExpressLodgementPoints, depots));
       setStarTrackLodgement(parseLodgementPoints(franchisee.starTrackLodgementPoints, depots));
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [selectedFranchiseeId, franchisees, depots]);
 
   const clearMappingStates = () => {

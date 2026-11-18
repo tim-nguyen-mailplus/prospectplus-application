@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "688b2978-7dc2-4dc4-8a5c-3d0bc85e997e",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-accounts-enquiries-20261119-070700/candidate.json",
+  "output": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-accounts-enquiries-20261119-070700/accounts-enquiries-workflow.html",
+  "specification": {
+    "sha256": "db43418be464c8a630b34fc9d398c2441f432818ceb500fb60f70b742f334bbc",
+    "bytes": 7348
+  },
+  "artifact": {
+    "sha256": "3a5d3a361a260ea425a2065917287a7bb784f32fd79fb698b2ab5cc95cf650dc",
+    "bytes": 856976
+  }
+}

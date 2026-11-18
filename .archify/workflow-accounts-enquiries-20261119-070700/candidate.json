@@ -1,0 +1,199 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Accounts Enquiries Process Workflow",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-accounts-enquiries-20261119-070700/accounts-enquiries-workflow.html",
+    "repository": {
+      "url": "https://github.com/ankith88/prospectplus-application.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "1bf1c5723e5107ddd52b743c3d011beae9cc3d28"
+    }
+  },
+  "lanes": [
+    { "id": "customer", "label": "Customer" },
+    { "id": "accounts_ui", "label": "Accounts Team & UI" },
+    { "id": "enquiry_engine", "label": "Enquiry Server & Cron" },
+    { "id": "cs_data", "label": "Customer Success & Stores" }
+  ],
+  "phases": [
+    { "id": "log_triage", "label": "1. Log & Triage", "fromCol": 0, "toCol": 1 },
+    { "id": "outreach_wait", "label": "2. Outreach & Follow-up", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "resolve_close", "label": "3. Resolution & Close", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": [
+    "customer_enquiry",
+    "log_enquiry",
+    "triage_gate",
+    "send_template_email",
+    "accept_offer",
+    "apply_surcharge",
+    "close_enquiry"
+  ],
+  "nodes": [
+    {
+      "id": "customer_enquiry",
+      "lane": "customer",
+      "col": 0,
+      "type": "external",
+      "label": "Customer Enquiry",
+      "sublabel": "phone, email, invoice query",
+      "sources": [
+        { "path": "src/app/api/accounts-enquiries/route.ts", "line": 22, "end_line": 44 }
+      ]
+    },
+    {
+      "id": "log_enquiry",
+      "lane": "accounts_ui",
+      "col": 0,
+      "type": "frontend",
+      "label": "Log Enquiry",
+      "sublabel": "POST /accounts-enquiries",
+      "sources": [
+        { "path": "src/app/admin/accounts-enquiries/page.tsx", "line": 1, "end_line": 10 },
+        { "path": "src/app/api/accounts-enquiries/route.ts", "line": 22, "end_line": 65 }
+      ]
+    },
+    {
+      "id": "triage_gate",
+      "lane": "enquiry_engine",
+      "col": 1,
+      "type": "security",
+      "label": "Straight-to-Sarah Gate",
+      "sublabel": "spend, cancel or action",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 318, "end_line": 334 }
+      ]
+    },
+    {
+      "id": "send_template_email",
+      "lane": "enquiry_engine",
+      "col": 2,
+      "type": "messagebus",
+      "label": "Send Offer / Info Email",
+      "sublabel": "Accept/Decline buttons",
+      "sources": [
+        { "path": "src/app/api/accounts-enquiries/[enquiryId]/send-email/route.ts", "line": 20, "end_line": 35 }
+      ]
+    },
+    {
+      "id": "three_day_cron",
+      "lane": "enquiry_engine",
+      "col": 3,
+      "type": "cloud",
+      "label": "3-Day Reminder Cron",
+      "sublabel": "nudge open enquiries",
+      "sources": [
+        { "path": "src/app/api/cron/accounts-enquiry-reminders/route.ts", "line": 6, "end_line": 23 }
+      ]
+    },
+    {
+      "id": "accept_offer",
+      "lane": "customer",
+      "col": 3,
+      "type": "external",
+      "label": "Accept Surcharge Offer",
+      "sublabel": "email Yes / phone",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 676, "end_line": 694 }
+      ]
+    },
+    {
+      "id": "apply_surcharge",
+      "lane": "enquiry_engine",
+      "col": 4,
+      "type": "database",
+      "label": "Update Rate & Templates",
+      "sublabel": "companies, leads, invoice",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 704, "end_line": 745 }
+      ]
+    },
+    {
+      "id": "escalate_sarah",
+      "lane": "cs_data",
+      "col": 2,
+      "type": "security",
+      "label": "Escalate to CS (Sarah)",
+      "sublabel": "cancellation / change doc",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 936, "end_line": 995 }
+      ]
+    },
+    {
+      "id": "cs_followup",
+      "lane": "cs_data",
+      "col": 3,
+      "type": "frontend",
+      "label": "CS Retention Follow-up",
+      "sublabel": "save or confirm cancel",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 1176, "end_line": 1190 }
+      ]
+    },
+    {
+      "id": "close_enquiry",
+      "lane": "enquiry_engine",
+      "col": 5,
+      "type": "backend",
+      "label": "Close & Sync Outcome",
+      "sublabel": "resolved, applied, saved, cancelled",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 1269, "end_line": 1319 }
+      ]
+    },
+    {
+      "id": "weekly_report",
+      "lane": "accounts_ui",
+      "col": 5,
+      "type": "cloud",
+      "label": "Weekly Enquiries Report",
+      "sublabel": "aggregated outcomes",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 1427, "end_line": 1440 }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "cust-to-log", "from": "customer_enquiry", "to": "log_enquiry", "label": "enquiry", "variant": "emphasis" },
+    { "id": "log-to-triage", "from": "log_enquiry", "to": "triage_gate", "label": "create", "variant": "emphasis" },
+    { "id": "triage-to-email", "from": "triage_gate", "to": "send_template_email", "label": "standard", "variant": "emphasis" },
+    { "id": "triage-to-sarah", "from": "triage_gate", "to": "escalate_sarah", "label": "high risk", "variant": "security", "role": "branch" },
+    { "id": "triage-to-close", "from": "triage_gate", "to": "close_enquiry", "label": "full rate", "variant": "dashed", "role": "branch" },
+    { "id": "email-to-cron", "from": "send_template_email", "to": "three_day_cron", "label": "no reply", "variant": "dashed", "role": "async" },
+    { "id": "email-to-accept", "from": "send_template_email", "to": "accept_offer", "label": "offer link", "variant": "emphasis" },
+    { "id": "accept-to-apply", "from": "accept_offer", "to": "apply_surcharge", "label": "acceptOffer", "variant": "emphasis" },
+    { "id": "apply-to-close", "from": "apply_surcharge", "to": "close_enquiry", "label": "offer_applied", "variant": "emphasis" },
+    { "id": "sarah-to-followup", "from": "escalate_sarah", "to": "cs_followup", "label": "CS queue", "variant": "security" },
+    { "id": "followup-to-close", "from": "cs_followup", "to": "close_enquiry", "label": "saved / cancel", "variant": "default" },
+    { "id": "close-to-report", "from": "close_enquiry", "to": "weekly_report", "label": "report", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Logging & Triage",
+      "items": [
+        "createAccountsEnquiry resolves customer spend and current fuel surcharge rate from companies/leads",
+        "evaluateStraightToSarah routes high-spend or cancellation-risk enquiries straight to Customer Success"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Offer, Reminders & Closure",
+      "items": [
+        "Templated emails include Accept/Decline actions; a 3-day cron nudges unactioned enquiries",
+        "Accepting updates companies, leads, surcharge history, and invoice_templates before closing"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "CS Escalation & Sync",
+      "items": [
+        "Escalation sets bucket='customer_success' and creates a cancellations doc",
+        "Terminal statuses (resolved_full_rate, offer_applied, saved, cancelled) sync back and feed weekly reports"
+      ]
+    }
+  ]
+}

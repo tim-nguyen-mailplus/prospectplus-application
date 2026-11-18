@@ -71,6 +71,7 @@ import { useToast } from '@/hooks/use-toast';
 import { DebtCancellationDialog } from './debt-cancellation-dialog';
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
 import { DebtEmailInvoicesDialog } from './debt-email-invoices-dialog';
+import { LogEnquiryDialog } from '@/components/accounts-enquiries/log-enquiry-dialog';
 import { doc, getDoc, collection, query, where, getDocs, limit } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { useAuth } from '@/hooks/use-auth';
@@ -238,6 +239,7 @@ export function DebtActionWorkbench({
 
   // Email Invoices Dialog State
   const [isEmailInvoicesOpen, setIsEmailInvoicesOpen] = useState(false);
+  const [showLogEnquiryModal, setShowLogEnquiryModal] = useState(false);
   const [emailSelectedInvoiceIds, setEmailSelectedInvoiceIds] = useState<string[]>([]);
 
   // Overdue Invoices Sorting (Default: 'date' + 'asc' = oldest first)
@@ -1039,6 +1041,18 @@ export function DebtActionWorkbench({
             >
               <Mail className="w-4 h-4 text-[#095c7b]" />
               <span>Email Invoices Statement ({sortedInvoices.length})</span>
+            </Button>
+
+            {/* Raise Accounts Enquiry Button */}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowLogEnquiryModal(true)}
+              className="h-9 px-3.5 rounded-xl bg-white hover:bg-slate-50 border-[#095c7b]/30 text-[#095c7b] text-xs font-semibold gap-1.5 shadow-2xs cursor-pointer"
+              title="Raise an Accounts Enquiry directly from Debt Management"
+            >
+              <FileText className="w-4 h-4 text-[#095c7b]" />
+              <span>Raise Accounts Enquiry</span>
             </Button>
 
             {/* Escalate to Sarah Button */}
@@ -2413,6 +2427,27 @@ export function DebtActionWorkbench({
           fetchNotes(account.companyId);
         }}
       />
+
+      {account && (
+        <LogEnquiryDialog
+          open={showLogEnquiryModal}
+          onOpenChange={setShowLogEnquiryModal}
+          source="debt_management"
+          preselectedCustomer={{
+            leadId: account.companyId,
+            netsuiteId: account.accountNumber,
+            companyName: account.companyName,
+            franchisee: account.franchiseeName,
+            contactName: account.contactName,
+            contactEmail: account.email,
+            contactPhone: account.customerPhone || account.phone,
+            monthlySpend: account.totalOverdueBalance,
+            currentFuelSurchargeRate: account.serviceFuelSurchargeValue
+              ? Number(account.serviceFuelSurchargeValue)
+              : undefined,
+          }}
+        />
+      )}
 
       {/* View Call Transcript Dialog */}
       <Dialog open={isTranscriptViewerOpen} onOpenChange={setIsTranscriptViewerOpen}>

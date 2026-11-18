@@ -436,6 +436,41 @@ export interface GLJournalEntry {
   updatedAt: string;
 }
 
+export interface ManualJournalLine {
+  lineNumber: number;
+  lineInternalId?: string;
+  account: string;
+  accountCode: string;
+  accountName: string;
+  accountClass: GLAccountType | 'Other';
+  memo: string;
+  journalMapping?: string;
+  debit: number;
+  credit: number;
+  netImpact: number; // credit - debit (positive = Credit/Revenue, negative = Debit/Expense)
+}
+
+export interface ManualJournalEntry {
+  id: string; // Deterministic: "JNL-{internalId}" or "JNL-{documentNumber}"
+  internalId: string;
+  documentNumber: string; // e.g. "JNL30370"
+  entryDate: string; // "YYYY-MM-DD"
+  entryMonth: string; // "YYYY-MM"
+  status: string; // e.g. "Approved for Posting"
+  headerMemo: string;
+  journalMapping?: string;
+  totalDebit: number;
+  totalCredit: number;
+  netImpact: number; // totalCredit - totalDebit
+  lineCount: number;
+  lines: ManualJournalLine[];
+  hiddenFromFranchisees: true;
+  source: 'csv_journal_import';
+  importedBy?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 /**
  * Resolves the Revenue GL Account Code and Commission GL Account Code for a service line item.
  */

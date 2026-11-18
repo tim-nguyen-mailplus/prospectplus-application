@@ -22,9 +22,10 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    if (!body?.summary || !body?.enquiryType || !body?.channel) {
+    const hasType = Boolean(body?.enquiryType) || (Array.isArray(body?.enquiryTypes) && body.enquiryTypes.length > 0);
+    if (!body?.summary || !hasType || !body?.channel || !body?.invoiceNumber?.trim()) {
       return NextResponse.json(
-        { success: false, error: 'summary, enquiryType, and channel are required' },
+        { success: false, error: 'summary, invoiceNumber, enquiryType, and channel are required' },
         { status: 400 }
       );
     }
@@ -37,7 +38,9 @@ export async function POST(req: NextRequest) {
       contactName: body.contactName,
       contactEmail: body.contactEmail,
       contactPhone: body.contactPhone,
-      enquiryType: body.enquiryType,
+      enquiryType: body.enquiryType || body.enquiryTypes?.[0],
+      enquiryTypes: body.enquiryTypes,
+      enableFinanceChaseAlongsideCs: Boolean(body.enableFinanceChaseAlongsideCs),
       channel: body.channel,
       invoiceNumber: body.invoiceNumber,
       summary: body.summary,
@@ -57,6 +60,8 @@ export async function POST(req: NextRequest) {
       loggedBy: body.loggedBy || 'accounts@mailplus.com.au',
       loggedByUid: body.loggedByUid,
       loggedByEmail: body.loggedByEmail,
+      source: body.source || 'accounts_dashboard',
+      franchiseeEmail: body.franchiseeEmail,
       immediateAction: body.immediateAction || 'log_only',
       emailOptions: body.emailOptions,
     });

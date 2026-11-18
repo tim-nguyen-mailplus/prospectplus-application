@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "dataflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/dataflow-sales-process-20261119-062330/candidate.json",
+    "sha256": "c80656ac94758b572b1568606a92fa7cde764d3594e4e5be333a2de6e8366a29",
+    "bytes": 5305
+  },
+  "artifact": {
+    "path": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/dataflow-sales-process-20261119-062330/sales-process-dataflow.html",
+    "sha256": "a2d20eb99ddd944e15acb5a3163e8371e1aeccc45a6e0f2b67e67421467056a4",
+    "bytes": 841940
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/dataflow-sales-process-20261119-062330/review-2/sales-process-dataflow.finalize.json",
+    "summaryReceipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/dataflow-sales-process-20261119-062330/review-2/sales-process-dataflow.finalize-summary.json",
+    "browserCheckReceipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/dataflow-sales-process-20261119-062330/review-2/sales-process-dataflow.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2073,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

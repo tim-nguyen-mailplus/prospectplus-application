@@ -10,7 +10,7 @@ export async function POST(
   try {
     const { enquiryId } = await context.params;
     const body = await req.json();
-    if (!body?.stage || !body?.outcome) {
+    if (!body?.stage || (body.stage !== 'franchisee_chase' && !body?.outcome)) {
       return NextResponse.json(
         { success: false, error: 'stage and outcome are required' },
         { status: 400 }
@@ -20,9 +20,9 @@ export async function POST(
     const enquiry = await recordEnquiryFollowUp(enquiryId, {
       stage: body.stage,
       method: body.method,
-      outcome: body.outcome,
+      outcome: body.outcome || 'chased',
       notes: body.notes,
-      actor: body.actor || 'sarah.hart@mailplus.com.au',
+      actor: body.actor || 'accounts@mailplus.com.au',
     });
 
     return NextResponse.json({ success: true, enquiry });

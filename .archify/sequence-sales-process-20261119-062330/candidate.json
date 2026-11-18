@@ -1,0 +1,126 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "ProspectPlus Sales Process Sequence",
+    "quality_profile": "showcase",
+    "output": ".archify/sequence-sales-process-20261119-062330/sales-process-sequence.html",
+    "repository": {
+      "url": "https://github.com/ankith88/prospectplus-application.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "1bf1c5723e5107ddd52b743c3d011beae9cc3d28"
+    }
+  },
+  "participants": [
+    {
+      "id": "rep",
+      "type": "external",
+      "label": "Sales Rep",
+      "sublabel": "CRM / Dialer",
+      "sources": [
+        { "path": "src/app/app-layout.tsx", "line": 1, "end_line": 40 }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Next.js API",
+      "sublabel": "leads, scf, sof",
+      "sources": [
+        { "path": "src/app/api/leads/route.ts", "line": 1, "end_line": 30 },
+        { "path": "src/app/api/scf/send-quote/route.ts", "line": 24, "end_line": 30 }
+      ]
+    },
+    {
+      "id": "ai",
+      "type": "backend",
+      "label": "Genkit AI",
+      "sublabel": "Gemini 2.5 Flash",
+      "sources": [
+        { "path": "src/ai/flows/ai-lead-scoring.ts", "line": 1, "end_line": 25 }
+      ]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "Firestore",
+      "sublabel": "leads & companies",
+      "sources": [
+        { "path": "src/lib/firebase-admin.ts", "line": 6, "end_line": 31 }
+      ]
+    },
+    {
+      "id": "telephony",
+      "type": "external",
+      "label": "AirCall / Dialpad",
+      "sublabel": "call webhooks",
+      "sources": [
+        { "path": "src/app/api/aircall/webhook/[secret]/route.ts", "line": 1, "end_line": 25 }
+      ]
+    },
+    {
+      "id": "customer",
+      "type": "external",
+      "label": "Prospect",
+      "sublabel": "email & e-sign",
+      "sources": [
+        { "path": "src/app/api/sof/sign/route.ts", "line": 5, "end_line": 30 }
+      ]
+    },
+    {
+      "id": "netsuite",
+      "type": "cloud",
+      "label": "NetSuite ERP",
+      "sublabel": "Scriptlet 1900",
+      "sources": [
+        { "path": "src/lib/netsuite-1900-helper.ts", "line": 1, "end_line": 45 }
+      ]
+    }
+  ],
+  "segments": [
+    { "from": 150, "to": 285, "label": "1. Lead Creation & AI Scoring" },
+    { "from": 295, "to": 410, "label": "2. Dialer Outreach & Call Webhook" },
+    { "from": 420, "to": 610, "label": "3. Quote Dispatch, Signing & ERP Sync" }
+  ],
+  "messages": [
+    { "id": "create-lead", "from": "rep", "to": "api", "y": 165, "label": "POST /api/leads", "variant": "emphasis" },
+    { "id": "score-lead", "from": "api", "to": "ai", "y": 198, "label": "aiLeadScoring()", "variant": "default" },
+    { "id": "score-return", "from": "ai", "to": "api", "y": 230, "label": "score + rationale", "variant": "return" },
+    { "id": "save-lead", "from": "api", "to": "db", "y": 265, "label": "write MP ID + score", "variant": "emphasis" },
+    { "id": "dial-customer", "from": "rep", "to": "telephony", "y": 310, "label": "dial lead", "variant": "default" },
+    { "id": "call-webhook", "from": "telephony", "to": "api", "y": 345, "label": "POST webhook/[secret]", "variant": "security" },
+    { "id": "log-call", "from": "api", "to": "db", "y": 380, "label": "log activity + transcript", "variant": "dashed" },
+    { "id": "send-quote", "from": "rep", "to": "api", "y": 435, "label": "POST /api/scf/send-quote", "variant": "emphasis" },
+    { "id": "email-prospect", "from": "api", "to": "customer", "y": 470, "label": "sendPhysicalEmail(SCF)", "variant": "default" },
+    { "id": "sign-sof", "from": "customer", "to": "api", "y": 505, "label": "POST /api/sof/sign", "variant": "security" },
+    { "id": "save-signed", "from": "api", "to": "db", "y": 540, "label": "store sofDetails", "variant": "default" },
+    { "id": "sync-netsuite", "from": "api", "to": "netsuite", "y": 575, "label": "signCustomer (1900)", "variant": "emphasis" },
+    { "id": "netsuite-ack", "from": "netsuite", "to": "api", "y": 605, "label": "netsuiteId", "variant": "return" }
+  ],
+  "activations": [
+    { "participant": "api", "from": 165, "to": 270, "type": "backend" },
+    { "participant": "ai", "from": 198, "to": 235, "type": "backend" },
+    { "participant": "api", "from": 345, "to": 385, "type": "backend" },
+    { "participant": "api", "from": 435, "to": 605, "type": "backend" },
+    { "participant": "netsuite", "from": 575, "to": 605, "type": "cloud" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Lead & Call Lifecycle",
+      "items": [
+        "POST /api/leads assigns an MPxxxxxx ID, scores via Genkit AI, and persists to Firestore",
+        "AirCall/Dialpad webhooks authenticate via secret path segment and append call transcripts"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Quote to NetSuite Conversion",
+      "items": [
+        "send-quote dispatches the SCF/SOF link and logs the email under leads/{id}/emails",
+        "Tokenized customer signature triggers NetSuite Scriptlet 1900 to provision the customer record"
+      ]
+    }
+  ]
+}

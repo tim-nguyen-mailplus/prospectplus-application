@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "5776cc9f-e883-446d-8c7f-c0824465be09",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-sales-process-20261119-062330/candidate.json",
+  "output": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-sales-process-20261119-062330/sales-process-workflow.html",
+  "specification": {
+    "sha256": "918f86d50d72cc43796fecaee76a9e6ebc56bf818b90abe5759e02ff62f857af",
+    "bytes": 7269
+  },
+  "artifact": {
+    "sha256": "28baf7fd82004d12d1b9ef0337f1f71ff7480bea3f0bba89bb5d354a39317749",
+    "bytes": 858091
+  }
+}

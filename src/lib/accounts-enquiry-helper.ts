@@ -4,6 +4,8 @@ import {
   AccountsEnquiryOwner,
   AccountsEnquiryStatus,
   AccountsEnquiryType,
+  AccountsEnquiryTypeConfig,
+  AccountsEnquiryTypeDefaultTrack,
   StraightToSarahReason,
   WeeklyEnquiryReportMetrics,
 } from './accounts-enquiry-types';
@@ -13,14 +15,63 @@ export const DEFAULT_CURRENT_FUEL_SURCHARGE_RATE = 32.8;
 export const HIGH_VALUE_THRESHOLD_MONTHLY_SPEND = 500;
 export const THREE_DAY_REMINDER_MS = 3 * 24 * 60 * 60 * 1000;
 
-export const ENQUIRY_TYPE_LABELS: Record<AccountsEnquiryType, string> = {
+export const ENQUIRY_TYPE_LABELS: Record<string, string> = {
   fuel_surcharge: 'Fuel Surcharge',
-  invoicing_general: 'General Invoicing',
-  rate_dispute: 'Rate Dispute',
-  short_pay: 'Short-Pay',
+  admin_fee: 'Account Admin Fee ($9.00)',
+  rate_dispute: 'Service Rate / Pricing Query',
+  extra_charges: 'Extra Bag / Package / Ad-hoc Charge',
+  missing_service_credit: 'Missed Service / Credit Request',
+  invoice_copy_billing_details: 'Invoice Copy / PO# / Billing Details',
+  payment_terms_arrangement: 'Payment Terms / Arrangement',
+  short_pay: 'Short-Pay / Partial Payment',
+  duplicate_or_cancelled_billing: 'Billed After Cancellation / Duplicate',
+  invoicing_general: 'General Invoicing Question',
   terms_enquiry: 'Payment Terms',
-  other: 'Other Invoicing',
+  other: 'Other',
 };
+
+export const FRANCHISEE_CHASE_ENQUIRY_TYPES = new Set<string>([
+  'missing_service_credit',
+  'extra_charges',
+  'rate_dispute',
+]);
+
+export const DEFAULT_ENQUIRY_TYPE_CONFIGS: Array<
+  Omit<AccountsEnquiryTypeConfig, 'id' | 'createdAt' | 'updatedAt'>
+> = Object.entries(ENQUIRY_TYPE_LABELS).map(([key, label], index) => {
+  let defaultTrack: AccountsEnquiryTypeDefaultTrack = 'accounts';
+  if (key === 'short_pay' || key === 'terms_enquiry') {
+    defaultTrack = 'cs';
+  } else if (FRANCHISEE_CHASE_ENQUIRY_TYPES.has(key)) {
+    defaultTrack = 'franchisee_chase';
+  }
+  return {
+    key,
+    label,
+    defaultTrack,
+    triggersSarahEscalation: key === 'short_pay' || key === 'terms_enquiry',
+    requiresFranchiseeChase: FRANCHISEE_CHASE_ENQUIRY_TYPES.has(key),
+    active: true,
+    isSystem: true,
+    sortOrder: index + 1,
+  };
+});
+
+export function getEnquiryTypes(
+  enquiry: Pick<AccountsEnquiry, 'enquiryType' | 'enquiryTypes'>
+): string[] {
+  if (Array.isArray(enquiry.enquiryTypes) && enquiry.enquiryTypes.length > 0) {
+    return Array.from(new Set(enquiry.enquiryTypes.filter(Boolean)));
+  }
+  return enquiry.enquiryType ? [enquiry.enquiryType] : ['other'];
+}
+
+export function getEnquiryTypeLabel(
+  typeKey: string,
+  customMap?: Record<string, string>
+): string {
+  return customMap?.[typeKey] || ENQUIRY_TYPE_LABELS[typeKey] || typeKey;
+}
 
 export const STRAIGHT_TO_SARAH_LABELS: Record<StraightToSarahReason, string> = {
   request_cancellation: 'Request Cancellation',
@@ -259,7 +310,9 @@ export function getStatusMetadata(
 export function evaluateStraightToSarah(input: {
   monthlySpend?: number;
   enquiryType?: AccountsEnquiryType;
+  enquiryTypes?: AccountsEnquiryType[];
   explicitReasons?: StraightToSarahReason[];
+  typeConfigs?: AccountsEnquiryTypeConfig[];
 }): {
   isStraightToSarah: boolean;
   isHighValue500Plus: boolean;
@@ -269,14 +322,29 @@ export function evaluateStraightToSarah(input: {
   const monthlySpend = Number(input.monthlySpend || 0);
   const isHighValue500Plus = monthlySpend >= HIGH_VALUE_THRESHOLD_MONTHLY_SPEND;
 
+  const selectedTypes =
+    input.enquiryTypes && input.enquiryTypes.length > 0
+      ? input.enquiryTypes
+      : input.enquiryType
+      ? [input.enquiryType]
+      : [];
+
   if (isHighValue500Plus) {
     reasons.add('high_value_500_plus');
   }
-  if (input.enquiryType === 'short_pay') {
+  if (selectedTypes.includes('short_pay')) {
     reasons.add('short_pay');
   }
-  if (input.enquiryType === 'terms_enquiry') {
+  if (selectedTypes.includes('terms_enquiry')) {
     reasons.add('terms');
+  }
+  if (input.typeConfigs) {
+    for (const key of selectedTypes) {
+      const cfg = input.typeConfigs.find((t) => t.key === key);
+      if (cfg?.triggersSarahEscalation || cfg?.defaultTrack === 'cs' || cfg?.defaultTrack === 'dual') {
+        reasons.add('request_service_change');
+      }
+    }
   }
 
   const reasonList = Array.from(reasons);
@@ -284,6 +352,42 @@ export function evaluateStraightToSarah(input: {
     isStraightToSarah: reasonList.length > 0,
     isHighValue500Plus,
     reasons: reasonList,
+  };
+}
+
+export function evaluateParallelTracks(input: {
+  enquiryTypes: string[];
+  typeConfigs?: AccountsEnquiryTypeConfig[];
+  isSarahEscalated: boolean;
+  enableFinanceChaseAlongsideCs?: boolean;
+}): {
+  needsCsTrack: boolean;
+  needsFinanceFranchiseeTrack: boolean;
+  isParallelOwnership: boolean;
+  financeChaseReasons: string[];
+} {
+  const financeChaseReasons: string[] = [];
+  for (const key of input.enquiryTypes) {
+    const cfg = input.typeConfigs?.find((t) => t.key === key);
+    if (
+      cfg?.requiresFranchiseeChase ||
+      cfg?.defaultTrack === 'franchisee_chase' ||
+      cfg?.defaultTrack === 'dual' ||
+      FRANCHISEE_CHASE_ENQUIRY_TYPES.has(key)
+    ) {
+      financeChaseReasons.push(key);
+    }
+  }
+
+  const needsCsTrack = input.isSarahEscalated;
+  const needsFinanceFranchiseeTrack =
+    Boolean(input.enableFinanceChaseAlongsideCs) || financeChaseReasons.length > 0;
+
+  return {
+    needsCsTrack,
+    needsFinanceFranchiseeTrack,
+    isParallelOwnership: needsCsTrack && needsFinanceFranchiseeTrack,
+    financeChaseReasons,
   };
 }
 
@@ -371,16 +475,28 @@ export function calculateWeeklyEnquiryMetrics(
     { closedCount: number; savedCount: number; cancelledCount: number }
   >();
   const enquiryRows: WeeklyEnquiryReportMetrics['enquiryRows'] = [];
+  const enquiryTypeMap = new Map<string, { count: number; mrr: number }>();
+  let debtManagementSourcedCount = 0;
+  let parallelOwnershipCount = 0;
   let totalEmailsSent = 0;
 
   for (const item of inPeriod) {
     if (item.channel === 'phone') byChannel.phone += 1;
     else byChannel.email += 1;
 
-    if (item.enquiryType === 'fuel_surcharge') byType.fuelSurcharge += 1;
+    const itemTypes = getEnquiryTypes(item);
+    if (itemTypes.includes('fuel_surcharge')) byType.fuelSurcharge += 1;
     else byType.otherInvoicing += 1;
 
     const spend = Number(item.monthlySpend || 0);
+    for (const t of itemTypes) {
+      const etEntry = enquiryTypeMap.get(t) || { count: 0, mrr: 0 };
+      etEntry.count += 1;
+      etEntry.mrr += spend;
+      enquiryTypeMap.set(t, etEntry);
+    }
+    if (item.source === 'debt_management') debtManagementSourcedCount += 1;
+    if (item.isParallelOwnership) parallelOwnershipCount += 1;
     const currentHandler =
       item.currentHandler || item.assignedCsUserName || item.loggedBy || item.owner;
 
@@ -562,6 +678,7 @@ export function calculateWeeklyEnquiryMetrics(
       companyName: item.companyName,
       franchisee: item.franchisee,
       enquiryType: item.enquiryType,
+      enquiryTypes: getEnquiryTypes(item),
       channel: item.channel,
       status: item.status,
       owner: meta.owner,
@@ -576,6 +693,11 @@ export function calculateWeeklyEnquiryMetrics(
       emailsSent,
       callsMadeCount: 0,
       callsMade: [],
+      franchiseeChaseCount:
+        item.franchiseeChaseCount ?? item.franchiseeChaseLogs?.length ?? 0,
+      lastFranchiseeChasedAt: item.lastFranchiseeChasedAt,
+      source: item.source,
+      isParallelOwnership: item.isParallelOwnership,
     });
   }
 
@@ -657,6 +779,16 @@ export function calculateWeeklyEnquiryMetrics(
       }))
       .sort((a, b) => b.closedCount - a.closedCount),
     enquiryRows,
+    byEnquiryType: Array.from(enquiryTypeMap.entries())
+      .map(([enquiryType, stats]) => ({
+        enquiryType,
+        label: ENQUIRY_TYPE_LABELS[enquiryType] || enquiryType,
+        count: stats.count,
+        mrr: Number(stats.mrr.toFixed(2)),
+      }))
+      .sort((a, b) => b.count - a.count),
+    debtManagementSourcedCount,
+    parallelOwnershipCount,
     totalEmailsSent,
     totalCallsMade: 0,
   };

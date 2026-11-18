@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Accounts Enquiries Process Sequence",
+    "quality_profile": "showcase",
+    "output": ".archify/sequence-accounts-enquiries-20261119-070700/accounts-enquiries-sequence.html",
+    "repository": {
+      "url": "https://github.com/ankith88/prospectplus-application.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "1bf1c5723e5107ddd52b743c3d011beae9cc3d28"
+    }
+  },
+  "participants": [
+    {
+      "id": "accounts",
+      "type": "frontend",
+      "label": "Accounts UI",
+      "sublabel": "dashboard & log",
+      "sources": [
+        { "path": "src/app/admin/accounts-enquiries/page.tsx", "line": 1, "end_line": 10 }
+      ]
+    },
+    {
+      "id": "api",
+      "type": "backend",
+      "label": "Enquiry API",
+      "sublabel": "accounts-enquiry-server",
+      "sources": [
+        { "path": "src/app/api/accounts-enquiries/route.ts", "line": 22, "end_line": 65 },
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 274, "end_line": 335 }
+      ]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "Firestore",
+      "sublabel": "enquiries & companies",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 715, "end_line": 745 }
+      ]
+    },
+    {
+      "id": "mailer",
+      "type": "messagebus",
+      "label": "Email & Cron",
+      "sublabel": "templates & 3-day nudge",
+      "sources": [
+        { "path": "src/app/api/accounts-enquiries/[enquiryId]/send-email/route.ts", "line": 20, "end_line": 35 },
+        { "path": "src/app/api/cron/accounts-enquiry-reminders/route.ts", "line": 6, "end_line": 23 }
+      ]
+    },
+    {
+      "id": "customer",
+      "type": "external",
+      "label": "Customer",
+      "sublabel": "accept / decline",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 676, "end_line": 694 }
+      ]
+    },
+    {
+      "id": "cs",
+      "type": "security",
+      "label": "Customer Success",
+      "sublabel": "Sarah Hart & cancel doc",
+      "sources": [
+        { "path": "src/lib/accounts-enquiry-server.ts", "line": 936, "end_line": 995 }
+      ]
+    }
+  ],
+  "segments": [
+    { "from": 150, "to": 265, "label": "1. Log & Triage Enquiry" },
+    { "from": 275, "to": 385, "label": "2. Email Offer & 3-Day Reminder" },
+    { "from": 395, "to": 510, "label": "3a. Accept Offer Path" },
+    { "from": 520, "to": 665, "label": "3b. Decline / Escalate to CS & Close" }
+  ],
+  "messages": [
+    { "id": "log-post", "from": "accounts", "to": "api", "y": 165, "label": "POST /api/accounts-enquiries", "variant": "emphasis" },
+    { "id": "resolve-cust", "from": "api", "to": "db", "y": 200, "label": "resolveCustomerRecord()", "variant": "default" },
+    { "id": "create-doc", "from": "api", "to": "db", "y": 238, "label": "write enquiry + triage status", "variant": "emphasis" },
+    { "id": "send-email-call", "from": "accounts", "to": "api", "y": 290, "label": "POST /send-email", "variant": "emphasis" },
+    { "id": "dispatch-offer", "from": "api", "to": "mailer", "y": 325, "label": "sendEnquiryTemplateEmail()", "variant": "default" },
+    { "id": "deliver-cust", "from": "mailer", "to": "customer", "y": 360, "label": "offer email + 3d reminder", "variant": "dashed" },
+    { "id": "cust-accepts", "from": "customer", "to": "api", "y": 410, "label": "POST /accept-offer", "variant": "emphasis" },
+    { "id": "update-rates", "from": "api", "to": "db", "y": 445, "label": "update companies, leads, templates", "variant": "emphasis" },
+    { "id": "close-applied", "from": "api", "to": "accounts", "y": 485, "label": "status: offer_applied", "variant": "return" },
+    { "id": "cust-declines", "from": "customer", "to": "api", "y": 535, "label": "POST /escalate-sarah", "variant": "security" },
+    { "id": "create-cancel", "from": "api", "to": "cs", "y": 570, "label": "assign CS + cancellations doc", "variant": "security" },
+    { "id": "cs-outcome", "from": "cs", "to": "api", "y": 605, "label": "syncCsOutcome (saved / cancelled)", "variant": "default" },
+    { "id": "close-final", "from": "api", "to": "db", "y": 640, "label": "set closedAt + sync cancellation", "variant": "emphasis" }
+  ],
+  "activations": [
+    { "participant": "api", "from": 165, "to": 245, "type": "backend" },
+    { "participant": "api", "from": 290, "to": 335, "type": "backend" },
+    { "participant": "api", "from": 410, "to": 485, "type": "backend" },
+    { "participant": "api", "from": 535, "to": 645, "type": "backend" },
+    { "participant": "cs", "from": 570, "to": 610, "type": "security" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Intake & Automated Follow-up",
+      "items": [
+        "createAccountsEnquiry snapshots monthly spend and surcharge rate from Firestore",
+        "processAccountsEnquiryThreeDayReminders nudges open enquiries awaiting customer reply"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Closure & Cross-Collection Sync",
+      "items": [
+        "acceptEnquiryOffer updates companies, leads, surcharge history, and invoice_templates atomically",
+        "escalateEnquiryToSarah & syncCsOutcomeToAccountsEnquiry keep cancellations and enquiry statuses aligned"
+      ]
+    }
+  ]
+}

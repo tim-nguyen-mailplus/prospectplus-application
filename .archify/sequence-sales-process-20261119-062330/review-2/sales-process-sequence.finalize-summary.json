@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "sequence",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/sequence-sales-process-20261119-062330/candidate.json",
+    "sha256": "62342f49d988895a31ec0a727b65ca4ed1d4aa184e86daad53c55cdd41a6bce1",
+    "bytes": 5076
+  },
+  "artifact": {
+    "path": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/sequence-sales-process-20261119-062330/sales-process-sequence.html",
+    "sha256": "23bedfa200c3321a13943e6ddfbd7377edbe5fd9e3e482e875349f6b36092284",
+    "bytes": 844229
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/sequence-sales-process-20261119-062330/review-2/sales-process-sequence.finalize.json",
+    "summaryReceipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/sequence-sales-process-20261119-062330/review-2/sales-process-sequence.finalize-summary.json",
+    "browserCheckReceipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/sequence-sales-process-20261119-062330/review-2/sales-process-sequence.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2093,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

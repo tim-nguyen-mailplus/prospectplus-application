@@ -1,10 +1,66 @@
-export type AccountsEnquiryType =
+export type BuiltInAccountsEnquiryType =
   | 'fuel_surcharge'
-  | 'invoicing_general'
+  | 'admin_fee'
   | 'rate_dispute'
+  | 'extra_charges'
+  | 'missing_service_credit'
+  | 'invoice_copy_billing_details'
+  | 'payment_terms_arrangement'
   | 'short_pay'
+  | 'duplicate_or_cancelled_billing'
+  | 'invoicing_general'
   | 'terms_enquiry'
   | 'other';
+
+export type AccountsEnquiryType = BuiltInAccountsEnquiryType | (string & {});
+
+export type AccountsEnquiryTypeDefaultTrack =
+  | 'accounts'
+  | 'cs'
+  | 'franchisee_chase'
+  | 'dual';
+
+export interface AccountsEnquiryTypeConfig {
+  id: string;
+  key: string;
+  label: string;
+  description?: string;
+  defaultTrack: AccountsEnquiryTypeDefaultTrack;
+  triggersSarahEscalation?: boolean;
+  requiresFranchiseeChase?: boolean;
+  active: boolean;
+  isSystem?: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CsTrackState {
+  enabled: boolean;
+  status: 'not_required' | 'pending' | 'in_progress' | 'resolved';
+  assignedToName?: string;
+  assignedToEmail?: string;
+  reasons?: string[];
+  outcome?: string;
+  notes?: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+}
+
+export interface FinanceFranchiseeTrackState {
+  enabled: boolean;
+  status:
+    | 'not_required'
+    | 'pending_chase'
+    | 'chasing_franchisee'
+    | 'awaiting_adjustment'
+    | 'resolved';
+  reasons?: string[];
+  outcome?: string;
+  notes?: string;
+  resolvedAt?: string;
+  resolvedBy?: string;
+}
 
 export type AccountsEnquiryChannel = 'phone' | 'email';
 
@@ -85,6 +141,17 @@ export interface AccountsEnquiryCallLog {
   source: 'activity' | 'followup';
 }
 
+export interface FranchiseeChaseLog {
+  id: string;
+  chasedAt: string;
+  method: 'phone' | 'email' | 'sms';
+  notes?: string;
+  chasedBy: string;
+  fromEmail?: string;
+  toEmail?: string;
+  subject?: string;
+}
+
 export interface AccountsEnquiryTimelineEntry {
   id: string;
   timestamp: string;
@@ -107,6 +174,8 @@ export interface AccountsEnquiry {
   accountManagerEmail?: string;
 
   enquiryType: AccountsEnquiryType;
+  enquiryTypes?: AccountsEnquiryType[];
+  enquiryTypeLabels?: string[];
   channel: AccountsEnquiryChannel;
   invoiceNumber?: string;
   summary: string;
@@ -140,6 +209,26 @@ export interface AccountsEnquiry {
   franchiseeEscalatedAt?: string;
   franchiseeOutcome?: 'pending' | 'offer_honoured' | 'declined';
   franchiseeNotes?: string;
+  franchiseeEmail?: string;
+  franchiseeChaseLogs?: FranchiseeChaseLog[];
+  franchiseeChaseCount?: number;
+  lastFranchiseeChasedAt?: string;
+  source?: 'accounts_dashboard' | 'customer_profile' | 'debt_management';
+
+  csTrack?: CsTrackState;
+  financeFranchiseeTrack?: FinanceFranchiseeTrackState;
+  isParallelOwnership?: boolean;
+  previousState?: {
+    status: AccountsEnquiryStatus;
+    owner: AccountsEnquiryOwner;
+    colorCode: AccountsEnquiryColor;
+    currentHandler?: string;
+    isParallelOwnership?: boolean;
+    csTrack?: CsTrackState;
+    financeFranchiseeTrack?: FinanceFranchiseeTrackState;
+    actionLabel: string;
+    savedAt: string;
+  };
 
   cancellationDocId?: string;
   csRequestDocId?: string;
@@ -259,6 +348,7 @@ export interface WeeklyEnquiryReportMetrics {
     companyName: string;
     franchisee: string;
     enquiryType: AccountsEnquiryType;
+    enquiryTypes?: AccountsEnquiryType[];
     channel: AccountsEnquiryChannel;
     status: AccountsEnquiryStatus;
     owner: AccountsEnquiryOwner;
@@ -273,7 +363,19 @@ export interface WeeklyEnquiryReportMetrics {
     emailsSent: AccountsEnquiryEmailLog[];
     callsMadeCount: number;
     callsMade: AccountsEnquiryCallLog[];
+    franchiseeChaseCount: number;
+    lastFranchiseeChasedAt?: string;
+    source?: string;
+    isParallelOwnership?: boolean;
   }>;
+  byEnquiryType: Array<{
+    enquiryType: AccountsEnquiryType;
+    label: string;
+    count: number;
+    mrr: number;
+  }>;
+  debtManagementSourcedCount: number;
+  parallelOwnershipCount?: number;
   totalEmailsSent: number;
   totalCallsMade: number;
 }

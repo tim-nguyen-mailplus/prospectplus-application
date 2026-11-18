@@ -4,6 +4,7 @@
  * for management reporting.
  */
 import { getAustralianPublicHolidays, type HolidayDetail, type AustralianState } from '@/lib/australian-state-holidays';
+import type { ManualJournalEntry } from '@/lib/accounting-types';
 
 const fastNumericCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -282,6 +283,7 @@ export interface RawCreditMemoData {
 export interface PnLLedgerTotals {
   invoicesCount: number;
   creditMemosCount: number;
+  journalsCount?: number;
   grossSubtotalExGst: number;
   grossGstAmount: number;
   grossTotalIncGst: number;
@@ -292,6 +294,7 @@ export interface PnLLedgerTotals {
   creditMemosIncGst: number;
   creditMemosCommissionExGst: number;
   creditMemosRetainedExGst: number;
+  journalsNetExGst?: number;
   subtotalExGst: number;
   gstAmount: number;
   totalIncGst: number;
@@ -316,12 +319,19 @@ export interface InvoiceLineItemDetail {
   commissionTotalExGst: number;
   retainedExGst: number;
   isCreditMemo?: boolean;
+  isJournal?: boolean;
+  debit?: number;
+  credit?: number;
+  memo?: string;
 }
 
 export interface InvoiceLedgerRow {
-  entryType?: 'invoice' | 'credit_memo';
+  entryType?: 'invoice' | 'credit_memo' | 'journal';
   linkedInvoiceId?: string;
   linkedInvoiceDocumentId?: string;
+  journalMemo?: string;
+  totalDebit?: number;
+  totalCredit?: number;
   id: string;
   documentId: string;
   invoiceDate: string; // normalized YYYY-MM-DD when parseable, else raw string (or creditDate for credit memos)
@@ -3330,7 +3340,11 @@ export function buildPnLLedger(
   bills: RawFranchiseeBillData[],
   creditMemos: RawCreditMemoData[],
   franchiseeStateMap: Map<string, string>,
-  options: FilterOptions & { entryType?: 'all' | 'invoice' | 'credit_memo' } = {}
+  options: FilterOptions & {
+    entryType?: 'all' | 'invoice' | 'credit_memo' | 'journal';
+    journals?: ManualJournalEntry[];
+    includeJournals?: boolean;
+  } = {}
 ): PnLLedgerResult {
   const round2 = (n: number) => Math.round(n * 100) / 100;
   const fuelSurchargeMode = options.fuelSurchargeMode === 'without_fuel' ? 'without_fuel' : 'with_fuel';
@@ -3695,7 +3709,88 @@ export function buildPnLLedger(
     }
   }
 
-  // Compute P&L totals across both Gross Invoices and Credit Memos
+  // Build Manual Journal rows ONLY when explicitly permitted (never for franchisee users)
+  const journalRows: InvoiceLedgerRow[] = [];
+  const shouldIncludeJournals =
+    options.includeJournals === true &&
+    Array.isArray(options.journals) &&
+    options.journals.length > 0 &&
+    !selectedFranchiseesSet &&
+    !selectedCustomersSet &&
+    !selectedStatesSet &&
+    !selectedPartnerChannelsSet &&
+    !selectedCompanyStatusesSet &&
+    !selectedSchedCancelSet &&
+    (!selectedInvoiceTypesSet || selectedInvoiceTypesSet.has('journal entry'));
+
+  if (shouldIncludeJournals) {
+    for (const j of options.journals!) {
+      const jDateIso = normalizeDateIso(j.entryDate) || String(j.entryDate || '').trim();
+      const jMonth =
+        (j.entryMonth && /^\d{4}-\d{2}$/.test(j.entryMonth) ? j.entryMonth : '') ||
+        extractBillingMonth(jDateIso);
+
+      if (hasCustomDateRange) {
+        if (!jDateIso) continue;
+        if (startDate && jDateIso < startDate) continue;
+        if (endDate && jDateIso > endDate) continue;
+      } else if (selectedMonthsSet && (!jMonth || !selectedMonthsSet.has(jMonth))) {
+        continue;
+      }
+
+      const jStatus = String(j.status || 'Posted').trim();
+      if (selectedStatusesSet && !selectedStatusesSet.has(jStatus.toLowerCase())) {
+        continue;
+      }
+
+      const lines = Array.isArray(j.lines) ? j.lines : [];
+      const lineItems: InvoiceLineItemDetail[] = lines.map((line) => ({
+        itemName: line.account || `${line.accountCode} ${line.accountName}`.trim(),
+        itemCode: line.accountCode || undefined,
+        category: line.accountClass || 'Other',
+        qty: 1,
+        unitRateExGst: round2(Number(line.netImpact ?? Number(line.credit || 0) - Number(line.debit || 0))),
+        lineTotalExGst: round2(Number(line.netImpact ?? Number(line.credit || 0) - Number(line.debit || 0))),
+        commissionTotalExGst: 0,
+        retainedExGst: round2(Number(line.netImpact ?? Number(line.credit || 0) - Number(line.debit || 0))),
+        isJournal: true,
+        debit: round2(Number(line.debit || 0)),
+        credit: round2(Number(line.credit || 0)),
+        memo: line.memo || j.headerMemo || '',
+      }));
+
+      const netImpact = round2(
+        Number(j.netImpact ?? Number(j.totalCredit || 0) - Number(j.totalDebit || 0))
+      );
+
+      journalRows.push({
+        entryType: 'journal',
+        journalMemo: j.headerMemo || '',
+        totalDebit: round2(Number(j.totalDebit || 0)),
+        totalCredit: round2(Number(j.totalCredit || 0)),
+        id: j.id,
+        documentId: j.documentNumber || j.id,
+        invoiceDate: jDateIso || j.entryDate,
+        customerId: '',
+        customerName: j.headerMemo || 'Manual Journal Entry',
+        state: 'HQ',
+        franchiseeName: 'Head Office (GL)',
+        invoiceType: 'Journal Entry',
+        status: jStatus,
+        isPaid: true,
+        subtotalExGst: netImpact,
+        gstAmount: 0,
+        totalIncGst: netImpact,
+        commissionExGst: 0,
+        retainedExGst: netImpact,
+        marginPercent: netImpact !== 0 ? 100 : 0,
+        lineItemsCount: lineItems.length,
+        lineItems,
+      });
+    }
+  }
+
+  // Compute P&L totals across Gross Invoices, Credit Memos, and Manual Journals
   const grossTotals = invoiceRows.reduce(
     (acc, r) => {
       acc.subtotalExGst += r.subtotalExGst;
@@ -3722,12 +3817,23 @@ export function buildPnLLedger(
     { subtotalExGst: 0, gstAmount: 0, totalIncGst: 0, commissionExGst: 0, retainedExGst: 0, lineItemsCount: 0 }
   );
 
+  const journalTotals = journalRows.reduce(
+    (acc, r) => {
+      acc.subtotalExGst += r.subtotalExGst;
+      acc.lineItemsCount += r.lineItemsCount;
+      return acc;
+    },
+    { subtotalExGst: 0, lineItemsCount: 0 }
+  );
+
   const combinedRows =
     entryTypeFilter === 'invoice'
       ? invoiceRows
       : entryTypeFilter === 'credit_memo'
         ? creditMemoRows
-        : [...invoiceRows, ...creditMemoRows];
+        : entryTypeFilter === 'journal'
+          ? journalRows
+          : [...invoiceRows, ...creditMemoRows, ...journalRows];
 
   combinedRows.sort((a, b) => {
     if (a.invoiceDate !== b.invoiceDate) {
@@ -3744,6 +3850,7 @@ export function buildPnLLedger(
     totals: {
       invoicesCount: invoiceRows.length,
       creditMemosCount: creditMemoRows.length,
+      journalsCount: journalRows.length,
       grossSubtotalExGst: round2(grossTotals.subtotalExGst),
       grossGstAmount: round2(grossTotals.gstAmount),
       grossTotalIncGst: round2(grossTotals.totalIncGst),
@@ -3754,11 +3861,12 @@ export function buildPnLLedger(
       creditMemosIncGst: round2(cmTotals.totalIncGst),
       creditMemosCommissionExGst: round2(cmTotals.commissionExGst),
       creditMemosRetainedExGst: round2(cmTotals.retainedExGst),
-      subtotalExGst: round2(grossTotals.subtotalExGst - cmTotals.subtotalExGst),
+      journalsNetExGst: round2(journalTotals.subtotalExGst),
+      subtotalExGst: round2(grossTotals.subtotalExGst - cmTotals.subtotalExGst + journalTotals.subtotalExGst),
       gstAmount: round2(grossTotals.gstAmount - cmTotals.gstAmount),
-      totalIncGst: round2(grossTotals.totalIncGst - cmTotals.totalIncGst),
+      totalIncGst: round2(grossTotals.totalIncGst - cmTotals.totalIncGst + journalTotals.subtotalExGst),
       commissionExGst: round2(grossTotals.commissionExGst - cmTotals.commissionExGst),
-      retainedExGst: round2(grossTotals.retainedExGst - cmTotals.retainedExGst),
+      retainedExGst: round2(grossTotals.retainedExGst - cmTotals.retainedExGst + journalTotals.subtotalExGst),
       lineItemsCount: activeLineItemsCount,
     },
   };

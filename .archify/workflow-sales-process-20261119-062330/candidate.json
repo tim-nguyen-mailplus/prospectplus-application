@@ -1,0 +1,216 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "ProspectPlus Sales Process Workflow",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-sales-process-20261119-062330/sales-process-workflow.html",
+    "repository": {
+      "url": "https://github.com/ankith88/prospectplus-application.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "1bf1c5723e5107ddd52b743c3d011beae9cc3d28"
+    }
+  },
+  "lanes": [
+    { "id": "customer_channels", "label": "Prospect & Channels" },
+    { "id": "sales_rep", "label": "Sales Rep / Field Rep" },
+    { "id": "crm_backend", "label": "ProspectPlus API & AI" },
+    { "id": "erp_data", "label": "Firestore & NetSuite ERP" }
+  ],
+  "phases": [
+    { "id": "capture", "label": "1. Capture & Qualify", "fromCol": 0, "toCol": 1 },
+    { "id": "engage", "label": "2. Outreach & Quote", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "close", "label": "3. Sign & Onboard", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": [
+    "inbound_lead",
+    "dedupe_assign",
+    "ai_score",
+    "lead_queue",
+    "dial_visit",
+    "send_scf_quote",
+    "email_dispatch",
+    "customer_sign",
+    "verify_token",
+    "snapshot_agg",
+    "netsuite_onboard"
+  ],
+  "nodes": [
+    {
+      "id": "inbound_lead",
+      "lane": "customer_channels",
+      "col": 0,
+      "type": "external",
+      "label": "Prospect Lead",
+      "sublabel": "Web, Firmable, LPO",
+      "sources": [
+        { "path": "src/app/api/leads/route.ts", "line": 1, "end_line": 30 }
+      ]
+    },
+    {
+      "id": "dedupe_assign",
+      "lane": "crm_backend",
+      "col": 0,
+      "type": "backend",
+      "label": "Dedupe & Assign AM",
+      "sublabel": "MP ID + leave check",
+      "sources": [
+        { "path": "src/app/api/leads/route.ts", "line": 6, "end_line": 27 }
+      ]
+    },
+    {
+      "id": "ai_score",
+      "lane": "crm_backend",
+      "col": 1,
+      "type": "backend",
+      "label": "Genkit AI Score",
+      "sublabel": "Gemini 2.5 Flash",
+      "sources": [
+        { "path": "src/ai/flows/ai-lead-scoring.ts", "line": 1, "end_line": 25 }
+      ]
+    },
+    {
+      "id": "lead_queue",
+      "lane": "sales_rep",
+      "col": 1,
+      "type": "frontend",
+      "label": "Rep Lead Queue",
+      "sublabel": "prioritized pipeline",
+      "sources": [
+        { "path": "src/app/app-layout.tsx", "line": 1, "end_line": 40 }
+      ]
+    },
+    {
+      "id": "dial_visit",
+      "lane": "sales_rep",
+      "col": 2,
+      "type": "frontend",
+      "label": "Dialer & Field Visit",
+      "sublabel": "AirCall, Dialpad, notes",
+      "sources": [
+        { "path": "src/lib/telephony.ts", "line": 8, "end_line": 41 }
+      ]
+    },
+    {
+      "id": "call_webhook",
+      "lane": "crm_backend",
+      "col": 2,
+      "type": "backend",
+      "label": "Webhook & Transcript",
+      "sublabel": "log call + AI summary",
+      "sources": [
+        { "path": "src/app/api/aircall/webhook/[secret]/route.ts", "line": 1, "end_line": 25 }
+      ]
+    },
+    {
+      "id": "nurture_loop",
+      "lane": "erp_data",
+      "col": 2,
+      "type": "cloud",
+      "label": "Nurture Dispatcher",
+      "sublabel": "hourly follow-up",
+      "sources": [
+        { "path": "functions/src/journeyDispatcher.ts", "line": 1, "end_line": 25 }
+      ]
+    },
+    {
+      "id": "send_scf_quote",
+      "lane": "sales_rep",
+      "col": 3,
+      "type": "frontend",
+      "label": "Build & Send Quote",
+      "sublabel": "SCF / SOF email link",
+      "sources": [
+        { "path": "src/app/api/scf/send-quote/route.ts", "line": 24, "end_line": 30 }
+      ]
+    },
+    {
+      "id": "email_dispatch",
+      "lane": "crm_backend",
+      "col": 3,
+      "type": "messagebus",
+      "label": "Email Dispatcher",
+      "sublabel": "send + log to lead",
+      "sources": [
+        { "path": "src/app/api/scf/send-quote/route.ts", "line": 4, "end_line": 22 }
+      ]
+    },
+    {
+      "id": "customer_sign",
+      "lane": "customer_channels",
+      "col": 4,
+      "type": "external",
+      "label": "Customer Signs SOF",
+      "sublabel": "tokenized e-signature",
+      "sources": [
+        { "path": "src/app/api/sof/sign/route.ts", "line": 5, "end_line": 30 }
+      ]
+    },
+    {
+      "id": "verify_token",
+      "lane": "crm_backend",
+      "col": 4,
+      "type": "security",
+      "label": "Decrypt & Validate",
+      "sublabel": "token + signature",
+      "sources": [
+        { "path": "src/app/api/sof/sign/route.ts", "line": 10, "end_line": 25 }
+      ]
+    },
+    {
+      "id": "netsuite_onboard",
+      "lane": "erp_data",
+      "col": 5,
+      "type": "external",
+      "label": "NetSuite Scriptlet 1900",
+      "sublabel": "signCustomer + company",
+      "sources": [
+        { "path": "src/lib/netsuite-1900-helper.ts", "line": 1, "end_line": 45 }
+      ]
+    },
+    {
+      "id": "snapshot_agg",
+      "lane": "erp_data",
+      "col": 4,
+      "type": "database",
+      "label": "Firestore & Snapshot",
+      "sublabel": "companies + reports",
+      "sources": [
+        { "path": "functions/src/index.ts", "line": 199, "end_line": 203 }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "lead-to-dedupe", "from": "inbound_lead", "to": "dedupe_assign", "label": "POST /leads", "variant": "emphasis" },
+    { "id": "dedupe-to-score", "from": "dedupe_assign", "to": "ai_score", "label": "score", "variant": "default" },
+    { "id": "score-to-queue", "from": "ai_score", "to": "lead_queue", "label": "prioritize", "variant": "emphasis" },
+    { "id": "queue-to-dial", "from": "lead_queue", "to": "dial_visit", "variant": "emphasis" },
+    { "id": "dial-to-webhook", "from": "dial_visit", "to": "call_webhook", "label": "call event", "variant": "dashed" },
+    { "id": "webhook-to-nurture", "from": "call_webhook", "to": "nurture_loop", "label": "no answer", "variant": "dashed", "role": "branch" },
+    { "id": "dial-to-quote", "from": "dial_visit", "to": "send_scf_quote", "label": "qualified", "variant": "emphasis" },
+    { "id": "quote-to-email", "from": "send_scf_quote", "to": "email_dispatch", "label": "send SCF", "variant": "default" },
+    { "id": "email-to-sign", "from": "email_dispatch", "to": "customer_sign", "label": "signing link", "variant": "emphasis" },
+    { "id": "sign-to-verify", "from": "customer_sign", "to": "verify_token", "label": "POST /sof/sign", "variant": "security" },
+    { "id": "verify-to-db", "from": "verify_token", "to": "snapshot_agg", "label": "save signed", "variant": "default" },
+    { "id": "db-to-netsuite", "from": "snapshot_agg", "to": "netsuite_onboard", "label": "sync ERP", "variant": "emphasis" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Intake & Qualification",
+      "items": [
+        "Incoming leads receive an MPxxxxxx ID, duplicate check, and leave-aware AM assignment",
+        "Genkit AI scores each lead before it enters the rep's dialer or field queue"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Outreach & Signing",
+      "items": [
+        "AirCall/Dialpad webhooks log calls and transcripts; unresponsive leads route to hourly nurture",
+        "Qualified leads receive an SCF/SOF email; tokenized e-signatures convert them in NetSuite Scriptlet 1900"
+      ]
+    }
+  ]
+}

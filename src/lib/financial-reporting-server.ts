@@ -7,6 +7,7 @@ import {
   type RawFranchiseeBillData,
   type RawCreditMemoData,
 } from '@/lib/financial-reporting-helper';
+import type { ManualJournalEntry } from '@/lib/accounting-types';
 
 const MASTER_CACHE_TTL_MS = 600_000; // 10 minutes
 const DATA_CACHE_TTL_MS = 300_000;   // 5 minutes
@@ -854,6 +855,127 @@ export async function loadCreditMemosForMonths(
       if (seenIds.has(cm.id)) continue;
       seenIds.add(cm.id);
       merged.push(cm);
+    }
+  }
+  return merged;
+}
+
+const monthManualJournalsCache = new Map<string, CacheEntry<ManualJournalEntry[]>>();
+
+export function invalidateManualJournalCache(months?: string[]) {
+  if (!months || months.length === 0) {
+    monthManualJournalsCache.clear();
+    return;
+  }
+  for (const m of months) {
+    monthManualJournalsCache.delete(m);
+  }
+}
+
+export async function loadManualJournalsForMonths(
+  db: Firestore,
+  months: string[],
+  forceRefresh = false
+): Promise<ManualJournalEntry[]> {
+  const uniqueMonths = Array.from(new Set(months.filter((m) => /^\d{4}-\d{2}$/.test(m)))).sort();
+  if (uniqueMonths.length === 0) return [];
+
+  const now = Date.now();
+  const uncachedMonths = uniqueMonths.filter((m) => {
+    if (forceRefresh) return true;
+    const existing = monthManualJournalsCache.get(m);
+    return !existing || now - existing.timestamp >= DATA_CACHE_TTL_MS;
+  });
+
+  if (uncachedMonths.length > 0) {
+    const minMonth = uncachedMonths[0];
+    const maxMonth = uncachedMonths[uncachedMonths.length - 1];
+    const rangeMonths =
+      uncachedMonths.length === 1 ? [minMonth] : enumerateMonthRange(minMonth, maxMonth);
+
+    const [byDateSnap, byMonthSnaps] = await Promise.all([
+      db
+        .collection('manual_journal_entries')
+        .where('entryDate', '>=', `${minMonth}-01`)
+        .where('entryDate', '<=', `${maxMonth}-31\uf8ff`)
+        .get()
+        .catch((err) => {
+          console.warn(`Manual journal entryDate query for ${minMonth}..${maxMonth} failed:`, err);
+          return null;
+        }),
+      Promise.all(
+        Array.from({ length: Math.ceil(rangeMonths.length / 10) }, (_, idx) =>
+          rangeMonths.slice(idx * 10, (idx + 1) * 10)
+        ).map((chunk) =>
+          db
+            .collection('manual_journal_entries')
+            .where('entryMonth', 'in', chunk)
+            .get()
+            .catch(() => null)
+        )
+      ),
+    ]);
+
+    const buckets = new Map<string, ManualJournalEntry[]>();
+    for (const m of rangeMonths) {
+      buckets.set(m, []);
+    }
+
+    const seenDocIds = new Set<string>();
+    const allSnaps: Array<QuerySnapshot | null> = [byDateSnap, ...byMonthSnaps];
+    for (const snap of allSnaps) {
+      if (!snap || snap.empty) continue;
+      for (const doc of snap.docs) {
+        if (seenDocIds.has(doc.id)) continue;
+        seenDocIds.add(doc.id);
+        const data = doc.data() || {};
+        const entryDate = String(data.entryDate || '').trim();
+        const entryMonth =
+          (data.entryMonth && /^\d{4}-\d{2}$/.test(String(data.entryMonth))
+            ? String(data.entryMonth)
+            : '') || extractBillingMonth(entryDate);
+
+        const mapped: ManualJournalEntry = {
+          id: doc.id,
+          internalId: String(data.internalId || doc.id),
+          documentNumber: String(data.documentNumber || doc.id),
+          entryDate,
+          entryMonth,
+          status: String(data.status || 'Posted'),
+          headerMemo: String(data.headerMemo || ''),
+          journalMapping: data.journalMapping ? String(data.journalMapping) : undefined,
+          totalDebit: Number(data.totalDebit || 0),
+          totalCredit: Number(data.totalCredit || 0),
+          netImpact: Number(data.netImpact ?? Number(data.totalCredit || 0) - Number(data.totalDebit || 0)),
+          lineCount: Number(data.lineCount ?? (Array.isArray(data.lines) ? data.lines.length : 0)),
+          lines: Array.isArray(data.lines) ? data.lines : [],
+          hiddenFromFranchisees: true,
+          source: 'csv_journal_import',
+          importedBy: data.importedBy ? String(data.importedBy) : undefined,
+          createdAt: String(data.createdAt || ''),
+          updatedAt: String(data.updatedAt || ''),
+        };
+
+        if (entryMonth && buckets.has(entryMonth)) {
+          buckets.get(entryMonth)!.push(mapped);
+        }
+      }
+    }
+
+    const cacheTs = Date.now();
+    for (const [m, list] of buckets.entries()) {
+      monthManualJournalsCache.set(m, { value: list, timestamp: cacheTs });
+    }
+  }
+
+  const merged: ManualJournalEntry[] = [];
+  const seenIds = new Set<string>();
+  for (const m of uniqueMonths) {
+    const list = monthManualJournalsCache.get(m)?.value || [];
+    for (const j of list) {
+      if (seenIds.has(j.id)) continue;
+      seenIds.add(j.id);
+      merged.push(j);
     }
   }
   return merged;

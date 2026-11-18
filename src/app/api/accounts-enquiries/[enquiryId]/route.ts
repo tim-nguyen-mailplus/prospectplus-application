@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
   getAccountsEnquiryById,
+  updateAccountsEnquiryDetails,
   updateAccountsEnquiryStatus,
 } from '@/lib/accounts-enquiry-server';
 
@@ -32,19 +33,37 @@ export async function PATCH(
   try {
     const { enquiryId } = await context.params;
     const body = await req.json();
-    if (!body?.status) {
-      return NextResponse.json(
-        { success: false, error: 'status is required' },
-        { status: 400 }
-      );
+    const actor = body.actor || 'accounts@mailplus.com.au';
+
+    if (body?.status) {
+      const enquiry = await updateAccountsEnquiryStatus(enquiryId, {
+        status: body.status,
+        notes: body.notes,
+        actor,
+      });
+      return NextResponse.json({ success: true, enquiry });
     }
 
-    const enquiry = await updateAccountsEnquiryStatus(enquiryId, {
-      status: body.status,
-      notes: body.notes,
-      actor: body.actor || 'accounts@mailplus.com.au',
-    });
-    return NextResponse.json({ success: true, enquiry });
+    if (
+      body?.summary !== undefined ||
+      body?.invoiceNumber !== undefined ||
+      Array.isArray(body?.enquiryTypes) ||
+      body?.note !== undefined
+    ) {
+      const enquiry = await updateAccountsEnquiryDetails(enquiryId, {
+        summary: body.summary,
+        invoiceNumber: body.invoiceNumber,
+        enquiryTypes: body.enquiryTypes,
+        note: body.note,
+        actor,
+      });
+      return NextResponse.json({ success: true, enquiry });
+    }
+
+    return NextResponse.json(
+      { success: false, error: 'status or editable fields (summary, invoiceNumber, enquiryTypes, note) are required' },
+      { status: 400 }
+    );
   } catch (error: any) {
     return NextResponse.json(
       { success: false, error: error?.message || 'Failed to update enquiry' },

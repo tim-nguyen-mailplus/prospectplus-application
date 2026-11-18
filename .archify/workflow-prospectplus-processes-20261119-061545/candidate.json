@@ -1,0 +1,251 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "ProspectPlus End-to-End Business & System Processes",
+    "quality_profile": "showcase",
+    "output": ".archify/workflow-prospectplus-processes-20261119-061545/prospectplus-processes.html",
+    "repository": {
+      "url": "https://github.com/ankith88/prospectplus-application.git",
+      "provider": "github",
+      "link_mode": "web",
+      "revision": "1bf1c5723e5107ddd52b743c3d011beae9cc3d28"
+    }
+  },
+  "lanes": [
+    { "id": "external_webhooks", "label": "External Sources & ERP" },
+    { "id": "crm_sales", "label": "Sales, Field & Franchisees" },
+    { "id": "backend_ai", "label": "Next.js API, AI & Auth" },
+    { "id": "cloud_data", "label": "Firestore, Functions & Mail" }
+  ],
+  "phases": [
+    { "id": "intake", "label": "1. Lead Intake & Scoring", "fromCol": 0, "toCol": 1 },
+    { "id": "sales_onboarding", "label": "2. Sales, Field & Signing", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "operations", "label": "3. Invoicing, Sync & Retention", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": [
+    "lead_sources",
+    "lead_pipeline",
+    "outreach_visits",
+    "quote_sign",
+    "customer_invoicing",
+    "reports_agg"
+  ],
+  "nodes": [
+    {
+      "id": "lead_sources",
+      "lane": "external_webhooks",
+      "col": 0,
+      "type": "external",
+      "label": "Inbound & Enrichment",
+      "sublabel": "Web, LPO, Firmable",
+      "sources": [
+        { "path": "apphosting.yaml", "line": 12, "end_line": 22 }
+      ]
+    },
+    {
+      "id": "auth_rbac",
+      "lane": "backend_ai",
+      "col": 0,
+      "type": "security",
+      "label": "Auth & RBAC Gate",
+      "sublabel": "Firebase Auth + Rules",
+      "sources": [
+        { "path": "src/lib/firebase.ts", "line": 17, "end_line": 31 },
+        { "path": "firestore.rules", "line": 1, "end_line": 18 }
+      ]
+    },
+    {
+      "id": "lead_pipeline",
+      "lane": "crm_sales",
+      "col": 1,
+      "type": "frontend",
+      "label": "Lead Pipeline UI",
+      "sublabel": "assign & dialer queue",
+      "sources": [
+        { "path": "src/app/app-layout.tsx", "line": 1, "end_line": 40 }
+      ]
+    },
+    {
+      "id": "ai_scoring",
+      "lane": "backend_ai",
+      "col": 1,
+      "type": "backend",
+      "label": "Genkit AI Scoring",
+      "sublabel": "Gemini 2.5 Flash",
+      "sources": [
+        { "path": "src/ai/flows/ai-lead-scoring.ts", "line": 1, "end_line": 25 },
+        { "path": "src/ai/genkit.ts", "line": 1, "end_line": 11 }
+      ]
+    },
+    {
+      "id": "firestore_db",
+      "lane": "cloud_data",
+      "col": 1,
+      "type": "database",
+      "label": "Cloud Firestore",
+      "sublabel": "leads, invoices, routes",
+      "sources": [
+        { "path": "src/lib/firebase-admin.ts", "line": 6, "end_line": 31 }
+      ]
+    },
+    {
+      "id": "telephony_events",
+      "lane": "external_webhooks",
+      "col": 2,
+      "type": "external",
+      "label": "AirCall & Dialpad",
+      "sublabel": "calls & transcripts",
+      "sources": [
+        { "path": "src/app/api/aircall/webhook/[secret]/route.ts", "line": 1, "end_line": 25 },
+        { "path": "src/lib/telephony.ts", "line": 8, "end_line": 41 }
+      ]
+    },
+    {
+      "id": "outreach_visits",
+      "lane": "crm_sales",
+      "col": 2,
+      "type": "frontend",
+      "label": "Calls & Field Visits",
+      "sublabel": "routes, check-ins, notes",
+      "sources": [
+        { "path": "src/app/app-layout.tsx", "line": 1, "end_line": 40 }
+      ]
+    },
+    {
+      "id": "quote_sign",
+      "lane": "crm_sales",
+      "col": 3,
+      "type": "frontend",
+      "label": "Quote, SOF & Signing",
+      "sublabel": "EOI, SCF, Deed, Docs",
+      "sources": [
+        { "path": "src/lib/netsuite-1900-helper.ts", "line": 1, "end_line": 10 }
+      ]
+    },
+    {
+      "id": "ask_copilot",
+      "lane": "backend_ai",
+      "col": 3,
+      "type": "backend",
+      "label": "Ask ProspectPlus",
+      "sublabel": "NL query & transcripts",
+      "sources": [
+        { "path": "src/app/api/ask/route.ts", "line": 1, "end_line": 20 },
+        { "path": "src/ai/dev.ts", "line": 1, "end_line": 11 }
+      ]
+    },
+    {
+      "id": "journey_dispatcher",
+      "lane": "cloud_data",
+      "col": 3,
+      "type": "cloud",
+      "label": "Journey & Triggers",
+      "sublabel": "hourly nurture & Teams",
+      "sources": [
+        { "path": "functions/src/journeyDispatcher.ts", "line": 1, "end_line": 25 },
+        { "path": "functions/src/index.ts", "line": 29, "end_line": 33 }
+      ]
+    },
+    {
+      "id": "netsuite_erp",
+      "lane": "external_webhooks",
+      "col": 4,
+      "type": "external",
+      "label": "NetSuite & LocalMile",
+      "sublabel": "Scriptlet 1900 & jobs",
+      "sources": [
+        { "path": "src/lib/netsuite-1900-helper.ts", "line": 1, "end_line": 45 },
+        { "path": "apphosting.yaml", "line": 59, "end_line": 60 }
+      ]
+    },
+    {
+      "id": "customer_invoicing",
+      "lane": "crm_sales",
+      "col": 4,
+      "type": "frontend",
+      "label": "Franchisee Invoicing",
+      "sublabel": "monthly billing & jobs",
+      "sources": [
+        { "path": "functions/src/index.ts", "line": 197, "end_line": 207 }
+      ]
+    },
+    {
+      "id": "reports_agg",
+      "lane": "cloud_data",
+      "col": 4,
+      "type": "cloud",
+      "label": "Report Aggregators",
+      "sublabel": "sales, calls, backups",
+      "sources": [
+        { "path": "functions/src/index.ts", "line": 199, "end_line": 210 }
+      ]
+    },
+    {
+      "id": "cron_transitions",
+      "lane": "backend_ai",
+      "col": 5,
+      "type": "backend",
+      "label": "Scheduled Cron Jobs",
+      "sublabel": "campaigns & cancellations",
+      "sources": [
+        { "path": "src/app/api/cron/process-scheduled-cancellations/route.ts", "line": 1, "end_line": 25 }
+      ]
+    },
+    {
+      "id": "ms_graph_mail",
+      "lane": "cloud_data",
+      "col": 5,
+      "type": "messagebus",
+      "label": "MS Graph & Teams",
+      "sublabel": "OAuth mail & alerts",
+      "sources": [
+        { "path": "src/lib/microsoft-subscription.ts", "line": 24, "end_line": 45 },
+        { "path": "functions/src/index.ts", "line": 29, "end_line": 85 }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "ingest-lead", "from": "lead_sources", "to": "lead_pipeline", "label": "ingest", "variant": "emphasis" },
+    { "id": "rbac-gate", "from": "auth_rbac", "to": "lead_pipeline", "label": "RBAC", "variant": "security" },
+    { "id": "score-lead", "from": "lead_pipeline", "to": "ai_scoring", "label": "score", "variant": "default" },
+    { "id": "persist-score", "from": "ai_scoring", "to": "firestore_db", "label": "persist", "variant": "default" },
+    { "id": "assign-outreach", "from": "lead_pipeline", "to": "outreach_visits", "variant": "emphasis" },
+    { "id": "call-webhook", "from": "telephony_events", "to": "outreach_visits", "label": "call log", "variant": "dashed" },
+    { "id": "qualify-sign", "from": "outreach_visits", "to": "quote_sign", "label": "qualify", "variant": "emphasis" },
+    { "id": "transcript-copilot", "from": "outreach_visits", "to": "ask_copilot", "label": "transcript", "variant": "dashed" },
+    { "id": "sign-netsuite", "from": "quote_sign", "to": "netsuite_erp", "label": "Scriptlet 1900", "variant": "emphasis" },
+    { "id": "sign-invoice", "from": "quote_sign", "to": "customer_invoicing", "label": "onboard", "variant": "emphasis" },
+    { "id": "invoice-sync", "from": "customer_invoicing", "to": "netsuite_erp", "label": "sync jobs", "variant": "dashed" },
+    { "id": "invoice-reports", "from": "customer_invoicing", "to": "reports_agg", "label": "aggregate", "variant": "default" },
+    { "id": "db-triggers", "from": "firestore_db", "to": "journey_dispatcher", "label": "triggers", "variant": "dashed" },
+    { "id": "nurture-mail", "from": "journey_dispatcher", "to": "ms_graph_mail", "label": "alerts", "variant": "dashed" },
+    { "id": "cron-reminders", "from": "cron_transitions", "to": "ms_graph_mail", "label": "reminders", "variant": "dashed" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "1. Lead Intake & AI Scoring",
+      "items": [
+        "Inbound, LPO, and Firmable webhooks ingest leads behind Firebase Auth + firestore.rules",
+        "Genkit (Gemini 2.5 Flash) scores leads and enriches company profiles into Cloud Firestore"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "2. Sales Outreach, Field & Signing",
+      "items": [
+        "Reps run AirCall/Dialpad dialer queues and field visit routes with check-ins and notes",
+        "Qualified accounts flow through Quote, SOF, EOI, SCF, and Deed signing into NetSuite Scriptlet 1900"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "3. Invoicing, Automation & Retention",
+      "items": [
+        "Franchisee customer invoicing, commission summaries, and LocalMile job syncs aggregate into reports",
+        "Hourly Cloud Functions and secured Cron routes drive nurture journeys, scheduled cancellations, and MS Graph/Teams alerts"
+      ]
+    }
+  ]
+}

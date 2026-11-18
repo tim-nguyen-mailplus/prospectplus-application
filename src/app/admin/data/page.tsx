@@ -64,6 +64,7 @@ const BulkImportBills = dynamic(() => import('@/components/admin/bulk-import-bil
 const BulkImportPayments = dynamic(() => import('@/components/admin/bulk-import-payments').then(m => m.BulkImportPayments));
 const BulkImportCreditMemos = dynamic(() => import('@/components/admin/bulk-import-credit-memos').then(m => m.BulkImportCreditMemos));
 const BulkImportBillCredits = dynamic(() => import('@/components/admin/bulk-import-bill-credits').then(m => m.BulkImportBillCredits));
+const BulkImportJournals = dynamic(() => import('@/components/admin/bulk-import-journals').then(m => m.BulkImportJournals));
 const BulkImportInvoiceTemplates = dynamic(() => import('@/components/admin/bulk-import-invoice-templates').then(m => m.BulkImportInvoiceTemplates));
 const LeadTagManager = dynamic(() => import('@/components/admin/lead-tag-manager').then(m => m.LeadTagManager));
 const LeadStatusUpdater = dynamic(() => import('@/components/admin/lead-status-updater').then(m => m.LeadStatusUpdater));
@@ -473,6 +474,17 @@ export default function AdminDataPage() {
           keywords: ['import', 'bill credit', 'bill credits', 'ap', 'franchisee', 'clawback', 'csv', 'netsuite'],
           icon: Receipt,
           render: () => <BulkImportBillCredits />,
+        },
+        {
+          id: 'bulk-import-journals',
+          title: 'Bulk Import Journals (CSV)',
+          description:
+            'Upload NetSuite Journal CSV/Excel exports to store manual/accrual journal entries in manual_journal_entries and display them in the P&L Ledger (hidden from franchisees).',
+          category: 'import-export',
+          badge: 'Finance Restricted',
+          keywords: ['import', 'journal', 'journals', 'gl', 'accrual', 'netsuite', 'pnl', 'csv'],
+          icon: FileText,
+          render: () => <BulkImportJournals />,
         }
       );
     }

@@ -121,6 +121,7 @@ export default function DebtManagementDashboard() {
   // Multi-selection
   const [selectedCompanyIds, setSelectedCompanyIds] = useState<string[]>([]);
   const [isLogEnquiryOpen, setIsLogEnquiryOpen] = useState(false);
+  const [enquiryAccount, setEnquiryAccount] = useState<DebtAccount | null>(null);
 
   // Modals & Drawer & Workbench View
   const [activeAccount, setActiveAccount] = useState<DebtAccount | null>(null);
@@ -1840,15 +1841,30 @@ export default function DebtManagementDashboard() {
 
                       {/* Action */}
                       <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() => openActionDrawer(acc)}
-                          className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs h-8 px-3 font-bold shadow-xs gap-1.5 active:scale-95 transition-all cursor-pointer"
-                        >
-                          <PhoneCall className="w-3 h-3" />
-                          <span>Work Account</span>
-                        </Button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setEnquiryAccount(acc);
+                              setIsLogEnquiryOpen(true);
+                            }}
+                            className="bg-white hover:bg-slate-50 text-[#095c7b] border-[#095c7b]/30 text-xs h-8 px-2.5 font-semibold shadow-2xs active:scale-95 transition-all cursor-pointer"
+                            title="Raise an Accounts Enquiry directly for this customer"
+                          >
+                            Raise Enquiry
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => openActionDrawer(acc)}
+                            className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs h-8 px-3 font-bold shadow-xs gap-1.5 active:scale-95 transition-all cursor-pointer"
+                          >
+                            <PhoneCall className="w-3 h-3" />
+                            <span>Work Account</span>
+                          </Button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -2037,7 +2053,28 @@ export default function DebtManagementDashboard() {
 
       <LogEnquiryDialog
         open={isLogEnquiryOpen}
-        onOpenChange={setIsLogEnquiryOpen}
+        onOpenChange={(open) => {
+          setIsLogEnquiryOpen(open);
+          if (!open) setEnquiryAccount(null);
+        }}
+        source="debt_management"
+        preselectedCustomer={
+          enquiryAccount
+            ? {
+                leadId: enquiryAccount.companyId,
+                netsuiteId: enquiryAccount.accountNumber,
+                companyName: enquiryAccount.companyName,
+                franchisee: enquiryAccount.franchiseeName,
+                contactName: enquiryAccount.contactName,
+                contactEmail: enquiryAccount.email,
+                contactPhone: enquiryAccount.customerPhone || enquiryAccount.phone,
+                monthlySpend: enquiryAccount.totalOverdueBalance,
+                currentFuelSurchargeRate: enquiryAccount.serviceFuelSurchargeValue
+                  ? Number(enquiryAccount.serviceFuelSurchargeValue)
+                  : undefined,
+              }
+            : null
+        }
       />
     </div>
   );

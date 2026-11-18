@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-accounts-enquiries-20261119-070700/candidate.json",
+    "sha256": "db43418be464c8a630b34fc9d398c2441f432818ceb500fb60f70b742f334bbc",
+    "bytes": 7348
+  },
+  "artifact": {
+    "path": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-accounts-enquiries-20261119-070700/accounts-enquiries-workflow.html",
+    "sha256": "3a5d3a361a260ea425a2065917287a7bb784f32fd79fb698b2ab5cc95cf650dc",
+    "bytes": 856976
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-accounts-enquiries-20261119-070700/accounts-enquiries-workflow.finalize.json",
+    "summaryReceipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-accounts-enquiries-20261119-070700/accounts-enquiries-workflow.finalize-summary.json",
+    "browserCheckReceipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-accounts-enquiries-20261119-070700/accounts-enquiries-workflow.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2690,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

@@ -19,6 +19,8 @@ export async function POST(
       assignedCsUserEmail: body.assignedCsUserEmail,
       respondedAt: body.respondedAt,
       isDeclinedOffer: Boolean(body.isDeclinedOffer),
+      keepFinanceFranchiseeChaseOpen: Boolean(body.keepFinanceFranchiseeChaseOpen),
+      financeChaseReasons: body.financeChaseReasons,
     });
 
     return NextResponse.json({ success: true, enquiry });

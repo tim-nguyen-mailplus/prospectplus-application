@@ -6,11 +6,22 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { useToast } from '@/hooks/use-toast';
-import { WeeklyEnquiryReportMetrics } from '@/lib/accounts-enquiry-types';
-import { ENQUIRY_TYPE_LABELS, getStatusMetadata } from '@/lib/accounts-enquiry-helper';
+import {
+  AccountsEnquiryTypeConfig,
+  WeeklyEnquiryReportMetrics,
+} from '@/lib/accounts-enquiry-types';
+import {
+  ENQUIRY_TYPE_LABELS,
+  getEnquiryTypeLabel,
+  getStatusMetadata,
+} from '@/lib/accounts-enquiry-helper';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   CheckCircle2,
   Clock,
   Download,
@@ -35,6 +46,7 @@ export function WeeklyReportPanel() {
   const { toast } = useToast();
   const [metrics, setMetrics] = useState<WeeklyEnquiryReportMetrics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
   const [preset, setPreset] = useState<DatePreset>('30d');
@@ -46,12 +58,56 @@ export function WeeklyReportPanel() {
   const [endDate, setEndDate] = useState(() => toDateInputValue(new Date()));
 
   const [ledgerSearch, setLedgerSearch] = useState('');
+  const [enquiryTypeFilter, setEnquiryTypeFilter] = useState<string[]>([]);
+  const [typeConfigs, setTypeConfigs] = useState<AccountsEnquiryTypeConfig[]>([]);
   const [colorFilter, setColorFilter] = useState('all');
   const [handlerFilter, setHandlerFilter] = useState('all');
   const [closerFilter, setCloserFilter] = useState('all');
+  const [sortField, setSortField] = useState<
+    | 'companyName'
+    | 'enquiryType'
+    | 'status'
+    | 'currentHandler'
+    | 'closedBy'
+    | 'emailsSentCount'
+    | 'callsMadeCount'
+    | 'franchiseeChaseCount'
+    | 'monthlySpend'
+    | 'createdAt'
+  >('createdAt');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  const toggleSort = (
+    field:
+      | 'companyName'
+      | 'enquiryType'
+      | 'status'
+      | 'currentHandler'
+      | 'closedBy'
+      | 'emailsSentCount'
+      | 'callsMadeCount'
+      | 'franchiseeChaseCount'
+      | 'monthlySpend'
+      | 'createdAt'
+  ) => {
+    if (sortField === field) {
+      setSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setSortField(field);
+      setSortDir(
+        field === 'createdAt' ||
+          field === 'monthlySpend' ||
+          field === 'emailsSentCount' ||
+          field === 'callsMadeCount'
+          ? 'desc'
+          : 'asc'
+      );
+    }
+  };
 
   const fetchReport = async (s = startDate, e = endDate) => {
     setLoading(true);
+    setLoadError(null);
     try {
       const startIso = new Date(`${s}T00:00:00.000Z`).toISOString();
       const endIso = new Date(`${e}T23:59:59.999Z`).toISOString();
@@ -59,13 +115,16 @@ export function WeeklyReportPanel() {
         `/api/accounts-enquiries/weekly-report?start=${encodeURIComponent(startIso)}&end=${encodeURIComponent(endIso)}`
       );
       const data = await res.json();
-      if (data.success) {
-        setMetrics(data.metrics);
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to load accounts enquiries report');
       }
-    } catch {
+      setMetrics(data.metrics);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to load accounts enquiries report';
+      setLoadError(msg);
       toast({
         title: 'Error',
-        description: 'Failed to load accounts enquiries report',
+        description: msg,
         variant: 'destructive',
       });
     } finally {
@@ -143,6 +202,8 @@ export function WeeklyReportPanel() {
         'Emails Sent Details (Fuel Surcharge Templates)',
         'Calls Made Count (Finance / Sarah)',
         'Calls Made Details',
+        'Franchisee Chases',
+        'Source',
         'Service Change Details',
         'Created At',
         'Closed At',
@@ -150,7 +211,12 @@ export function WeeklyReportPanel() {
       ...filteredRows.map((r) => [
         r.companyName,
         r.franchisee,
-        ENQUIRY_TYPE_LABELS[r.enquiryType],
+        (r.enquiryTypes && r.enquiryTypes.length > 0
+          ? r.enquiryTypes
+          : [r.enquiryType]
+        )
+          .map((t) => getEnquiryTypeLabel(t, typeLabelMap))
+          .join(', '),
         r.channel,
         getStatusMetadata(r.status).label,
         r.colorCode,
@@ -165,6 +231,8 @@ export function WeeklyReportPanel() {
         r.callsMade
           .map((c) => `${c.callerName} (${c.callerRole})`)
           .join('; '),
+        String(r.franchiseeChaseCount || 0),
+        r.source || 'accounts_dashboard',
         r.serviceChangeSummary || '',
         r.createdAt,
         r.closedAt || '',
@@ -208,10 +276,34 @@ export function WeeklyReportPanel() {
     ];
   }, [metrics]);
 
+  const typeLabelMap = useMemo(() => {
+    const map: Record<string, string> = { ...ENQUIRY_TYPE_LABELS };
+    for (const t of typeConfigs) {
+      map[t.key] = t.label;
+    }
+    return map;
+  }, [typeConfigs]);
+
+  useEffect(() => {
+    fetch('/api/accounts-enquiries/types')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && Array.isArray(d.types)) {
+          setTypeConfigs(d.types);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   const filteredRows = useMemo(() => {
     const rows = metrics?.enquiryRows || [];
     const q = ledgerSearch.trim().toLowerCase();
     return rows.filter((r) => {
+      if (enquiryTypeFilter.length > 0) {
+        const rTypes =
+          r.enquiryTypes && r.enquiryTypes.length > 0 ? r.enquiryTypes : [r.enquiryType];
+        if (!enquiryTypeFilter.some((t) => rTypes.includes(t))) return false;
+      }
       if (colorFilter !== 'all' && r.colorCode !== colorFilter) return false;
       if (handlerFilter !== 'all' && r.currentHandler !== handlerFilter) return false;
       if (closerFilter !== 'all' && r.closedBy !== closerFilter) return false;
@@ -220,8 +312,37 @@ export function WeeklyReportPanel() {
         if (!hay.includes(q)) return false;
       }
       return true;
+    }).sort((a, b) => {
+      const dir = sortDir === 'asc' ? 1 : -1;
+      switch (sortField) {
+        case 'companyName':
+          return a.companyName.localeCompare(b.companyName) * dir;
+        case 'enquiryType':
+          return (
+            getEnquiryTypeLabel(a.enquiryType, typeLabelMap).localeCompare(
+              getEnquiryTypeLabel(b.enquiryType, typeLabelMap)
+            ) * dir
+          );
+        case 'status':
+          return getStatusMetadata(a.status).label.localeCompare(getStatusMetadata(b.status).label) * dir;
+        case 'currentHandler':
+          return (a.currentHandler || '').localeCompare(b.currentHandler || '') * dir;
+        case 'closedBy':
+          return (a.closedBy || '').localeCompare(b.closedBy || '') * dir;
+        case 'emailsSentCount':
+          return (a.emailsSentCount - b.emailsSentCount) * dir;
+        case 'callsMadeCount':
+          return (a.callsMadeCount - b.callsMadeCount) * dir;
+        case 'franchiseeChaseCount':
+          return ((a.franchiseeChaseCount || 0) - (b.franchiseeChaseCount || 0)) * dir;
+        case 'monthlySpend':
+          return (a.monthlySpend - b.monthlySpend) * dir;
+        case 'createdAt':
+        default:
+          return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * dir;
+      }
     });
-  }, [metrics, ledgerSearch, colorFilter, handlerFilter, closerFilter]);
+  }, [metrics, ledgerSearch, enquiryTypeFilter, colorFilter, handlerFilter, closerFilter, sortField, sortDir, typeLabelMap]);
 
   if (loading && !metrics) {
     return (
@@ -233,7 +354,32 @@ export function WeeklyReportPanel() {
     );
   }
 
-  if (!metrics) return null;
+  if (!metrics) {
+    return (
+      <Card className="bg-white">
+        <CardContent className="py-12 flex flex-col items-center justify-center gap-3 text-center">
+          <AlertCircle className="h-6 w-6 text-rose-500" aria-hidden="true" />
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-slate-900">
+              Could not load enquiries report
+            </p>
+            <p className="text-xs text-slate-600">
+              {loadError || 'An unexpected error occurred while fetching report metrics.'}
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => fetchReport(startDate, endDate)}
+          >
+            <RefreshCw className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+            Retry
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
   const totalSavedAll =
     metrics.outcomeBreakdown.savedSameRate.count +
@@ -273,6 +419,7 @@ export function WeeklyReportPanel() {
             <div className="flex items-center gap-1.5 ml-1">
               <Input
                 type="date"
+                aria-label="Report start date"
                 value={startDate}
                 onChange={(e) => {
                   setPreset('custom');
@@ -283,6 +430,7 @@ export function WeeklyReportPanel() {
               <span className="text-xs text-slate-400">to</span>
               <Input
                 type="date"
+                aria-label="Report end date"
                 value={endDate}
                 onChange={(e) => {
                   setPreset('custom');
@@ -347,6 +495,16 @@ export function WeeklyReportPanel() {
             <p className="text-[11px] text-slate-500">
               {metrics.totalEmailsSent} FS emails • {metrics.totalCallsMade} Finance/Sarah calls
             </p>
+            {(metrics.debtManagementSourcedCount || 0) > 0 && (
+              <p className="text-[11px] text-[#095c7b] font-medium mt-0.5">
+                {metrics.debtManagementSourcedCount} from Debt Management
+              </p>
+            )}
+            {(metrics.parallelOwnershipCount || 0) > 0 && (
+              <p className="text-[11px] text-indigo-700 font-medium mt-0.5">
+                {metrics.parallelOwnershipCount} parallel (CS + Finance)
+              </p>
+            )}
           </CardContent>
         </Card>
 
@@ -531,8 +689,8 @@ export function WeeklyReportPanel() {
               { label: 'Not Actioned', count: metrics.funnelCounts.byOpenStage.notActioned, dot: 'bg-slate-400' },
               { label: 'Accounts Explaining', count: metrics.funnelCounts.byOpenStage.explaining, dot: 'bg-amber-400' },
               { label: 'Offer Sent (Awaiting Reply)', count: metrics.funnelCounts.byOpenStage.offerSent, dot: 'bg-amber-500' },
-              { label: 'CS Follow-up (1–3 Attempts)', count: metrics.funnelCounts.byOpenStage.sarahFollowup, dot: 'bg-orange-500' },
-              { label: 'Franchisee Asks (Next Service)', count: metrics.funnelCounts.byOpenStage.franchiseeFollowup, dot: 'bg-yellow-500' },
+              { label: 'CS Follow-up (Sarah • 1–3 Attempts)', count: metrics.funnelCounts.byOpenStage.sarahFollowup, dot: 'bg-orange-500' },
+              { label: 'Franchisee Follow-up (Next Service)', count: metrics.funnelCounts.byOpenStage.franchiseeFollowup, dot: 'bg-yellow-500' },
               { label: 'CS Escalated (Pending)', count: metrics.funnelCounts.byOpenStage.csPending, dot: 'bg-rose-500' },
             ].map((stage) => (
               <div key={stage.label} className="flex items-center justify-between border-b border-slate-100 pb-1.5 last:border-b-0">
@@ -546,6 +704,37 @@ export function WeeklyReportPanel() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Breakdown by Enquiry Type */}
+      {metrics.byEnquiryType && metrics.byEnquiryType.length > 0 && (
+        <Card className="bg-white">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm font-bold text-slate-900">
+              Breakdown by Invoice Enquiry Type
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+              {metrics.byEnquiryType.map((item) => (
+                <div
+                  key={item.enquiryType}
+                  className="flex items-center justify-between rounded-lg border border-slate-200 px-3 py-2 bg-slate-50/60"
+                >
+                  <span className="font-medium text-slate-800 truncate pr-2">
+                    {getEnquiryTypeLabel(item.enquiryType, typeLabelMap)}
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                    <Badge variant="outline" className="bg-white">
+                      {item.count}
+                    </Badge>
+                    <span className="text-slate-600">${item.mrr.toFixed(0)}/mo</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Handler & Closer Accountability */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -622,16 +811,32 @@ export function WeeklyReportPanel() {
             <CardTitle className="text-sm font-bold text-slate-900">
               Enquiry Reporting Ledger ({filteredRows.length})
             </CardTitle>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 w-full lg:w-auto">
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 w-full lg:w-auto">
               <div className="relative">
                 <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
                 <Input
                   value={ledgerSearch}
                   onChange={(e) => setLedgerSearch(e.target.value)}
                   placeholder="Search company..."
+                  aria-label="Search report ledger by company"
                   className="pl-8 h-8 text-xs"
                 />
               </div>
+              <MultiSelectCombobox
+                selected={enquiryTypeFilter}
+                onSelectedChange={setEnquiryTypeFilter}
+                options={
+                  typeConfigs.length > 0
+                    ? typeConfigs.map((t) => ({ value: t.key, label: t.label }))
+                    : Object.entries(ENQUIRY_TYPE_LABELS).map(([value, label]) => ({
+                        value,
+                        label,
+                      }))
+                }
+                placeholder="All Enquiry Types"
+                searchPlaceholder="Search enquiry types..."
+                sortAlphabetically={false}
+              />
               <SearchableSelect
                 value={colorFilter}
                 onValueChange={setColorFilter}
@@ -672,15 +877,35 @@ export function WeeklyReportPanel() {
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 border-b text-slate-500 uppercase">
                   <tr>
-                    <th className="px-4 py-2.5 text-left">Customer</th>
-                    <th className="px-4 py-2.5 text-left">Type / Channel</th>
-                    <th className="px-4 py-2.5 text-left">Outcome / Status</th>
-                    <th className="px-4 py-2.5 text-left">Current Handler</th>
-                    <th className="px-4 py-2.5 text-left">Closed By</th>
-                    <th className="px-4 py-2.5 text-left">FS Template Emails</th>
-                    <th className="px-4 py-2.5 text-left">Calls (Finance / Sarah)</th>
-                    <th className="px-4 py-2.5 text-right">Monthly Spend</th>
-                    <th className="px-4 py-2.5 text-left">Created</th>
+                    {(
+                      [
+                        { key: 'companyName', label: 'Customer', align: 'left' },
+                        { key: 'enquiryType', label: 'Type / Channel', align: 'left' },
+                        { key: 'status', label: 'Outcome / Status', align: 'left' },
+                        { key: 'currentHandler', label: 'Current Handler', align: 'left' },
+                        { key: 'closedBy', label: 'Closed By', align: 'left' },
+                        { key: 'emailsSentCount', label: 'FS Template Emails', align: 'left' },
+                        { key: 'callsMadeCount', label: 'Calls (Finance / Sarah)', align: 'left' },
+                        { key: 'franchiseeChaseCount', label: 'Franchisee Chases', align: 'left' },
+                        { key: 'monthlySpend', label: 'Monthly Spend', align: 'right' },
+                        { key: 'createdAt', label: 'Created', align: 'left' },
+                      ] as const
+                    ).map((col) => {
+                      const active = sortField === col.key;
+                      const Icon = active ? (sortDir === 'asc' ? ArrowUp : ArrowDown) : ArrowUpDown;
+                      return (
+                        <th key={col.key} className={`px-4 py-2.5 text-${col.align}`}>
+                          <button
+                            type="button"
+                            onClick={() => toggleSort(col.key)}
+                            className="inline-flex items-center gap-1 font-semibold hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] rounded"
+                          >
+                            <span>{col.label}</span>
+                            <Icon className={`h-3 w-3 ${active ? 'text-[#095c7b]' : 'text-slate-400'}`} aria-hidden="true" />
+                          </button>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody className="divide-y">
@@ -696,17 +921,31 @@ export function WeeklyReportPanel() {
                           )}
                         </td>
                         <td className="px-4 py-2.5 text-slate-700">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1">
                             {row.channel === 'phone' ? (
-                              <Phone className="h-3 w-3 text-slate-400" />
+                              <Phone className="h-3 w-3 text-slate-400 shrink-0" />
                             ) : (
-                              <Mail className="h-3 w-3 text-slate-400" />
+                              <Mail className="h-3 w-3 text-slate-400 shrink-0" />
                             )}
-                            {ENQUIRY_TYPE_LABELS[row.enquiryType]}
+                            {(row.enquiryTypes && row.enquiryTypes.length > 0
+                              ? row.enquiryTypes
+                              : [row.enquiryType]
+                            ).map((t) => (
+                              <Badge key={t} variant="outline" className="text-[10px] bg-white font-normal">
+                                {getEnquiryTypeLabel(t, typeLabelMap)}
+                              </Badge>
+                            ))}
                           </div>
                         </td>
                         <td className="px-4 py-2.5">
-                          <Badge className={meta.badgeClass}>{meta.label}</Badge>
+                          <div className="flex flex-col items-start gap-1">
+                            <Badge className={meta.badgeClass}>{meta.label}</Badge>
+                            {row.isParallelOwnership && (
+                              <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-indigo-50 text-indigo-800 border border-indigo-200">
+                                Parallel: CS + Finance
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-2.5 font-medium text-slate-800">
                           {row.currentHandler}
@@ -741,6 +980,22 @@ export function WeeklyReportPanel() {
                                 </div>
                               ))}
                             </div>
+                          )}
+                        </td>
+                        <td className="px-4 py-2.5">
+                          {(row.franchiseeChaseCount || 0) > 0 ? (
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-sky-50 text-sky-800 border border-sky-200">
+                                Chased {row.franchiseeChaseCount}×
+                              </span>
+                              {row.lastFranchiseeChasedAt && (
+                                <div className="text-[11px] text-slate-500 tabular-nums">
+                                  Last {new Date(row.lastFranchiseeChasedAt).toLocaleDateString('en-AU')}
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">—</span>
                           )}
                         </td>
                         <td className="px-4 py-2.5 text-right tabular-nums font-medium">
