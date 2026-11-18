@@ -5,6 +5,7 @@ import { sendSms } from '@/services/sms-service';
 import { replaceTemplatePlaceholders } from '@/lib/template-replacer';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { requireUser } from '@/lib/api-auth';
+import { isFranchiseeExcluded, isLeadOrCompanyExcluded } from '@/lib/campaign-audience-filter';
 
 const db = getFirestore(adminApp);
 
@@ -188,6 +189,7 @@ export async function executeSmsCampaignSend(
           const hasState = territories.some((t: any) => t.state?.toUpperCase() === filters.state.toUpperCase());
           if (!hasState) return;
         }
+        if (isFranchiseeExcluded(docSnap.id, docData, filters.excludedFranchisees)) return;
         targetDocs.push(docSnap);
       });
     } else {
@@ -267,6 +269,7 @@ export async function executeSmsCampaignSend(
         if (normalizedFilterStatus !== 'all') {
           if (normStatus.toLowerCase() !== normalizedFilterStatus.toLowerCase()) return;
         }
+        if (isLeadOrCompanyExcluded(docSnap.id, docData, filters, idToNameMap, nameToIdsMap)) return;
         targetDocs.push(docSnap);
       });
     }

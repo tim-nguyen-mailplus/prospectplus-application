@@ -65,7 +65,9 @@ export interface AccountsEnquiryEmailLog {
     | 'offer_22_8'
     | 'offer_accepted_confirmation'
     | 'staff_rate_updated'
-    | 'cs_escalation';
+    | 'cs_escalation'
+    | (string & {});
+  marketingTemplateId?: string;
   templateLabel: string;
   campaignName?: string;
   to: string;
@@ -156,6 +158,10 @@ export interface AccountsEnquiry {
   };
 
   loggedBy: string;
+  loggedByUid?: string;
+  loggedByEmail?: string;
+  initialEmailSentAt?: string;
+  threeDayReminderSentAt?: string;
   createdAt: string;
   updatedAt: string;
   emailsSent?: AccountsEnquiryEmailLog[];

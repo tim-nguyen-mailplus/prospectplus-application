@@ -21,8 +21,10 @@ import {
   calculateWeeklyEnquiryMetrics,
   DEFAULT_CURRENT_FUEL_SURCHARGE_RATE,
   DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
+  ENQUIRY_TYPE_LABELS,
   evaluateStraightToSarah,
   getStatusMetadata,
+  isEligibleForThreeDayReminder,
   isOpenEnquiry,
 } from './accounts-enquiry-helper';
 import {
@@ -249,6 +251,8 @@ export interface CreateAccountsEnquiryInput {
   assignedCsUserEmail?: string;
   escalationNotes?: string;
   loggedBy: string;
+  loggedByUid?: string;
+  loggedByEmail?: string;
   immediateAction?:
   | 'log_only'
   | 'send_standard'
@@ -258,7 +262,8 @@ export interface CreateAccountsEnquiryInput {
   | 'escalate_sarah';
   emailOptions?: {
     sendToCustomer?: boolean;
-    template?: 'standard_explanation' | 'offer_22_8' | 'offer_accepted_confirmation';
+    template?: string;
+    marketingTemplateId?: string;
     to?: string;
     cc?: string;
     subject?: string;
@@ -374,6 +379,8 @@ export async function createAccountsEnquiry(
       ? { resolvedAt: nowIso, closedAt: nowIso, closedBy: input.loggedBy }
       : {}),
     loggedBy: input.loggedBy,
+    ...(input.loggedByUid ? { loggedByUid: input.loggedByUid } : {}),
+    ...(input.loggedByEmail ? { loggedByEmail: input.loggedByEmail } : {}),
     createdAt: nowIso,
     updatedAt: nowIso,
     timeline,
@@ -418,6 +425,7 @@ export async function createAccountsEnquiry(
       (input.immediateAction === 'send_offer' ? 'offer_22_8' : 'standard_explanation');
     created = await sendEnquiryTemplateEmail(docRef.id, {
       template: resolvedTemplate,
+      marketingTemplateId: input.emailOptions?.marketingTemplateId,
       to: input.emailOptions?.to?.trim() || contactEmail,
       cc: input.emailOptions?.cc?.trim() || undefined,
       subject: input.emailOptions?.subject?.trim() || undefined,
@@ -425,15 +433,75 @@ export async function createAccountsEnquiry(
       offeredRate: offeredFuelSurchargeRate,
       actor: input.loggedBy,
     });
+    const initialEmailSentAt = created.emailsSent?.[0]?.sentAt || new Date().toISOString();
+    await adminDb.collection(COLLECTION).doc(docRef.id).update({ initialEmailSentAt });
+    created = { ...created, initialEmailSentAt };
   }
 
   return created;
 }
 
+const BUILTIN_ENQUIRY_TEMPLATES = new Set([
+  'standard_explanation',
+  'offer_22_8',
+  'offer_accepted_confirmation',
+]);
+
+async function compileMarketingTemplateForEnquiry(
+  templateId: string,
+  params: {
+    companyName: string;
+    contactName: string;
+    franchisee: string;
+    currentRate: number;
+    offeredRate: number;
+    invoiceNumber?: string;
+    customMessage?: string;
+    senderName: string;
+    acceptUrl?: string;
+    declineUrl?: string;
+  }
+): Promise<{ name: string; subject: string; html: string }> {
+  const docSnap = await adminDb.collection('marketing_templates').doc(templateId).get();
+  if (!docSnap.exists) {
+    throw new Error(`Email template not found in Fuel Surcharge Templates (${templateId})`);
+  }
+  const data = docSnap.data() || {};
+  const rawName = String(data.name || 'Fuel Surcharge Template');
+  const rawSubject = String(data.subject || `Fuel Surcharge Enquiry — ${params.companyName}`);
+  const rawBody = String(data.body || data.html || data.htmlContent || '');
+
+  const applyVars = (input: string) =>
+    input
+      .replace(/\{\{companyName\}\}|\{\{Company\.Name\}\}/gi, params.companyName)
+      .replace(/\{\{contactName\}\}|\{\{Contact\.Name\}\}|\{\{FirstName\}\}/gi, params.contactName || 'there')
+      .replace(/\{\{franchisee\}\}|\{\{Franchisee\.Name\}\}/gi, params.franchisee || 'MailPlus')
+      .replace(/\{\{currentRate\}\}/gi, String(params.currentRate))
+      .replace(/\{\{offeredRate\}\}/gi, String(params.offeredRate))
+      .replace(/\{\{invoiceNumber\}\}/gi, params.invoiceNumber || '')
+      .replace(/\{\{senderName\}\}/gi, params.senderName)
+      .replace(/\{\{acceptUrl\}\}/gi, params.acceptUrl || '')
+      .replace(/\{\{declineUrl\}\}/gi, params.declineUrl || '')
+      .replace(/\{\{customMessage\}\}/gi, params.customMessage?.trim() || '');
+
+  let html = applyVars(rawBody);
+  const hasCustomMsgPlaceholder = /\{\{customMessage\}\}/i.test(rawBody);
+  if (params.customMessage?.trim() && !hasCustomMsgPlaceholder) {
+    html = `${html}<div style="margin-top:16px;padding:12px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-family:Inter,system-ui,sans-serif;font-size:14px;color:#1e293b;">${params.customMessage.trim()}</div>`;
+  }
+
+  return {
+    name: rawName,
+    subject: applyVars(rawSubject),
+    html,
+  };
+}
+
 export async function sendEnquiryTemplateEmail(
   enquiryId: string,
   input: {
-    template: 'standard_explanation' | 'offer_22_8' | 'offer_accepted_confirmation';
+    template: string;
+    marketingTemplateId?: string;
     to: string;
     cc?: string;
     subject?: string;
@@ -446,6 +514,9 @@ export async function sendEnquiryTemplateEmail(
 ): Promise<AccountsEnquiry> {
   const enquiry = await getAccountsEnquiryById(enquiryId);
   if (!enquiry) throw new Error('Enquiry not found');
+
+  const isBuiltin = BUILTIN_ENQUIRY_TEMPLATES.has(input.template) && !input.marketingTemplateId;
+  const campaignTemplateId = input.marketingTemplateId || (!isBuiltin ? input.template : undefined);
 
   if (input.template === 'offer_22_8' && enquiry.offerSentAt) {
     throw new Error('The reduced rate offer can only be sent once in writing.');
@@ -488,7 +559,18 @@ export async function sendEnquiryTemplateEmail(
   };
 
   let html = '';
-  if (input.template === 'standard_explanation') {
+  let compiledTemplateName = '';
+  let compiledTemplateSubject = '';
+
+  if (campaignTemplateId) {
+    const compiled = await compileMarketingTemplateForEnquiry(campaignTemplateId, {
+      ...emailParams,
+      franchisee: enquiry.franchisee,
+    });
+    html = compiled.html;
+    compiledTemplateName = compiled.name;
+    compiledTemplateSubject = compiled.subject;
+  } else if (input.template === 'standard_explanation') {
     html = buildStandardExplanationEmailHtml(emailParams);
   } else if (input.template === 'offer_22_8') {
     html = buildOffer228EmailHtml(emailParams);
@@ -498,8 +580,12 @@ export async function sendEnquiryTemplateEmail(
 
   const subject =
     input.subject?.trim() ||
+    compiledTemplateSubject ||
     getDefaultEmailSubject(
-      input.template,
+      (isBuiltin ? input.template : 'standard_explanation') as
+        | 'standard_explanation'
+        | 'offer_22_8'
+        | 'offer_accepted_confirmation',
       enquiry.companyName,
       effectiveOfferedRate
     );
@@ -526,20 +612,24 @@ export async function sendEnquiryTemplateEmail(
       ? 'offer_sent'
       : input.template === 'offer_accepted_confirmation'
         ? 'offer_applied'
-        : enquiry.status;
+        : enquiry.status === 'logged_not_actioned'
+          ? 'logged_explaining'
+          : enquiry.status;
 
   const meta = getStatusMetadata(nextStatus, enquiry.sarahFollowUpAttempts.length);
 
   const templateLabel =
-    input.template === 'standard_explanation'
+    compiledTemplateName ||
+    (input.template === 'standard_explanation'
       ? 'Standard Explanation'
       : input.template === 'offer_22_8'
         ? `Reduced Rate Offer (${effectiveOfferedRate}%)`
-        : 'Offer Accepted Confirmation';
+        : 'Offer Accepted Confirmation');
 
   const newEmailLog: AccountsEnquiryEmailLog = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     template: input.template,
+    ...(campaignTemplateId ? { marketingTemplateId: campaignTemplateId } : {}),
     templateLabel,
     campaignName: 'Fuel Surcharge Templates',
     to: input.to,
@@ -593,7 +683,8 @@ export async function acceptEnquiryOffer(
     respondedAt?: string;
     sendConfirmationToCustomer?: boolean;
     customerEmailOptions?: {
-      template?: 'standard_explanation' | 'offer_22_8' | 'offer_accepted_confirmation';
+      template?: string;
+      marketingTemplateId?: string;
       to?: string;
       cc?: string;
       subject?: string;
@@ -685,13 +776,13 @@ export async function acceptEnquiryOffer(
   if (input.sendConfirmationToCustomer !== false && customerTo) {
     const customerTemplate =
       input.customerEmailOptions?.template || 'offer_accepted_confirmation';
-    const confirmSubject =
-      input.customerEmailOptions?.subject?.trim() ||
-      getDefaultEmailSubject(
-        customerTemplate,
-        enquiry.companyName,
-        targetRate
-      );
+    const isBuiltinCustomerTpl =
+      BUILTIN_ENQUIRY_TEMPLATES.has(customerTemplate) &&
+      !input.customerEmailOptions?.marketingTemplateId;
+    const customerMarketingTplId =
+      input.customerEmailOptions?.marketingTemplateId ||
+      (!isBuiltinCustomerTpl ? customerTemplate : undefined);
+
     const emailParams = {
       companyName: enquiry.companyName,
       contactName: enquiry.contactName,
@@ -701,12 +792,41 @@ export async function acceptEnquiryOffer(
       customMessage: input.customerEmailOptions?.customMessage?.trim(),
       senderName: input.actor,
     };
-    const confirmHtml =
-      customerTemplate === 'standard_explanation'
-        ? buildStandardExplanationEmailHtml(emailParams)
-        : customerTemplate === 'offer_22_8'
-          ? buildOffer228EmailHtml(emailParams)
-          : buildOfferAcceptedConfirmationEmailHtml(emailParams);
+
+    let confirmHtml = '';
+    let compiledTplName = '';
+    let compiledTplSubject = '';
+
+    if (customerMarketingTplId) {
+      const compiled = await compileMarketingTemplateForEnquiry(
+        customerMarketingTplId,
+        {
+          ...emailParams,
+          franchisee: enquiry.franchisee,
+        }
+      );
+      confirmHtml = compiled.html;
+      compiledTplName = compiled.name;
+      compiledTplSubject = compiled.subject;
+    } else if (customerTemplate === 'standard_explanation') {
+      confirmHtml = buildStandardExplanationEmailHtml(emailParams);
+    } else if (customerTemplate === 'offer_22_8') {
+      confirmHtml = buildOffer228EmailHtml(emailParams);
+    } else {
+      confirmHtml = buildOfferAcceptedConfirmationEmailHtml(emailParams);
+    }
+
+    const confirmSubject =
+      input.customerEmailOptions?.subject?.trim() ||
+      compiledTplSubject ||
+      getDefaultEmailSubject(
+        (isBuiltinCustomerTpl ? customerTemplate : 'offer_accepted_confirmation') as
+          | 'standard_explanation'
+          | 'offer_22_8'
+          | 'offer_accepted_confirmation',
+        enquiry.companyName,
+        targetRate
+      );
 
     await sendPhysicalEmail({
       to: customerTo,
@@ -722,12 +842,14 @@ export async function acceptEnquiryOffer(
     newEmailLogs.push({
       id: `${Date.now()}-confirm`,
       template: customerTemplate,
+      ...(customerMarketingTplId ? { marketingTemplateId: customerMarketingTplId } : {}),
       templateLabel:
-        customerTemplate === 'standard_explanation'
+        compiledTplName ||
+        (customerTemplate === 'standard_explanation'
           ? 'Standard Explanation'
           : customerTemplate === 'offer_22_8'
             ? `Reduced Rate Offer (${targetRate}%)`
-            : 'Offer Accepted Confirmation',
+            : 'Offer Accepted Confirmation'),
       campaignName: 'Fuel Surcharge Templates',
       to: customerTo,
       subject: confirmSubject,
@@ -1000,6 +1122,7 @@ export async function escalateEnquiryToSarah(
           trueServiceCancellationDate: cancellationDate,
         }),
       processedBy: input.actor,
+      enquiryType: ENQUIRY_TYPE_LABELS[enquiry.enquiryType] || enquiry.enquiryType,
       subjectPrefix: '[Accounts Escalation]',
       to: assignedCsUserEmail,
     });
@@ -1593,4 +1716,212 @@ export async function sendWeeklyEnquiriesReportEmail(input: {
   });
 
   return { ...res, metrics, periodLabel };
+}
+
+function buildThreeDayReminderEmailHtml(
+  enquiry: AccountsEnquiry,
+  enquiryUrl: string
+): string {
+  const typeLabel = ENQUIRY_TYPE_LABELS[enquiry.enquiryType] || enquiry.enquiryType;
+  const meta = getStatusMetadata(enquiry.status, enquiry.sarahFollowUpAttempts?.length || 0);
+  return `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3-Day Follow-Up Reminder: ${enquiry.companyName}</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f4f7f8; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f4f7f8; padding: 20px 0;">
+    <tr>
+      <td align="center">
+        <table align="center" width="600" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; width: 100%; margin: 0 auto; background-color: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0;">
+          <tr>
+            <td align="center" style="background-color: #095c7b; padding: 25px 20px; text-align: center;">
+              <img src="https://lh3.googleusercontent.com/d/1hhLMkl8NmyhkhDT9jDg9AYIhbIRsjQQD" alt="MailPlus Logo" width="135" style="display: inline-block; vertical-align: middle; border: 0; outline: none; text-decoration: none; max-height: 42px; width: auto;" />
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 28px 28px 24px; color: #1e293b; font-size: 14px; line-height: 1.6;">
+              <h2 style="margin: 0 0 12px; font-size: 18px; font-weight: 700; color: #0f172a;">
+                3-Day Follow-Up Reminder
+              </h2>
+              <p style="margin: 0 0 16px; color: #334155;">
+                You logged an enquiry and sent an initial email for <strong>${enquiry.companyName}</strong> 3 days ago, and no further action has been recorded yet.
+              </p>
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 20px;">
+                <tr>
+                  <td style="padding: 14px 16px; font-size: 13px; color: #334155;">
+                    <p style="margin: 0 0 6px;"><strong style="color: #095c7b;">Customer:</strong> ${enquiry.companyName}</p>
+                    <p style="margin: 0 0 6px;"><strong style="color: #095c7b;">Enquiry Type:</strong> ${typeLabel}</p>
+                    <p style="margin: 0 0 6px;"><strong style="color: #095c7b;">Status:</strong> ${meta.label}</p>
+                    <p style="margin: 0 0 6px;"><strong style="color: #095c7b;">Franchisee:</strong> ${enquiry.franchisee || 'Unassigned'}</p>
+                    <p style="margin: 0 0 6px;"><strong style="color: #095c7b;">Monthly Spend:</strong> $${Number(enquiry.monthlySpend || 0).toFixed(2)}</p>
+                    <p style="margin: 0;"><strong style="color: #095c7b;">Current / Offered Rate:</strong> ${enquiry.currentFuelSurchargeRate}% / ${enquiry.offeredFuelSurchargeRate}%</p>
+                  </td>
+                </tr>
+              </table>
+              <table border="0" cellpadding="0" cellspacing="0" style="margin: 0 0 12px;">
+                <tr>
+                  <td align="center" style="border-radius: 6px; background-color: #095c7b;">
+                    <a href="${enquiryUrl}" target="_blank" style="display: inline-block; padding: 12px 24px; font-size: 14px; font-weight: 600; color: #ffffff; text-decoration: none; border-radius: 6px; background-color: #095c7b;">
+                      Review &amp; Action Enquiry &rarr;
+                    </a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="background-color: #f8fafb; padding: 30px 20px; text-align: center; border-top: 1px solid #edf2f7; font-size: 12px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+              <p style="margin: 0 0 6px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                <strong style="font-weight: 700; color: #4a5568;">MailPlus</strong> | Business logistics, made simple.
+              </p>
+              <p style="margin: 0 0 15px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                Powered by MailPlus Australia
+              </p>
+              <p style="margin: 0; font-size: 11px; color: #a0aec0; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                &copy; 2026 MailPlus. All rights reserved. <br />
+                If you no longer wish to receive marketing communications, you can&nbsp;
+                <a href="{{unsubscribe_link}}" style="color: #095c7b; text-decoration: underline;">Unsubscribe here</a>
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+}
+
+export async function processAccountsEnquiryThreeDayReminders(
+  now: Date = new Date()
+): Promise<{
+  scanned: number;
+  eligible: number;
+  reminded: number;
+  skipped: number;
+  errors: Array<{ enquiryId: string; error: string }>;
+}> {
+  const snap = await adminDb
+    .collection(COLLECTION)
+    .where('status', 'in', ['logged_not_actioned', 'logged_explaining', 'offer_sent'])
+    .get();
+
+  const candidates: AccountsEnquiry[] = snap.docs.map((doc) => ({
+    id: doc.id,
+    ...(doc.data() as Omit<AccountsEnquiry, 'id'>),
+  }));
+
+  const eligibleItems = candidates.filter((item) =>
+    isEligibleForThreeDayReminder(item, now)
+  );
+
+  // Load users once to resolve logger UID & email for legacy records
+  const usersSnap = await adminDb.collection('users').get();
+  const userByEmail = new Map<string, { uid: string; email: string }>();
+  const userByName = new Map<string, { uid: string; email: string }>();
+  for (const uDoc of usersSnap.docs) {
+    const u = uDoc.data() || {};
+    const email = String(u.email || '').trim().toLowerCase();
+    const displayName = String(u.displayName || u.name || '').trim().toLowerCase();
+    if (email) userByEmail.set(email, { uid: uDoc.id, email: String(u.email).trim() });
+    if (displayName) userByName.set(displayName, { uid: uDoc.id, email: String(u.email || '').trim() });
+  }
+
+  const appBaseUrl = (
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.NEXT_PUBLIC_BASE_URL ||
+    'https://prospect.mailplus.com.au'
+  ).replace(/\/$/, '');
+
+  let reminded = 0;
+  let skipped = 0;
+  const errors: Array<{ enquiryId: string; error: string }> = [];
+  const nowIso = now.toISOString();
+
+  for (const enquiry of eligibleItems) {
+    try {
+      const loggedByKey = String(enquiry.loggedBy || '').trim().toLowerCase();
+      const matchedUser =
+        (enquiry.loggedByEmail && userByEmail.get(enquiry.loggedByEmail.toLowerCase())) ||
+        userByEmail.get(loggedByKey) ||
+        userByName.get(loggedByKey);
+
+      const targetUid = enquiry.loggedByUid || matchedUser?.uid;
+      const targetEmail =
+        enquiry.loggedByEmail ||
+        matchedUser?.email ||
+        (enquiry.loggedBy?.includes('@') ? enquiry.loggedBy : '');
+
+      if (!targetUid && !targetEmail) {
+        skipped += 1;
+        continue;
+      }
+
+      const enquiryPath = `/admin/accounts-enquiries?enquiryId=${enquiry.id}`;
+      const enquiryUrl = `${appBaseUrl}${enquiryPath}`;
+
+      // 1. In-App Notification
+      if (targetUid) {
+        await adminDb
+          .collection('users')
+          .doc(targetUid)
+          .collection('notifications')
+          .add({
+            title: `3-Day Follow-up Reminder: ${enquiry.companyName}`,
+            message: `No action has been recorded for ${enquiry.companyName} since the initial email was sent 3 days ago.`,
+            type: 'accounts_enquiry_reminder',
+            link: enquiryPath,
+            enquiryId: enquiry.id,
+            createdAt: nowIso,
+            isRead: false,
+          });
+      }
+
+      // 2. Email Reminder
+      if (targetEmail) {
+        await sendPhysicalEmail({
+          to: targetEmail,
+          subject: `3-Day Follow-Up Reminder: ${enquiry.companyName} (No Action Recorded)`,
+          html: buildThreeDayReminderEmailHtml(enquiry, enquiryUrl),
+          leadId: enquiry.leadId,
+          customFrom: ACCOUNTS_STAFF_EMAIL,
+          skipTracking: true,
+        });
+      }
+
+      // 3. Stamp & Audit
+      await adminDb
+        .collection(COLLECTION)
+        .doc(enquiry.id)
+        .update({
+          threeDayReminderSentAt: nowIso,
+          timeline: [
+            ...(enquiry.timeline || []),
+            createTimelineEntry(
+              '3-day no-action reminder sent',
+              'System',
+              `Notified ${targetEmail || enquiry.loggedBy} (in-app & email)`
+            ),
+          ],
+        });
+
+      reminded += 1;
+    } catch (err: any) {
+      errors.push({
+        enquiryId: enquiry.id,
+        error: err?.message || 'Failed to send 3-day reminder',
+      });
+    }
+  }
+
+  return {
+    scanned: candidates.length,
+    eligible: eligibleItems.length,
+    reminded,
+    skipped,
+    errors,
+  };
 }

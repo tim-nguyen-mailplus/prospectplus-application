@@ -16,6 +16,7 @@ import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchab
 import { salesReps } from '@/lib/constants';
 import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
 import { FullScreenLoader } from '@/components/ui/loader';
+import { isFranchiseeExcluded, isLeadOrCompanyExcluded } from '@/lib/campaign-audience-filter';
 
 interface Template {
   id: string;
@@ -41,6 +42,8 @@ interface Campaign {
     selectedFranchisees?: string[];
     state?: string;
     leadStatus?: string;
+    excludedFranchisees?: string[];
+    excludedCustomers?: string[];
   };
   senderType?: 'default' | 'sales_rep';
   senderName?: string;
@@ -260,6 +263,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const [filterFranchiseeState, setFilterFranchiseeState] = useState<string>('all');
   const [filterMarketingList, setFilterMarketingList] = useState<string>('all');
   const [filterLeadStatus, setFilterLeadStatus] = useState<string>('all');
+  const [filterExcludedFranchisees, setFilterExcludedFranchisees] = useState<string[]>([]);
+  const [filterExcludedCustomers, setFilterExcludedCustomers] = useState<string[]>([]);
 
   // Query options scanned from leads
   const [uniqueCampaigns, setUniqueCampaigns] = useState<string[]>([]);
@@ -267,6 +272,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const [uniqueFranchisees, setUniqueFranchisees] = useState<string[]>([]);
   const [uniqueMarketingLists, setUniqueMarketingLists] = useState<string[]>([]);
   const [uniqueLeadStatuses, setUniqueLeadStatuses] = useState<string[]>([]);
+  const [customerExclusionOptions, setCustomerExclusionOptions] = useState<{ value: string; label: string; sublabel?: string }[]>([]);
   const [franchiseeIdToName, setFranchiseeIdToName] = useState<Record<string, string>>({});
   const [franchiseeNameToIds, setFranchiseeNameToIds] = useState<Record<string, string[]>>({});
 
@@ -357,7 +363,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setScannedRecipients(0);
     setScannedSuppressed(0);
     setScannedRawRecords(0);
-  }, [filterCampaign, filterSalesRep, filterDialer, filterFranchisee, filterSelectedFranchisees, filterFranchiseeState, filterMarketingList, targetAudience, filterLeadStatus]);
+  }, [filterCampaign, filterSalesRep, filterDialer, filterFranchisee, filterSelectedFranchisees, filterFranchiseeState, filterMarketingList, targetAudience, filterLeadStatus, filterExcludedFranchisees, filterExcludedCustomers]);
 
   // Attachment format and upload handlers
   const formatFileSize = (bytes?: number): string => {
@@ -772,17 +778,21 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       const dialers = new Set<string>();
       const mLists = new Set<string>();
       const statuses = new Set<string>(['Signed']);
+      const customerMap = new Map<string, { value: string; label: string; sublabel?: string }>();
 
       const processDoc = (docSnap: any, isCompanyDoc: boolean) => {
         const d = docSnap.data();
         if (d.campaign || d.customerCampaign) camps.add(d.campaign || d.customerCampaign);
         if (d.dialerAssigned) dialers.add(d.dialerAssigned);
         const rawFranVal = d.franchisee || d.franchiseeName;
+        let resolvedFran = '';
         if (rawFranVal) {
           const rawFran = String(rawFranVal).trim();
           if (idToNameMap[rawFran]) {
-            franNames.add(idToNameMap[rawFran]);
+            resolvedFran = idToNameMap[rawFran];
+            franNames.add(resolvedFran);
           } else if (!/^\d+$/.test(rawFran)) {
+            resolvedFran = rawFran;
             franNames.add(rawFran);
           }
         }
@@ -790,6 +800,14 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
         if (normStatus) statuses.add(normStatus);
         if (d.marketingLists && Array.isArray(d.marketingLists)) {
           d.marketingLists.forEach((l: string) => mLists.add(l));
+        }
+        const displayName = String(d.companyName || d.company || d.name || d.customerName || '').trim();
+        if (displayName && (!customerMap.has(docSnap.id) || isCompanyDoc)) {
+          customerMap.set(docSnap.id, {
+            value: docSnap.id,
+            label: displayName,
+            sublabel: resolvedFran || normStatus || undefined,
+          });
         }
       };
 
@@ -806,6 +824,11 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
       setUniqueFranchisees(cleanFranchisees);
       setUniqueMarketingLists(Array.from(mLists).sort());
       setUniqueLeadStatuses(Array.from(statuses).sort());
+      setCustomerExclusionOptions(
+        Array.from(customerMap.values()).sort((a, b) =>
+          a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true })
+        )
+      );
     } catch (error) {
       console.error('Lead scanning failed:', error);
     }
@@ -840,6 +863,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
             const hasState = territories.some((t: any) => t.state?.toUpperCase() === filterFranchiseeState.toUpperCase());
             if (!hasState) return false;
           }
+          if (isFranchiseeExcluded(doc.id, f, filterExcludedFranchisees)) return false;
           return true;
         });
 
@@ -858,6 +882,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
               matchedCount++;
               tempRecipients.push({
+                docId: doc.id,
                 email: f.email?.toLowerCase().trim() || '',
                 phone: phoneClean,
                 name: f.mainContact || f.name || 'Franchisee',
@@ -881,6 +906,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                 matchedCount++;
               }
               tempRecipients.push({
+                docId: doc.id,
                 email,
                 name: f.mainContact || f.name || 'Franchisee',
                 companyName: f.name || 'Unknown Company',
@@ -946,6 +972,17 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           if (normalizedFilterStatus !== 'all') {
             if (normStatus.toLowerCase() !== normalizedFilterStatus.toLowerCase()) return false;
           }
+          if (
+            isLeadOrCompanyExcluded(
+              doc.id,
+              lead,
+              { excludedCustomers: filterExcludedCustomers, excludedFranchisees: filterExcludedFranchisees },
+              franchiseeIdToName,
+              franchiseeNameToIds
+            )
+          ) {
+            return false;
+          }
           return true;
         });
 
@@ -958,10 +995,10 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
             const leadId = doc.id;
             try {
               const contactsSnap = await getDocs(collection(firestore, sourceCollection, leadId, 'contacts'));
-              return { leadId, lead, contactsSnap };
+              return { leadId, lead: { ...lead, id: leadId }, contactsSnap };
             } catch (e) {
               console.error(`Error fetching contacts for ${sourceCollection}/${leadId}:`, e);
-              return { leadId, lead, contactsSnap: { empty: true, docs: [] } as any };
+              return { leadId, lead: { ...lead, id: leadId }, contactsSnap: { empty: true, docs: [] } as any };
             }
           })
         );
@@ -1006,6 +1043,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
             }
             const rawFran = String(lead.franchisee || lead.franchiseeName || '').trim();
             tempRecipients.push({
+              docId: lead.id || '',
               email,
               name,
               companyName: displayCompanyName,
@@ -1288,6 +1326,9 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setFilterFranchiseeState(filters.state || 'all');
     setFilterMarketingList(filters.marketingList || 'all');
     setFilterLeadStatus(filters.leadStatus || 'all');
+    const rawExcludedFrans: string[] = filters.excludedFranchisees || [];
+    setFilterExcludedFranchisees(rawExcludedFrans.map(item => franchiseeIdToName[item] || item));
+    setFilterExcludedCustomers(filters.excludedCustomers || []);
     setSelectedJourneyIds(c.nurtureJourneyIds || []);
     setSelectedEmailTemplateIds(c.emailTemplateIds || []);
     setSelectedSmsTemplateIds(c.smsTemplateIds || []);
@@ -1385,7 +1426,9 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           marketingList: filterMarketingList === 'all' ? undefined : filterMarketingList,
           leadStatus: filterLeadStatus === 'all' ? undefined : filterLeadStatus,
           selectedFranchisees: filterSelectedFranchisees.length > 0 ? filterSelectedFranchisees : undefined,
-          state: filterFranchiseeState === 'all' ? undefined : filterFranchiseeState
+          state: filterFranchiseeState === 'all' ? undefined : filterFranchiseeState,
+          excludedFranchisees: filterExcludedFranchisees.length > 0 ? filterExcludedFranchisees : undefined,
+          excludedCustomers: filterExcludedCustomers.length > 0 ? filterExcludedCustomers : undefined,
         };
 
         // Determine status based on schedulingType and existing status:
@@ -1582,6 +1625,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setFilterFranchiseeState('all');
     setFilterMarketingList('all');
     setFilterLeadStatus('all');
+    setFilterExcludedFranchisees([]);
+    setFilterExcludedCustomers([]);
     setHasCalculated(false);
     setShowPoolPreview(false);
     setRecipientsList([]);
@@ -2092,7 +2137,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                 <span className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-[#095c7b] text-white text-[11px] font-bold">2</span>
                                 Target Segmentation
                               </h3>
-                              {(filterCampaign !== 'all' || filterSalesRep !== 'all' || filterDialer !== 'all' || filterFranchisee !== 'all' || filterMarketingList !== 'all' || filterLeadStatus !== 'all' || filterSelectedFranchisees.length > 0 || filterFranchiseeState !== 'all') && (
+                              {(filterCampaign !== 'all' || filterSalesRep !== 'all' || filterDialer !== 'all' || filterFranchisee !== 'all' || filterMarketingList !== 'all' || filterLeadStatus !== 'all' || filterSelectedFranchisees.length > 0 || filterFranchiseeState !== 'all' || filterExcludedFranchisees.length > 0 || filterExcludedCustomers.length > 0) && (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -2104,6 +2149,8 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                     setFilterLeadStatus(targetAudience === 'companies' ? 'Signed' : 'all');
                                     setFilterSelectedFranchisees([]);
                                     setFilterFranchiseeState('all');
+                                    setFilterExcludedFranchisees([]);
+                                    setFilterExcludedCustomers([]);
                                   }}
                                   className="text-[11px] text-[#095c7b] hover:underline font-medium flex items-center gap-1 cursor-pointer"
                                 >
@@ -2287,6 +2334,59 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                 </>
                               )}
                             </div>
+
+                            {/* Exclusions (Franchisees & Customers) */}
+                            <div className="pt-2 border-t border-slate-200/80 space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-semibold text-rose-700 flex items-center gap-1.5">
+                                  <ShieldAlert className="h-3.5 w-3.5 text-rose-600" />
+                                  Exclusions (Optional)
+                                </span>
+                                {(filterExcludedFranchisees.length > 0 || filterExcludedCustomers.length > 0) && (
+                                  <span className="text-[10px] font-medium text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
+                                    {filterExcludedFranchisees.length + filterExcludedCustomers.length} excluded
+                                  </span>
+                                )}
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                {!isFranchisee && (
+                                  <div className="space-y-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">
+                                      Exclude Franchisees
+                                    </label>
+                                    <MultiSelectCombobox
+                                      options={uniqueFranchisees.map(f => ({ label: f, value: f }))}
+                                      selected={filterExcludedFranchisees}
+                                      onSelectedChange={setFilterExcludedFranchisees}
+                                      placeholder="None excluded..."
+                                      searchPlaceholder="Search franchisee to exclude..."
+                                      emptyMessage="No franchisees found"
+                                      sortAlphabetically={true}
+                                      className="bg-white text-xs min-h-9"
+                                    />
+                                  </div>
+                                )}
+
+                                {targetAudience !== 'franchisees' && (
+                                  <div className="space-y-1">
+                                    <label className="text-[11px] font-semibold text-slate-700">
+                                      Exclude Customers / Leads
+                                    </label>
+                                    <MultiSelectCombobox
+                                      options={customerExclusionOptions}
+                                      selected={filterExcludedCustomers}
+                                      onSelectedChange={setFilterExcludedCustomers}
+                                      placeholder="None excluded..."
+                                      searchPlaceholder="Search customer or lead name..."
+                                      emptyMessage="No matching customers found"
+                                      sortAlphabetically={true}
+                                      maxRenderedOptions={100}
+                                      className="bg-white text-xs min-h-9"
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            </div>
                           </div>
 
                           {/* Reactive Audience Size Calculator & Inline Pool Preview */}
@@ -2362,19 +2462,20 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                       <thead className="bg-slate-100 border-b border-slate-200 sticky top-0">
                                         <tr className="text-[10px] font-bold uppercase text-slate-600">
                                           <th className="py-1.5 px-2.5">Company</th>
-                                          <th className="py-1.5 px-2.5">Recipient Email</th>
+                                          <th className="py-1.5 px-2.5">Recipient {campaignType === 'sms' ? 'Phone' : 'Email'}</th>
                                           <th className="py-1.5 px-2.5">Franchisee</th>
                                           <th className="py-1.5 px-2.5 text-right">Status</th>
+                                          <th className="py-1.5 px-2 text-right">Exclude</th>
                                         </tr>
                                       </thead>
                                       <tbody className="divide-y divide-slate-100">
                                         {recipientsList.slice(0, 100).map((r, idx) => (
-                                          <tr key={`${r.email}-${idx}`} className="hover:bg-slate-50">
+                                          <tr key={`${r.email}-${r.phone || ''}-${idx}`} className="hover:bg-slate-50">
                                             <td className="py-1.5 px-2.5 font-medium text-slate-800 truncate max-w-[140px]" title={r.companyName}>
                                               {r.companyName}
                                             </td>
-                                            <td className="py-1.5 px-2.5 text-slate-600 truncate max-w-[160px]" title={r.email}>
-                                              {r.email}
+                                            <td className="py-1.5 px-2.5 text-slate-600 truncate max-w-[160px]" title={r.email || r.phone}>
+                                              {campaignType === 'sms' ? (r.phone || r.email) : r.email}
                                             </td>
                                             <td className="py-1.5 px-2.5 text-slate-500 truncate max-w-[110px]">
                                               {r.franchisee}
@@ -2385,6 +2486,25 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                               }`}>
                                                 {r.isSuppressed ? 'Suppressed' : 'Active'}
                                               </span>
+                                            </td>
+                                            <td className="py-1.5 px-2 text-right">
+                                              <button
+                                                type="button"
+                                                title={targetAudience === 'franchisees' ? `Exclude ${r.franchisee}` : `Exclude ${r.companyName}`}
+                                                onClick={() => {
+                                                  if (targetAudience === 'franchisees') {
+                                                    const franTarget = r.franchisee && r.franchisee !== 'N/A' ? r.franchisee : r.docId;
+                                                    if (franTarget && !filterExcludedFranchisees.includes(franTarget)) {
+                                                      setFilterExcludedFranchisees(prev => [...prev, franTarget]);
+                                                    }
+                                                  } else if (r.docId && !filterExcludedCustomers.includes(r.docId)) {
+                                                    setFilterExcludedCustomers(prev => [...prev, r.docId]);
+                                                  }
+                                                }}
+                                                className="inline-flex items-center justify-center h-5 w-5 rounded hover:bg-rose-50 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
+                                              >
+                                                <X className="h-3 w-3" />
+                                              </button>
                                             </td>
                                           </tr>
                                         ))}
@@ -2794,6 +2914,12 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                     if (filters.franchisee) filterChips.push(`Franchisee: ${filters.franchisee}`);
                     if (filters.marketingList) filterChips.push(`List: ${filters.marketingList}`);
                     if (filters.leadStatus) filterChips.push(`Status: ${filters.leadStatus === 'Won' ? 'Signed' : filters.leadStatus}`);
+                    if (filters.excludedFranchisees && filters.excludedFranchisees.length > 0) {
+                      filterChips.push(`Excl. Franchisees: ${filters.excludedFranchisees.length}`);
+                    }
+                    if (filters.excludedCustomers && filters.excludedCustomers.length > 0) {
+                      filterChips.push(`Excl. Customers: ${filters.excludedCustomers.length}`);
+                    }
 
                     const sentDateStr = getCampaignSentDateStr(c);
                     const parsedSentDate = sentDateStr ? new Date(sentDateStr) : null;

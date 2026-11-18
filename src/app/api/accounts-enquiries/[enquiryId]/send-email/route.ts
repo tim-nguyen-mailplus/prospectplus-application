@@ -19,6 +19,7 @@ export async function POST(
 
     const enquiry = await sendEnquiryTemplateEmail(enquiryId, {
       template: body.template,
+      marketingTemplateId: body.marketingTemplateId,
       to: body.to,
       cc: body.cc,
       subject: body.subject,

@@ -15,17 +15,20 @@ import {
   STATUS_METADATA_MAP,
 } from '@/lib/accounts-enquiry-helper';
 import { LogEnquiryDialog } from './log-enquiry-dialog';
-import { EnquiryDetailDrawer } from './enquiry-detail-drawer';
+import { EnquiryDetailPanel } from './enquiry-detail-drawer';
 import {
   AlertTriangle,
   CheckCircle2,
+  CircleDot,
   Clock,
   Loader2,
   Mail,
+  Percent,
   Phone,
   Plus,
   RefreshCw,
   Search,
+  ShieldAlert,
 } from 'lucide-react';
 
 export function AccountsEnquiriesDashboard() {
@@ -41,7 +44,6 @@ export function AccountsEnquiriesDashboard() {
 
   const [logDialogOpen, setLogDialogOpen] = useState(false);
   const [selectedEnquiry, setSelectedEnquiry] = useState<AccountsEnquiry | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const loadEnquiries = async () => {
     setLoading(true);
@@ -65,6 +67,19 @@ export function AccountsEnquiriesDashboard() {
   useEffect(() => {
     loadEnquiries();
   }, []);
+
+  useEffect(() => {
+    if (loading || enquiries.length === 0 || selectedEnquiry) return;
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const targetId = params.get('enquiryId');
+    if (targetId) {
+      const match = enquiries.find((e) => e.id === targetId);
+      if (match) {
+        setSelectedEnquiry(match);
+      }
+    }
+  }, [loading, enquiries, selectedEnquiry]);
 
   const franchiseeOptions = useMemo(() => {
     const set = new Set<string>();
@@ -104,9 +119,13 @@ export function AccountsEnquiriesDashboard() {
   const colorOptions = useMemo(
     () => [
       { value: 'all', label: 'All Colours' },
-      { value: 'green', label: 'Green (Resolved)' },
-      { value: 'red', label: 'Red (Cancellation Risk)' },
+      { value: 'red', label: 'Red (CS Escalated / Risk)' },
       { value: 'amber', label: 'Amber (In Progress)' },
+      { value: 'green', label: 'Green (Saved Same Rate)' },
+      { value: 'teal', label: 'Teal (Saved Lower Rate)' },
+      { value: 'blue', label: 'Blue (Saved Service Change)' },
+      { value: 'indigo', label: 'Indigo (Service Change)' },
+      { value: 'slate', label: 'Slate (Not Actioned)' },
     ],
     []
   );
@@ -128,9 +147,11 @@ export function AccountsEnquiriesDashboard() {
 
   const kpis = useMemo(() => {
     const openAccounts = enquiries.filter(
-      (e) => e.owner === 'Accounts' && e.colorCode === 'amber'
+      (e) => e.owner === 'Accounts' && (e.colorCode === 'amber' || e.colorCode === 'slate')
     ).length;
-    const greenResolved = enquiries.filter((e) => e.colorCode === 'green').length;
+    const sameRateResolved = enquiries.filter((e) => e.colorCode === 'green').length;
+    const lowerRateResolved = enquiries.filter((e) => e.colorCode === 'teal').length;
+    const greenResolved = sameRateResolved + lowerRateResolved;
     const sarahOrFranchiseeFollowUp = enquiries.filter(
       (e) => e.status === 'sarah_followup' || e.status === 'franchisee_followup'
     ).length;
@@ -141,6 +162,8 @@ export function AccountsEnquiriesDashboard() {
     );
     return {
       openAccounts,
+      sameRateResolved,
+      lowerRateResolved,
       greenResolved,
       sarahOrFranchiseeFollowUp,
       redRiskCount: redRiskItems.length,
@@ -151,6 +174,57 @@ export function AccountsEnquiriesDashboard() {
   const handleUpdated = (updated: AccountsEnquiry) => {
     setEnquiries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
     setSelectedEnquiry(updated);
+  };
+
+  const selectedIndex = useMemo(() => {
+    if (!selectedEnquiry) return -1;
+    return filtered.findIndex((item) => item.id === selectedEnquiry.id);
+  }, [filtered, selectedEnquiry]);
+
+  const handleSelectPrev = () => {
+    if (selectedIndex > 0) {
+      setSelectedEnquiry(filtered[selectedIndex - 1]);
+    }
+  };
+
+  const handleSelectNext = () => {
+    if (selectedIndex >= 0 && selectedIndex < filtered.length - 1) {
+      setSelectedEnquiry(filtered[selectedIndex + 1]);
+    }
+  };
+
+  const renderStatusBadge = (
+    item: AccountsEnquiry,
+    compact = false
+  ) => {
+    const meta = getStatusMetadata(
+      item.status,
+      item.sarahFollowUpAttempts?.length || 0
+    );
+    const Icon =
+      meta.colorCode === 'red'
+        ? ShieldAlert
+        : meta.colorCode === 'amber'
+          ? Clock
+          : meta.colorCode === 'slate'
+            ? CircleDot
+            : meta.colorCode === 'teal'
+              ? Percent
+              : CheckCircle2;
+    const labelText =
+      item.status === 'offer_applied' && item.offeredFuelSurchargeRate !== undefined
+        ? `Saved (${item.offeredFuelSurchargeRate}%)`
+        : meta.label;
+    return (
+      <Badge
+        className={`${meta.badgeClass} inline-flex items-center gap-1 shrink-0 font-medium ${
+          compact ? 'text-[11px] px-2 py-0.5' : ''
+        }`}
+      >
+        <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+        <span>{labelText}</span>
+      </Badge>
+    );
   };
 
   return (
@@ -198,12 +272,22 @@ export function AccountsEnquiriesDashboard() {
           <CardHeader className="pb-2">
             <CardTitle className="text-xs font-medium text-emerald-700 uppercase flex items-center gap-1.5">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              Resolved (Green)
+              Resolved (Rate Outcomes)
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-emerald-700">{kpis.greenResolved}</div>
-            <p className="text-xs text-slate-500">Full rate, 22.8% applied, or saved</p>
+            <div className="text-2xl font-bold text-emerald-700 tabular-nums">
+              {kpis.greenResolved}
+            </div>
+            <p className="text-xs text-slate-600 tabular-nums">
+              <span className="font-medium text-emerald-700">
+                {kpis.sameRateResolved} current rate
+              </span>{' '}
+              &bull;{' '}
+              <span className="font-medium text-cyan-700">
+                {kpis.lowerRateResolved} lower rate
+              </span>
+            </p>
           </CardContent>
         </Card>
 
@@ -277,110 +361,250 @@ export function AccountsEnquiriesDashboard() {
                   placeholder="Colour Code"
                 />
               </div>
+
+              {/* Outcome Colour Legend & Quick Filter */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+                <span className="text-[11px] font-medium text-slate-600 mr-1">
+                  Outcomes:
+                </span>
+                {[
+                  { code: 'all', label: 'All', cls: 'bg-slate-100 text-slate-800 border-slate-300' },
+                  { code: 'slate', label: 'Not Actioned', cls: 'bg-slate-100 text-slate-800 border-slate-300' },
+                  { code: 'amber', label: 'In Progress', cls: 'bg-amber-100 text-amber-900 border-amber-300' },
+                  { code: 'green', label: 'Saved (Current Rate)', cls: 'bg-emerald-100 text-emerald-900 border-emerald-300' },
+                  { code: 'teal', label: 'Saved (Lower Rate)', cls: 'bg-cyan-100 text-cyan-900 border-cyan-300' },
+                  { code: 'blue', label: 'Service Change', cls: 'bg-sky-100 text-sky-900 border-sky-300' },
+                  { code: 'red', label: 'CS Escalated / Risk', cls: 'bg-rose-100 text-rose-900 border-rose-300' },
+                ].map((pill) => {
+                  const active = colorFilter === pill.code;
+                  return (
+                    <button
+                      key={pill.code}
+                      type="button"
+                      onClick={() => setColorFilter(pill.code)}
+                      aria-pressed={active}
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+                        pill.cls
+                      } ${active ? 'ring-2 ring-[#095c7b] ring-offset-1 font-semibold' : 'opacity-80 hover:opacity-100'}`}
+                    >
+                      {pill.label}
+                    </button>
+                  );
+                })}
+              </div>
             </CardContent>
           </Card>
 
-          {/* Enquiries Table */}
-          <Card className="bg-white overflow-hidden">
-            <CardContent className="p-0">
-              {loading ? (
-                <div className="py-16 flex justify-center">
-                  <Loader2 className="h-6 w-6 animate-spin text-slate-400" />
+          {/* Enquiries Table OR Master-Detail Split Workspace */}
+          {selectedEnquiry ? (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              {/* Left: Compact Queue */}
+              <Card className="hidden lg:block lg:col-span-5 bg-white overflow-hidden">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-slate-200 bg-slate-50/70">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-slate-700 tabular-nums">
+                    Enquiries Queue ({filtered.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEnquiry(null)}
+                    className="text-xs font-medium text-[#095c7b] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] rounded"
+                  >
+                    Expand full table
+                  </button>
                 </div>
-              ) : filtered.length === 0 ? (
-                <div className="py-16 text-center text-sm text-slate-500">
-                  No enquiries match the current filters.
-                </div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
-                      <tr>
-                        <th className="px-4 py-3 text-left">Customer</th>
-                        <th className="px-4 py-3 text-left">Franchisee</th>
-                        <th className="px-4 py-3 text-left">Channel / Type</th>
-                        <th className="px-4 py-3 text-left">Monthly Spend</th>
-                        <th className="px-4 py-3 text-left">Owner</th>
-                        <th className="px-4 py-3 text-left">Status (Colour)</th>
-                        <th className="px-4 py-3 text-left">Logged</th>
-                        <th className="px-4 py-3 text-right">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {filtered.map((item) => {
-                        const meta = getStatusMetadata(
-                          item.status,
-                          item.sarahFollowUpAttempts?.length || 0
-                        );
-                        return (
-                          <tr
-                            key={item.id}
-                            onClick={() => {
-                              setSelectedEnquiry(item);
-                              setDrawerOpen(true);
-                            }}
-                            className={`cursor-pointer hover:bg-slate-100/70 transition-colors ${meta.rowClass}`}
-                          >
-                            <td className="px-4 py-3">
-                              <div className="font-semibold text-slate-900">
-                                {item.companyName}
-                              </div>
-                              <div className="text-xs text-slate-500 truncate max-w-[220px]">
-                                {item.summary}
-                              </div>
-                            </td>
-                            <td className="px-4 py-3 text-slate-700">{item.franchisee}</td>
-                            <td className="px-4 py-3">
-                              <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
-                                {item.channel === 'phone' ? (
-                                  <Phone className="h-3.5 w-3.5 text-slate-500" />
-                                ) : (
-                                  <Mail className="h-3.5 w-3.5 text-slate-500" />
-                                )}
-                                {ENQUIRY_TYPE_LABELS[item.enquiryType]}
-                              </div>
-                            </td>
-                            <td className="px-4 py-3">
-                              <span className="font-medium">
-                                ${Number(item.monthlySpend || 0).toFixed(0)}/mo
-                              </span>
-                              {item.isHighValue500Plus && (
-                                <Badge variant="destructive" className="ml-1.5 text-[10px]">
-                                  $500+
-                                </Badge>
+                {filtered.length === 0 ? (
+                  <div className="py-12 text-center text-sm text-slate-500">
+                    No enquiries match the current filters.
+                  </div>
+                ) : (
+                  <div className="max-h-[calc(100vh-220px)] overflow-y-auto divide-y divide-slate-200">
+                    {filtered.map((item) => {
+                      const meta = getStatusMetadata(
+                        item.status,
+                        item.sarahFollowUpAttempts?.length || 0
+                      );
+                      const isActive = item.id === selectedEnquiry.id;
+                      const ownerLabel =
+                        item.owner === 'Sarah' && item.assignedCsUserName
+                          ? item.assignedCsUserName
+                          : meta.owner;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => setSelectedEnquiry(item)}
+                          aria-current={isActive ? 'true' : undefined}
+                          className={`w-full text-left px-4 py-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#095c7b] ${
+                            isActive
+                              ? `${meta.rowClass} ring-2 ring-inset ring-[#095c7b]`
+                              : `${meta.rowClass} hover:bg-slate-100/70`
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="font-semibold text-sm text-slate-900 truncate">
+                              {item.companyName}
+                            </span>
+                            {renderStatusBadge(item, true)}
+                          </div>
+                          <div className="mt-1 flex items-center justify-between gap-2 text-xs text-slate-600">
+                            <span className="truncate">{item.franchisee}</span>
+                            <span className="font-semibold text-slate-800 tabular-nums shrink-0">
+                              ${Number(item.monthlySpend || 0).toFixed(0)}/mo
+                            </span>
+                          </div>
+                          <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-600">
+                            <span className="inline-flex items-center gap-1">
+                              {item.channel === 'phone' ? (
+                                <Phone className="h-3 w-3" aria-hidden="true" />
+                              ) : (
+                                <Mail className="h-3 w-3" aria-hidden="true" />
                               )}
-                            </td>
-                            <td className="px-4 py-3 font-medium text-slate-800">
-                              {meta.owner}
-                            </td>
-                            <td className="px-4 py-3">
-                              <Badge className={meta.badgeClass}>{meta.label}</Badge>
-                            </td>
-                            <td className="px-4 py-3 text-xs text-slate-500">
-                              {new Date(item.createdAt).toLocaleDateString('en-AU')}
-                            </td>
-                            <td className="px-4 py-3 text-right">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedEnquiry(item);
-                                  setDrawerOpen(true);
-                                }}
+                              {ENQUIRY_TYPE_LABELS[item.enquiryType]} &bull;{' '}
+                              <span
+                                className={
+                                  meta.colorCode === 'red'
+                                    ? 'font-semibold text-rose-800'
+                                    : ''
+                                }
                               >
-                                Manage
-                              </Button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </CardContent>
-          </Card>
+                                {ownerLabel}
+                              </span>
+                            </span>
+                            <span className="tabular-nums shrink-0">
+                              {new Date(item.createdAt).toLocaleDateString('en-AU')}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </Card>
+
+              {/* Right: Inline Detail & Action Workspace */}
+              <div className="lg:col-span-7">
+                <EnquiryDetailPanel
+                  enquiry={selectedEnquiry}
+                  onUpdated={handleUpdated}
+                  onClose={() => setSelectedEnquiry(null)}
+                  onPrev={handleSelectPrev}
+                  onNext={handleSelectNext}
+                  hasPrev={selectedIndex > 0}
+                  hasNext={selectedIndex >= 0 && selectedIndex < filtered.length - 1}
+                  positionLabel={
+                    selectedIndex >= 0
+                      ? `${selectedIndex + 1} of ${filtered.length}`
+                      : undefined
+                  }
+                />
+              </div>
+            </div>
+          ) : (
+            <Card className="bg-white overflow-hidden">
+              <CardContent className="p-0">
+                {loading ? (
+                  <div className="py-16 flex justify-center">
+                    <Loader2 className="h-6 w-6 animate-spin text-slate-400" />
+                  </div>
+                ) : filtered.length === 0 ? (
+                  <div className="py-16 text-center text-sm text-slate-500">
+                    No enquiries match the current filters.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-slate-50 border-b text-xs uppercase text-slate-500">
+                        <tr>
+                          <th className="px-4 py-3 text-left">Customer</th>
+                          <th className="px-4 py-3 text-left">Franchisee</th>
+                          <th className="px-4 py-3 text-left">Channel / Type</th>
+                          <th className="px-4 py-3 text-left">Monthly Spend</th>
+                          <th className="px-4 py-3 text-left">Owner</th>
+                          <th className="px-4 py-3 text-left">Status (Colour)</th>
+                          <th className="px-4 py-3 text-left">Logged</th>
+                          <th className="px-4 py-3 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y">
+                        {filtered.map((item) => {
+                          const meta = getStatusMetadata(
+                            item.status,
+                            item.sarahFollowUpAttempts?.length || 0
+                          );
+                          return (
+                            <tr
+                              key={item.id}
+                              onClick={() => setSelectedEnquiry(item)}
+                              className={`cursor-pointer hover:bg-slate-100/70 transition-colors ${meta.rowClass}`}
+                            >
+                              <td className="px-4 py-3">
+                                <div className="font-semibold text-slate-900">
+                                  {item.companyName}
+                                </div>
+                                <div className="text-xs text-slate-500 truncate max-w-[220px]">
+                                  {item.summary}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3 text-slate-700">{item.franchisee}</td>
+                              <td className="px-4 py-3">
+                                <div className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
+                                  {item.channel === 'phone' ? (
+                                    <Phone className="h-3.5 w-3.5 text-slate-500" />
+                                  ) : (
+                                    <Mail className="h-3.5 w-3.5 text-slate-500" />
+                                  )}
+                                  {ENQUIRY_TYPE_LABELS[item.enquiryType]}
+                                </div>
+                              </td>
+                              <td className="px-4 py-3">
+                                <span className="font-medium tabular-nums">
+                                  ${Number(item.monthlySpend || 0).toFixed(0)}/mo
+                                </span>
+                                {item.isHighValue500Plus && (
+                                  <Badge variant="destructive" className="ml-1.5 text-[10px]">
+                                    $500+
+                                  </Badge>
+                                )}
+                              </td>
+                              <td className="px-4 py-3 font-medium text-slate-800">
+                                <span
+                                  className={
+                                    meta.colorCode === 'red'
+                                      ? 'font-semibold text-rose-800'
+                                      : ''
+                                  }
+                                >
+                                  {item.owner === 'Sarah' && item.assignedCsUserName
+                                    ? item.assignedCsUserName
+                                    : meta.owner}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3">{renderStatusBadge(item)}</td>
+                              <td className="px-4 py-3 text-xs text-slate-500 tabular-nums">
+                                {new Date(item.createdAt).toLocaleDateString('en-AU')}
+                              </td>
+                              <td className="px-4 py-3 text-right">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelectedEnquiry(item);
+                                  }}
+                                >
+                                  Manage
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
       </div>
 
       <LogEnquiryDialog
@@ -389,15 +613,7 @@ export function AccountsEnquiriesDashboard() {
         onCreated={(created) => {
           setEnquiries((prev) => [created, ...prev]);
           setSelectedEnquiry(created);
-          setDrawerOpen(true);
         }}
-      />
-
-      <EnquiryDetailDrawer
-        enquiry={selectedEnquiry}
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
-        onUpdated={handleUpdated}
       />
     </div>
   );

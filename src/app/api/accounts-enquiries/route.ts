@@ -55,6 +55,8 @@ export async function POST(req: NextRequest) {
       assignedCsUserEmail: body.assignedCsUserEmail,
       escalationNotes: body.escalationNotes,
       loggedBy: body.loggedBy || 'accounts@mailplus.com.au',
+      loggedByUid: body.loggedByUid,
+      loggedByEmail: body.loggedByEmail,
       immediateAction: body.immediateAction || 'log_only',
       emailOptions: body.emailOptions,
     });

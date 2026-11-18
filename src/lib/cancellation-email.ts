@@ -28,6 +28,7 @@ export interface CSRequestNotificationData {
   trueServiceCancellationDate?: string;
   
   // Attachments & Notes
+  enquiryType?: string;
   cancellationNotes?: string;
   attachments?: Array<{ name: string; url: string; size?: number }>;
   notes?: string;
@@ -59,6 +60,7 @@ export async function sendCSRequestNotificationEmail(data: CSRequestNotification
       cancellationReason,
       cancellationDate,
       trueServiceCancellationDate,
+      enquiryType,
       cancellationNotes,
       attachments = [],
       notes,
@@ -180,6 +182,7 @@ export async function sendCSRequestNotificationEmail(data: CSRequestNotification
                     
                     <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 12px 0;" />
                     
+                    ${enquiryType ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Enquiry Type:</strong> ${enquiryType}</p>` : ''}
                     ${isCancellation ? `
                       ${displayTheme ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Cancellation Theme:</strong> ${displayTheme}</p>` : ''}
                       ${displayWhy ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Cancellation Why:</strong> ${displayWhy}</p>` : ''}

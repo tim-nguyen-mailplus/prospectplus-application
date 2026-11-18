@@ -11,6 +11,7 @@ import {
 export const DEFAULT_OFFERED_FUEL_SURCHARGE_RATE = 22.8;
 export const DEFAULT_CURRENT_FUEL_SURCHARGE_RATE = 32.8;
 export const HIGH_VALUE_THRESHOLD_MONTHLY_SPEND = 500;
+export const THREE_DAY_REMINDER_MS = 3 * 24 * 60 * 60 * 1000;
 
 export const ENQUIRY_TYPE_LABELS: Record<AccountsEnquiryType, string> = {
   fuel_surcharge: 'Fuel Surcharge',
@@ -55,25 +56,25 @@ export const STATUS_METADATA_MAP: Record<AccountsEnquiryStatus, StatusMetadata> 
     rowClass: 'bg-amber-50/40',
   },
   resolved_full_rate: {
-    label: 'Saved (Same Rate)',
+    label: 'Saved (Current Rate)',
     owner: 'Accounts',
     colorCode: 'green',
-    badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    rowClass: 'bg-emerald-50/50',
+    badgeClass: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+    rowClass: 'bg-emerald-50/75 hover:bg-emerald-100/60',
   },
   offer_sent: {
     label: 'Offer Sent',
     owner: 'Accounts',
     colorCode: 'amber',
-    badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
-    rowClass: 'bg-amber-50/40',
+    badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
+    rowClass: 'bg-amber-50/55 hover:bg-amber-100/50',
   },
   offer_applied: {
     label: 'Saved (Lower Rate)',
     owner: 'Accounts',
     colorCode: 'teal',
-    badgeClass: 'bg-teal-100 text-teal-800 border-teal-200',
-    rowClass: 'bg-teal-50/50',
+    badgeClass: 'bg-cyan-100 text-cyan-900 border-cyan-300',
+    rowClass: 'bg-cyan-50/75 hover:bg-cyan-100/60',
   },
   sarah_followup: {
     label: 'CS Follow-up',
@@ -93,8 +94,8 @@ export const STATUS_METADATA_MAP: Record<AccountsEnquiryStatus, StatusMetadata> 
     label: 'CS Escalated (Pending)',
     owner: 'Sarah',
     colorCode: 'red',
-    badgeClass: 'bg-rose-100 text-rose-800 border-rose-200',
-    rowClass: 'bg-rose-50/60',
+    badgeClass: 'bg-rose-100 text-rose-900 border-rose-300',
+    rowClass: 'bg-rose-50/85 hover:bg-rose-100/70',
   },
   saved: {
     label: 'Saved (Same Rate)',
@@ -137,6 +138,85 @@ export const FINAL_CLOSED_STATUSES: AccountsEnquiryStatus[] = [
 
 export function isOpenEnquiry(enquiry: Pick<AccountsEnquiry, 'status'>): boolean {
   return !FINAL_CLOSED_STATUSES.includes(enquiry.status);
+}
+
+/**
+ * Returns true if an enquiry had an initial email sent while logging,
+ * remains open in an Accounts/awaiting-response state, has had no subsequent
+ * action for at least 3 days (72 hours), and has not yet received a reminder.
+ */
+export function isEligibleForThreeDayReminder(
+  enquiry: Pick<
+    AccountsEnquiry,
+    | 'status'
+    | 'createdAt'
+    | 'updatedAt'
+    | 'initialEmailSentAt'
+    | 'standardTemplateSentAt'
+    | 'offerSentAt'
+    | 'offerDecision'
+    | 'threeDayReminderSentAt'
+    | 'sarahFollowUpAttempts'
+    | 'emailsSent'
+    | 'timeline'
+  >,
+  now: Date = new Date()
+): boolean {
+  if (enquiry.threeDayReminderSentAt) return false;
+  if (!isOpenEnquiry(enquiry)) return false;
+
+  // Already handed off to CS/Franchisee follow-up or cancellation risk
+  if (
+    enquiry.status === 'sarah_followup' ||
+    enquiry.status === 'franchisee_followup' ||
+    enquiry.status === 'sarah_cancellation_risk'
+  ) {
+    return false;
+  }
+
+  // Must have had an initial email sent while logging
+  const createdMs = new Date(enquiry.createdAt).getTime();
+  let initialEmailMs = enquiry.initialEmailSentAt
+    ? new Date(enquiry.initialEmailSentAt).getTime()
+    : NaN;
+
+  if (Number.isNaN(initialEmailMs)) {
+    const firstEmailAt =
+      enquiry.emailsSent?.[0]?.sentAt ||
+      enquiry.standardTemplateSentAt ||
+      enquiry.offerSentAt;
+    if (firstEmailAt && !Number.isNaN(createdMs)) {
+      const firstMs = new Date(firstEmailAt).getTime();
+      if (!Number.isNaN(firstMs) && Math.abs(firstMs - createdMs) <= 5 * 60 * 1000) {
+        initialEmailMs = firstMs;
+      }
+    }
+  }
+
+  if (Number.isNaN(initialEmailMs)) return false;
+
+  // Must have had NO subsequent action since the initial email
+  if (enquiry.offerDecision) return false;
+  if ((enquiry.sarahFollowUpAttempts?.length || 0) > 0) return false;
+  if ((enquiry.emailsSent?.length || 0) > 1) return false;
+
+  const timelineLatestMs = (enquiry.timeline || []).reduce((max, entry) => {
+    const t = new Date(entry.timestamp).getTime();
+    return !Number.isNaN(t) && t > max ? t : max;
+  }, 0);
+  const updatedMs = new Date(enquiry.updatedAt).getTime();
+  const lastActivityMs = Math.max(
+    initialEmailMs,
+    Number.isNaN(updatedMs) ? 0 : updatedMs,
+    timelineLatestMs
+  );
+
+  // If any activity occurred more than 5 minutes after the initial email, action was taken
+  if (lastActivityMs - initialEmailMs > 5 * 60 * 1000) {
+    return false;
+  }
+
+  return now.getTime() - initialEmailMs >= THREE_DAY_REMINDER_MS;
 }
 
 export function isNotActionedEnquiry(

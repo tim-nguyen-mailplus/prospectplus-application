@@ -88,10 +88,14 @@ type ImmediateAction =
   | 'apply_new_offer'
   | 'escalate_sarah';
 
-type EmailTemplateOption =
-  | 'standard_explanation'
-  | 'offer_22_8'
-  | 'offer_accepted_confirmation';
+type EmailTemplateOption = string;
+
+interface CampaignEmailTemplate {
+  id: string;
+  name: string;
+  subject: string;
+  body: string;
+}
 
 type ComposeMode = 'send_email' | 'apply_offer';
 
@@ -183,6 +187,8 @@ export function LogEnquiryDialog({
   // Step 2: Email template & multi-recipient composer state
   const [companyContacts, setCompanyContacts] = useState<CompanyContactOption[]>([]);
   const [loadingContacts, setLoadingContacts] = useState(false);
+  const [campaignTemplates, setCampaignTemplates] = useState<CampaignEmailTemplate[]>([]);
+  const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<EmailTemplateOption>('standard_explanation');
   const [toRecipients, setToRecipients] = useState<string[]>([]);
   const [ccRecipients, setCcRecipients] = useState<string[]>([]);
@@ -206,6 +212,20 @@ export function LogEnquiryDialog({
         }
       })
       .catch(() => { });
+
+    setLoadingTemplates(true);
+    fetch('/api/accounts-enquiries/templates')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success && Array.isArray(d.templates)) {
+          setCampaignTemplates(d.templates);
+          if (d.templates.length > 0) {
+            setSelectedTemplate(d.templates[0].id);
+          }
+        }
+      })
+      .catch(() => { })
+      .finally(() => setLoadingTemplates(false));
   }, [open]);
 
   useEffect(() => {
@@ -356,16 +376,25 @@ export function LogEnquiryDialog({
   // Keep default subject synced with template unless user edited subject manually
   useEffect(() => {
     if (step !== 'compose_email' || isSubjectManuallyEdited) return;
+    const matchedCampaignTpl = campaignTemplates.find((t) => t.id === selectedTemplate);
+    if (matchedCampaignTpl) {
+      setEmailSubject(matchedCampaignTpl.subject || '');
+      return;
+    }
     const rateNum =
       offeredRate !== '' ? Number(offeredRate) : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE;
+    const builtinKey =
+      selectedTemplate === 'offer_22_8' || selectedTemplate === 'offer_accepted_confirmation'
+        ? selectedTemplate
+        : 'standard_explanation';
     setEmailSubject(
       getDefaultEmailSubject(
-        selectedTemplate,
+        builtinKey,
         companyName.trim() || 'Customer',
         rateNum
       )
     );
-  }, [step, selectedTemplate, companyName, offeredRate, isSubjectManuallyEdited]);
+  }, [step, selectedTemplate, campaignTemplates, companyName, offeredRate, isSubjectManuallyEdited]);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -538,8 +567,17 @@ export function LogEnquiryDialog({
   const handleProceedToEmailStep = (mode: ComposeMode) => {
     if (!validateStepOne()) return;
 
-    const defaultTpl: EmailTemplateOption =
+    const builtinDefault =
       mode === 'apply_offer' ? 'offer_accepted_confirmation' : 'standard_explanation';
+    const matchedCampaignDefault =
+      campaignTemplates.length > 0
+        ? (mode === 'apply_offer'
+            ? campaignTemplates.find((t) => /confirm|accept|updated/i.test(t.name))
+            : undefined) || campaignTemplates[0]
+        : undefined;
+    const defaultTpl: EmailTemplateOption = matchedCampaignDefault
+      ? matchedCampaignDefault.id
+      : builtinDefault;
     setComposeMode(mode);
     setSelectedTemplate(defaultTpl);
     setIsSubjectManuallyEdited(false);
@@ -561,11 +599,13 @@ export function LogEnquiryDialog({
     const rateNum =
       offeredRate !== '' ? Number(offeredRate) : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE;
     setEmailSubject(
-      getDefaultEmailSubject(
-        defaultTpl,
-        companyName.trim() || 'Customer',
-        rateNum
-      )
+      matchedCampaignDefault
+        ? matchedCampaignDefault.subject || ''
+        : getDefaultEmailSubject(
+            builtinDefault,
+            companyName.trim() || 'Customer',
+            rateNum
+          )
     );
 
     setErrors((prev) => ({
@@ -752,12 +792,17 @@ export function LogEnquiryDialog({
             ? { escalationNotes: escalationNotes.trim() }
             : {}),
           loggedBy: actor,
+          loggedByUid: user?.uid,
+          loggedByEmail: user?.email || undefined,
           immediateAction,
           ...(withEmailComposer
             ? {
               emailOptions: {
                 sendToCustomer: shouldSendCustomerEmail,
                 template: selectedTemplate,
+                ...(campaignTemplates.some((t) => t.id === selectedTemplate)
+                  ? { marketingTemplateId: selectedTemplate }
+                  : {}),
                 to: shouldSendCustomerEmail ? finalTo : undefined,
                 cc: shouldSendCustomerEmail && finalCc ? finalCc : undefined,
                 subject:
@@ -1464,14 +1509,63 @@ export function LogEnquiryDialog({
 
             {(composeMode === 'send_email' || sendCustomerEmail) && (
               <>
-                {/* Template Picker */}
+                {/* Template Picker (Fuel Surcharge Templates campaign bucket) */}
                 <section className="space-y-2.5" aria-labelledby="section-template-picker">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    <Mail aria-hidden="true" className="h-3.5 w-3.5 text-[#095c7b]" />
-                    <span id="section-template-picker">1. Email Template</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      <Mail aria-hidden="true" className="h-3.5 w-3.5 text-[#095c7b]" />
+                      <span id="section-template-picker">
+                        1. Email Template (Fuel Surcharge Templates)
+                      </span>
+                    </div>
+                    {loadingTemplates && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                        <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" />
+                        Loading templates...
+                      </span>
+                    )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {campaignTemplates.length > 0 ? (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {campaignTemplates.map((tpl) => {
+                        const isSelected = selectedTemplate === tpl.id;
+                        return (
+                          <button
+                            key={tpl.id}
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => {
+                              setSelectedTemplate(tpl.id);
+                              setIsSubjectManuallyEdited(false);
+                            }}
+                            className={cn(
+                              'text-left rounded-xl border p-3 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                              isSelected
+                                ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/30'
+                                : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="text-xs font-semibold text-slate-900 truncate">
+                                {tpl.name}
+                              </span>
+                              {isSelected && (
+                                <CheckCircle2
+                                  aria-hidden="true"
+                                  className="h-3.5 w-3.5 text-[#095c7b] shrink-0"
+                                />
+                              )}
+                            </div>
+                            <p className="mt-1 text-[11px] text-slate-500 truncate">
+                              {tpl.subject || 'No subject'}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <button
                       type="button"
                       aria-pressed={selectedTemplate === 'standard_explanation'}
@@ -1539,11 +1633,12 @@ export function LogEnquiryDialog({
                           <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
                         )}
                       </div>
-                      <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
-                        Confirms the Fuel Surcharge is now updated to {Number(offeredRate || 22.8).toFixed(1)}%.
-                      </p>
-                    </button>
-                  </div>
+                        <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
+                          Confirms the Fuel Surcharge is now updated to {Number(offeredRate || 22.8).toFixed(1)}%.
+                        </p>
+                      </button>
+                    </div>
+                  )}
                 </section>
 
                 {/* Existing Company Contacts */}

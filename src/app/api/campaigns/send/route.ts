@@ -9,6 +9,7 @@ import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-r
 import { generateFranchiseeProfileToken } from '@/lib/franchisee-token';
 import { getFranchiseeLeaveLinks, tokenizeLeaveRegisterLinksInHtml } from '@/lib/franchisee-leave-links';
 import { requireUser } from '@/lib/api-auth';
+import { isFranchiseeExcluded, isLeadOrCompanyExcluded } from '@/lib/campaign-audience-filter';
 
 const db = getFirestore(adminApp);
 
@@ -220,6 +221,7 @@ export async function executeCampaignSend(
           const hasState = territories.some((t: any) => t.state?.toUpperCase() === filters.state.toUpperCase());
           if (!hasState) return;
         }
+        if (isFranchiseeExcluded(docSnap.id, docData, filters.excludedFranchisees)) return;
         targetDocsWithSource.push({ docSnap, sourceCollection: 'franchisees' });
       });
     } else {
@@ -300,6 +302,7 @@ export async function executeCampaignSend(
         if (normalizedFilterStatus !== 'all') {
           if (normStatus.toLowerCase() !== normalizedFilterStatus.toLowerCase()) return;
         }
+        if (isLeadOrCompanyExcluded(docSnap.id, docData, filters, idToNameMap, nameToIdsMap)) return;
         targetDocsWithSource.push({ docSnap, sourceCollection });
       });
     }

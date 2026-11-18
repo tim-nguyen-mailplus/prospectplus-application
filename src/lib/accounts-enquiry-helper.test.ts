@@ -5,6 +5,7 @@ import {
   estimateMonthlyConcessionDollars,
   evaluateStraightToSarah,
   getStatusMetadata,
+  isEligibleForThreeDayReminder,
 } from './accounts-enquiry-helper';
 import { AccountsEnquiry } from './accounts-enquiry-types';
 
@@ -165,4 +166,71 @@ test('calculateWeeklyEnquiryMetrics summarizes received, conceded, and at-risk e
   assert.equal(report.outcomeBreakdown.savedLowerRate.count, 1);
   assert.equal(report.byHandler.length, 1);
   assert.equal(report.byCloser.length, 1);
+});
+
+test('isEligibleForThreeDayReminder enforces initial email, 72h elapsed, no subsequent action, and idempotency', () => {
+  const baseTime = new Date('2026-11-15T10:00:00.000Z');
+  const after72h = new Date('2026-11-18T10:00:00.000Z');
+  const before72h = new Date('2026-11-18T09:59:00.000Z');
+
+  const eligibleBase = {
+    status: 'logged_explaining' as const,
+    createdAt: baseTime.toISOString(),
+    updatedAt: baseTime.toISOString(),
+    initialEmailSentAt: baseTime.toISOString(),
+    sarahFollowUpAttempts: [],
+    emailsSent: [
+      {
+        id: 'e1',
+        template: 'standard_explanation',
+        templateLabel: 'Standard Explanation',
+        to: 'cust@example.com',
+        subject: 'Fuel Surcharge',
+        sentAt: baseTime.toISOString(),
+        sentBy: 'accounts@mailplus.com.au',
+      },
+    ],
+    timeline: [
+      {
+        id: 't1',
+        timestamp: baseTime.toISOString(),
+        action: 'Enquiry logged',
+        actor: 'accounts@mailplus.com.au',
+      },
+    ],
+  };
+
+  assert.equal(isEligibleForThreeDayReminder(eligibleBase, after72h), true);
+  assert.equal(isEligibleForThreeDayReminder(eligibleBase, before72h), false);
+  assert.equal(
+    isEligibleForThreeDayReminder(
+      { ...eligibleBase, initialEmailSentAt: undefined, emailsSent: [] },
+      after72h
+    ),
+    false
+  );
+  assert.equal(
+    isEligibleForThreeDayReminder(
+      { ...eligibleBase, threeDayReminderSentAt: after72h.toISOString() },
+      after72h
+    ),
+    false
+  );
+  assert.equal(
+    isEligibleForThreeDayReminder(
+      { ...eligibleBase, status: 'resolved_full_rate' },
+      after72h
+    ),
+    false
+  );
+  assert.equal(
+    isEligibleForThreeDayReminder(
+      {
+        ...eligibleBase,
+        updatedAt: '2026-11-16T12:00:00.000Z',
+      },
+      after72h
+    ),
+    false
+  );
 });

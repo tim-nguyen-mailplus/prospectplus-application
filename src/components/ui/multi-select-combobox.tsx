@@ -35,6 +35,7 @@ interface MultiSelectComboboxProps {
   searchPlaceholder?: string;
   emptyMessage?: string;
   sortAlphabetically?: boolean;
+  maxRenderedOptions?: number;
 }
 
 function sortOptions(items: Option[]): Option[] {
@@ -73,6 +74,7 @@ export function MultiSelectCombobox({
   searchPlaceholder = 'Search...',
   emptyMessage = 'No options found',
   sortAlphabetically = true,
+  maxRenderedOptions,
 }: MultiSelectComboboxProps) {
   const [open, setOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -81,6 +83,23 @@ export function MultiSelectCombobox({
     if (!sortAlphabetically) return rawOptions;
     return sortOptions(rawOptions);
   }, [rawOptions, sortAlphabetically]);
+
+  const { displayedOptions, isTruncated } = React.useMemo(() => {
+    if (!maxRenderedOptions) {
+      return { displayedOptions: options, isTruncated: false };
+    }
+    const query = searchQuery.toLowerCase().trim();
+    const filtered = query
+      ? options.filter((opt) => {
+          const text = `${opt.label} ${opt.value} ${opt.sublabel || ''}`.toLowerCase();
+          return text.includes(query);
+        })
+      : options;
+    return {
+      displayedOptions: filtered.slice(0, maxRenderedOptions),
+      isTruncated: filtered.length > maxRenderedOptions,
+    };
+  }, [options, searchQuery, maxRenderedOptions]);
 
   const handleSelect = (value: string) => {
     const newSelected = selected.includes(value)
@@ -167,6 +186,7 @@ export function MultiSelectCombobox({
         className="w-[--radix-popover-trigger-width] min-w-[220px] max-w-[420px] p-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-[120] overflow-hidden"
       >
         <Command
+          shouldFilter={!maxRenderedOptions}
           filter={(itemValue, search) => {
             if (!search) return 1;
             const searchLower = search.toLowerCase().trim();
@@ -201,7 +221,7 @@ export function MultiSelectCombobox({
               <p className="text-[11px] text-slate-400">Try typing a different name or keyword</p>
             </CommandEmpty>
             <CommandGroup>
-              {options.map((option) => {
+              {displayedOptions.map((option) => {
                 const isChecked = selected.includes(option.value);
                 const searchKeywords = `${option.label} ${option.value} ${option.sublabel || ''}`;
 
@@ -240,6 +260,11 @@ export function MultiSelectCombobox({
                 );
               })}
             </CommandGroup>
+            {isTruncated && (
+              <div className="px-2.5 py-1.5 text-[10px] text-slate-400 border-t border-slate-100 dark:border-slate-800 text-center">
+                Showing first {maxRenderedOptions} matches — type to narrow results
+              </div>
+            )}
           </CommandList>
         </Command>
       </PopoverContent>
