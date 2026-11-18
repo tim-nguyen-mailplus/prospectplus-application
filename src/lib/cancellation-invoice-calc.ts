@@ -81,7 +81,7 @@ function parseMoney(val: unknown): number {
  */
 export function computeNetInvoiceMRR(
   rawInvoices: Invoice[],
-  options: { referenceDate?: string; isSignedCustomer?: boolean } = {}
+  options: { referenceDate?: string; isSignedCustomer?: boolean; monthsWindow?: number } = {}
 ): InvoiceMrrSummary {
   const isSignedCustomer = options.isSignedCustomer ?? false;
 
@@ -197,12 +197,16 @@ export function computeNetInvoiceMRR(
   const allSortedMonths = Array.from(monthlyMap.keys()).sort().reverse();
 
   // Exclude the cancellation month (if present) or most recent month (pro-rated/partial) when prior months exist
+  const windowSize = Math.max(1, Math.min(24, options.monthsWindow ?? 3));
   let monthsToAverage: string[];
   if (refMonthKey) {
     const priorMonths = allSortedMonths.filter((m) => m < refMonthKey);
-    monthsToAverage = priorMonths.length > 0 ? priorMonths.slice(0, 3) : allSortedMonths.slice(0, 1);
+    monthsToAverage = priorMonths.length > 0 ? priorMonths.slice(0, windowSize) : allSortedMonths.slice(0, 1);
   } else {
-    monthsToAverage = allSortedMonths.length > 1 ? allSortedMonths.slice(1, 4) : allSortedMonths.slice(0, 1);
+    monthsToAverage =
+      allSortedMonths.length > 1
+        ? allSortedMonths.slice(1, 1 + windowSize)
+        : allSortedMonths.slice(0, 1);
   }
 
   const monthlyBreakdown: MonthlyInvoiceBreakdown[] = monthsToAverage.map((m) => {

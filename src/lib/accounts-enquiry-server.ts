@@ -187,6 +187,48 @@ export async function getAccountsEnquiryById(id: string): Promise<AccountsEnquir
   };
 }
 
+export interface CustomerContactOption {
+  email: string;
+  name?: string;
+  role?: string;
+}
+
+export async function getCustomerContactsForEnquiry(input: {
+  leadId?: string;
+  netsuiteId?: string;
+  companyName?: string;
+}): Promise<CustomerContactOption[]> {
+  const resolved = await resolveCustomerRecord(input);
+  const data = resolved.data;
+  if (!data) return [];
+
+  const byEmail = new Map<string, CustomerContactOption>();
+  const addContact = (rawEmail: unknown, name?: unknown, role?: unknown) => {
+    const email = typeof rawEmail === 'string' ? rawEmail.trim() : '';
+    if (!email || !email.includes('@')) return;
+    const key = email.toLowerCase();
+    if (!byEmail.has(key)) {
+      byEmail.set(key, {
+        email,
+        name: typeof name === 'string' && name.trim() ? name.trim() : undefined,
+        role: typeof role === 'string' && role.trim() ? role.trim() : undefined,
+      });
+    }
+  };
+
+  addContact(data.customerServiceEmail, data.contactName, 'Customer Service / Accounts');
+  addContact(data.billingEmail, undefined, 'Billing');
+  addContact(data.email, undefined, 'Primary');
+
+  if (Array.isArray(data.contacts)) {
+    for (const c of data.contacts) {
+      addContact(c?.email, c?.name, c?.title || c?.role || 'Contact');
+    }
+  }
+
+  return Array.from(byEmail.values());
+}
+
 export interface CreateAccountsEnquiryInput {
   leadId?: string;
   netsuiteId?: string;
@@ -205,8 +247,23 @@ export interface CreateAccountsEnquiryInput {
   explicitStraightToSarahReasons?: StraightToSarahReason[];
   assignedCsUserName?: string;
   assignedCsUserEmail?: string;
+  escalationNotes?: string;
   loggedBy: string;
-  immediateAction?: 'log_only' | 'send_standard' | 'resolved_full_rate' | 'send_offer' | 'escalate_sarah';
+  immediateAction?:
+  | 'log_only'
+  | 'send_standard'
+  | 'resolved_full_rate'
+  | 'send_offer'
+  | 'apply_new_offer'
+  | 'escalate_sarah';
+  emailOptions?: {
+    sendToCustomer?: boolean;
+    template?: 'standard_explanation' | 'offer_22_8' | 'offer_accepted_confirmation';
+    to?: string;
+    cc?: string;
+    subject?: string;
+    customMessage?: string;
+  };
 }
 
 export async function createAccountsEnquiry(
@@ -336,20 +393,36 @@ export async function createAccountsEnquiry(
     created = await escalateEnquiryToSarah(docRef.id, {
       actor: input.loggedBy,
       reasons: sarahEval.reasons,
-      notes: input.summary,
+      notes: input.escalationNotes?.trim() || input.summary,
       assignedCsUserName: input.assignedCsUserName,
       assignedCsUserEmail: input.assignedCsUserEmail,
     });
-  } else if (input.immediateAction === 'send_standard' && contactEmail) {
-    created = await sendEnquiryTemplateEmail(docRef.id, {
-      template: 'standard_explanation',
-      to: contactEmail,
+  } else if (input.immediateAction === 'apply_new_offer') {
+    const shouldSendCustomerEmail =
+      input.emailOptions?.sendToCustomer === true &&
+      Boolean(input.emailOptions?.to?.trim());
+    created = await acceptEnquiryOffer(docRef.id, {
       actor: input.loggedBy,
+      method: input.channel === 'phone' ? 'phone' : 'email_yes',
+      notes: input.summary,
+      offeredRate: offeredFuelSurchargeRate,
+      sendConfirmationToCustomer: shouldSendCustomerEmail,
+      customerEmailOptions: shouldSendCustomerEmail ? input.emailOptions : undefined,
     });
-  } else if (input.immediateAction === 'send_offer' && contactEmail) {
+  } else if (
+    (input.immediateAction === 'send_standard' || input.immediateAction === 'send_offer') &&
+    (input.emailOptions?.to?.trim() || contactEmail)
+  ) {
+    const resolvedTemplate =
+      input.emailOptions?.template ||
+      (input.immediateAction === 'send_offer' ? 'offer_22_8' : 'standard_explanation');
     created = await sendEnquiryTemplateEmail(docRef.id, {
-      template: 'offer_22_8',
-      to: contactEmail,
+      template: resolvedTemplate,
+      to: input.emailOptions?.to?.trim() || contactEmail,
+      cc: input.emailOptions?.cc?.trim() || undefined,
+      subject: input.emailOptions?.subject?.trim() || undefined,
+      customMessage: input.emailOptions?.customMessage?.trim() || undefined,
+      offeredRate: offeredFuelSurchargeRate,
       actor: input.loggedBy,
     });
   }
@@ -461,8 +534,8 @@ export async function sendEnquiryTemplateEmail(
     input.template === 'standard_explanation'
       ? 'Standard Explanation'
       : input.template === 'offer_22_8'
-      ? `Reduced Rate Offer (${effectiveOfferedRate}%)`
-      : 'Offer Accepted Confirmation';
+        ? `Reduced Rate Offer (${effectiveOfferedRate}%)`
+        : 'Offer Accepted Confirmation';
 
   const newEmailLog: AccountsEnquiryEmailLog = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -519,6 +592,13 @@ export async function acceptEnquiryOffer(
     offeredRate?: number;
     respondedAt?: string;
     sendConfirmationToCustomer?: boolean;
+    customerEmailOptions?: {
+      template?: 'standard_explanation' | 'offer_22_8' | 'offer_accepted_confirmation';
+      to?: string;
+      cc?: string;
+      subject?: string;
+      customMessage?: string;
+    };
   }
 ): Promise<AccountsEnquiry> {
   const enquiry = await getAccountsEnquiryById(enquiryId);
@@ -591,6 +671,7 @@ export async function acceptEnquiryOffer(
         abn: customerRecord?.abn || '',
         serviceFuelSurcharge: targetRate === 0 ? 'No' : 'Yes',
         serviceFuelSurchargeValue: targetRate,
+        userEmail: input.actor?.includes('@') ? input.actor : undefined,
       });
     } catch (nsErr) {
       console.warn('[AccountsEnquiry] Failed to sync fuel surcharge update to NetSuite 1900:', nsErr);
@@ -600,21 +681,38 @@ export async function acceptEnquiryOffer(
   const newEmailLogs: AccountsEnquiryEmailLog[] = [];
 
   // 2. Send confirmation email to customer if email exists & requested
-  if (input.sendConfirmationToCustomer !== false && enquiry.contactEmail) {
-    const confirmSubject = getDefaultEmailSubject(
-      'offer_accepted_confirmation',
-      enquiry.companyName,
-      targetRate
-    );
+  const customerTo = input.customerEmailOptions?.to?.trim() || enquiry.contactEmail;
+  if (input.sendConfirmationToCustomer !== false && customerTo) {
+    const customerTemplate =
+      input.customerEmailOptions?.template || 'offer_accepted_confirmation';
+    const confirmSubject =
+      input.customerEmailOptions?.subject?.trim() ||
+      getDefaultEmailSubject(
+        customerTemplate,
+        enquiry.companyName,
+        targetRate
+      );
+    const emailParams = {
+      companyName: enquiry.companyName,
+      contactName: enquiry.contactName,
+      currentRate: enquiry.currentFuelSurchargeRate,
+      offeredRate: targetRate,
+      invoiceNumber: enquiry.invoiceNumber,
+      customMessage: input.customerEmailOptions?.customMessage?.trim(),
+      senderName: input.actor,
+    };
+    const confirmHtml =
+      customerTemplate === 'standard_explanation'
+        ? buildStandardExplanationEmailHtml(emailParams)
+        : customerTemplate === 'offer_22_8'
+          ? buildOffer228EmailHtml(emailParams)
+          : buildOfferAcceptedConfirmationEmailHtml(emailParams);
+
     await sendPhysicalEmail({
-      to: enquiry.contactEmail,
+      to: customerTo,
+      cc: input.customerEmailOptions?.cc?.trim() || undefined,
       subject: confirmSubject,
-      html: buildOfferAcceptedConfirmationEmailHtml({
-        companyName: enquiry.companyName,
-        contactName: enquiry.contactName,
-        offeredRate: targetRate,
-        senderName: input.actor,
-      }),
+      html: confirmHtml,
       leadId: enquiry.leadId,
       customFrom: ACCOUNTS_STAFF_EMAIL,
       campaignId: 'fuel_surcharge_templates',
@@ -623,10 +721,15 @@ export async function acceptEnquiryOffer(
     });
     newEmailLogs.push({
       id: `${Date.now()}-confirm`,
-      template: 'offer_accepted_confirmation',
-      templateLabel: 'Offer Accepted Confirmation',
+      template: customerTemplate,
+      templateLabel:
+        customerTemplate === 'standard_explanation'
+          ? 'Standard Explanation'
+          : customerTemplate === 'offer_22_8'
+            ? `Reduced Rate Offer (${targetRate}%)`
+            : 'Offer Accepted Confirmation',
       campaignName: 'Fuel Surcharge Templates',
-      to: enquiry.contactEmail,
+      to: customerTo,
       subject: confirmSubject,
       sentAt: nowIso,
       sentBy: input.actor,
@@ -898,6 +1001,7 @@ export async function escalateEnquiryToSarah(
         }),
       processedBy: input.actor,
       subjectPrefix: '[Accounts Escalation]',
+      to: assignedCsUserEmail,
     });
   } catch (err) {
     console.error('[AccountsEnquiry] Failed to send Customer Success email:', err);

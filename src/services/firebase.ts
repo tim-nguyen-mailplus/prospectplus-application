@@ -2536,6 +2536,7 @@ async function logNoteActivity(leadId: string, noteData: { content: string; auth
                     noteTitle: noteData.title || `Note - ${noteData.author || 'User'}`,
                     noteBody: noteData.content || '',
                     noteAuthorId: '1952193',
+                    userEmail: getAuth(app).currentUser?.email || undefined,
                 });
                 if (netSuiteRes && netSuiteRes.success && noteDocRef?.id) {
                     await updateDoc(doc(firestore, 'companies', leadId, 'notes', noteDocRef.id), { syncedWithNetSuite: true }).catch(() => { });
@@ -4618,6 +4619,7 @@ async function setupMultiFranchiseeArchitecture(leadId: string, selectedFranchis
         franchiseeId: '435',
         prospectPlusId: leadId,
         abn: parentData.abn || '',
+        userEmail: getAuth(app).currentUser?.email || undefined,
     });
     if (!nsResult.success) {
         console.warn(`NetSuite parent update warning: ${nsResult.message}`);

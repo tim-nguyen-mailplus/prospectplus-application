@@ -35,6 +35,7 @@ export interface CSRequestNotificationData {
   baseUrl?: string;
   subject?: string;
   subjectPrefix?: string;
+  to?: string;
 }
 
 export async function sendCSRequestNotificationEmail(data: CSRequestNotificationData) {
@@ -65,7 +66,7 @@ export async function sendCSRequestNotificationEmail(data: CSRequestNotification
       baseUrl: rawBaseUrl,
     } = data;
 
-    const to = 'sarah.hart@mailplus.com.au';
+    const to = data.to?.trim() || 'sarah.hart@mailplus.com.au';
     const cc = 'alexandra.bathman@mailplus.com.au';
     const baseUrl = (rawBaseUrl || 'https://prospect.mailplus.com.au').replace(/\/$/, '');
     const requestsHubUrl = `${baseUrl}/customer-success/requests`;

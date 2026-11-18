@@ -306,6 +306,7 @@ export function EditAddressDialog({
           franchiseeId: effectiveFranchiseeId,
           prospectPlusId: lead.id,
           abn: (lead as any).abn || '',
+          userEmail: userProfile?.email || undefined,
         });
       }
 

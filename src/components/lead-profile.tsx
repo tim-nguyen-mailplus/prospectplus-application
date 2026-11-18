@@ -163,6 +163,7 @@ import { NotifyUpsellDialog } from '@/components/notify-upsell-dialog'
 import { CallAttemptBadge } from './call-attempt-badge'
 import { Input } from './ui/input'
 import { Textarea } from './ui/textarea'
+import type { ResolvedMonthlyFuelSurcharge } from '@/lib/fuel-surcharge-history'
 import { Checkbox } from './ui/checkbox'
 import { Switch } from './ui/switch'
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
@@ -439,6 +440,34 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [shipMateSearchQuery, setShipMateSearchQuery] = useState<string>('');
   const [shipMateStatusFilter, setShipMateStatusFilter] = useState<string>('all');
   const [historyFilter, setHistoryFilter] = useState<'all' | 'notes' | 'calls' | 'activity' | 'emails' | 'bucket'>('all');
+  const [fuelHistoryTimeline, setFuelHistoryTimeline] = useState<ResolvedMonthlyFuelSurcharge[]>([]);
+  const [fuelHistoryLoading, setFuelHistoryLoading] = useState<boolean>(false);
+  const [fuelHistoryError, setFuelHistoryError] = useState<string | null>(null);
+
+  const loadFuelSurchargeHistory = useCallback(async () => {
+    if (!lead?.id || !user) return;
+    setFuelHistoryLoading(true);
+    setFuelHistoryError(null);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/companies/${lead.id}/fuel-surcharge-history`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to load fuel surcharge history');
+      }
+      setFuelHistoryTimeline(data.timeline || []);
+    } catch (err: any) {
+      setFuelHistoryError(err?.message || 'Unable to load fuel surcharge history');
+    } finally {
+      setFuelHistoryLoading(false);
+    }
+  }, [lead?.id, user]);
+
+  useEffect(() => {
+    loadFuelSurchargeHistory();
+  }, [loadFuelSurchargeHistory]);
   const [isRecreditingId, setIsRecreditingId] = useState<string | null>(null);
   const [isPushingLpoPlus, setIsPushingLpoPlus] = useState(false);
   const [pendingItemsModalOpen, setPendingItemsModalOpen] = useState(false);
@@ -1269,6 +1298,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     franchiseeId: String(updatedFranchiseeId),
                     prospectPlusId: lead.id,
                     abn: (lead as any).abn || '',
+                    userEmail: user?.email || userProfile?.email || undefined,
                   });
                 }).catch(err => console.error("Failed to sync lead franchisee name:", err));
               }
@@ -1794,6 +1824,29 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         poNumber: trimmedPo,
       }));
 
+      // Record fuel surcharge history entry if rate/mode changed
+      try {
+        const token = user ? await user.getIdToken() : '';
+        if (token) {
+          await fetch(`/api/companies/${lead.id}/fuel-surcharge-history`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              serviceFuelSurcharge: fuelSurchargeDraft,
+              serviceFuelSurchargeValue: fuelSurchargeValueDraft.trim() ? parsedFuelRate : null,
+              source: 'profile_edit',
+              reason: 'Updated via Customer Profile Invoicing Rules',
+            }),
+          });
+          loadFuelSurchargeHistory();
+        }
+      } catch (histErr) {
+        console.warn('[LeadProfile] Failed to record fuel surcharge history:', histErr);
+      }
+
       // Sync all company params + updated Invoicing & Fee Rules to NetSuite (Script 1900)
       try {
         await sendCompanyCustomerUpdateToNetSuite({
@@ -1816,6 +1869,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           serviceFuelSurchargeValue: fuelSurchargeValueDraft.trim() ? parsedFuelRate : null,
           maapBankAcctNo: maapBankAcctNoDraft.trim(),
           customerPO: trimmedPo,
+          userEmail: user?.email || userProfile?.email || undefined,
         });
       } catch (nsErr) {
         console.warn('Failed to sync invoicing & fee rules to NetSuite 1900:', nsErr);
@@ -3302,6 +3356,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         franchiseeId: franchiseeId,
         prospectPlusId: lead.id,
         abn: (lead as any).abn || '',
+        userEmail: user?.email || userProfile?.email || undefined,
       });
 
       toast({ title: 'Franchisee Updated', description: `Lead mapped to ${franchisee.name} and synced with NetSuite.` });
@@ -4895,6 +4950,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
         prospectPlusId: lead.id,
         abn: lead.abn || '',
+        userEmail: user?.email || userProfile?.email || undefined,
       }).catch(() => { });
 
       setLead(prev => ({ ...prev, customerPhone: cleaned }));
@@ -4944,6 +5000,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
         prospectPlusId: lead.id,
         abn: lead.abn || '',
+        userEmail: user?.email || userProfile?.email || undefined,
       }).catch(() => { });
 
       setLead(prev => ({ ...prev, customerServiceEmail: cleaned }));
@@ -4993,6 +5050,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
         prospectPlusId: lead.id,
         abn: lead.abn || '',
+        userEmail: user?.email || userProfile?.email || undefined,
       }).catch(() => { });
 
       setLead(prev => ({ ...prev, customerEmail: cleaned }));
@@ -5043,6 +5101,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
         prospectPlusId: lead.id,
         abn: lead.abn || '',
+        userEmail: user?.email || userProfile?.email || undefined,
       }).catch(() => { });
 
       setLead(prev => ({ ...prev, accountsPhone: cleaned }));
@@ -5093,6 +5152,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
         prospectPlusId: lead.id,
         abn: cleanedAbn,
+        userEmail: user?.email || userProfile?.email || undefined,
       });
 
       setLead(prev => ({ ...prev, abn: cleanedAbn }));
@@ -5156,6 +5216,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
         prospectPlusId: lead.id,
         abn: lead.abn || '',
+        userEmail: user?.email || userProfile?.email || undefined,
       }).catch(() => { });
 
       setLead(prev => ({ ...prev, websiteUrl: formattedUrl, website: formattedUrl }));
@@ -11850,6 +11911,80 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     </div>
                   </CardContent>
                 </Card>
+
+                {/* Fuel Surcharge History Card */}
+                <Card className="border-slate-200/80 shadow-xs">
+                  <CardHeader className="pb-3 border-b border-slate-100 flex flex-row items-center justify-between space-y-0">
+                    <CardTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
+                      <Flame className="w-4 h-4 text-[#095c7b]" />
+                      Fuel Surcharge History
+                      <Badge variant="secondary" className="ml-1 bg-slate-100 text-slate-700 font-bold text-xs px-2 py-0">
+                        {fuelHistoryTimeline.length}
+                      </Badge>
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-5">
+                    {fuelHistoryLoading ? (
+                      <p className="text-xs text-muted-foreground text-center py-4">Loading fuel surcharge history...</p>
+                    ) : fuelHistoryError ? (
+                      <p className="text-xs text-red-600 text-center py-4">{fuelHistoryError}</p>
+                    ) : fuelHistoryTimeline.length === 0 ? (
+                      <p className="text-sm text-muted-foreground text-center py-4">No fuel surcharge history recorded.</p>
+                    ) : (
+                      <div className="rounded-md border border-slate-200 overflow-hidden">
+                        <table className="w-full text-xs">
+                          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                            <tr>
+                              <th className="text-left font-semibold px-3 py-2">Month</th>
+                              <th className="text-left font-semibold px-3 py-2">Rule / Mode</th>
+                              <th className="text-right font-semibold px-3 py-2">Rate</th>
+                              <th className="text-left font-semibold px-3 py-2">Source</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {fuelHistoryTimeline.map((row) => (
+                              <tr key={row.monthKey} className="hover:bg-slate-50/60">
+                                <td className="px-3 py-2 font-medium text-slate-900 whitespace-nowrap">
+                                  {row.monthLabel}
+                                </td>
+                                <td className="px-3 py-2">
+                                  {row.mode === 'mailplus_standard' ? (
+                                    <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
+                                      MailPlus Monthly
+                                    </Badge>
+                                  ) : row.mode === 'custom' ? (
+                                    <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">
+                                      Custom Override
+                                    </Badge>
+                                  ) : (
+                                    <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-200">
+                                      Exempt
+                                    </Badge>
+                                  )}
+                                </td>
+                                <td className="px-3 py-2 text-right font-semibold text-slate-900 whitespace-nowrap">
+                                  {row.rate !== null ? `${row.rate.toFixed(2)}%` : '—'}
+                                </td>
+                                <td className="px-3 py-2 text-slate-500">
+                                  {row.rateSource === 'mailplus_website'
+                                    ? 'mailplus.com.au/surcharges'
+                                    : row.rateSource === 'custom_override'
+                                    ? row.reason || 'Customer Override'
+                                    : row.rateSource === 'invoice_snapshot'
+                                    ? 'Historical Invoice'
+                                    : row.rateSource === 'exempt'
+                                    ? 'Exempt (0%)'
+                                    : 'Website rate unavailable'}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+
                 <Card className="w-full">
                   <CardHeader className="pb-3 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>

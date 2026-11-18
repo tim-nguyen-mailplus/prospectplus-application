@@ -53,8 +53,10 @@ export async function POST(req: NextRequest) {
       explicitStraightToSarahReasons: body.explicitStraightToSarahReasons || [],
       assignedCsUserName: body.assignedCsUserName,
       assignedCsUserEmail: body.assignedCsUserEmail,
+      escalationNotes: body.escalationNotes,
       loggedBy: body.loggedBy || 'accounts@mailplus.com.au',
       immediateAction: body.immediateAction || 'log_only',
+      emailOptions: body.emailOptions,
     });
 
     return NextResponse.json({ success: true, enquiry }, { status: 201 });

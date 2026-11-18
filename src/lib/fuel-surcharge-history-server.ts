@@ -1,4 +1,6 @@
+import { FieldPath } from 'firebase-admin/firestore';
 import { adminDb } from '@/services/firebase-server';
+import { extractInvoiceFuelSurcharge } from './financial-reporting-helper';
 import {
   CustomerFuelSurchargeHistoryEntry,
   FuelSurchargeMode,
@@ -357,47 +359,75 @@ export async function backfillFuelSurchargeHistory(options?: {
     }
   }
 
-  // 2. Load invoices from subcollections via collectionGroup and group by companyId
-  const invoicesSnap = await adminDb.collectionGroup('invoices').get();
+  // 2. Load invoices from subcollections via paginated collectionGroup and group by companyId
   const invoicesByCompany = new Map<
     string,
     Array<{
       id: string;
       monthKey: string;
       effectiveFrom: string;
-      includeFuelSurcharge: boolean;
+      hasFuelSurcharge: boolean;
+      explicitlyExempt: boolean;
+      isBackCalculated: boolean;
       fuelSurchargePercent: number | null;
     }>
   >();
 
   let invoicesProcessed = 0;
-  for (const invDoc of invoicesSnap.docs) {
-    const inv = invDoc.data() || {};
-    const parentCompanyId = invDoc.ref.parent.parent?.id || '';
-    const companyId = String(inv.companyId || inv.leadId || parentCompanyId).trim();
-    if (!companyId) continue;
+  let lastInvDoc: FirebaseFirestore.QueryDocumentSnapshot | null = null;
+  const INVOICE_PAGE_SIZE = 5000;
 
-    const dateCandidate =
-      inv.startDate || inv.invoiceDate || inv.billingPeriodStart || inv.createdAt;
-    const monthKey = extractMonthKeyFromDate(dateCandidate);
-    if (!monthKey) continue;
+  while (true) {
+    let invQuery = adminDb
+      .collectionGroup('invoices')
+      .orderBy(FieldPath.documentId())
+      .limit(INVOICE_PAGE_SIZE);
+    if (lastInvDoc) {
+      invQuery = invQuery.startAfter(lastInvDoc);
+    }
+    const pageSnap = await invQuery.get();
+    if (pageSnap.empty) break;
 
-    invoicesProcessed += 1;
-    const pctRaw = inv.fuelSurchargePercent;
-    const pctNum =
-      pctRaw !== undefined && pctRaw !== null && !isNaN(Number(pctRaw))
-        ? Number(Number(pctRaw).toFixed(2))
-        : null;
+    for (const invDoc of pageSnap.docs) {
+      const inv = invDoc.data() || {};
+      const parentCompanyId = invDoc.ref.parent.parent?.id || '';
+      const companyId = String(inv.companyId || inv.leadId || parentCompanyId).trim();
+      if (!companyId) continue;
 
-    const list = invoicesByCompany.get(companyId) || [];
-    list.push({
-      id: invDoc.id,
-      monthKey,
-      effectiveFrom: String(dateCandidate).slice(0, 10) || `${monthKey}-01`,
-      includeFuelSurcharge: Boolean(inv.includeFuelSurcharge),
-      fuelSurchargePercent: pctNum,
-    });
-    invoicesByCompany.set(companyId, list);
+      const dateCandidate =
+        inv.startDate || inv.invoiceDate || inv.billingPeriodStart || inv.createdAt;
+      const monthKey = extractMonthKeyFromDate(dateCandidate);
+      if (!monthKey) continue;
+
+      invoicesProcessed += 1;
+      const extracted = extractInvoiceFuelSurcharge(inv as any);
+      const pctRaw = inv.fuelSurchargePercent;
+      const headerPct =
+        pctRaw !== undefined && pctRaw !== null && !isNaN(Number(pctRaw))
+          ? Number(Number(pctRaw).toFixed(2))
+          : null;
+      const effectivePct =
+        headerPct !== null
+          ? headerPct
+          : extracted.fuelSurchargePercent > 0
+          ? Number(extracted.fuelSurchargePercent.toFixed(2))
+          : null;
+
+      const list = invoicesByCompany.get(companyId) || [];
+      list.push({
+        id: invDoc.id,
+        monthKey,
+        effectiveFrom: String(dateCandidate).slice(0, 10) || `${monthKey}-01`,
+        hasFuelSurcharge: extracted.hasFuelSurcharge || Boolean(inv.includeFuelSurcharge),
+        explicitlyExempt: inv.includeFuelSurcharge === false || headerPct === 0,
+        isBackCalculated: headerPct === null && effectivePct !== null,
+        fuelSurchargePercent: effectivePct,
+      });
+      invoicesByCompany.set(companyId, list);
+    }
+
+    lastInvDoc = pageSnap.docs[pageSnap.docs.length - 1];
+    if (pageSnap.size < INVOICE_PAGE_SIZE) break;
   }
 
   // 3. Iterate over companies
@@ -453,16 +483,20 @@ export async function backfillFuelSurchargeHistory(options?: {
       let invCustomRate: number | null = null;
       let invResolvedRate: number | null = inv.fuelSurchargePercent;
 
-      if (!inv.includeFuelSurcharge || inv.fuelSurchargePercent === 0) {
+      if (inv.explicitlyExempt) {
         invMode = 'exempt';
         invCustomRate = 0;
         invResolvedRate = 0;
+      } else if (!inv.hasFuelSurcharge) {
+        // Imported/legacy invoice without fuel surcharge metadata: skip unless company itself is exempt
+        continue;
       } else {
         const officialRate = storedRates[inv.monthKey]?.rate;
+        const tolerance = inv.isBackCalculated ? 0.25 : 0.05;
         const matchesOfficial =
           officialRate !== undefined &&
           inv.fuelSurchargePercent !== null &&
-          Math.abs(inv.fuelSurchargePercent - officialRate) <= 0.05;
+          Math.abs(inv.fuelSurchargePercent - officialRate) <= tolerance;
 
         if (
           currentDerived.mode === 'mailplus_standard' ||
@@ -473,54 +507,63 @@ export async function backfillFuelSurchargeHistory(options?: {
           invCustomRate = null;
         } else {
           invMode = 'custom';
-          invCustomRate = inv.fuelSurchargePercent;
+          let snappedRate = inv.fuelSurchargePercent;
+          if (inv.isBackCalculated && snappedRate !== null) {
+            if (
+              currentDerived.mode === 'custom' &&
+              currentDerived.customRate !== null &&
+              Math.abs(snappedRate - currentDerived.customRate) <= 0.25
+            ) {
+              snappedRate = currentDerived.customRate;
+            } else if (
+              lastCustomRate !== null &&
+              Math.abs(snappedRate - lastCustomRate) <= 0.25
+            ) {
+              snappedRate = lastCustomRate;
+            }
+          }
+          invCustomRate = snappedRate;
+          invResolvedRate = snappedRate;
         }
       }
 
       if (lastMode === null || lastMode !== invMode || lastCustomRate !== invCustomRate) {
         const docId = `backfill_inv_${inv.monthKey}`;
-        if (!existingIds.has(docId)) {
-          entriesToWrite.push({
-            id: docId,
-            companyId,
-            effectiveFrom: inv.effectiveFrom,
-            monthKey: inv.monthKey,
-            mode: invMode,
-            customRate: invCustomRate,
-            resolvedRate: invResolvedRate,
-            source: 'invoice_backfill',
-            reason: `Backfilled from invoice ${inv.id}`,
-            invoiceId: inv.id,
-            updatedAt: nowIso,
-          });
-        }
+        entriesToWrite.push({
+          id: docId,
+          companyId,
+          effectiveFrom: inv.effectiveFrom,
+          monthKey: inv.monthKey,
+          mode: invMode,
+          customRate: invCustomRate,
+          resolvedRate: invResolvedRate,
+          source: 'invoice_backfill',
+          reason: `Backfilled from invoice ${inv.id}`,
+          invoiceId: inv.id,
+          updatedAt: nowIso,
+        });
         lastMode = invMode;
         lastCustomRate = invCustomRate;
       }
     }
 
-    // Ensure current company profile state is represented if no entries exist or state differs
-    if (
-      existingHistSnap.empty &&
-      entriesToWrite.length === 0
-    ) {
+    // Ensure current company profile state is represented if no invoice entries exist or state differs
+    if (entriesToWrite.length === 0) {
       const createdMonth =
         extractMonthKeyFromDate(comp.createdAt || comp.signupDate) || currentMonthKey;
       const docId = `backfill_initial_${createdMonth}`;
-      if (!existingIds.has(docId)) {
-        entriesToWrite.push({
-          id: docId,
-          companyId,
-          effectiveFrom:
-            String(comp.createdAt || comp.signupDate || nowIso).slice(0, 10),
-          monthKey: createdMonth,
-          mode: currentDerived.mode,
-          customRate: currentDerived.customRate,
-          source: 'company_initial',
-          reason: 'Initial baseline from company profile',
-          updatedAt: nowIso,
-        });
-      }
+      entriesToWrite.push({
+        id: docId,
+        companyId,
+        effectiveFrom:
+          String(comp.createdAt || comp.signupDate || nowIso).slice(0, 10),
+        monthKey: createdMonth,
+        mode: currentDerived.mode,
+        customRate: currentDerived.customRate,
+        source: 'company_initial',
+        reason: 'Initial baseline from company profile',
+        updatedAt: nowIso,
+      });
     } else if (
       lastMode !== null &&
       (lastMode !== currentDerived.mode || lastCustomRate !== currentDerived.customRate)
@@ -529,26 +572,35 @@ export async function backfillFuelSurchargeHistory(options?: {
         extractMonthKeyFromDate(comp.fuelSurchargeUpdatedAt || comp.updatedAt) ||
         currentMonthKey;
       const docId = `backfill_current_${updatedMonth}`;
-      if (!existingIds.has(docId)) {
-        entriesToWrite.push({
-          id: docId,
-          companyId,
-          effectiveFrom: String(comp.fuelSurchargeUpdatedAt || nowIso).slice(0, 10),
-          monthKey: updatedMonth,
-          mode: currentDerived.mode,
-          customRate: currentDerived.customRate,
-          source: 'company_initial',
-          reason: 'Current company profile setting',
-          updatedBy: comp.fuelSurchargeUpdatedBy || undefined,
-          updatedAt: nowIso,
-        });
-      }
+      entriesToWrite.push({
+        id: docId,
+        companyId,
+        effectiveFrom: String(comp.fuelSurchargeUpdatedAt || nowIso).slice(0, 10),
+        monthKey: updatedMonth,
+        mode: currentDerived.mode,
+        customRate: currentDerived.customRate,
+        source: 'company_initial',
+        reason: 'Current company profile setting',
+        updatedBy: comp.fuelSurchargeUpdatedBy || undefined,
+        updatedAt: nowIso,
+      });
     }
 
-    if (entriesToWrite.length > 0) {
+    // Clean up any stale backfill_* docs from earlier runs so false-exempt entries are removed
+    const desiredBackfillIds = new Set(entriesToWrite.map(e => e.id));
+    const staleBackfillIds = Array.from(existingIds).filter(
+      id => id.startsWith('backfill_') && !desiredBackfillIds.has(id)
+    );
+
+    if (entriesToWrite.length > 0 || staleBackfillIds.length > 0) {
       companiesUpdated += 1;
       historyEntriesWritten += entriesToWrite.length;
       if (!dryRun) {
+        for (const staleId of staleBackfillIds) {
+          batch.delete(histCol.doc(staleId));
+          batchOps += 1;
+          await commitBatchIfNeeded(false);
+        }
         for (const entry of entriesToWrite) {
           batch.set(histCol.doc(entry.id), entry, { merge: true });
           batchOps += 1;

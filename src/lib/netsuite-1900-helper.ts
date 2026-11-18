@@ -150,6 +150,7 @@ export interface BuildNetSuite1900Params {
   salesRepId?: string;
   accountManagerId?: string;
   accountManagerName?: string;
+  userEmail?: string;
   commDate?: string;
   createShipMateAccount?: boolean;
   services?: NetSuite1900ServicePayload[];
@@ -160,11 +161,14 @@ export interface BuildNetSuite1900Params {
  * Builds the `requestData` JSON object expected by NetSuite Scriptlet 1900.
  */
 export function buildNetSuite1900RequestData(params: BuildNetSuite1900Params): Record<string, any> {
+  const userEmail = String(params.userEmail || '').trim();
+
   if (params.operation === 'signCustomerSCF') {
     return {
       operation: 'signCustomerSCF',
       requestParams: {
         comRegId: String(params.comRegId || '').trim(),
+        ...(userEmail ? { userEmail } : {}),
       },
     };
   }
@@ -183,6 +187,7 @@ export function buildNetSuite1900RequestData(params: BuildNetSuite1900Params): R
       salesRepId: resolvedId,
       accountManagerId: resolvedId,
       accountManagerName: amName,
+      ...(userEmail ? { userEmail } : {}),
       commDate: String(params.commDate || '').trim(),
       createShipMateAccount: params.createShipMateAccount || undefined,
       services: params.services || [],

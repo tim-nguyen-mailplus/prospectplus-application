@@ -14,6 +14,7 @@ const RequestItemSchema = z.object({
   netsuiteId: z.string().optional(),
   prospectPlusId: z.string().optional(),
   referenceDate: z.string().optional(),
+  monthsWindow: z.number().int().min(1).max(24).optional(),
 });
 
 const RequestBodySchema = z.object({
@@ -189,6 +190,7 @@ async function computeForCustomer(item: z.infer<typeof RequestItemSchema>): Prom
     ...computeNetInvoiceMRR(rawInvoices, {
       referenceDate: item.referenceDate,
       isSignedCustomer,
+      monthsWindow: item.monthsWindow,
     }),
     ...(customerId ? { customerId } : {}),
   };

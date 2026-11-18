@@ -19,6 +19,7 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/hooks/use-auth';
 import { FullScreenLoader, Loader } from '@/components/ui/loader';
 import { collection, getDocs } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
@@ -117,6 +118,7 @@ function SelectServicesContent() {
   const router = useRouter();
   const params = useParams();
   const searchParams = useSearchParams();
+  const { user, userProfile } = useAuth();
 
   const mode = searchParams.get('mode') as 'signup' | 'service-trial' | 'shipmate-trial' | 'localmile-trial' | null;
 
@@ -367,6 +369,7 @@ function SelectServicesContent() {
            services: signupServices,
            commDate: values.startDate ? format(values.startDate, 'dd/MM/yyyy') : format(new Date(), 'dd/MM/yyyy'),
            accountManagerName: lead.accountManagerAssigned,
+           userEmail: user?.email || userProfile?.email || undefined,
            createShipMateAccount: effectiveShipmateAccess || undefined
         });
         

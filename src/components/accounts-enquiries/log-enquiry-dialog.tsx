@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Dialog,
   DialogContent,
@@ -16,6 +16,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import {
@@ -28,10 +35,31 @@ import {
   DEFAULT_CURRENT_FUEL_SURCHARGE_RATE,
   DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
   ENQUIRY_TYPE_LABELS,
+  estimateMonthlyConcessionDollars,
   evaluateStraightToSarah,
   STRAIGHT_TO_SARAH_LABELS,
 } from '@/lib/accounts-enquiry-helper';
-import { AlertTriangle, Mail, Phone, Search, Loader2 } from 'lucide-react';
+import { getDefaultEmailSubject } from '@/lib/accounts-enquiry-email';
+import { cn } from '@/lib/utils';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Building2,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  DollarSign,
+  FileText,
+  Loader2,
+  Mail,
+  Phone,
+  Plus,
+  Search,
+  Send,
+  ShieldAlert,
+  Users,
+  X,
+} from 'lucide-react';
 
 export interface PreselectedEnquiryCustomer {
   leadId?: string;
@@ -52,10 +80,42 @@ interface LogEnquiryDialogProps {
   onCreated?: (enquiry: AccountsEnquiry) => void;
 }
 
+type ImmediateAction =
+  | 'log_only'
+  | 'send_standard'
+  | 'resolved_full_rate'
+  | 'send_offer'
+  | 'apply_new_offer'
+  | 'escalate_sarah';
+
+type EmailTemplateOption =
+  | 'standard_explanation'
+  | 'offer_22_8'
+  | 'offer_accepted_confirmation';
+
+type ComposeMode = 'send_email' | 'apply_offer';
+
+interface CompanyContactOption {
+  email: string;
+  name?: string;
+  role?: string;
+}
+
+interface FieldErrors {
+  companyName?: string;
+  contactEmail?: string;
+  summary?: string;
+  toRecipients?: string;
+  newToEmail?: string;
+  newCcEmail?: string;
+}
+
 const EXPLICIT_SARAH_REASONS: Array<{ id: StraightToSarahReason; label: string }> = [
   { id: 'request_cancellation', label: STRAIGHT_TO_SARAH_LABELS.request_cancellation },
   { id: 'request_service_change', label: STRAIGHT_TO_SARAH_LABELS.request_service_change },
 ];
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function LogEnquiryDialog({
   open,
@@ -66,9 +126,24 @@ export function LogEnquiryDialog({
   const { toast } = useToast();
   const { user, userProfile } = useAuth();
 
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const companyInputRef = useRef<HTMLInputElement>(null);
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const summaryRef = useRef<HTMLTextAreaElement>(null);
+  const toInputRef = useRef<HTMLInputElement>(null);
+
+  const [step, setStep] = useState<'details' | 'compose_email' | 'escalate_cs'>('details');
+  const [composeMode, setComposeMode] = useState<ComposeMode>('send_email');
+  const [sendCustomerEmail, setSendCustomerEmail] = useState(true);
+  const [csRequestChoice, setCsRequestChoice] = useState<
+    'request_cancellation' | 'request_service_change'
+  >('request_cancellation');
+  const [escalationNotes, setEscalationNotes] = useState('');
+
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
 
   const [leadId, setLeadId] = useState<string | undefined>();
   const [netsuiteId, setNetsuiteId] = useState('');
@@ -94,7 +169,30 @@ export function LogEnquiryDialog({
     { uid: 'sarah-hart', displayName: 'Sarah Hart', email: 'sarah.hart@mailplus.com.au' },
   ]);
   const [selectedCsEmail, setSelectedCsEmail] = useState('sarah.hart@mailplus.com.au');
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingAction, setSubmittingAction] = useState<ImmediateAction | null>(null);
+  const [errors, setErrors] = useState<FieldErrors>({});
+
+  const [loadingSpendAvg, setLoadingSpendAvg] = useState(false);
+  const [spendAvgMeta, setSpendAvgMeta] = useState<{
+    avgMonthlyInvoice: number;
+    monthsFound: number;
+    source: 'invoice_net' | 'no_invoices';
+  } | null>(null);
+  const [isSpendManuallyEdited, setIsSpendManuallyEdited] = useState(false);
+
+  // Step 2: Email template & multi-recipient composer state
+  const [companyContacts, setCompanyContacts] = useState<CompanyContactOption[]>([]);
+  const [loadingContacts, setLoadingContacts] = useState(false);
+  const [selectedTemplate, setSelectedTemplate] = useState<EmailTemplateOption>('standard_explanation');
+  const [toRecipients, setToRecipients] = useState<string[]>([]);
+  const [ccRecipients, setCcRecipients] = useState<string[]>([]);
+  const [newToEmail, setNewToEmail] = useState('');
+  const [newCcEmail, setNewCcEmail] = useState('');
+  const [emailSubject, setEmailSubject] = useState('');
+  const [isSubjectManuallyEdited, setIsSubjectManuallyEdited] = useState(false);
+  const [customMessage, setCustomMessage] = useState('');
+
+  const submitting = submittingAction !== null;
 
   useEffect(() => {
     if (!open) return;
@@ -107,7 +205,7 @@ export function LogEnquiryDialog({
           setSelectedCsEmail(sarah ? sarah.email : d.users[0].email);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [open]);
 
   useEffect(() => {
@@ -121,12 +219,12 @@ export function LogEnquiryDialog({
       setContactEmail(preselectedCustomer.contactEmail || '');
       setContactPhone(preselectedCustomer.contactPhone || '');
       setMonthlySpend(String(preselectedCustomer.monthlySpend ?? 0));
-    setCurrentRate(
-      String(
-        preselectedCustomer?.currentFuelSurchargeRate ?? DEFAULT_CURRENT_FUEL_SURCHARGE_RATE
-      )
-    );
-    setOfferedRate(String(DEFAULT_OFFERED_FUEL_SURCHARGE_RATE));
+      setCurrentRate(
+        String(
+          preselectedCustomer?.currentFuelSurchargeRate ?? DEFAULT_CURRENT_FUEL_SURCHARGE_RATE
+        )
+      );
+      setOfferedRate(String(DEFAULT_OFFERED_FUEL_SURCHARGE_RATE));
     } else {
       setLeadId(undefined);
       setNetsuiteId('');
@@ -137,20 +235,143 @@ export function LogEnquiryDialog({
       setContactPhone('');
       setMonthlySpend('0');
       setCurrentRate(String(DEFAULT_CURRENT_FUEL_SURCHARGE_RATE));
+      setOfferedRate(String(DEFAULT_OFFERED_FUEL_SURCHARGE_RATE));
     }
+    setStep('details');
+    setComposeMode('send_email');
+    setSendCustomerEmail(true);
+    setCsRequestChoice('request_cancellation');
+    setEscalationNotes('');
     setSearchQuery('');
     setSearchResults([]);
+    setHasSearched(false);
     setChannel('phone');
     setEnquiryType('fuel_surcharge');
     setInvoiceNumber('');
     setSummary('');
     setExplicitReasons([]);
+    setErrors({});
+    setSubmittingAction(null);
+    setSpendAvgMeta(null);
+    setIsSpendManuallyEdited(false);
+    setCompanyContacts([]);
+    setSelectedTemplate('standard_explanation');
+    setToRecipients([]);
+    setCcRecipients([]);
+    setNewToEmail('');
+    setNewCcEmail('');
+    setEmailSubject('');
+    setIsSubjectManuallyEdited(false);
+    setCustomMessage('');
   }, [open, preselectedCustomer]);
+
+  // Fetch 12-month average monthly spend (Inc GST) from customer invoices
+  useEffect(() => {
+    if (!open) return;
+    if (!leadId && !netsuiteId) {
+      setSpendAvgMeta(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingSpendAvg(true);
+
+    fetch('/api/cancellations/invoice-mrr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: [
+          {
+            customerKey: leadId || netsuiteId,
+            companyId: leadId,
+            leadId,
+            netsuiteId: netsuiteId || undefined,
+            monthsWindow: 12,
+          },
+        ],
+      }),
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.results) return;
+        const summaryData = data.results[leadId || netsuiteId];
+        if (!summaryData) return;
+
+        setSpendAvgMeta({
+          avgMonthlyInvoice: Number(summaryData.avgMonthlyInvoice || 0),
+          monthsFound: Number(summaryData.monthsFound || 0),
+          source: summaryData.source === 'invoice_net' ? 'invoice_net' : 'no_invoices',
+        });
+
+        if (summaryData.source === 'invoice_net' && summaryData.monthsFound > 0) {
+          setMonthlySpend(String(Number(summaryData.avgMonthlyInvoice).toFixed(2)));
+          setIsSpendManuallyEdited(false);
+        }
+      })
+      .catch(() => {
+        // Ignore transient invoice fetch errors; keep fallback spend
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSpendAvg(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, leadId, netsuiteId]);
+
+  // Fetch existing contacts from the company/lead record
+  useEffect(() => {
+    if (!open) return;
+    if (!leadId && !netsuiteId) {
+      setCompanyContacts([]);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingContacts(true);
+    const params = new URLSearchParams();
+    if (leadId) params.set('leadId', leadId);
+    if (netsuiteId) params.set('netsuiteId', netsuiteId);
+    if (companyName) params.set('companyName', companyName);
+
+    fetch(`/api/accounts-enquiries/customer-contacts?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.success) return;
+        setCompanyContacts(Array.isArray(data.contacts) ? data.contacts : []);
+      })
+      .catch(() => {
+        // Ignore transient contact fetch errors
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingContacts(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, leadId, netsuiteId, companyName]);
+
+  // Keep default subject synced with template unless user edited subject manually
+  useEffect(() => {
+    if (step !== 'compose_email' || isSubjectManuallyEdited) return;
+    const rateNum =
+      offeredRate !== '' ? Number(offeredRate) : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE;
+    setEmailSubject(
+      getDefaultEmailSubject(
+        selectedTemplate,
+        companyName.trim() || 'Customer',
+        rateNum
+      )
+    );
+  }, [step, selectedTemplate, companyName, offeredRate, isSubjectManuallyEdited]);
 
   useEffect(() => {
     const q = searchQuery.trim();
     if (q.length < 2) {
       setSearchResults([]);
+      setHasSearched(false);
       return;
     }
     const timer = setTimeout(async () => {
@@ -160,6 +381,7 @@ export function LogEnquiryDialog({
         if (res.ok) {
           const data = await res.json();
           setSearchResults((data.results || []).slice(0, 8));
+          setHasSearched(true);
         }
       } catch {
         // Ignore transient search errors
@@ -180,6 +402,66 @@ export function LogEnquiryDialog({
     [monthlySpend, enquiryType, explicitReasons]
   );
 
+  const rateDeltaPoints = useMemo(() => {
+    const cur = Number(currentRate || 0);
+    const off = Number(offeredRate || 0);
+    return Math.max(0, Number((cur - off).toFixed(1)));
+  }, [currentRate, offeredRate]);
+
+  const estimatedConcession = useMemo(
+    () =>
+      estimateMonthlyConcessionDollars(
+        Number(monthlySpend || 0),
+        Number(currentRate || DEFAULT_CURRENT_FUEL_SURCHARGE_RATE),
+        Number(offeredRate || DEFAULT_OFFERED_FUEL_SURCHARGE_RATE)
+      ),
+    [monthlySpend, currentRate, offeredRate]
+  );
+
+  const surchargeImpact = useMemo(() => {
+    const spend = Math.max(0, Number(monthlySpend || 0));
+    const cur = Math.max(0, Number(currentRate || 0));
+    const off = Math.max(0, Number(offeredRate || 0));
+    if (spend <= 0) {
+      return {
+        hasSpend: false,
+        currentFs: 0,
+        newFs: 0,
+        newMonthlySpend: 0,
+        monthlyDiff: 0,
+      };
+    }
+    const baseFreightIncGst = spend / (1 + cur / 100);
+    const currentFs = spend - baseFreightIncGst;
+    const newFs = baseFreightIncGst * (off / 100);
+    const newMonthlySpend = baseFreightIncGst + newFs;
+    const monthlyDiff = newFs - currentFs;
+    return {
+      hasSpend: true,
+      currentFs: Number(currentFs.toFixed(2)),
+      newFs: Number(newFs.toFixed(2)),
+      newMonthlySpend: Number(newMonthlySpend.toFixed(2)),
+      monthlyDiff: Number(monthlyDiff.toFixed(2)),
+    };
+  }, [monthlySpend, currentRate, offeredRate]);
+
+  // Merge fetched company contacts with the Step 1 contactEmail if distinct
+  const mergedContactOptions = useMemo(() => {
+    const map = new Map<string, CompanyContactOption>();
+    for (const c of companyContacts) {
+      map.set(c.email.toLowerCase(), c);
+    }
+    const trimmed = contactEmail.trim();
+    if (trimmed && EMAIL_REGEX.test(trimmed) && !map.has(trimmed.toLowerCase())) {
+      map.set(trimmed.toLowerCase(), {
+        email: trimmed,
+        name: contactName.trim() || undefined,
+        role: 'Form Contact',
+      });
+    }
+    return Array.from(map.values());
+  }, [companyContacts, contactEmail, contactName]);
+
   const handleSelectSearchResult = (item: any) => {
     setLeadId(item.id);
     setNetsuiteId(item.netsuiteId || '');
@@ -192,8 +474,10 @@ export function LogEnquiryDialog({
     if (item.serviceFuelSurchargeValue) {
       setCurrentRate(String(item.serviceFuelSurchargeValue));
     }
+    setErrors((prev) => ({ ...prev, companyName: undefined, contactEmail: undefined }));
     setSearchQuery('');
     setSearchResults([]);
+    setHasSearched(false);
   };
 
   const toggleReason = (reason: StraightToSarahReason) => {
@@ -202,46 +486,242 @@ export function LogEnquiryDialog({
     );
   };
 
-  const handleSubmit = async (
-    immediateAction:
-      | 'log_only'
-      | 'send_standard'
-      | 'resolved_full_rate'
-      | 'send_offer'
-      | 'escalate_sarah'
-  ) => {
+  const validateEmailOnBlur = () => {
+    const trimmed = contactEmail.trim();
+    if (trimmed && !EMAIL_REGEX.test(trimmed)) {
+      setErrors((prev) => ({
+        ...prev,
+        contactEmail: 'Enter a valid email address (e.g. accounts@company.com).',
+      }));
+    } else {
+      setErrors((prev) => ({ ...prev, contactEmail: undefined }));
+    }
+  };
+
+  const validateStepOne = (): boolean => {
+    const nextErrors: FieldErrors = {};
+
     if (!companyName.trim()) {
-      toast({
-        title: 'Customer required',
-        description: 'Please search for a customer or enter the company name.',
-        variant: 'destructive',
-      });
-      return;
-    }
-    if (!summary.trim()) {
-      toast({
-        title: 'Summary required',
-        description: 'Please enter a brief summary of the enquiry.',
-        variant: 'destructive',
-      });
-      return;
-    }
-    if (
-      (immediateAction === 'send_standard' || immediateAction === 'send_offer') &&
-      !contactEmail.trim()
-    ) {
-      toast({
-        title: 'Email address required',
-        description: 'Enter a contact email address to send the template.',
-        variant: 'destructive',
-      });
-      return;
+      nextErrors.companyName = 'Search for a customer or enter a company name.';
     }
 
-    setSubmitting(true);
+    const trimmedEmail = contactEmail.trim();
+    if (trimmedEmail && !EMAIL_REGEX.test(trimmedEmail)) {
+      nextErrors.contactEmail = 'Enter a valid email address.';
+    }
+
+    if (!summary.trim()) {
+      nextErrors.summary = 'Enter a brief summary of what the customer asked or pushed back on.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
+      if (nextErrors.companyName) {
+        companyInputRef.current?.focus();
+      } else if (nextErrors.contactEmail) {
+        emailInputRef.current?.focus();
+      } else if (nextErrors.summary) {
+        summaryRef.current?.focus();
+      }
+      toast({
+        title: 'Missing required details',
+        description:
+          nextErrors.companyName || nextErrors.contactEmail || nextErrors.summary,
+        variant: 'destructive',
+      });
+      return false;
+    }
+
+    return true;
+  };
+
+  const handleProceedToEmailStep = (mode: ComposeMode) => {
+    if (!validateStepOne()) return;
+
+    const defaultTpl: EmailTemplateOption =
+      mode === 'apply_offer' ? 'offer_accepted_confirmation' : 'standard_explanation';
+    setComposeMode(mode);
+    setSelectedTemplate(defaultTpl);
+    setIsSubjectManuallyEdited(false);
+
+    // Seed To recipients if empty
+    let seededTo = [...toRecipients];
+    if (seededTo.length === 0) {
+      const trimmed = contactEmail.trim();
+      if (trimmed && EMAIL_REGEX.test(trimmed)) {
+        seededTo = [trimmed];
+      } else if (mergedContactOptions.length > 0) {
+        seededTo = [mergedContactOptions[0].email];
+      }
+      setToRecipients(seededTo);
+    }
+
+    setSendCustomerEmail(mode === 'send_email' ? true : seededTo.length > 0);
+
+    const rateNum =
+      offeredRate !== '' ? Number(offeredRate) : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE;
+    setEmailSubject(
+      getDefaultEmailSubject(
+        defaultTpl,
+        companyName.trim() || 'Customer',
+        rateNum
+      )
+    );
+
+    setErrors((prev) => ({
+      ...prev,
+      toRecipients: undefined,
+      newToEmail: undefined,
+      newCcEmail: undefined,
+    }));
+    setStep('compose_email');
+    setTimeout(() => toInputRef.current?.focus(), 60);
+  };
+
+  const handleProceedToEscalateStep = () => {
+    if (!validateStepOne()) return;
+    const initialChoice =
+      explicitReasons.includes('request_service_change') &&
+        !explicitReasons.includes('request_cancellation')
+        ? 'request_service_change'
+        : 'request_cancellation';
+    setCsRequestChoice(initialChoice);
+    setEscalationNotes(summary.trim());
+    setStep('escalate_cs');
+  };
+
+  const addEmailToTarget = (
+    raw: string,
+    target: 'to' | 'cc'
+  ): boolean => {
+    const email = raw.trim().replace(/,$/, '');
+    if (!email) return false;
+    if (!EMAIL_REGEX.test(email)) {
+      setErrors((prev) => ({
+        ...prev,
+        ...(target === 'to'
+          ? { newToEmail: 'Enter a valid email address.' }
+          : { newCcEmail: 'Enter a valid email address.' }),
+      }));
+      return false;
+    }
+    const lower = email.toLowerCase();
+    if (target === 'to') {
+      if (!toRecipients.some((e) => e.toLowerCase() === lower)) {
+        setToRecipients((prev) => [...prev, email]);
+      }
+      setNewToEmail('');
+      setErrors((prev) => ({ ...prev, newToEmail: undefined, toRecipients: undefined }));
+    } else {
+      if (!ccRecipients.some((e) => e.toLowerCase() === lower)) {
+        setCcRecipients((prev) => [...prev, email]);
+      }
+      setNewCcEmail('');
+      setErrors((prev) => ({ ...prev, newCcEmail: undefined }));
+    }
+    return true;
+  };
+
+  const toggleContactInTo = (email: string) => {
+    const lower = email.toLowerCase();
+    setToRecipients((prev) => {
+      const exists = prev.some((e) => e.toLowerCase() === lower);
+      const next = exists
+        ? prev.filter((e) => e.toLowerCase() !== lower)
+        : [...prev, email];
+      if (next.length > 0) {
+        setErrors((err) => ({ ...err, toRecipients: undefined }));
+      }
+      return next;
+    });
+  };
+
+  const addContactToCc = (email: string) => {
+    const lower = email.toLowerCase();
+    setCcRecipients((prev) =>
+      prev.some((e) => e.toLowerCase() === lower) ? prev : [...prev, email]
+    );
+  };
+
+  const handleSubmit = async (
+    immediateAction: ImmediateAction,
+    withEmailComposer = false
+  ) => {
+    if (!validateStepOne()) return;
+
+    let finalTo = contactEmail.trim();
+    let finalCc = '';
+    const shouldSendCustomerEmail =
+      withEmailComposer && (composeMode === 'send_email' || sendCustomerEmail);
+
+    if (withEmailComposer && shouldSendCustomerEmail) {
+      // Auto-commit any pending typed email in the To / CC inputs
+      let nextTo = [...toRecipients];
+      let nextCc = [...ccRecipients];
+
+      if (newToEmail.trim()) {
+        const candidate = newToEmail.trim().replace(/,$/, '');
+        if (!EMAIL_REGEX.test(candidate)) {
+          setErrors((prev) => ({ ...prev, newToEmail: 'Enter a valid email address.' }));
+          return;
+        }
+        if (!nextTo.some((e) => e.toLowerCase() === candidate.toLowerCase())) {
+          nextTo.push(candidate);
+        }
+        setToRecipients(nextTo);
+        setNewToEmail('');
+      }
+
+      if (newCcEmail.trim()) {
+        const candidate = newCcEmail.trim().replace(/,$/, '');
+        if (!EMAIL_REGEX.test(candidate)) {
+          setErrors((prev) => ({ ...prev, newCcEmail: 'Enter a valid email address.' }));
+          return;
+        }
+        if (!nextCc.some((e) => e.toLowerCase() === candidate.toLowerCase())) {
+          nextCc.push(candidate);
+        }
+        setCcRecipients(nextCc);
+        setNewCcEmail('');
+      }
+
+      if (nextTo.length === 0) {
+        setErrors((prev) => ({
+          ...prev,
+          toRecipients: 'Select or add at least one recipient email address.',
+        }));
+        toInputRef.current?.focus();
+        toast({
+          title: 'Recipient required',
+          description: 'Select an existing contact or enter at least one email address.',
+          variant: 'destructive',
+        });
+        return;
+      }
+
+      finalTo = nextTo.join(', ');
+      finalCc = nextCc.join(', ');
+    }
+
+    setSubmittingAction(immediateAction);
     try {
       const actor =
         userProfile?.displayName || user?.email || 'accounts@mailplus.com.au';
+      const finalExplicitReasons =
+        immediateAction === 'escalate_sarah'
+          ? Array.from(
+            new Set([
+              ...explicitReasons.filter(
+                (r) => r !== 'request_cancellation' && r !== 'request_service_change'
+              ),
+              csRequestChoice,
+            ])
+          )
+          : explicitReasons;
+
+      const selectedCsName =
+        csUsers.find((u) => u.email === selectedCsEmail)?.displayName || 'Sarah Hart';
+
       const res = await fetch('/api/accounts-enquiries', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -251,7 +731,7 @@ export function LogEnquiryDialog({
           companyName: companyName.trim(),
           franchisee: franchisee.trim() || 'Unassigned',
           contactName: contactName.trim(),
-          contactEmail: contactEmail.trim(),
+          contactEmail: withEmailComposer ? toRecipients[0] || contactEmail.trim() : contactEmail.trim(),
           contactPhone: contactPhone.trim(),
           enquiryType,
           channel,
@@ -265,12 +745,32 @@ export function LogEnquiryDialog({
             offeredRate !== ''
               ? Number(offeredRate)
               : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
-          explicitStraightToSarahReasons: explicitReasons,
+          explicitStraightToSarahReasons: finalExplicitReasons,
           assignedCsUserEmail: selectedCsEmail,
-          assignedCsUserName:
-            csUsers.find((u) => u.email === selectedCsEmail)?.displayName || 'Sarah Hart',
+          assignedCsUserName: selectedCsName,
+          ...(immediateAction === 'escalate_sarah' && escalationNotes.trim()
+            ? { escalationNotes: escalationNotes.trim() }
+            : {}),
           loggedBy: actor,
           immediateAction,
+          ...(withEmailComposer
+            ? {
+              emailOptions: {
+                sendToCustomer: shouldSendCustomerEmail,
+                template: selectedTemplate,
+                to: shouldSendCustomerEmail ? finalTo : undefined,
+                cc: shouldSendCustomerEmail && finalCc ? finalCc : undefined,
+                subject:
+                  shouldSendCustomerEmail && emailSubject.trim()
+                    ? emailSubject.trim()
+                    : undefined,
+                customMessage:
+                  shouldSendCustomerEmail && customMessage.trim()
+                    ? customMessage.trim()
+                    : undefined,
+              },
+            }
+            : {}),
         }),
       });
 
@@ -280,305 +780,1370 @@ export function LogEnquiryDialog({
       }
 
       toast({
-        title: sarahEval.isStraightToSarah || immediateAction === 'escalate_sarah'
-          ? 'Logged & Escalated to Sarah'
-          : 'Enquiry Logged',
-        description: `${companyName} has been logged on the P+ Accounts Enquiries dashboard.`,
+        title:
+          sarahEval.isStraightToSarah || immediateAction === 'escalate_sarah'
+            ? 'Logged & Escalated to Customer Success'
+            : immediateAction === 'apply_new_offer'
+              ? `Enquiry Closed & Rate Updated to ${offeredRate !== '' ? Number(offeredRate) : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE}%`
+              : withEmailComposer
+                ? selectedTemplate === 'offer_22_8'
+                  ? 'Enquiry Logged & Rate Offer Sent'
+                  : 'Enquiry Logged & Explanation Sent'
+                : 'Enquiry Logged',
+        description:
+          immediateAction === 'escalate_sarah'
+            ? `CS Request created & email sent to ${selectedCsName} (CC: Alexandra Bathman).`
+            : immediateAction === 'apply_new_offer'
+              ? `${companyName} updated in Firestore & synced to NetSuite (1900).`
+              : withEmailComposer
+                ? `${companyName} logged and email sent to ${finalTo}.`
+                : `${companyName} has been logged on the P+ Accounts Enquiries dashboard.`,
       });
       onCreated?.(data.enquiry);
       onOpenChange(false);
     } catch (err: any) {
       toast({
-        title: 'Error',
-        description: err?.message || 'Could not log enquiry',
+        title: 'Could not log enquiry',
+        description: err?.message || 'Please check your connection and try again.',
         variant: 'destructive',
       });
     } finally {
-      setSubmitting(false);
+      setSubmittingAction(null);
     }
   };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto bg-white">
-        <DialogHeader>
-          <DialogTitle>Log Accounts Enquiry</DialogTitle>
-          <DialogDescription>
-            Log a Fuel Surcharge or invoicing enquiry received by phone or email.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-4 py-2">
-          {!preselectedCustomer && (
-            <div className="relative">
-              <Label>Find Customer (Company, NetSuite ID, Email, or Phone)</Label>
-              <div className="relative mt-1">
-                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                <Input
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Type at least 2 characters to search..."
-                  className="pl-9"
-                />
-                {searching && (
-                  <Loader2 className="absolute right-3 top-2.5 h-4 w-4 animate-spin text-slate-400" />
+      <DialogContent
+        className="max-w-3xl p-0 gap-0 overflow-hidden flex flex-col max-h-[90vh] bg-white border-slate-200/90"
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          if (preselectedCustomer) {
+            summaryRef.current?.focus();
+          } else {
+            searchInputRef.current?.focus();
+          }
+        }}
+      >
+        {/* Header */}
+        <DialogHeader className="px-6 pt-5 pb-4 border-b border-slate-100 shrink-0">
+          <div className="flex items-start justify-between gap-3 pr-8">
+            <div className="space-y-1 text-left">
+              <div className="flex items-center gap-2.5">
+                <DialogTitle className="text-xl tracking-tight text-slate-900">
+                  {step === 'details'
+                    ? 'Log Accounts Enquiry'
+                    : step === 'escalate_cs'
+                      ? 'Escalate to Customer Success'
+                      : composeMode === 'apply_offer'
+                        ? 'Verify Rate & Confirmation Email'
+                        : 'Select Template & Recipients'}
+                </DialogTitle>
+                {step !== 'details' && (
+                  <Badge
+                    variant="outline"
+                    className="text-[11px] font-semibold bg-slate-50 text-slate-600 border-slate-200"
+                  >
+                    Step 2 of 2
+                  </Badge>
                 )}
               </div>
-              {searchResults.length > 0 && (
-                <div className="absolute z-50 mt-1 w-full rounded-md border bg-white shadow-lg max-h-48 overflow-y-auto">
-                  {searchResults.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleSelectSearchResult(item)}
-                      className="w-full px-3 py-2 text-left text-sm hover:bg-slate-100 flex items-center justify-between border-b last:border-b-0"
-                    >
-                      <div>
-                        <div className="font-medium text-slate-900">{item.companyName}</div>
-                        <div className="text-xs text-slate-500">
-                          {item.franchisee || 'Unassigned'}{' '}
-                          {item.netsuiteId ? `• NS: ${item.netsuiteId}` : ''}
-                        </div>
-                      </div>
-                      {item.monthlySpend ? (
-                        <Badge variant="outline">${Number(item.monthlySpend).toFixed(0)}/mo</Badge>
-                      ) : null}
-                    </button>
-                  ))}
-                </div>
-              )}
+              <DialogDescription className="text-sm text-slate-500">
+                {step === 'details'
+                  ? 'Log a Fuel Surcharge or invoicing enquiry received by phone or email.'
+                  : step === 'escalate_cs'
+                    ? `Create a Customer Success request for ${companyName || 'this customer'} and notify the assigned owner.`
+                    : composeMode === 'apply_offer'
+                      ? `Confirm ${offeredRate !== '' ? Number(offeredRate) : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE}% rate update for ${companyName || 'this customer'} (updates company record & NetSuite 1900).`
+                      : `Choose the email template and recipients for ${companyName || 'this customer'}.`}
+              </DialogDescription>
             </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <Label>Company Name *</Label>
-              <Input
-                value={companyName}
-                onChange={(e) => setCompanyName(e.target.value)}
-                placeholder="Customer company name"
-                className="mt-1"
-              />
-            </div>
-            <div>
-              <Label>Franchisee</Label>
-              <Input
-                value={franchisee}
-                onChange={(e) => setFranchisee(e.target.value)}
-                placeholder="e.g. Sydney CBD"
-                className="mt-1"
-              />
-            </div>
-            <div>
-              <Label>Contact Name</Label>
-              <Input
-                value={contactName}
-                onChange={(e) => setContactName(e.target.value)}
-                placeholder="Contact name"
-                className="mt-1"
-              />
-            </div>
-            <div>
-              <Label>Contact Email</Label>
-              <Input
-                type="email"
-                value={contactEmail}
-                onChange={(e) => setContactEmail(e.target.value)}
-                placeholder="accounts@customer.com"
-                className="mt-1"
-              />
-            </div>
-            <div>
-              <Label>Monthly Spend ($)</Label>
-              <Input
-                type="number"
-                value={monthlySpend}
-                onChange={(e) => setMonthlySpend(e.target.value)}
-                className="mt-1"
-              />
-            </div>
-            <div>
-              <Label>Current Fuel Surcharge (%)</Label>
-              <Input
-                type="number"
-                step="0.1"
-                value={currentRate}
-                onChange={(e) => setCurrentRate(e.target.value)}
-                className="mt-1"
-              />
-            </div>
-            <div>
-              <Label>Offered Fuel Surcharge (%)</Label>
-              <Input
-                type="number"
-                step="0.1"
-                value={offeredRate}
-                onChange={(e) => setOfferedRate(e.target.value)}
-                placeholder="22.8"
-                className="mt-1"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div>
-              <Label>Channel *</Label>
-              <div className="flex gap-2 mt-1">
-                <Button
-                  type="button"
-                  variant={channel === 'phone' ? 'default' : 'outline'}
-                  size="sm"
-                  className="flex-1"
-                  onClick={() => setChannel('phone')}
-                >
-                  <Phone className="h-3.5 w-3.5 mr-1.5" /> Phone
-                </Button>
-                <Button
-                  type="button"
-                  variant={channel === 'email' ? 'default' : 'outline'}
-                  size="sm"
-                  className="flex-1"
-                  onClick={() => setChannel('email')}
-                >
-                  <Mail className="h-3.5 w-3.5 mr-1.5" /> Email
-                </Button>
+            {(netsuiteId || sarahEval.isHighValue500Plus) && (
+              <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+                {netsuiteId && (
+                  <Badge
+                    variant="outline"
+                    className="font-mono text-[11px] bg-slate-50 text-slate-600 border-slate-200"
+                  >
+                    NS {netsuiteId}
+                  </Badge>
+                )}
+                {sarahEval.isHighValue500Plus && (
+                  <Badge className="bg-amber-100 text-amber-900 border border-amber-200 hover:bg-amber-100 text-[11px] font-semibold">
+                    $500+ Account
+                  </Badge>
+                )}
               </div>
-            </div>
-
-            <div>
-              <Label>Enquiry Type *</Label>
-              <div className="mt-1">
-                <SearchableSelect
-                  value={enquiryType}
-                  onValueChange={(v) => setEnquiryType(v as AccountsEnquiryType)}
-                  options={Object.entries(ENQUIRY_TYPE_LABELS).map(([value, label]) => ({
-                    value,
-                    label,
-                  }))}
-                  placeholder="Select type..."
-                />
-              </div>
-            </div>
-
-            <div>
-              <Label>Invoice # (Optional)</Label>
-              <Input
-                value={invoiceNumber}
-                onChange={(e) => setInvoiceNumber(e.target.value)}
-                placeholder="e.g. INV-12345"
-                className="mt-1"
-              />
-            </div>
+            )}
           </div>
+        </DialogHeader>
 
-          <div>
-            <Label>Enquiry Summary / Notes *</Label>
-            <Textarea
-              value={summary}
-              onChange={(e) => setSummary(e.target.value)}
-              placeholder="What did the customer ask or push back on?"
-              rows={3}
-              className="mt-1"
-            />
-          </div>
-
-          <div className="rounded-lg border p-3 bg-slate-50 space-y-2">
-            <div className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-              Straight-to-Customer Success Escalation Triggers
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {EXPLICIT_SARAH_REASONS.map((r) => (
-                <label
-                  key={r.id}
-                  className="flex items-center space-x-2 text-sm cursor-pointer"
+        {/* Scrollable Body */}
+        {step === 'details' ? (
+          <div className="px-6 py-5 overflow-y-auto flex-1 space-y-5">
+            {/* Customer Lookup (only when not preselected) */}
+            {!preselectedCustomer && (
+              <div className="relative">
+                <Label
+                  htmlFor="enquiry-customer-search"
+                  className="text-xs font-semibold text-slate-700"
                 >
-                  <Checkbox
-                    checked={explicitReasons.includes(r.id)}
-                    onCheckedChange={() => toggleReason(r.id)}
+                  Find Customer
+                </Label>
+                <div className="relative mt-1.5">
+                  <Search
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"
                   />
-                  <span>{r.label}</span>
-                </label>
-              ))}
-            </div>
-            {sarahEval.isStraightToSarah && (
-              <div className="mt-2 space-y-2.5">
-                <div className="flex items-start gap-2 rounded-md bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-800">
-                  <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" />
-                  <div>
-                    <strong>Straight to Customer Success triggered:</strong>{' '}
-                    {sarahEval.reasons.map((r) => STRAIGHT_TO_SARAH_LABELS[r]).join(', ')}.
-                    Submitting will automatically escalate this request to Customer Success.
+                  <Input
+                    ref={searchInputRef}
+                    id="enquiry-customer-search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search by company, NetSuite ID, email, or phone..."
+                    className="pl-9 pr-9 bg-slate-50/60 focus:bg-white"
+                  />
+                  {searching ? (
+                    <Loader2
+                      aria-hidden="true"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 animate-spin text-slate-400"
+                    />
+                  ) : searchQuery ? (
+                    <button
+                      type="button"
+                      aria-label="Clear search"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setSearchResults([]);
+                        setHasSearched(false);
+                        searchInputRef.current?.focus();
+                      }}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
+                </div>
+
+                {(searchResults.length > 0 ||
+                  (hasSearched && searchQuery.trim().length >= 2 && !searching)) && (
+                    <div className="absolute z-50 mt-1.5 w-full rounded-xl border border-slate-200 bg-white shadow-lg max-h-56 overflow-y-auto divide-y divide-slate-100">
+                      {searchResults.length > 0 ? (
+                        searchResults.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleSelectSearchResult(item)}
+                            className="w-full px-3.5 py-2.5 text-left text-sm hover:bg-slate-50 focus:bg-slate-50 focus:outline-none flex items-center justify-between gap-3 transition-colors"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-semibold text-slate-900 truncate">
+                                {item.companyName}
+                              </div>
+                              <div className="text-xs text-slate-500 truncate">
+                                {item.franchisee || 'Unassigned'}
+                                {item.netsuiteId ? ` · NS: ${item.netsuiteId}` : ''}
+                              </div>
+                            </div>
+                            {item.monthlySpend ? (
+                              <Badge variant="outline" className="shrink-0 tabular-nums text-xs">
+                                ${Number(item.monthlySpend).toFixed(0)}/mo
+                              </Badge>
+                            ) : null}
+                          </button>
+                        ))
+                      ) : (
+                        <div className="px-3.5 py-3 text-xs text-slate-500">
+                          No matching customers found. You can still enter the details manually below.
+                        </div>
+                      )}
+                    </div>
+                  )}
+              </div>
+            )}
+
+            {/* Section 1: Customer & Contact */}
+            <section className="space-y-3" aria-labelledby="section-customer-contact">
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <Building2 aria-hidden="true" className="h-3.5 w-3.5 text-[#095c7b]" />
+                <span id="section-customer-contact">Customer &amp; Contact</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <Label htmlFor="enquiry-company-name" className="text-xs font-medium text-slate-700">
+                    Company Name <span className="text-rose-600">*</span>
+                  </Label>
+                  <Input
+                    ref={companyInputRef}
+                    id="enquiry-company-name"
+                    value={companyName}
+                    onChange={(e) => {
+                      setCompanyName(e.target.value);
+                      if (errors.companyName) {
+                        setErrors((prev) => ({ ...prev, companyName: undefined }));
+                      }
+                    }}
+                    placeholder="Customer company name"
+                    aria-invalid={Boolean(errors.companyName)}
+                    className={cn(
+                      'mt-1.5',
+                      errors.companyName && 'border-rose-500 focus-visible:ring-rose-500'
+                    )}
+                  />
+                  {errors.companyName && (
+                    <p className="mt-1 text-xs text-rose-600">{errors.companyName}</p>
+                  )}
+                </div>
+
+                <div>
+                  <Label htmlFor="enquiry-franchisee" className="text-xs font-medium text-slate-700">
+                    Franchisee
+                  </Label>
+                  <Input
+                    id="enquiry-franchisee"
+                    value={franchisee}
+                    onChange={(e) => setFranchisee(e.target.value)}
+                    placeholder="e.g. Sydney CBD"
+                    className="mt-1.5"
+                  />
+                </div>
+
+                <div>
+                  <Label htmlFor="enquiry-contact-name" className="text-xs font-medium text-slate-700">
+                    Contact Name
+                  </Label>
+                  <Input
+                    id="enquiry-contact-name"
+                    value={contactName}
+                    onChange={(e) => setContactName(e.target.value)}
+                    placeholder="Contact full name"
+                    className="mt-1.5"
+                  />
+                </div>
+
+                <div>
+                  <Label htmlFor="enquiry-contact-email" className="text-xs font-medium text-slate-700">
+                    Contact Email
+                  </Label>
+                  <Input
+                    ref={emailInputRef}
+                    id="enquiry-contact-email"
+                    type="email"
+                    value={contactEmail}
+                    onChange={(e) => {
+                      setContactEmail(e.target.value);
+                      if (errors.contactEmail) {
+                        setErrors((prev) => ({ ...prev, contactEmail: undefined }));
+                      }
+                    }}
+                    onBlur={validateEmailOnBlur}
+                    placeholder="accounts@customer.com.au"
+                    aria-invalid={Boolean(errors.contactEmail)}
+                    className={cn(
+                      'mt-1.5',
+                      errors.contactEmail && 'border-rose-500 focus-visible:ring-rose-500'
+                    )}
+                  />
+                  {errors.contactEmail && (
+                    <p className="mt-1 text-xs text-rose-600">{errors.contactEmail}</p>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* Section 2: Financial & Surcharge Context */}
+            <section
+              className="space-y-3 pt-1 border-t border-slate-100"
+              aria-labelledby="section-financial-rates"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  <DollarSign aria-hidden="true" className="h-3.5 w-3.5 text-[#095c7b]" />
+                  <span id="section-financial-rates">Account Spend &amp; Surcharge Rates</span>
+                </div>
+
+                {enquiryType === 'fuel_surcharge' && rateDeltaPoints > 0 && (
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 text-[11px] font-medium text-emerald-800 tabular-nums">
+                    <span>-{rateDeltaPoints.toFixed(1)}% pts offer</span>
+                    {estimatedConcession > 0 && (
+                      <span className="text-emerald-700">
+                        (est. ${estimatedConcession.toFixed(2)}/mo)
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-start">
+                <div>
+                  <div className="flex items-center justify-between gap-1 min-h-[18px]">
+                    <Label htmlFor="enquiry-monthly-spend" className="text-xs font-medium text-slate-700 leading-none">
+                      Monthly Spend <span className="text-slate-400 font-normal">(Inc GST)</span>
+                    </Label>
+                    {isSpendManuallyEdited && spendAvgMeta?.source === 'invoice_net' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMonthlySpend(String(spendAvgMeta.avgMonthlyInvoice.toFixed(2)));
+                          setIsSpendManuallyEdited(false);
+                        }}
+                        className="text-[11px] font-medium text-[#095c7b] hover:underline cursor-pointer leading-none"
+                      >
+                        Reset to avg
+                      </button>
+                    )}
+                  </div>
+                  <div className="relative mt-1.5">
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-slate-400"
+                    >
+                      $
+                    </span>
+                    <Input
+                      id="enquiry-monthly-spend"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={monthlySpend}
+                      onChange={(e) => {
+                        setMonthlySpend(e.target.value);
+                        setIsSpendManuallyEdited(true);
+                      }}
+                      className="pl-7 pr-8 tabular-nums"
+                    />
+                    {loadingSpendAvg && (
+                      <Loader2
+                        aria-hidden="true"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-slate-400"
+                      />
+                    )}
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500 leading-tight">
+                    {loadingSpendAvg
+                      ? 'Calculating 12-mo avg (Inc GST)...'
+                      : spendAvgMeta?.source === 'invoice_net' && spendAvgMeta.monthsFound > 0
+                        ? isSpendManuallyEdited
+                          ? `Edited · 12-mo avg is $${spendAvgMeta.avgMonthlyInvoice.toFixed(2)}`
+                          : `Avg of last ${spendAvgMeta.monthsFound} ${spendAvgMeta.monthsFound === 1 ? 'month' : 'months'} (Inc GST)`
+                        : '12-mo avg Inc GST'}
+                  </p>
+                </div>
+
+                <div>
+                  <div className="flex items-center min-h-[18px]">
+                    <Label htmlFor="enquiry-current-rate" className="text-xs font-medium text-slate-700 leading-none">
+                      Current Surcharge
+                    </Label>
+                  </div>
+                  <div className="relative mt-1.5">
+                    <Input
+                      id="enquiry-current-rate"
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={currentRate}
+                      onChange={(e) => setCurrentRate(e.target.value)}
+                      className="pr-7 tabular-nums"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400"
+                    >
+                      %
+                    </span>
                   </div>
                 </div>
+
                 <div>
-                  <Label className="text-xs">Assign to Customer Success User</Label>
-                  <div className="mt-1">
+                  <div className="flex items-center min-h-[18px]">
+                    <Label htmlFor="enquiry-offered-rate" className="text-xs font-medium text-slate-700 leading-none">
+                      Offered Surcharge
+                    </Label>
+                  </div>
+                  <div className="relative mt-1.5">
+                    <Input
+                      id="enquiry-offered-rate"
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={offeredRate}
+                      onChange={(e) => setOfferedRate(e.target.value)}
+                      placeholder="22.8"
+                      className="pr-7 tabular-nums"
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-sm text-slate-400"
+                    >
+                      %
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {surchargeImpact.hasSpend && (
+                <div
+                  role="status"
+                  aria-atomic="true"
+                  className="rounded-lg border border-slate-200/80 bg-slate-50/80 px-3.5 py-2.5 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs tabular-nums"
+                >
+                  <div>
+                    <div className="text-[11px] text-slate-500">
+                      Current FS ({Number(currentRate || 0).toFixed(1)}%)
+                    </div>
+                    <div className="font-semibold text-slate-800 mt-0.5">
+                      ${surchargeImpact.currentFs.toFixed(2)}/mo
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">
+                      New FS ({Number(offeredRate || 0).toFixed(1)}%)
+                    </div>
+                    <div className="font-semibold text-[#095c7b] mt-0.5">
+                      ${surchargeImpact.newFs.toFixed(2)}/mo
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">New Est. Spend</div>
+                    <div className="font-semibold text-slate-900 mt-0.5">
+                      ${surchargeImpact.newMonthlySpend.toFixed(2)}/mo
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">Monthly Diff</div>
+                    <div
+                      className={cn(
+                        'font-semibold mt-0.5',
+                        surchargeImpact.monthlyDiff <= 0 ? 'text-emerald-700' : 'text-amber-700'
+                      )}
+                    >
+                      {surchargeImpact.monthlyDiff <= 0 ? '-' : '+'}$
+                      {Math.abs(surchargeImpact.monthlyDiff).toFixed(2)}/mo
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Section 3: Enquiry Details */}
+            <section
+              className="space-y-3.5 pt-1 border-t border-slate-100"
+              aria-labelledby="section-enquiry-details"
+            >
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 pt-3">
+                <FileText aria-hidden="true" className="h-3.5 w-3.5 text-[#095c7b]" />
+                <span id="section-enquiry-details">Enquiry Details</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 items-start">
+                <div>
+                  <Label className="text-xs font-medium text-slate-700">
+                    Channel <span className="text-rose-600">*</span>
+                  </Label>
+                  <div
+                    role="group"
+                    aria-label="Enquiry channel"
+                    className="mt-1.5 grid grid-cols-2 gap-1 h-10 p-1 rounded-lg bg-slate-100 border border-slate-200/80"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={channel === 'phone'}
+                      onClick={() => setChannel('phone')}
+                      className={cn(
+                        'inline-flex items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        channel === 'phone'
+                          ? 'bg-[#1A3D33] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                      )}
+                    >
+                      <Phone aria-hidden="true" className="h-3.5 w-3.5" />
+                      Phone
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={channel === 'email'}
+                      onClick={() => setChannel('email')}
+                      className={cn(
+                        'inline-flex items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        channel === 'email'
+                          ? 'bg-[#1A3D33] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                      )}
+                    >
+                      <Mail aria-hidden="true" className="h-3.5 w-3.5" />
+                      Email
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <Label htmlFor="enquiry-type-select" className="text-xs font-medium text-slate-700">
+                    Enquiry Type <span className="text-rose-600">*</span>
+                  </Label>
+                  <div className="mt-1.5">
                     <SearchableSelect
-                      value={selectedCsEmail}
-                      onValueChange={setSelectedCsEmail}
-                      options={csUsers.map((u) => ({
-                        value: u.email,
-                        label: u.displayName,
-                        sublabel: u.email,
+                      id="enquiry-type-select"
+                      value={enquiryType}
+                      onValueChange={(v) => setEnquiryType(v as AccountsEnquiryType)}
+                      options={Object.entries(ENQUIRY_TYPE_LABELS).map(([value, label]) => ({
+                        value,
+                        label,
                       }))}
-                      placeholder="Select Customer Success user..."
+                      placeholder="Select type..."
+                      triggerClassName="h-10"
                     />
                   </div>
                 </div>
+
+                <div>
+                  <Label htmlFor="enquiry-invoice-number" className="text-xs font-medium text-slate-700">
+                    Invoice # <span className="text-slate-400 font-normal">(Optional)</span>
+                  </Label>
+                  <Input
+                    id="enquiry-invoice-number"
+                    value={invoiceNumber}
+                    onChange={(e) => setInvoiceNumber(e.target.value)}
+                    placeholder="e.g. INV-12345"
+                    className="mt-1.5"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor="enquiry-summary" className="text-xs font-medium text-slate-700">
+                  Enquiry Summary / Notes <span className="text-rose-600">*</span>
+                </Label>
+                <Textarea
+                  ref={summaryRef}
+                  id="enquiry-summary"
+                  value={summary}
+                  onChange={(e) => {
+                    setSummary(e.target.value);
+                    if (errors.summary) {
+                      setErrors((prev) => ({ ...prev, summary: undefined }));
+                    }
+                  }}
+                  placeholder="What did the customer ask or push back on?"
+                  rows={3}
+                  aria-invalid={Boolean(errors.summary)}
+                  className={cn(
+                    'mt-1.5 resize-y',
+                    errors.summary && 'border-rose-500 focus-visible:ring-rose-500'
+                  )}
+                />
+                {errors.summary && (
+                  <p className="mt-1 text-xs text-rose-600">{errors.summary}</p>
+                )}
+              </div>
+            </section>
+
+            {/* Section 4: Escalation Routing */}
+            <section
+              aria-labelledby="section-escalation-routing"
+              className={cn(
+                'rounded-xl border p-3.5 space-y-3 transition-colors',
+                sarahEval.isStraightToSarah
+                  ? 'border-rose-200 bg-rose-50/40'
+                  : 'border-slate-200 bg-slate-50/70'
+              )}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-700">
+                  <ShieldAlert
+                    aria-hidden="true"
+                    className={cn(
+                      'h-3.5 w-3.5',
+                      sarahEval.isStraightToSarah ? 'text-rose-600' : 'text-slate-500'
+                    )}
+                  />
+                  <span id="section-escalation-routing">Customer Success Escalation</span>
+                </div>
+                <span
+                  className={cn(
+                    'text-[11px] font-medium px-2 py-0.5 rounded-full border',
+                    sarahEval.isStraightToSarah
+                      ? 'bg-rose-100 text-rose-800 border-rose-200'
+                      : 'bg-white text-slate-600 border-slate-200'
+                  )}
+                >
+                  {sarahEval.isStraightToSarah ? 'Escalates to CS' : 'Standard Accounts Flow'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {EXPLICIT_SARAH_REASONS.map((r) => {
+                  const checked = explicitReasons.includes(r.id);
+                  return (
+                    <label
+                      key={r.id}
+                      htmlFor={`trigger-${r.id}`}
+                      className={cn(
+                        'flex items-center gap-2.5 min-h-[42px] px-3 py-2 rounded-lg border text-sm font-medium cursor-pointer transition-colors select-none',
+                        checked
+                          ? 'border-rose-300 bg-rose-50 text-rose-900'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50/80'
+                      )}
+                    >
+                      <Checkbox
+                        id={`trigger-${r.id}`}
+                        checked={checked}
+                        onCheckedChange={() => toggleReason(r.id)}
+                      />
+                      <span>{r.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              {sarahEval.isStraightToSarah && (
+                <div className="space-y-3 pt-1">
+                  <div className="flex items-start gap-2.5 rounded-lg bg-rose-50 border border-rose-200 p-3 text-xs text-rose-900 leading-relaxed">
+                    <AlertTriangle
+                      aria-hidden="true"
+                      className="h-4 w-4 text-rose-600 shrink-0 mt-0.5"
+                    />
+                    <div>
+                      <strong className="font-semibold">
+                        Straight to Customer Success triggered:
+                      </strong>{' '}
+                      {sarahEval.reasons.map((r) => STRAIGHT_TO_SARAH_LABELS[r]).join(', ')}.
+                      Submitting will automatically escalate this enquiry to Customer Success.
+                    </div>
+                  </div>
+
+                  <div>
+                    <Label htmlFor="enquiry-cs-assignee" className="text-xs font-medium text-slate-700">
+                      Assign to Customer Success User
+                    </Label>
+                    <div className="mt-1.5">
+                      <SearchableSelect
+                        id="enquiry-cs-assignee"
+                        value={selectedCsEmail}
+                        onValueChange={setSelectedCsEmail}
+                        options={csUsers.map((u) => ({
+                          value: u.email,
+                          label: u.displayName,
+                          sublabel: u.email,
+                        }))}
+                        placeholder="Select Customer Success user..."
+                        triggerClassName="bg-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        ) : step === 'compose_email' ? (
+          /* Step 2: Email Template & Recipients */
+          <div className="px-6 py-5 overflow-y-auto flex-1 space-y-5">
+            {composeMode === 'apply_offer' && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex items-center justify-between gap-3">
+                <label
+                  htmlFor="toggle-send-customer-email"
+                  className="flex items-center gap-2.5 cursor-pointer select-none"
+                >
+                  <Checkbox
+                    id="toggle-send-customer-email"
+                    checked={sendCustomerEmail}
+                    onCheckedChange={(checked) => setSendCustomerEmail(Boolean(checked))}
+                  />
+                  <div>
+                    <div className="text-sm font-semibold text-slate-900">
+                      Send confirmation email to customer
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      Uncheck to update Firestore &amp; NetSuite (1900) without emailing the customer.
+                    </div>
+                  </div>
+                </label>
               </div>
             )}
-          </div>
-        </div>
 
-        <DialogFooter className="flex flex-wrap gap-2 sm:justify-between">
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => onOpenChange(false)}
-            disabled={submitting}
-          >
-            Cancel
-          </Button>
-          <div className="flex flex-wrap gap-2">
-            {sarahEval.isStraightToSarah ? (
-              <Button
-                type="button"
-                variant="destructive"
-                disabled={submitting}
-                onClick={() => handleSubmit('escalate_sarah')}
-              >
-                {submitting && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
-                Log &amp; Escalate to Customer Success
-              </Button>
-            ) : (
+            {(composeMode === 'send_email' || sendCustomerEmail) && (
               <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={submitting}
-                  onClick={() => handleSubmit('resolved_full_rate')}
-                >
-                  Resolved at Full Rate
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={submitting}
-                  onClick={() => handleSubmit('log_only')}
-                >
-                  Log Only
-                </Button>
-                <Button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => handleSubmit('send_standard')}
-                >
-                  {submitting && <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />}
-                  Log &amp; Send Explanation
-                </Button>
+                {/* Template Picker */}
+                <section className="space-y-2.5" aria-labelledby="section-template-picker">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    <Mail aria-hidden="true" className="h-3.5 w-3.5 text-[#095c7b]" />
+                    <span id="section-template-picker">1. Email Template</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <button
+                      type="button"
+                      aria-pressed={selectedTemplate === 'standard_explanation'}
+                      onClick={() => setSelectedTemplate('standard_explanation')}
+                      className={cn(
+                        'text-left rounded-xl border p-3 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        selectedTemplate === 'standard_explanation'
+                          ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/30'
+                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-xs font-semibold text-slate-900">
+                          Standard Explanation
+                        </span>
+                        {selectedTemplate === 'standard_explanation' && (
+                          <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                        )}
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
+                        Explains the {Number(currentRate || 32.8).toFixed(1)}% Fuel Surcharge without a discount.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-pressed={selectedTemplate === 'offer_22_8'}
+                      onClick={() => setSelectedTemplate('offer_22_8')}
+                      className={cn(
+                        'text-left rounded-xl border p-3 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        selectedTemplate === 'offer_22_8'
+                          ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/30'
+                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-xs font-semibold text-slate-900">
+                          Rate Offer ({Number(offeredRate || 22.8).toFixed(1)}%)
+                        </span>
+                        {selectedTemplate === 'offer_22_8' && (
+                          <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                        )}
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
+                        Sends the {Number(offeredRate || 22.8).toFixed(1)}% offer with Accept / Decline buttons.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-pressed={selectedTemplate === 'offer_accepted_confirmation'}
+                      onClick={() => setSelectedTemplate('offer_accepted_confirmation')}
+                      className={cn(
+                        'text-left rounded-xl border p-3 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        selectedTemplate === 'offer_accepted_confirmation'
+                          ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/30'
+                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-xs font-semibold text-slate-900">
+                          Rate Updated Confirmation
+                        </span>
+                        {selectedTemplate === 'offer_accepted_confirmation' && (
+                          <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                        )}
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-500 leading-relaxed">
+                        Confirms the Fuel Surcharge is now updated to {Number(offeredRate || 22.8).toFixed(1)}%.
+                      </p>
+                    </button>
+                  </div>
+                </section>
+
+                {/* Existing Company Contacts */}
+                <section className="space-y-2.5 pt-1 border-t border-slate-100" aria-labelledby="section-company-contacts">
+                  <div className="flex items-center justify-between gap-2 pt-3">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      <Users aria-hidden="true" className="h-3.5 w-3.5 text-[#095c7b]" />
+                      <span id="section-company-contacts">2. Company Record Contacts</span>
+                    </div>
+                    {loadingContacts && (
+                      <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                        <Loader2 aria-hidden="true" className="h-3 w-3 animate-spin" />
+                        Loading contacts...
+                      </span>
+                    )}
+                  </div>
+
+                  {mergedContactOptions.length > 0 ? (
+                    <div className="flex flex-wrap gap-2">
+                      {mergedContactOptions.map((contact) => {
+                        const inTo = toRecipients.some(
+                          (e) => e.toLowerCase() === contact.email.toLowerCase()
+                        );
+                        const inCc = ccRecipients.some(
+                          (e) => e.toLowerCase() === contact.email.toLowerCase()
+                        );
+                        return (
+                          <div
+                            key={contact.email}
+                            className={cn(
+                              'inline-flex items-center rounded-lg border text-xs transition-colors overflow-hidden',
+                              inTo
+                                ? 'border-[#1A3D33] bg-[#1A3D33]/5 text-[#1A3D33]'
+                                : 'border-slate-200 bg-white text-slate-700'
+                            )}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => toggleContactInTo(contact.email)}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 hover:bg-slate-100/70 cursor-pointer text-left"
+                            >
+                              <span
+                                className={cn(
+                                  'inline-flex h-4 w-4 items-center justify-center rounded border text-[10px]',
+                                  inTo
+                                    ? 'bg-[#1A3D33] border-[#1A3D33] text-white'
+                                    : 'border-slate-300 bg-white'
+                                )}
+                              >
+                                {inTo && <Check aria-hidden="true" className="h-2.5 w-2.5" />}
+                              </span>
+                              <span className="font-medium">
+                                {contact.name ? `${contact.name} · ` : ''}
+                                {contact.email}
+                              </span>
+                              {contact.role && (
+                                <span className="text-[10px] text-slate-400">({contact.role})</span>
+                              )}
+                            </button>
+                            {!inTo && !inCc && (
+                              <button
+                                type="button"
+                                onClick={() => addContactToCc(contact.email)}
+                                className="px-2 py-1.5 border-l border-slate-200 text-[11px] font-medium text-slate-500 hover:text-[#095c7b] hover:bg-slate-50 cursor-pointer"
+                                title={`Add ${contact.email} to CC`}
+                              >
+                                +CC
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    !loadingContacts && (
+                      <p className="text-xs text-slate-500">
+                        No saved email contacts found on this company record. Add an email address below.
+                      </p>
+                    )
+                  )}
+                </section>
+
+                {/* To & CC Recipients */}
+                <section className="space-y-3.5 pt-1 border-t border-slate-100" aria-labelledby="section-recipients">
+                  <div className="pt-3">
+                    <Label htmlFor="enquiry-add-to-email" className="text-xs font-medium text-slate-700">
+                      To Recipients <span className="text-rose-600">*</span>
+                    </Label>
+
+                    {toRecipients.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-1.5">
+                        {toRecipients.map((email) => (
+                          <span
+                            key={email}
+                            className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-800"
+                          >
+                            {email}
+                            <button
+                              type="button"
+                              aria-label={`Remove ${email} from To`}
+                              onClick={() =>
+                                setToRecipients((prev) => prev.filter((e) => e !== email))
+                              }
+                              className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex gap-2 mt-1.5">
+                      <Input
+                        ref={toInputRef}
+                        id="enquiry-add-to-email"
+                        type="email"
+                        value={newToEmail}
+                        onChange={(e) => {
+                          setNewToEmail(e.target.value);
+                          if (errors.newToEmail) {
+                            setErrors((prev) => ({ ...prev, newToEmail: undefined }));
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ',') {
+                            e.preventDefault();
+                            addEmailToTarget(newToEmail, 'to');
+                          }
+                        }}
+                        placeholder="Type a new email address and press Enter..."
+                        aria-invalid={Boolean(errors.newToEmail || errors.toRecipients)}
+                        className={cn(
+                          (errors.newToEmail || errors.toRecipients) &&
+                          'border-rose-500 focus-visible:ring-rose-500'
+                        )}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="default"
+                        onClick={() => addEmailToTarget(newToEmail, 'to')}
+                      >
+                        <Plus aria-hidden="true" className="h-4 w-4" />
+                        Add
+                      </Button>
+                    </div>
+                    {(errors.newToEmail || errors.toRecipients) && (
+                      <p className="mt-1 text-xs text-rose-600">
+                        {errors.newToEmail || errors.toRecipients}
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <Label htmlFor="enquiry-add-cc-email" className="text-xs font-medium text-slate-700">
+                      CC Recipients <span className="text-slate-400 font-normal">(Optional)</span>
+                    </Label>
+
+                    {ccRecipients.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 mt-1.5">
+                        {ccRecipients.map((email) => (
+                          <span
+                            key={email}
+                            className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700"
+                          >
+                            {email}
+                            <button
+                              type="button"
+                              aria-label={`Remove ${email} from CC`}
+                              onClick={() =>
+                                setCcRecipients((prev) => prev.filter((e) => e !== email))
+                              }
+                              className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex gap-2 mt-1.5">
+                      <Input
+                        id="enquiry-add-cc-email"
+                        type="email"
+                        value={newCcEmail}
+                        onChange={(e) => {
+                          setNewCcEmail(e.target.value);
+                          if (errors.newCcEmail) {
+                            setErrors((prev) => ({ ...prev, newCcEmail: undefined }));
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ',') {
+                            e.preventDefault();
+                            addEmailToTarget(newCcEmail, 'cc');
+                          }
+                        }}
+                        placeholder="Add CC email (e.g. franchisee or manager)..."
+                        aria-invalid={Boolean(errors.newCcEmail)}
+                        className={cn(
+                          errors.newCcEmail && 'border-rose-500 focus-visible:ring-rose-500'
+                        )}
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="default"
+                        onClick={() => addEmailToTarget(newCcEmail, 'cc')}
+                      >
+                        <Plus aria-hidden="true" className="h-4 w-4" />
+                        Add
+                      </Button>
+                    </div>
+                    {errors.newCcEmail && (
+                      <p className="mt-1 text-xs text-rose-600">{errors.newCcEmail}</p>
+                    )}
+                  </div>
+
+                  <div>
+                    <Label htmlFor="enquiry-email-subject" className="text-xs font-medium text-slate-700">
+                      Email Subject
+                    </Label>
+                    <Input
+                      id="enquiry-email-subject"
+                      value={emailSubject}
+                      onChange={(e) => {
+                        setEmailSubject(e.target.value);
+                        setIsSubjectManuallyEdited(true);
+                      }}
+                      className="mt-1.5"
+                    />
+                  </div>
+
+                  <div>
+                    <Label htmlFor="enquiry-custom-message" className="text-xs font-medium text-slate-700">
+                      Additional Note <span className="text-slate-400 font-normal">(Optional)</span>
+                    </Label>
+                    <Textarea
+                      id="enquiry-custom-message"
+                      value={customMessage}
+                      onChange={(e) => setCustomMessage(e.target.value)}
+                      placeholder="Optional personal note to include in the email..."
+                      rows={2}
+                      className="mt-1.5 resize-y"
+                    />
+                  </div>
+                </section>
               </>
             )}
           </div>
+        ) : (
+          /* Step 2 (Escalate): Customer Success Request Type & Assignee */
+          <div className="px-6 py-5 overflow-y-auto flex-1 space-y-5">
+            <section className="space-y-2.5" aria-labelledby="section-cs-request-type">
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <ShieldAlert aria-hidden="true" className="h-3.5 w-3.5 text-rose-600" />
+                <span id="section-cs-request-type">1. Customer Success Request Type</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  aria-pressed={csRequestChoice === 'request_cancellation'}
+                  onClick={() => setCsRequestChoice('request_cancellation')}
+                  className={cn(
+                    'text-left rounded-xl border p-3.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    csRequestChoice === 'request_cancellation'
+                      ? 'border-rose-500 bg-rose-50/70 ring-1 ring-rose-300'
+                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-slate-900">
+                      Request Cancellation
+                    </span>
+                    {csRequestChoice === 'request_cancellation' && (
+                      <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-rose-600 shrink-0" />
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+                    Logs a Cancellation Request in Customer Success &amp; marks account for CS retention.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  aria-pressed={csRequestChoice === 'request_service_change'}
+                  onClick={() => setCsRequestChoice('request_service_change')}
+                  className={cn(
+                    'text-left rounded-xl border p-3.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    csRequestChoice === 'request_service_change'
+                      ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/30'
+                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-semibold text-slate-900">
+                      Request Service Change
+                    </span>
+                    {csRequestChoice === 'request_service_change' && (
+                      <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-[#095c7b] shrink-0" />
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+                    Logs a Change of Service Request in Customer Success for service adjustments.
+                  </p>
+                </button>
+              </div>
+            </section>
+
+            <section className="space-y-3 pt-1 border-t border-slate-100" aria-labelledby="section-cs-assignee">
+              <div className="pt-3">
+                <Label htmlFor="enquiry-cs-step-assignee" className="text-xs font-medium text-slate-700">
+                  2. Assign to Customer Success User
+                </Label>
+                <div className="mt-1.5">
+                  <SearchableSelect
+                    id="enquiry-cs-step-assignee"
+                    value={selectedCsEmail}
+                    onValueChange={setSelectedCsEmail}
+                    options={csUsers.map((u) => ({
+                      value: u.email,
+                      label: u.displayName,
+                      sublabel: u.email,
+                    }))}
+                    placeholder="Select Customer Success user..."
+                    triggerClassName="bg-white"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-1.5 text-xs">
+                <div className="font-semibold text-slate-700">Email Notification Summary</div>
+                <div className="text-slate-600">
+                  <span className="font-medium text-slate-800">To:</span>{' '}
+                  {csUsers.find((u) => u.email === selectedCsEmail)?.displayName || 'Sarah Hart'} (
+                  {selectedCsEmail})
+                </div>
+                <div className="text-slate-600">
+                  <span className="font-medium text-slate-800">CC:</span> Alexandra Bathman
+                  (alexandra.bathman@mailplus.com.au)
+                </div>
+                <div className="text-slate-500 pt-0.5">
+                  Creates a{' '}
+                  <span className="font-medium text-slate-700">
+                    {csRequestChoice === 'request_cancellation'
+                      ? 'Cancellation'
+                      : 'Change of Service'}
+                  </span>{' '}
+                  CS Request and sends the <span className="font-mono text-[11px]">[Accounts Escalation]</span> notification email.
+                </div>
+              </div>
+
+              <div>
+                <Label htmlFor="enquiry-cs-escalation-notes" className="text-xs font-medium text-slate-700">
+                  Escalation Notes for CS Team
+                </Label>
+                <Textarea
+                  id="enquiry-cs-escalation-notes"
+                  value={escalationNotes}
+                  onChange={(e) => setEscalationNotes(e.target.value)}
+                  placeholder="Context for Sarah & the Customer Success team..."
+                  rows={3}
+                  className="mt-1.5 resize-y"
+                />
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* Sticky Footer */}
+        <DialogFooter className="px-6 py-3.5 border-t border-slate-200/80 bg-slate-50/80 shrink-0 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5">
+          {step === 'details' ? (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-9 px-3 text-xs font-medium text-slate-500 hover:text-slate-900"
+                onClick={() => onOpenChange(false)}
+                disabled={submitting}
+              >
+                Cancel
+              </Button>
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {sarahEval.isStraightToSarah ? (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    className="h-9 px-3.5 text-xs gap-1.5"
+                    disabled={submitting}
+                    onClick={handleProceedToEscalateStep}
+                  >
+                    <ShieldAlert aria-hidden="true" className="h-3.5 w-3.5" />
+                    Log &amp; Escalate to Customer Success
+                  </Button>
+                ) : (
+                  <>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-9 px-3 text-xs font-medium border-slate-200 bg-white text-slate-700 hover:bg-slate-50 gap-1.5"
+                          disabled={submitting}
+                        >
+                          {submittingAction === 'resolved_full_rate' && (
+                            <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                          )}
+                          Resolve / Escalate
+                          <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-slate-400" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-72 p-1.5">
+                        <DropdownMenuItem
+                          onClick={() => handleSubmit('resolved_full_rate')}
+                          className="flex items-start gap-2.5 px-2.5 py-2 cursor-pointer rounded-md"
+                        >
+                          <CheckCircle2
+                            aria-hidden="true"
+                            className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5"
+                          />
+                          <div>
+                            <div className="text-xs font-semibold text-slate-900">
+                              Resolved at Full Rate
+                            </div>
+                            <div className="text-[11px] text-slate-500 leading-snug">
+                              Customer kept current rate · closes enquiry
+                            </div>
+                          </div>
+                        </DropdownMenuItem>
+
+                        <DropdownMenuItem
+                          onClick={() => handleProceedToEmailStep('apply_offer')}
+                          className="flex items-start gap-2.5 px-2.5 py-2 cursor-pointer rounded-md"
+                        >
+                          <Check
+                            aria-hidden="true"
+                            className="h-4 w-4 text-[#095c7b] shrink-0 mt-0.5"
+                          />
+                          <div>
+                            <div className="text-xs font-semibold text-[#095c7b]">
+                              Apply{' '}
+                              {offeredRate !== ''
+                                ? Number(offeredRate)
+                                : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE}
+                              % &amp; Close
+                            </div>
+                            <div className="text-[11px] text-slate-500 leading-snug">
+                              Updates company record &amp; syncs NetSuite (1900)
+                            </div>
+                          </div>
+                        </DropdownMenuItem>
+
+                        <DropdownMenuSeparator className="my-1" />
+
+                        <DropdownMenuItem
+                          onClick={handleProceedToEscalateStep}
+                          className="flex items-start gap-2.5 px-2.5 py-2 cursor-pointer rounded-md text-rose-700 focus:text-rose-800 focus:bg-rose-50"
+                        >
+                          <ShieldAlert
+                            aria-hidden="true"
+                            className="h-4 w-4 text-rose-600 shrink-0 mt-0.5"
+                          />
+                          <div>
+                            <div className="text-xs font-semibold">
+                              Escalate to Customer Success
+                            </div>
+                            <div className="text-[11px] text-rose-600/80 leading-snug">
+                              Creates CS request &amp; emails Sarah (CC: Alex)
+                            </div>
+                          </div>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-9 px-3 text-xs font-medium border-slate-200 bg-white text-slate-700 hover:bg-slate-50 gap-1.5"
+                      disabled={submitting}
+                      onClick={() => handleSubmit('log_only')}
+                    >
+                      {submittingAction === 'log_only' && (
+                        <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                      )}
+                      Log Only
+                    </Button>
+
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-9 px-3.5 text-xs font-semibold gap-1.5"
+                      disabled={submitting}
+                      onClick={() => handleProceedToEmailStep('send_email')}
+                    >
+                      <Send aria-hidden="true" className="h-3.5 w-3.5" />
+                      Log &amp; Send Explanation
+                    </Button>
+                  </>
+                )}
+              </div>
+            </>
+          ) : step === 'compose_email' ? (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setStep('details')}
+                disabled={submitting}
+              >
+                <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+                Back to Details
+              </Button>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onOpenChange(false)}
+                  disabled={submitting}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={submitting}
+                  onClick={() =>
+                    handleSubmit(
+                      composeMode === 'apply_offer'
+                        ? 'apply_new_offer'
+                        : selectedTemplate === 'offer_22_8'
+                          ? 'send_offer'
+                          : 'send_standard',
+                      true
+                    )
+                  }
+                >
+                  {submitting ? (
+                    <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                  ) : composeMode === 'apply_offer' && !sendCustomerEmail ? (
+                    <Check aria-hidden="true" className="h-3.5 w-3.5" />
+                  ) : (
+                    <Send aria-hidden="true" className="h-3.5 w-3.5" />
+                  )}
+                  {composeMode === 'apply_offer'
+                    ? sendCustomerEmail
+                      ? `Apply ${offeredRate !== '' ? Number(offeredRate) : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE}% & Send Email`
+                      : `Apply ${offeredRate !== '' ? Number(offeredRate) : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE}% & Close (No Email)`
+                    : 'Log & Send Email'}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setStep('details')}
+                disabled={submitting}
+              >
+                <ArrowLeft aria-hidden="true" className="h-3.5 w-3.5" />
+                Back to Details
+              </Button>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => onOpenChange(false)}
+                  disabled={submitting}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={submitting}
+                  onClick={() => handleSubmit('escalate_sarah')}
+                >
+                  {submitting ? (
+                    <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <ShieldAlert aria-hidden="true" className="h-3.5 w-3.5" />
+                  )}
+                  Confirm &amp; Escalate to CS
+                </Button>
+              </div>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -550,6 +550,7 @@ interface NetSuiteLeadUpdatePayload {
     address?: Partial<Address>;
     franchiseeName?: string;
     franchiseeInternalId?: string;
+    userEmail?: string;
 }
 
 /**
@@ -559,7 +560,7 @@ interface NetSuiteLeadUpdatePayload {
  * @returns A promise that resolves with the result of the API call.
  */
 export async function sendLeadUpdateToNetSuite(payload: NetSuiteLeadUpdatePayload): Promise<{ success: boolean, message: string }> {
-    const { leadId, companyName, email, serviceEmail, accountsEmail, phone, website, industry, abn, franchiseeInternalId } = payload;
+    const { leadId, companyName, email, serviceEmail, accountsEmail, phone, website, industry, abn, franchiseeInternalId, userEmail } = payload;
 
     if (!leadId) {
         const errorMsg = 'Invalid payload: leadId is required.';
@@ -579,6 +580,7 @@ export async function sendLeadUpdateToNetSuite(payload: NetSuiteLeadUpdatePayloa
         franchiseeId: franchiseeInternalId || '',
         prospectPlusId: leadId,
         abn: abn || '',
+        userEmail,
     });
 }
 
@@ -605,6 +607,7 @@ export interface NetSuiteUpdateCustomerPayload {
     invoiceTerms?: string;
     maapBankAcctNo?: string;
     customerPO?: string;
+    userEmail?: string;
 }
 
 /**
@@ -636,6 +639,7 @@ export async function sendCompanyCustomerUpdateToNetSuite(payload: NetSuiteUpdat
         invoiceTerms,
         maapBankAcctNo,
         customerPO,
+        userEmail,
     } = payload;
 
     if (!internalId && !prospectPlusId) {
@@ -677,13 +681,18 @@ export async function sendCompanyCustomerUpdateToNetSuite(payload: NetSuiteUpdat
     if (invoiceTerms !== undefined) requestParams.invoiceTerms = invoiceTerms;
     if (maapBankAcctNo !== undefined) requestParams.maapBankAcctNo = maapBankAcctNo;
     if (customerPO !== undefined) requestParams.customerPO = customerPO;
+    const trimmedUserEmail = String(userEmail || '').trim();
+    if (trimmedUserEmail) requestParams.userEmail = trimmedUserEmail;
 
     const requestData = {
         operation: "updateCustomer",
         requestParams
     };
 
-    const url = `${baseUrl}&requestData=${encodeURIComponent(JSON.stringify(requestData))}`;
+    let url = `${baseUrl}&requestData=${encodeURIComponent(JSON.stringify(requestData))}`;
+    if (trimmedUserEmail) {
+        url += `&userEmail=${encodeURIComponent(trimmedUserEmail)}`;
+    }
 
     console.log(`[NetSuite Customer Update Service] Sending customer update for ${internalId || prospectPlusId} to NetSuite...`);
     console.log(`[NetSuite Customer Update Service] Final Request URL being called: ${url}`);

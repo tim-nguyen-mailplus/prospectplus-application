@@ -94,11 +94,20 @@ export async function acceptScfAction(leadId: string, scfId: string) {
 
       if (isSyncedWithNetSuite) {
         const commRegId = leadData?.commRegId || "";
+        const scfUserEmail = String(
+          (scfDocSnap.exists ? scfDocSnap.data()?.recipientEmail : '') ||
+          leadData?.customerEmail ||
+          leadData?.customerServiceEmail ||
+          ''
+        ).trim();
         const payload1 = {
           operation: "signCustomerSCF",
-          requestParams: { comRegId: commRegId }
+          requestParams: {
+            comRegId: commRegId,
+            ...(scfUserEmail ? { userEmail: scfUserEmail } : {}),
+          }
         };
-        const nsUrl1 = `https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=1900&deploy=2&compid=1048144&ns-at=AAEJ7tMQubKtieJuj6WwyGZO8oUmYeVsGjJVKqWKrTXbBqMNWuc&requestData=${encodeURIComponent(JSON.stringify(payload1))}`;
+        const nsUrl1 = `https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=1900&deploy=2&compid=1048144&ns-at=AAEJ7tMQubKtieJuj6WwyGZO8oUmYeVsGjJVKqWKrTXbBqMNWuc&requestData=${encodeURIComponent(JSON.stringify(payload1))}${scfUserEmail ? `&userEmail=${encodeURIComponent(scfUserEmail)}` : ''}`;
         
         try {
           console.log(`[SCF Accept] Calling NetSuite Script 1900 for Lead ${leadId} with commRegId: ${commRegId}...`);
@@ -138,8 +147,14 @@ export async function acceptScfAction(leadId: string, scfId: string) {
                   const cNsId = cData.internalid || cData.netsuiteId || (cDoc.id && /^\d+$/.test(cDoc.id) ? cDoc.id : null);
                   if (cNsId) {
                     if (cData.commRegId) {
-                      const cPayload1 = { operation: "signCustomerSCF", requestParams: { comRegId: cData.commRegId } };
-                      const cNsUrl1 = `https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=1900&deploy=2&compid=1048144&ns-at=AAEJ7tMQubKtieJuj6WwyGZO8oUmYeVsGjJVKqWKrTXbBqMNWuc&requestData=${encodeURIComponent(JSON.stringify(cPayload1))}`;
+                      const cPayload1 = {
+                        operation: "signCustomerSCF",
+                        requestParams: {
+                          comRegId: cData.commRegId,
+                          ...(scfUserEmail ? { userEmail: scfUserEmail } : {}),
+                        }
+                      };
+                      const cNsUrl1 = `https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=1900&deploy=2&compid=1048144&ns-at=AAEJ7tMQubKtieJuj6WwyGZO8oUmYeVsGjJVKqWKrTXbBqMNWuc&requestData=${encodeURIComponent(JSON.stringify(cPayload1))}${scfUserEmail ? `&userEmail=${encodeURIComponent(scfUserEmail)}` : ''}`;
                       await fetch(cNsUrl1, { method: "GET" }).catch(err => console.error(`Child Script 1900 error (${cDoc.id}):`, err));
                     }
                     const cNsUrl2 = `https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=2514&deploy=1&compid=1048144&ns-at=AAEJ7tMQJhlGIUNNmxKFwd5sprCqoBuWrh_H7J14_qzpLd1ajvg&salesRep=${encodeURIComponent(salesRep)}&outcome=${encodeURIComponent('Sign Up')}&leadId=${encodeURIComponent(cNsId)}`;
@@ -642,6 +657,7 @@ export async function updateScfDetailsAction(
           franchiseeId: fullLead?.franchisee_id || fullLead?.franchisee || '',
           prospectPlusId: leadId,
           abn: (leadUpdate.abn ?? fullLead?.abn) || '',
+          userEmail: (leadUpdate.customerServiceEmail ?? fullLead?.customerServiceEmail ?? fullLead?.customerEmail) || undefined,
         });
       } catch (nsErr) {
         console.error('Error syncing SCF details update to NetSuite:', nsErr);
@@ -703,6 +719,7 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
       signerName, 
       signerEmail, 
       uploaderName, 
+      uploaderEmail,
       notes,
       acceptanceType = 'manual_scf',
       services,
@@ -945,11 +962,15 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
     if (isSyncedWithNetSuite) {
       const commRegId = leadData?.commRegId || "";
       if (commRegId) {
+        const manualUserEmail = String(uploaderEmail || signerEmail || '').trim();
         const payload1 = {
           operation: "signCustomerSCF",
-          requestParams: { comRegId: commRegId }
+          requestParams: {
+            comRegId: commRegId,
+            ...(manualUserEmail ? { userEmail: manualUserEmail } : {}),
+          }
         };
-        const nsUrl1 = `https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=1900&deploy=2&compid=1048144&ns-at=AAEJ7tMQubKtieJuj6WwyGZO8oUmYeVsGjJVKqWKrTXbBqMNWuc&requestData=${encodeURIComponent(JSON.stringify(payload1))}`;
+        const nsUrl1 = `https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=1900&deploy=2&compid=1048144&ns-at=AAEJ7tMQubKtieJuj6WwyGZO8oUmYeVsGjJVKqWKrTXbBqMNWuc&requestData=${encodeURIComponent(JSON.stringify(payload1))}${manualUserEmail ? `&userEmail=${encodeURIComponent(manualUserEmail)}` : ''}`;
         try {
           console.log(`[Manual SCF] Calling NetSuite Script 1900 for Lead ${leadId}...`);
           const res1 = await fetch(nsUrl1, { method: "GET" });

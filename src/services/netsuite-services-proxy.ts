@@ -104,6 +104,7 @@ export interface QuoteServicePayload {
   salesRepId?: string;
   accountManagerId?: string;
   accountManagerName?: string;
+  userEmail?: string;
   commDate: string;
   createShipMateAccount?: boolean;
   services: {
@@ -117,20 +118,22 @@ export interface QuoteServicePayload {
 export async function submitServiceQuote(payload: QuoteServicePayload): Promise<NetSuiteResponse> {
     const baseUrl = "https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl?script=1900&deploy=2&compid=1048144&ns-at=AAEJ7tMQubKtieJuj6WwyGZO8oUmYeVsGjJVKqWKrTXbBqMNWuc";
     
-    const { operation = "quoteCustomer", accountManagerName = "", contactId, ...restPayload } = payload;
+    const { operation = "quoteCustomer", accountManagerName = "", userEmail = "", contactId, ...restPayload } = payload;
     
     const resolvedId = (accountManagerName && AM_SALES_REP_ID_MAP[accountManagerName]) || payload.accountManagerId || payload.salesRepId || "";
+    const trimmedUserEmail = String(userEmail || "").trim();
 
     // NetSuite API 1900 requires purely numeric contact IDs
     const rawContactId = String(contactId || "").trim();
     const safeNumericContactId = /^\d+$/.test(rawContactId) ? rawContactId : "";
 
-    const requestParams = {
+    const requestParams: Record<string, any> = {
         ...restPayload,
         contactId: safeNumericContactId,
         salesRepId: resolvedId,
         accountManagerId: resolvedId,
         accountManagerName: accountManagerName,
+        ...(trimmedUserEmail ? { userEmail: trimmedUserEmail } : {}),
         dateArray: []
     };
 
@@ -145,6 +148,9 @@ export async function submitServiceQuote(payload: QuoteServicePayload): Promise<
     }
     if (resolvedId) {
         url += `&accountManagerId=${encodeURIComponent(resolvedId)}`;
+    }
+    if (trimmedUserEmail) {
+        url += `&userEmail=${encodeURIComponent(trimmedUserEmail)}`;
     }
     
     console.log(`[Submit ${operation} Proxy] Sending request for customer ${restPayload.customerId} to NetSuite...`);
@@ -189,6 +195,7 @@ export interface ReprocessNetSuite1900Payload {
   salesRepId?: string;
   accountManagerId?: string;
   accountManagerName?: string;
+  userEmail?: string;
   commDate?: string;
   createShipMateAccount?: boolean;
   services?: {
@@ -229,6 +236,7 @@ export async function reprocessNetSuite1900(
 
   const requestData = buildNetSuite1900RequestData(payload);
   const amName = String(payload.accountManagerName || "").trim();
+  const trimmedUserEmail = String(payload.userEmail || "").trim();
   const resolvedId =
     (amName && HELPER_AM_SALES_REP_ID_MAP[amName]) ||
     String(payload.accountManagerId || payload.salesRepId || "").trim();
@@ -241,6 +249,9 @@ export async function reprocessNetSuite1900(
     if (resolvedId) {
       url += `&accountManagerId=${encodeURIComponent(resolvedId)}`;
     }
+  }
+  if (trimmedUserEmail) {
+    url += `&userEmail=${encodeURIComponent(trimmedUserEmail)}`;
   }
 
   console.log(`[Reprocess NetSuite 1900] Calling ${operation}...`);

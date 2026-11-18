@@ -1610,6 +1610,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         franchiseeId: franchiseeId,
         prospectPlusId: company.id,
         abn: (company as any).abn || '',
+        userEmail: user?.email || userProfile?.email || undefined,
       });
 
       toast({ title: 'Franchisee Updated', description: `Customer mapped to ${franchisee.name} and synced with NetSuite.` });
@@ -1761,6 +1762,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         franchiseeId: company.franchisee_id ?? company.franchisee ?? '',
         prospectPlusId: company.id,
         abn: (company as any).abn || '',
+        userEmail: user?.email || userProfile?.email || undefined,
       }).catch(() => {});
 
       setCompany(prev => ({ ...prev, customerServiceEmail: cleaned }));
@@ -1797,6 +1799,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         franchiseeId: company.franchisee_id ?? company.franchisee ?? '',
         prospectPlusId: company.id,
         abn: (company as any).abn || '',
+        userEmail: user?.email || userProfile?.email || undefined,
       }).catch(() => {});
 
       setCompany(prev => ({ ...prev, customerEmail: cleaned }));
@@ -1842,6 +1845,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         franchiseeId: company.franchisee_id ?? company.franchisee ?? '',
         prospectPlusId: company.id,
         abn: (company as any).abn || '',
+        userEmail: user?.email || userProfile?.email || undefined,
       }).catch(() => {});
 
       setCompany(prev => ({ ...prev, websiteUrl: formattedUrl, website: formattedUrl } as any));

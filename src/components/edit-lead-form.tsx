@@ -21,6 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
+import { useAuth } from "@/hooks/use-auth"
 import { updateLeadDetails, logActivity } from "@/services/firebase"
 import { sendCompanyCustomerUpdateToNetSuite } from "@/services/netsuite"
 import type { Lead, Address } from "@/lib/types"
@@ -61,6 +62,7 @@ interface EditLeadFormProps {
 
 export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
   const { toast } = useToast()
+  const { user, userProfile } = useAuth()
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -137,6 +139,7 @@ export function EditLeadForm({ lead, onLeadUpdated }: EditLeadFormProps) {
         franchiseeId: lead.franchisee_id ?? lead.franchisee ?? '',
         prospectPlusId: lead.id,
         abn: values.abn ?? lead.abn ?? '',
+        userEmail: user?.email || userProfile?.email || undefined,
       });
 
       if (nsCustomerResult.success) {

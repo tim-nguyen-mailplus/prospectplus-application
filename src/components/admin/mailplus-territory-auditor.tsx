@@ -942,6 +942,7 @@ export function MailPlusTerritoryAuditor() {
         franchiseeId: franchiseeId,
         prospectPlusId: lead.id,
         abn: lead.abn || '',
+        userEmail: userProfile?.email || undefined,
       }).catch((nsErr) => {
         console.warn('NetSuite sync non-critical warning:', nsErr);
       });
@@ -1100,6 +1101,7 @@ export function MailPlusTerritoryAuditor() {
           franchiseeId: targetZee.internalId,
           prospectPlusId: lead.id,
           abn: lead.abn || '',
+          userEmail: userProfile?.email || undefined,
         }).catch(() => {});
 
         successCount++;

@@ -604,6 +604,7 @@ export function ServiceSelectionDialog({
             services: quotePayload.services,
             commDate: quotePayload.commDateVal,
             accountManagerName: quotePayload.amNameVal,
+            userEmail: user?.email || userProfile?.email || undefined,
             createShipMateAccount: quotePayload.createShipMateAccount,
           })
             .then(async (nsRes) => {
@@ -2227,6 +2228,7 @@ export function ServiceSelectionDialog({
              services: servicesToPassToQuote,
              commDate: commDateVal,
              accountManagerName: amNameVal,
+             userEmail: user?.email || userProfile?.email || undefined,
              createShipMateAccount: values.createShipMateAccount || undefined,
           })
             .then(async (nsResponse) => {
@@ -2562,6 +2564,7 @@ export function ServiceSelectionDialog({
                services: signupServices,
                commDate: values.startDate ? format(values.startDate, 'dd/MM/yyyy') : "",
                accountManagerName: lead.accountManagerAssigned,
+               userEmail: user?.email || userProfile?.email || undefined,
                createShipMateAccount: values.createShipMateAccount || undefined,
              });
              if (nsResponse.success && nsResponse.commRegId && nsResponse.dynamicScfUrl) {

@@ -393,13 +393,12 @@ export default function LpoLeadsListPage() {
     return false;
   };
 
-  // Resolve effective status for display & step calculation
+  // Resolve effective status for display & step calculation (ordered highest pipeline stage first)
   const getEffectiveLeadStatus = (l: LpoLead): string => {
     if (!l) return 'New';
     if (l.notUsingLpoPlus || l.status === 'Not Using LPO.Plus') return 'Not Using LPO.Plus';
     if (l.status === 'Lost' || l.status?.toLowerCase().includes('lost')) return 'Lost';
 
-    if (isLeadOrLinkedSigned(l)) return 'Signed';
     if (
       l.status === 'LPO.Plus Logged In' ||
       l.status === 'LPO.PLUS Sign In Email Sent' ||
@@ -408,60 +407,50 @@ export default function LpoLeadsListPage() {
       return 'LPO.Plus Logged In';
     }
     if (l.status === 'LPO.Plus Access Sent') return 'LPO.Plus Access Sent';
+    if (isLeadOrLinkedSigned(l)) return 'Signed';
     if (isLeadOrLinkedScfAccepted(l)) return 'SCF Accepted';
     if (isLeadOrLinkedScfSent(l)) return 'SCF Sent';
 
     return l.status || 'New';
   };
 
-  // Raw lead buckets by tab
+  // Raw lead buckets by tab (derived from getEffectiveLeadStatus so each lead appears in only 1 stage/outcome tab)
+  const nonWipEffectiveStatuses = new Set([
+    'Not Using LPO.Plus',
+    'Lost',
+    'LPO.Plus Logged In',
+    'LPO.Plus Access Sent',
+    'Signed',
+    'SCF Accepted',
+    'SCF Sent',
+  ]);
   const wipLeadsRaw = leads.filter(
-    (l) =>
-      l.status !== 'Lost' &&
-      !l.status?.toLowerCase().includes('lost') &&
-      !l.notUsingLpoPlus &&
-      !isLeadOrLinkedScfSent(l) &&
-      !isLeadOrLinkedScfAccepted(l) &&
-      !isLeadOrLinkedSigned(l) &&
-      l.status !== 'LPO.Plus Access Sent' &&
-      l.status !== 'LPO.Plus Logged In' &&
-      l.status !== 'LPO.PLUS Sign In Email Sent' &&
-      l.status !== 'LPO.Plus Sign In Email Sent'
+    (l) => !nonWipEffectiveStatuses.has(getEffectiveLeadStatus(l))
   );
   const scfSentLeadsRaw = leads.filter(
-    (l) =>
-      !l.notUsingLpoPlus &&
-      !isLeadOrLinkedSigned(l) &&
-      !isLeadOrLinkedScfAccepted(l) &&
-      isLeadOrLinkedScfSent(l)
+    (l) => getEffectiveLeadStatus(l) === 'SCF Sent'
   );
   const scfAcceptedLeadsRaw = leads.filter(
-    (l) =>
-      !l.notUsingLpoPlus &&
-      !isLeadOrLinkedSigned(l) &&
-      isLeadOrLinkedScfAccepted(l)
+    (l) => getEffectiveLeadStatus(l) === 'SCF Accepted'
   );
   const signedLeadsRaw = leads.filter(
-    (l) => !l.notUsingLpoPlus && isLeadOrLinkedSigned(l)
+    (l) => getEffectiveLeadStatus(l) === 'Signed'
   );
   const accessSentLeadsRaw = leads.filter(
-    (l) => l.status === 'LPO.Plus Access Sent' && !l.notUsingLpoPlus
+    (l) => getEffectiveLeadStatus(l) === 'LPO.Plus Access Sent'
   );
   const loggedInLeadsRaw = leads.filter(
-    (l) =>
-      (l.status === 'LPO.Plus Logged In' ||
-        l.status === 'LPO.PLUS Sign In Email Sent' ||
-        l.status === 'LPO.Plus Sign In Email Sent') &&
-      !l.notUsingLpoPlus
+    (l) => getEffectiveLeadStatus(l) === 'LPO.Plus Logged In'
   );
   const notUsingLpoPlusLeadsRaw = leads.filter(
-    (l) => l.status === 'Not Using LPO.Plus' || l.notUsingLpoPlus === true
+    (l) => getEffectiveLeadStatus(l) === 'Not Using LPO.Plus'
   );
-  const activeLeadsRaw = leads.filter(
-    (l) => l.status !== 'Lost' && !l.status?.toLowerCase().includes('lost') && !l.notUsingLpoPlus
-  );
+  const activeLeadsRaw = leads.filter((l) => {
+    const st = getEffectiveLeadStatus(l);
+    return st !== 'Lost' && st !== 'Not Using LPO.Plus';
+  });
   const lostLeadsRaw = leads.filter(
-    (l) => l.status === 'Lost' || l.status?.toLowerCase().includes('lost')
+    (l) => getEffectiveLeadStatus(l) === 'Lost'
   );
 
   const partnerLocationsMap = React.useMemo(() => {
