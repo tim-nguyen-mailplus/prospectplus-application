@@ -236,9 +236,8 @@ function renderGenericSortHead<F extends string>(
       key={field}
       aria-sort={isActive ? (asc ? 'ascending' : 'descending') : 'none'}
       onClick={() => onSort(field)}
-      className={`${alignClass} text-xs font-semibold cursor-pointer select-none whitespace-nowrap hover:bg-slate-100/80 hover:text-slate-900 transition-colors ${
-        isActive ? 'text-[#095c7b] bg-slate-100/60' : ''
-      } ${extraClassName}`}
+      className={`${alignClass} text-xs font-semibold cursor-pointer select-none whitespace-nowrap hover:bg-slate-100/80 hover:text-slate-900 transition-colors ${isActive ? 'text-[#095c7b] bg-slate-100/60' : ''
+        } ${extraClassName}`}
     >
       <div className={`flex items-center ${flexAlignClass} gap-1`}>
         <span>{label}</span>
@@ -299,6 +298,7 @@ export default function FinancialReportingClient() {
 
   // Active analytical tab (defaults to Financial Overview)
   const [activeTab, setActiveTab] = useState<string>('executive');
+  const [highlightsExpanded, setHighlightsExpanded] = useState(false);
 
   function getDefaultPreviousBillingMonth(): string {
     const now = new Date();
@@ -777,8 +777,25 @@ export default function FinancialReportingClient() {
 
     // KPIs
     rows.push('--- FINANCIAL SUMMARY KPIS ---');
-    rows.push(`Total Invoiced (Ex GST),$${data.kpis.totalInvoicedExGst.toFixed(2)}`);
-    rows.push(`Total Invoiced (Inc GST),$${data.kpis.totalInvoicedIncGst.toFixed(2)}`);
+    if (data.pnlSummary) {
+      const p = data.pnlSummary;
+      rows.push(`Gross Invoiced (Ex GST),$${p.grossSubtotalExGst.toFixed(2)}`);
+      rows.push(`Gross Invoiced (Inc GST),$${p.grossTotalIncGst.toFixed(2)}`);
+      rows.push(`Less: Credit Memos (Ex GST),-${p.creditMemosExGst > 0 ? `$${p.creditMemosExGst.toFixed(2)}` : '$0.00'}`);
+      rows.push(`Less: Credit Memos (Inc GST),-${p.creditMemosIncGst > 0 ? `$${p.creditMemosIncGst.toFixed(2)}` : '$0.00'}`);
+      if ((p.journalsCount ?? 0) > 0) {
+        const jVal = p.journalsNetExGst ?? 0;
+        rows.push(`Manual Journals (Ex GST),${jVal < 0 ? `-$${Math.abs(jVal).toFixed(2)}` : `$${jVal.toFixed(2)}`}`);
+      }
+      rows.push(`Net P&L Revenue (Ex GST),$${p.subtotalExGst.toFixed(2)}`);
+      rows.push(`Net P&L Revenue (Inc GST),$${p.totalIncGst.toFixed(2)}`);
+    } else {
+      rows.push(`Total Invoiced (Ex GST),$${data.kpis.totalInvoicedExGst.toFixed(2)}`);
+      rows.push(`Total Invoiced (Inc GST),$${data.kpis.totalInvoicedIncGst.toFixed(2)}`);
+      if ((data.kpis.totalCreditMemosExGst ?? 0) > 0) {
+        rows.push(`Less: Credit Memos (Ex GST),-$${(data.kpis.totalCreditMemosExGst ?? 0).toFixed(2)}`);
+      }
+    }
     rows.push(`Franchisee Commission Bills (Ex GST),$${data.kpis.totalCommissionExGst.toFixed(2)}`);
     rows.push(`Franchisee Commission Bills (Inc GST),$${data.kpis.totalCommissionIncGst.toFixed(2)}`);
     rows.push(`Franchisor Retained Margin (Ex GST),$${data.kpis.franchisorRetainedExGst.toFixed(2)}`);
@@ -1202,9 +1219,8 @@ export default function FinancialReportingClient() {
       <TableHead
         aria-sort={isActive ? (invoiceSortAsc ? 'ascending' : 'descending') : 'none'}
         onClick={() => handleSortInvoice(field)}
-        className={`cursor-pointer select-none whitespace-nowrap text-[11px] uppercase tracking-wider font-semibold text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition-colors py-3 px-3 ${
-          align === 'right' ? 'text-right' : 'text-left'
-        } ${isActive ? 'text-[#095c7b] bg-slate-100/70' : ''}`}
+        className={`cursor-pointer select-none whitespace-nowrap text-[11px] uppercase tracking-wider font-semibold text-slate-600 hover:bg-slate-100/80 hover:text-slate-900 transition-colors py-3 px-3 ${align === 'right' ? 'text-right' : 'text-left'
+          } ${isActive ? 'text-[#095c7b] bg-slate-100/70' : ''}`}
       >
         <div className={`flex items-center gap-1 ${align === 'right' ? 'justify-end' : ''}`}>
           <span>{label}</span>
@@ -1289,9 +1305,9 @@ export default function FinancialReportingClient() {
     const base = !franchiseeSearch.trim()
       ? data.byFranchisee
       : data.byFranchisee.filter((f) => {
-          const q = franchiseeSearch.toLowerCase();
-          return f.franchiseeName.toLowerCase().includes(q) || f.state.toLowerCase().includes(q);
-        });
+        const q = franchiseeSearch.toLowerCase();
+        return f.franchiseeName.toLowerCase().includes(q) || f.state.toLowerCase().includes(q);
+      });
     return sortRowsByField(base, franchiseeSortField, franchiseeSortAsc, ['franchiseeName', 'state']);
   }, [data?.byFranchisee, franchiseeSearch, franchiseeSortField, franchiseeSortAsc]);
 
@@ -1310,9 +1326,9 @@ export default function FinancialReportingClient() {
     const base = !serviceSearch.trim()
       ? data.byService
       : data.byService.filter((s) => {
-          const q = serviceSearch.toLowerCase();
-          return s.serviceName.toLowerCase().includes(q) || s.category.toLowerCase().includes(q);
-        });
+        const q = serviceSearch.toLowerCase();
+        return s.serviceName.toLowerCase().includes(q) || s.category.toLowerCase().includes(q);
+      });
     return sortRowsByField(base, serviceSortField, serviceSortAsc, ['serviceName', 'category']);
   }, [data?.byService, serviceSearch, serviceSortField, serviceSortAsc]);
 
@@ -2045,320 +2061,320 @@ export default function FinancialReportingClient() {
             />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
-          {/* Billing Period: Multi-Select Months or Custom Date Range */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                {draftFilters.periodMode === 'custom' ? 'Custom Date Range' : 'Billing Month(s)'}
-              </label>
-              <div className="inline-flex items-center rounded-md bg-slate-100 p-0.5 text-[11px] font-medium">
-                <button
-                  type="button"
-                  onClick={() => updateDraftFilter('periodMode', 'months')}
-                  className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${draftFilters.periodMode === 'months'
-                    ? 'bg-white text-[#095c7b] shadow-xs font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                >
-                  Months
-                </button>
-                <button
-                  type="button"
-                  onClick={() => updateDraftFilter('periodMode', 'custom')}
-                  className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${draftFilters.periodMode === 'custom'
-                    ? 'bg-white text-[#095c7b] shadow-xs font-semibold'
-                    : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                >
-                  Custom Dates
-                </button>
-              </div>
-            </div>
-
-            {draftFilters.periodMode === 'months' ? (
-              <CompactMultiSelect
-                label="Month"
-                placeholder="All Available Periods"
-                options={monthOptions}
-                selected={draftFilters.selectedMonths}
-                onChange={(vals) => updateDraftFilter('selectedMonths', vals)}
-                triggerClassName="w-full h-9 text-sm bg-white border-slate-200"
-                popoverWidth="w-64"
-                searchable={true}
-              />
-            ) : (
-              <div className="grid grid-cols-2 gap-1.5">
-                <Input
-                  type="date"
-                  aria-label="Start date"
-                  value={draftFilters.startDate}
-                  max={draftFilters.endDate || undefined}
-                  onChange={(e) => updateDraftFilter('startDate', e.target.value)}
-                  className="h-9 text-xs bg-white border-slate-200 px-2"
-                />
-                <Input
-                  type="date"
-                  aria-label="End date"
-                  value={draftFilters.endDate}
-                  min={draftFilters.startDate || undefined}
-                  onChange={(e) => updateDraftFilter('endDate', e.target.value)}
-                  className="h-9 text-xs bg-white border-slate-200 px-2"
-                />
-              </div>
-            )}
-          </div>
-
-          {!isFranchiseeView && (
-            <>
-              {/* State / Territory (Multi-Select) */}
-              <div className="space-y-1">
+            {/* Billing Period: Multi-Select Months or Custom Date Range */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                  <MapPin className="w-3.5 h-3.5 text-slate-400" />
-                  State / Territory
+                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                  {draftFilters.periodMode === 'custom' ? 'Custom Date Range' : 'Billing Month(s)'}
                 </label>
+                <div className="inline-flex items-center rounded-md bg-slate-100 p-0.5 text-[11px] font-medium">
+                  <button
+                    type="button"
+                    onClick={() => updateDraftFilter('periodMode', 'months')}
+                    className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${draftFilters.periodMode === 'months'
+                      ? 'bg-white text-[#095c7b] shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                  >
+                    Months
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateDraftFilter('periodMode', 'custom')}
+                    className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${draftFilters.periodMode === 'custom'
+                      ? 'bg-white text-[#095c7b] shadow-xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                  >
+                    Custom Dates
+                  </button>
+                </div>
+              </div>
+
+              {draftFilters.periodMode === 'months' ? (
                 <CompactMultiSelect
-                  label="State"
-                  placeholder="All States & Territories"
-                  options={stateOptions}
-                  selected={draftFilters.selectedStates}
-                  onChange={(val) => updateDraftFilter('selectedStates', val)}
-                  searchable={true}
-                  className="w-full bg-white h-9"
+                  label="Month"
+                  placeholder="All Available Periods"
+                  options={monthOptions}
+                  selected={draftFilters.selectedMonths}
+                  onChange={(vals) => updateDraftFilter('selectedMonths', vals)}
+                  triggerClassName="w-full h-9 text-sm bg-white border-slate-200"
                   popoverWidth="w-64"
-                />
-              </div>
-
-              {/* Franchisee (Alphabetical, Multi-Select, Searchable) */}
-              <div className="space-y-1">
-                <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-                  <Store className="w-3.5 h-3.5 text-slate-400" />
-                  Franchisee
-                </label>
-                <CompactMultiSelect
-                  label="Franchisee"
-                  placeholder="All Franchisees"
-                  options={franchiseeOptions}
-                  selected={draftFilters.selectedFranchisees}
-                  onChange={(val) => updateDraftFilter('selectedFranchisees', val)}
                   searchable={true}
-                  className="w-full bg-white h-9"
-                  popoverWidth="w-80"
                 />
-              </div>
-            </>
-          )}
-
-          {/* Invoice Type (Multi-Select, Searchable) */}
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-              <Layers className="w-3.5 h-3.5 text-slate-400" />
-              Invoice Type
-            </label>
-            <CompactMultiSelect
-              label="Invoice Type"
-              placeholder="All Invoice Types"
-              options={invoiceTypeOptions}
-              selected={draftFilters.selectedInvoiceTypes}
-              onChange={(vals) => updateDraftFilter('selectedInvoiceTypes', vals)}
-              searchable={true}
-              className="w-full bg-white h-9"
-              popoverWidth="w-72"
-            />
-          </div>
-
-          {/* Payment Status (Multi-Select, Searchable) */}
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-slate-400" />
-              Payment Status
-            </label>
-            <CompactMultiSelect
-              label="Status"
-              placeholder="All Statuses"
-              options={[
-                { value: 'paid', label: 'Paid (Cash Collected)' },
-                { value: 'awaiting', label: 'Awaiting Payment (Open)' },
-              ]}
-              selected={draftFilters.selectedStatuses}
-              onChange={(vals) => updateDraftFilter('selectedStatuses', vals)}
-              searchable={true}
-              className="w-full bg-white h-9"
-              popoverWidth="w-64"
-            />
-          </div>
-
-          {/* Partner Program / Customer Channel (Multi-Select, Searchable) */}
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
-              Partner Program
-            </label>
-            <CompactMultiSelect
-              label="Channel"
-              placeholder="All Channels (Default)"
-              options={[
-                { value: 'Secure Cash', label: 'Secure Cash' },
-                { value: 'NeoPost', label: 'NeoPost' },
-                { value: 'Iron Mountain', label: 'Iron Mountain' },
-                { value: 'Dashback', label: 'Dashback' },
-                { value: 'Standard (BAU)', label: 'Standard / Direct (BAU)' },
-              ]}
-              selected={draftFilters.selectedPartnerChannels}
-              onChange={(vals) => updateDraftFilter('selectedPartnerChannels', vals)}
-              searchable={true}
-              className="w-full bg-white h-9"
-              popoverWidth="w-64"
-            />
-          </div>
-
-          {/* Variance Comparison Baseline */}
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-              <TrendingUp className="w-3.5 h-3.5 text-slate-400" />
-              Comparison Baseline
-            </label>
-            <SearchableSelect
-              value={draftFilters.comparisonMode}
-              onValueChange={(val: any) => updateDraftFilter('comparisonMode', val)}
-              placeholder="Baseline"
-              searchPlaceholder="Search baseline..."
-              sortAlphabetically={false}
-              triggerClassName="bg-white border-slate-200 h-9 text-sm font-semibold text-slate-900"
-            >
-              <SearchableSelectItem value="mom">Prior Month (MoM)</SearchableSelectItem>
-              <SearchableSelectItem value="qoq">Prior Quarter (QoQ)</SearchableSelectItem>
-              <SearchableSelectItem value="yoy">Prior Year (YoY)</SearchableSelectItem>
-              <SearchableSelectItem value="none">No Comparison</SearchableSelectItem>
-            </SearchableSelect>
-          </div>
-
-          {/* Service Fuel Surcharge Mode Filter */}
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-              <Fuel className="w-3.5 h-3.5 text-amber-500" />
-              Fuel Surcharge
-            </label>
-            <SearchableSelect
-              value={draftFilters.fuelSurchargeMode}
-              onValueChange={(val: any) => updateDraftFilter('fuelSurchargeMode', val)}
-              placeholder="Fuel Mode"
-              searchPlaceholder="Search fuel mode..."
-              sortAlphabetically={false}
-              triggerClassName={`bg-white border-slate-200 h-9 text-xs font-medium ${draftFilters.fuelSurchargeMode === 'without_fuel' ? 'border-amber-300 text-amber-800' : 'text-slate-800'}`}
-            >
-              <SearchableSelectItem value="with_fuel">With Fuel Surcharge (Total)</SearchableSelectItem>
-              <SearchableSelectItem value="without_fuel">Without Fuel (Base Only)</SearchableSelectItem>
-            </SearchableSelect>
-          </div>
-
-          {/* Company Name Filter (Multi-Select, Searchable) */}
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-              <Building2 className="w-3.5 h-3.5 text-slate-400" />
-              Company Name
-            </label>
-            <CompactMultiSelect
-              label="Company"
-              placeholder="All Companies"
-              options={availableCustomerCompanies.map((comp) => ({
-                value: comp.id,
-                label: comp.name,
-              }))}
-              selected={draftFilters.selectedCustomers}
-              onChange={(vals) => {
-                updateDraftFilter('selectedCustomers', vals);
-                const names = vals.map(
-                  (id) => availableCustomerCompanies.find((c) => c.id === id)?.name || id
-                );
-                updateDraftFilter('selectedCustomerNames', names);
-              }}
-              searchable={true}
-              className="w-full bg-white h-9"
-              popoverWidth="w-80"
-            />
-          </div>
-
-          {/* Company Status Filter (Multi-Select, Searchable) */}
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-              <Activity className="w-3.5 h-3.5 text-slate-400" />
-              Company Status
-            </label>
-            <CompactMultiSelect
-              label="Company Status"
-              placeholder="All Statuses"
-              options={[
-                ...availableCustomerStatuses.statuses.map((st) => ({
-                  value: st,
-                  label: st,
-                })),
-                ...(availableCustomerStatuses.hasUnknown
-                  ? [{ value: '__unknown__', label: 'No Status' }]
-                  : []),
-              ]}
-              selected={draftFilters.selectedCompanyStatuses}
-              onChange={(vals) => updateDraftFilter('selectedCompanyStatuses', vals)}
-              searchable={true}
-              className="w-full bg-white h-9"
-              popoverWidth="w-64"
-            />
-          </div>
-
-          {/* Scheduled Cancellation Filter (Multi-Select, Searchable) */}
-          <div className="space-y-1">
-            <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
-              <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
-              Scheduled Cancellation
-            </label>
-            <CompactMultiSelect
-              label="Cancellation"
-              placeholder="All Cancellations"
-              options={[
-                { value: 'scheduled', label: 'Scheduled Cancellation (Yes)' },
-                { value: 'none', label: 'No Cancellation (No)' },
-              ]}
-              selected={draftFilters.selectedScheduledCancellations}
-              onChange={(vals) => updateDraftFilter('selectedScheduledCancellations', vals)}
-              searchable={true}
-              className="w-full bg-white h-9"
-              popoverWidth="w-64"
-            />
-          </div>
-        </div>
-
-        {/* Active Customer Filter Scope Banner */}
-        {appliedFilters.selectedCustomers.length > 0 && (
-          <div className="flex items-center justify-between gap-2 p-2.5 px-3 bg-blue-50/80 border border-blue-200/90 rounded-lg text-xs text-blue-900 font-medium">
-            <div className="flex items-center gap-2">
-              <Filter className="w-3.5 h-3.5 text-[#095c7b]" />
-              <span>
-                Scoped to Customer{appliedFilters.selectedCustomers.length > 1 ? 's' : ''}:{' '}
-                <strong className="text-slate-900 font-bold">
-                  {(appliedFilters.selectedCustomerNames.length > 0
-                    ? appliedFilters.selectedCustomerNames
-                    : appliedFilters.selectedCustomers
-                  ).join(', ')}
-                </strong>
-              </span>
+              ) : (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <Input
+                    type="date"
+                    aria-label="Start date"
+                    value={draftFilters.startDate}
+                    max={draftFilters.endDate || undefined}
+                    onChange={(e) => updateDraftFilter('startDate', e.target.value)}
+                    className="h-9 text-xs bg-white border-slate-200 px-2"
+                  />
+                  <Input
+                    type="date"
+                    aria-label="End date"
+                    value={draftFilters.endDate}
+                    min={draftFilters.startDate || undefined}
+                    onChange={(e) => updateDraftFilter('endDate', e.target.value)}
+                    className="h-9 text-xs bg-white border-slate-200 px-2"
+                  />
+                </div>
+              )}
             </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                applyFilters((prev) => ({
-                  ...prev,
-                  selectedCustomers: [],
-                  selectedCustomerNames: [],
-                }));
-              }}
-              className="h-6 px-2 text-blue-700 hover:text-red-700 hover:bg-red-50 text-[11px] font-semibold"
-            >
-              <X className="w-3.5 h-3.5 mr-1" />
-              Clear Customer Scope
-            </Button>
+
+            {!isFranchiseeView && (
+              <>
+                {/* State / Territory (Multi-Select) */}
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-slate-400" />
+                    State / Territory
+                  </label>
+                  <CompactMultiSelect
+                    label="State"
+                    placeholder="All States & Territories"
+                    options={stateOptions}
+                    selected={draftFilters.selectedStates}
+                    onChange={(val) => updateDraftFilter('selectedStates', val)}
+                    searchable={true}
+                    className="w-full bg-white h-9"
+                    popoverWidth="w-64"
+                  />
+                </div>
+
+                {/* Franchisee (Alphabetical, Multi-Select, Searchable) */}
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                    <Store className="w-3.5 h-3.5 text-slate-400" />
+                    Franchisee
+                  </label>
+                  <CompactMultiSelect
+                    label="Franchisee"
+                    placeholder="All Franchisees"
+                    options={franchiseeOptions}
+                    selected={draftFilters.selectedFranchisees}
+                    onChange={(val) => updateDraftFilter('selectedFranchisees', val)}
+                    searchable={true}
+                    className="w-full bg-white h-9"
+                    popoverWidth="w-80"
+                  />
+                </div>
+              </>
+            )}
+
+            {/* Invoice Type (Multi-Select, Searchable) */}
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                <Layers className="w-3.5 h-3.5 text-slate-400" />
+                Invoice Type
+              </label>
+              <CompactMultiSelect
+                label="Invoice Type"
+                placeholder="All Invoice Types"
+                options={invoiceTypeOptions}
+                selected={draftFilters.selectedInvoiceTypes}
+                onChange={(vals) => updateDraftFilter('selectedInvoiceTypes', vals)}
+                searchable={true}
+                className="w-full bg-white h-9"
+                popoverWidth="w-72"
+              />
+            </div>
+
+            {/* Payment Status (Multi-Select, Searchable) */}
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                <Clock className="w-3.5 h-3.5 text-slate-400" />
+                Payment Status
+              </label>
+              <CompactMultiSelect
+                label="Status"
+                placeholder="All Statuses"
+                options={[
+                  { value: 'paid', label: 'Paid (Cash Collected)' },
+                  { value: 'awaiting', label: 'Awaiting Payment (Open)' },
+                ]}
+                selected={draftFilters.selectedStatuses}
+                onChange={(vals) => updateDraftFilter('selectedStatuses', vals)}
+                searchable={true}
+                className="w-full bg-white h-9"
+                popoverWidth="w-64"
+              />
+            </div>
+
+            {/* Partner Program / Customer Channel (Multi-Select, Searchable) */}
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-slate-400" />
+                Partner Program
+              </label>
+              <CompactMultiSelect
+                label="Channel"
+                placeholder="All Channels (Default)"
+                options={[
+                  { value: 'Secure Cash', label: 'Secure Cash' },
+                  { value: 'NeoPost', label: 'NeoPost' },
+                  { value: 'Iron Mountain', label: 'Iron Mountain' },
+                  { value: 'Dashback', label: 'Dashback' },
+                  { value: 'Standard (BAU)', label: 'Standard / Direct (BAU)' },
+                ]}
+                selected={draftFilters.selectedPartnerChannels}
+                onChange={(vals) => updateDraftFilter('selectedPartnerChannels', vals)}
+                searchable={true}
+                className="w-full bg-white h-9"
+                popoverWidth="w-64"
+              />
+            </div>
+
+            {/* Variance Comparison Baseline */}
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                <TrendingUp className="w-3.5 h-3.5 text-slate-400" />
+                Comparison Baseline
+              </label>
+              <SearchableSelect
+                value={draftFilters.comparisonMode}
+                onValueChange={(val: any) => updateDraftFilter('comparisonMode', val)}
+                placeholder="Baseline"
+                searchPlaceholder="Search baseline..."
+                sortAlphabetically={false}
+                triggerClassName="bg-white border-slate-200 h-9 text-sm font-semibold text-slate-900"
+              >
+                <SearchableSelectItem value="mom">Prior Month (MoM)</SearchableSelectItem>
+                <SearchableSelectItem value="qoq">Prior Quarter (QoQ)</SearchableSelectItem>
+                <SearchableSelectItem value="yoy">Prior Year (YoY)</SearchableSelectItem>
+                <SearchableSelectItem value="none">No Comparison</SearchableSelectItem>
+              </SearchableSelect>
+            </div>
+
+            {/* Service Fuel Surcharge Mode Filter */}
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                <Fuel className="w-3.5 h-3.5 text-amber-500" />
+                Fuel Surcharge
+              </label>
+              <SearchableSelect
+                value={draftFilters.fuelSurchargeMode}
+                onValueChange={(val: any) => updateDraftFilter('fuelSurchargeMode', val)}
+                placeholder="Fuel Mode"
+                searchPlaceholder="Search fuel mode..."
+                sortAlphabetically={false}
+                triggerClassName={`bg-white border-slate-200 h-9 text-xs font-medium ${draftFilters.fuelSurchargeMode === 'without_fuel' ? 'border-amber-300 text-amber-800' : 'text-slate-800'}`}
+              >
+                <SearchableSelectItem value="with_fuel">With Fuel Surcharge (Total)</SearchableSelectItem>
+                <SearchableSelectItem value="without_fuel">Without Fuel (Base Only)</SearchableSelectItem>
+              </SearchableSelect>
+            </div>
+
+            {/* Company Name Filter (Multi-Select, Searchable) */}
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                <Building2 className="w-3.5 h-3.5 text-slate-400" />
+                Company Name
+              </label>
+              <CompactMultiSelect
+                label="Company"
+                placeholder="All Companies"
+                options={availableCustomerCompanies.map((comp) => ({
+                  value: comp.id,
+                  label: comp.name,
+                }))}
+                selected={draftFilters.selectedCustomers}
+                onChange={(vals) => {
+                  updateDraftFilter('selectedCustomers', vals);
+                  const names = vals.map(
+                    (id) => availableCustomerCompanies.find((c) => c.id === id)?.name || id
+                  );
+                  updateDraftFilter('selectedCustomerNames', names);
+                }}
+                searchable={true}
+                className="w-full bg-white h-9"
+                popoverWidth="w-80"
+              />
+            </div>
+
+            {/* Company Status Filter (Multi-Select, Searchable) */}
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                <Activity className="w-3.5 h-3.5 text-slate-400" />
+                Company Status
+              </label>
+              <CompactMultiSelect
+                label="Company Status"
+                placeholder="All Statuses"
+                options={[
+                  ...availableCustomerStatuses.statuses.map((st) => ({
+                    value: st,
+                    label: st,
+                  })),
+                  ...(availableCustomerStatuses.hasUnknown
+                    ? [{ value: '__unknown__', label: 'No Status' }]
+                    : []),
+                ]}
+                selected={draftFilters.selectedCompanyStatuses}
+                onChange={(vals) => updateDraftFilter('selectedCompanyStatuses', vals)}
+                searchable={true}
+                className="w-full bg-white h-9"
+                popoverWidth="w-64"
+              />
+            </div>
+
+            {/* Scheduled Cancellation Filter (Multi-Select, Searchable) */}
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-slate-700 flex items-center gap-1">
+                <AlertTriangle className="w-3.5 h-3.5 text-rose-500" />
+                Scheduled Cancellation
+              </label>
+              <CompactMultiSelect
+                label="Cancellation"
+                placeholder="All Cancellations"
+                options={[
+                  { value: 'scheduled', label: 'Scheduled Cancellation (Yes)' },
+                  { value: 'none', label: 'No Cancellation (No)' },
+                ]}
+                selected={draftFilters.selectedScheduledCancellations}
+                onChange={(vals) => updateDraftFilter('selectedScheduledCancellations', vals)}
+                searchable={true}
+                className="w-full bg-white h-9"
+                popoverWidth="w-64"
+              />
+            </div>
           </div>
-        )}
+
+          {/* Active Customer Filter Scope Banner */}
+          {appliedFilters.selectedCustomers.length > 0 && (
+            <div className="flex items-center justify-between gap-2 p-2.5 px-3 bg-blue-50/80 border border-blue-200/90 rounded-lg text-xs text-blue-900 font-medium">
+              <div className="flex items-center gap-2">
+                <Filter className="w-3.5 h-3.5 text-[#095c7b]" />
+                <span>
+                  Scoped to Customer{appliedFilters.selectedCustomers.length > 1 ? 's' : ''}:{' '}
+                  <strong className="text-slate-900 font-bold">
+                    {(appliedFilters.selectedCustomerNames.length > 0
+                      ? appliedFilters.selectedCustomerNames
+                      : appliedFilters.selectedCustomers
+                    ).join(', ')}
+                  </strong>
+                </span>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  applyFilters((prev) => ({
+                    ...prev,
+                    selectedCustomers: [],
+                    selectedCustomerNames: [],
+                  }));
+                }}
+                className="h-6 px-2 text-blue-700 hover:text-red-700 hover:bg-red-50 text-[11px] font-semibold"
+              >
+                <X className="w-3.5 h-3.5 mr-1" />
+                Clear Customer Scope
+              </Button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -2370,76 +2386,85 @@ export default function FinancialReportingClient() {
       ) : data ? (
         <>
           {/* Executive KPI Summary Cards */}
-          <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 ${isFranchiseeView ? 'xl:grid-cols-4' : 'xl:grid-cols-5'}`}>
-            {/* KPI 1: Gross Invoiced Revenue */}
-            <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                    Gross Invoiced Revenue
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    {data.periodComparison && (
-                      <Badge
-                        variant="outline"
-                        className={`text-[10px] font-bold px-2 py-0.5 flex items-center gap-0.5 ${data.periodComparison.revenueExGst.favorable
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          : 'bg-rose-50 text-rose-800 border-rose-200'
-                          }`}
-                      >
-                        {data.periodComparison.revenueExGst.delta >= 0 ? (
-                          <ArrowUpRight className="w-3 h-3 text-emerald-600" />
-                        ) : (
-                          <ArrowDownRight className="w-3 h-3 text-rose-600" />
+          <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 ${isFranchiseeView ? 'xl:grid-cols-4' : 'xl:grid-cols-5'}`}>
+            {/* KPI 1: Net Revenue (P&L Reconciled) */}
+            {(() => {
+              const pnl = data.pnlSummary;
+              const headlineRev = pnl
+                ? (useGstInc ? pnl.totalIncGst : pnl.subtotalExGst)
+                : (useGstInc ? data.kpis.totalInvoicedIncGst : data.kpis.totalInvoicedExGst);
+              const grossVal = pnl
+                ? (useGstInc ? pnl.grossTotalIncGst : pnl.grossSubtotalExGst)
+                : (useGstInc ? data.kpis.totalInvoicedIncGst + (data.kpis.totalCreditMemosIncGst || 0) : (data.kpis.grossInvoicedExGst ?? data.kpis.totalInvoicedExGst));
+              const cmVal = pnl
+                ? (useGstInc ? pnl.creditMemosIncGst : pnl.creditMemosExGst)
+                : (useGstInc ? (data.kpis.totalCreditMemosIncGst || 0) : (data.kpis.totalCreditMemosExGst || 0));
+              const jnlVal = !isFranchiseeView && pnl ? (pnl.journalsNetExGst ?? 0) : 0;
+              const jnlCnt = !isFranchiseeView && pnl ? (pnl.journalsCount ?? 0) : 0;
+              const fmtAud = (n: number) => n.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+              return (
+                <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
+                  <CardHeader className="pb-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                        {!isFranchiseeView && pnl ? 'Net P&L Revenue' : 'Net Invoiced Revenue'}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {data.periodComparison && (
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] font-bold px-2 py-0.5 flex items-center gap-0.5 ${data.periodComparison.revenueExGst.favorable
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : 'bg-rose-50 text-rose-800 border-rose-200'
+                              }`}
+                          >
+                            {data.periodComparison.revenueExGst.delta >= 0 ? (
+                              <ArrowUpRight className="w-3 h-3 text-emerald-600" />
+                            ) : (
+                              <ArrowDownRight className="w-3 h-3 text-rose-600" />
+                            )}
+                            {data.periodComparison.revenueExGst.delta >= 0 ? '+' : ''}
+                            {data.periodComparison.revenueExGst.percentDelta}% {data.periodComparison.mode.toUpperCase()}
+                          </Badge>
                         )}
-                        {data.periodComparison.revenueExGst.delta >= 0 ? '+' : ''}
-                        {data.periodComparison.revenueExGst.percentDelta}% {data.periodComparison.mode.toUpperCase()}
-                      </Badge>
-                    )}
-                    <span className="p-2 rounded-xl bg-slate-100 text-[#095c7b]">
-                      <DollarSign className="w-4 h-4" />
-                    </span>
-                  </div>
-                </div>
-                <CardTitle className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight tabular-nums pt-1">
-                  ${(useGstInc ? data.kpis.totalInvoicedIncGst : data.kpis.totalInvoicedExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </CardTitle>
-                <CardDescription className="text-xs text-slate-500 font-medium">
-                  {useGstInc ? 'Inc GST' : 'Ex GST'} • {data.kpis.totalInvoicesCount} invoices reconciled
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 space-y-1.5">
-                {Number(useGstInc ? data.kpis.totalCreditMemosIncGst || 0 : data.kpis.totalCreditMemosExGst || 0) > 0 && (
-                  <div className="flex justify-between items-center px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-[11px]">
-                    <span className="font-semibold text-rose-800">Less: Credit Memos</span>
-                    <span className="font-mono font-bold text-rose-600 tabular-nums">
-                      -${Number(useGstInc ? data.kpis.totalCreditMemosIncGst || 0 : data.kpis.totalCreditMemosExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                )}
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500 font-medium">Daily Working Run-Rate:</span>
-                  <span className="font-bold text-slate-900 tabular-nums">
-                    ${(useGstInc ? data.dailyRevenueSummary?.averageDailyRevenueIncGst : data.dailyRevenueSummary?.averageDailyRevenueExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-[11px] text-slate-500">
-                  <span>Average Invoice Size:</span>
-                  <span className="font-semibold text-slate-700 tabular-nums">
-                    ${data.kpis.averageInvoiceValueExGst.toFixed(2)}
-                  </span>
-                </div>
-              </CardContent>
-            </Card>
+                        <span className="p-1.5 rounded-lg bg-slate-100 text-[#095c7b]">
+                          <DollarSign className="w-4 h-4" />
+                        </span>
+                      </div>
+                    </div>
+                    <CardTitle className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight tabular-nums pt-1">
+                      ${fmtAud(headlineRev)}
+                    </CardTitle>
+                    <CardDescription className="text-xs text-slate-500 font-medium">
+                      {useGstInc ? 'Inc GST' : 'Ex GST'} • {data.kpis.totalInvoicesCount.toLocaleString()} invoices
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="pt-2.5 pb-3 text-[11px] text-slate-600 border-t border-slate-100">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 tabular-nums">
+                      <span>Gross <strong className="text-slate-800">${fmtAud(grossVal)}</strong></span>
+                      {cmVal > 0 && (
+                        <span className="text-rose-700">− Credits <strong>${fmtAud(cmVal)}</strong></span>
+                      )}
+                      {jnlCnt > 0 && jnlVal !== 0 && (
+                        <span className={jnlVal >= 0 ? 'text-amber-800' : 'text-rose-700'}>
+                          {jnlVal >= 0 ? '+' : '−'} Journals <strong>${fmtAud(Math.abs(jnlVal))}</strong>
+                        </span>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })()}
 
             {/* KPI 2: Franchisee Operator Commissions */}
             <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
+              <CardHeader className="pb-2.5">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
                     Franchisee Commissions
                   </span>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {data.periodComparison && (
                       <Badge
                         variant="outline"
@@ -2449,7 +2474,7 @@ export default function FinancialReportingClient() {
                         {data.periodComparison.commissionsExGst.percentDelta}% {data.periodComparison.mode.toUpperCase()}
                       </Badge>
                     )}
-                    <span className="p-2 rounded-xl bg-amber-50 text-amber-700">
+                    <span className="p-1.5 rounded-lg bg-amber-50 text-amber-700">
                       <Store className="w-4 h-4" />
                     </span>
                   </div>
@@ -2458,44 +2483,35 @@ export default function FinancialReportingClient() {
                   ${(useGstInc ? data.kpis.totalCommissionIncGst : data.kpis.totalCommissionExGst).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500 font-medium">
-                  {useGstInc ? 'Inc GST' : 'Ex GST'} • Network partner compensation
+                  {useGstInc ? 'Inc GST' : 'Ex GST'} • Network partner payout
                 </CardDescription>
               </CardHeader>
-              <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 space-y-1.5">
-                {Number(useGstInc ? data.kpis.totalBillCreditsIncGst || 0 : data.kpis.totalBillCreditsExGst || 0) > 0 && (
-                  <div className="flex justify-between items-center px-2 py-1 rounded-md bg-rose-50 border border-rose-200 text-[11px]">
-                    <span className="font-semibold text-rose-800">Less: Bill Credits</span>
-                    <span className="font-mono font-bold text-rose-600 tabular-nums">
-                      -${Number(useGstInc ? data.kpis.totalBillCreditsIncGst || 0 : data.kpis.totalBillCreditsExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                )}
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500 font-medium">Commission Share:</span>
-                  <span className="font-bold text-amber-800 tabular-nums">
+              <CardContent className="pt-2.5 pb-3 text-[11px] text-slate-600 border-t border-slate-100 flex items-center justify-between gap-2 tabular-nums">
+                <span>
+                  Share:{' '}
+                  <strong className="text-amber-800">
                     {data.kpis.totalInvoicedExGst > 0
                       ? `${((data.kpis.totalCommissionExGst / data.kpis.totalInvoicedExGst) * 100).toFixed(1)}%`
                       : '0%'}
+                  </strong>
+                </span>
+                {Number(useGstInc ? data.kpis.totalBillCreditsIncGst || 0 : data.kpis.totalBillCreditsExGst || 0) > 0 && (
+                  <span className="text-rose-700">
+                    −${Number(useGstInc ? data.kpis.totalBillCreditsIncGst || 0 : data.kpis.totalBillCreditsExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} credits
                   </span>
-                </div>
-                <div className="flex justify-between items-center text-[11px] text-slate-500">
-                  <span>Daily Commission / Work Day:</span>
-                  <span className="font-semibold text-slate-700 tabular-nums">
-                    ${(data.dailyRevenueSummary?.averageDailyCommissionExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
-                  </span>
-                </div>
+                )}
               </CardContent>
             </Card>
 
             {/* KPI 3: Franchisor Retained Revenue (Margin) */}
             {!isFranchiseeView && (
               <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
-                <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between">
+                <CardHeader className="pb-2.5">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
                       Net Retained Margin
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 shrink-0">
                       {data.periodComparison && (
                         <Badge
                           variant="outline"
@@ -2513,7 +2529,7 @@ export default function FinancialReportingClient() {
                           {data.periodComparison.retainedMarginExGst.percentDelta}% {data.periodComparison.mode.toUpperCase()}
                         </Badge>
                       )}
-                      <span className="p-2 rounded-xl bg-emerald-50 text-emerald-700">
+                      <span className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700">
                         <TrendingUp className="w-4 h-4" />
                       </span>
                     </div>
@@ -2525,20 +2541,17 @@ export default function FinancialReportingClient() {
                     {useGstInc ? 'Inc GST' : 'Ex GST'} • Franchisor retained profit
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 space-y-1.5">
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-500 font-medium">Effective Margin Rate:</span>
-                    <Badge className="bg-[#095c7b] text-white hover:bg-[#07475f] text-[11px] px-2 py-0 tabular-nums">
+                <CardContent className="pt-2.5 pb-3 text-[11px] text-slate-600 border-t border-slate-100 flex items-center justify-between gap-2 tabular-nums">
+                  <span className="flex items-center gap-1.5">
+                    Rate:
+                    <Badge className="bg-[#095c7b] text-white hover:bg-[#07475f] text-[10px] px-1.5 py-0 tabular-nums">
                       {data.kpis.franchisorEffectiveMarginPercent}%
                     </Badge>
-                  </div>
+                  </span>
                   {data.periodComparison && (
-                    <div className="flex justify-between items-center text-[11px] text-slate-500">
-                      <span>Margin Shift:</span>
-                      <span className={`font-semibold tabular-nums ${data.periodComparison.effectiveMarginPercent.favorable ? 'text-emerald-700' : 'text-rose-700'}`}>
-                        {data.periodComparison.effectiveMarginPercent.deltaBps >= 0 ? '+' : ''}{data.periodComparison.effectiveMarginPercent.deltaBps} bps vs {data.periodComparison.baselinePeriodLabel}
-                      </span>
-                    </div>
+                    <span className={`font-semibold ${data.periodComparison.effectiveMarginPercent.favorable ? 'text-emerald-700' : 'text-rose-700'}`}>
+                      {data.periodComparison.effectiveMarginPercent.deltaBps >= 0 ? '+' : ''}{data.periodComparison.effectiveMarginPercent.deltaBps} bps
+                    </span>
                   )}
                 </CardContent>
               </Card>
@@ -2546,12 +2559,12 @@ export default function FinancialReportingClient() {
 
             {/* KPI 4: Working-Day Revenue Pacing */}
             <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
+              <CardHeader className="pb-2.5">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
                     Daily Working Run-Rate
                   </span>
-                  <span className="p-2 rounded-xl bg-blue-50 text-[#095c7b]">
+                  <span className="p-1.5 rounded-lg bg-blue-50 text-[#095c7b]">
                     <Activity className="w-4 h-4" />
                   </span>
                 </div>
@@ -2559,152 +2572,165 @@ export default function FinancialReportingClient() {
                   ${(useGstInc ? data.dailyRevenueSummary?.averageDailyRevenueIncGst : data.dailyRevenueSummary?.averageDailyRevenueExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500 font-medium">
-                  Per business working day • {data.dailyRevenueSummary?.totalWorkingDays || 22} working days
+                  {data.dailyRevenueSummary?.totalWorkingDays || 22} business working days
                 </CardDescription>
               </CardHeader>
-              <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 space-y-1.5">
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500 font-medium">Net Retained / Day:</span>
-                  <span className="font-bold text-emerald-700 tabular-nums">
-                    ${(data.dailyRevenueSummary?.averageDailyRetainedExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-[11px] text-slate-500">
-                  <span>State Public Holidays:</span>
-                  <span className="font-semibold text-slate-700">
-                    {data.dailyRevenueSummary?.stateWorkingDays?.reduce((acc, s) => acc + s.publicHolidaysCount, 0) || 0} holidays observed
-                  </span>
-                </div>
+              <CardContent className="pt-2.5 pb-3 text-[11px] text-slate-600 border-t border-slate-100 flex items-center justify-between gap-2 tabular-nums">
+                <span>Retained / Day:</span>
+                <strong className="text-emerald-700">
+                  ${(data.dailyRevenueSummary?.averageDailyRetainedExGst || 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </strong>
               </CardContent>
             </Card>
 
             {/* KPI 5: Debtor Days */}
             <Card className="bg-white border border-slate-200/90 shadow-sm rounded-2xl overflow-hidden hover:shadow-md transition-shadow">
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
+              <CardHeader className="pb-2.5">
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
                     Debtor Days
                   </span>
-                  <span className="p-2 rounded-xl bg-amber-50 text-amber-700">
+                  <span className="p-1.5 rounded-lg bg-amber-50 text-amber-700">
                     <Clock className="w-4 h-4" />
                   </span>
                 </div>
                 <CardTitle
-                  className={`text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums pt-1 ${
-                    data.kpis.debtorDays == null
-                      ? 'text-slate-400'
-                      : data.kpis.debtorDays > 60
-                        ? 'text-rose-700'
-                        : data.kpis.debtorDays > 30
-                          ? 'text-amber-700'
-                          : 'text-emerald-700'
-                  }`}
+                  className={`text-2xl sm:text-3xl font-extrabold tracking-tight tabular-nums pt-1 ${data.kpis.debtorDays == null
+                    ? 'text-slate-400'
+                    : data.kpis.debtorDays > 60
+                      ? 'text-rose-700'
+                      : data.kpis.debtorDays > 30
+                        ? 'text-amber-700'
+                        : 'text-emerald-700'
+                    }`}
                 >
                   {data.kpis.debtorDays != null ? `${data.kpis.debtorDays.toFixed(1)} days` : '—'}
                 </CardTitle>
                 <CardDescription className="text-xs text-slate-500 font-medium">
-                  (Outstanding Debt / 12m Revenue) × 365
+                  Outstanding / 12m Revenue × 365
                 </CardDescription>
               </CardHeader>
-              <CardContent className="pt-2 pb-3 text-xs text-slate-600 border-t border-slate-100 space-y-1.5">
-                <div className="flex justify-between items-center">
-                  <span className="text-slate-500 font-medium">Outstanding Debt (Inc GST):</span>
-                  <span className="font-bold text-slate-900 tabular-nums">
-                    ${(data.kpis.outstandingDebtIncGst ?? 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-[11px] text-slate-500">
-                  <span>12m Revenue (Inc GST):</span>
-                  <span className="font-semibold text-slate-700 tabular-nums">
-                    ${(data.kpis.rolling12MonthsRevenueIncGst ?? 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                  </span>
-                </div>
+              <CardContent className="pt-2.5 pb-3 text-[11px] text-slate-600 border-t border-slate-100 flex items-center justify-between gap-2 tabular-nums">
+                <span>Outstanding:</span>
+                <strong className="text-slate-900">
+                  ${(data.kpis.outstandingDebtIncGst ?? 0).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </strong>
               </CardContent>
             </Card>
           </div>
 
-          {/* Monthly Highlights & Briefing Notes */}
+          {/* Collapsible Monthly Highlights & Briefing Notes */}
           {data.executiveCommentary && data.executiveCommentary.length > 0 && (
             <Card className="bg-white border-slate-200/80 shadow-sm rounded-2xl overflow-hidden">
-              <CardHeader className="bg-slate-50/60 border-b border-slate-100 py-3.5 px-6">
-                <div className="flex items-center justify-between gap-2 text-slate-900 font-semibold text-sm">
-                  <span className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-amber-500" />
-                    Monthly Performance Highlights
+              <button
+                type="button"
+                onClick={() => setHighlightsExpanded((prev) => !prev)}
+                className="w-full flex items-center justify-between gap-3 px-5 py-3 text-left hover:bg-slate-50/70 transition-colors"
+              >
+                <span className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                  <Sparkles className="w-4 h-4 text-amber-500 shrink-0" />
+                  Monthly Performance Highlights
+                  <span className="text-xs font-normal text-slate-500">
+                    • {data.executiveCommentary.length} insights for {formatMonthLabel(data.selectedMonth)}
                   </span>
-                  <span className="text-xs font-medium text-slate-500">
-                    Period: <strong className="text-slate-800">{formatMonthLabel(data.selectedMonth)}</strong>
-                  </span>
-                </div>
-              </CardHeader>
-              <CardContent className="p-6">
-                <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-3 text-sm text-slate-700 leading-relaxed">
-                  {data.executiveCommentary.map((note, idx) => (
-                    <li key={idx} className="flex items-start gap-2.5">
-                      <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#095c7b] mt-2 flex-shrink-0" />
-                      <span>{note}</span>
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
+                </span>
+                <span className="flex items-center gap-1 text-xs font-semibold text-[#095c7b] shrink-0">
+                  {highlightsExpanded ? 'Hide' : 'Show'}
+                  <ChevronDown className={`w-4 h-4 transition-transform ${highlightsExpanded ? 'rotate-180' : ''}`} />
+                </span>
+              </button>
+              {highlightsExpanded && (
+                <CardContent className="px-5 pb-5 pt-3 border-t border-slate-100">
+                  <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2.5 text-sm text-slate-700 leading-relaxed">
+                    {data.executiveCommentary.map((note, idx) => (
+                      <li key={idx} className="flex items-start gap-2.5">
+                        <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#095c7b] mt-2 flex-shrink-0" />
+                        <span>{note}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </CardContent>
+              )}
             </Card>
           )}
 
           {/* Analytical Tabs Container */}
           <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
-            <TabsList className="bg-white border border-slate-200/80 p-1.5 rounded-2xl shadow-sm no-print flex items-center justify-start overflow-x-auto h-auto gap-1.5">
-              <TabsTrigger
-                value="executive"
-                className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-semibold text-xs sm:text-sm py-2 px-3.5 rounded-xl whitespace-nowrap shrink-0 transition-colors"
-              >
-                <BarChart3 className="w-3.5 h-3.5 mr-1.5" />
-                Financial Overview
-              </TabsTrigger>
-              {!isFranchiseeView && (
-                <TabsTrigger value="franchisee" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
-                  <Store className="w-3.5 h-3.5 mr-1.5" />
-                  By Franchisee ({data.byFranchisee.length})
+            <div className="bg-white border border-slate-200/80 p-1.5 rounded-2xl shadow-sm no-print flex flex-wrap items-center justify-between gap-2">
+              <TabsList className="bg-transparent p-0 h-auto flex flex-wrap items-center justify-start gap-1">
+                <TabsTrigger
+                  value="executive"
+                  className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-semibold text-xs sm:text-sm py-2 px-3.5 rounded-xl whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <BarChart3 className="w-3.5 h-3.5 mr-1.5" />
+                  Overview
                 </TabsTrigger>
-              )}
-              <TabsTrigger value="daily" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
-                <CalendarDays className="w-3.5 h-3.5 mr-1.5" />
-                Daily Averages ({data.dailyRevenueSummary?.stateWorkingDays?.length || 8} States)
-              </TabsTrigger>
-              {!isFranchiseeView && (
-                <TabsTrigger value="state" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
-                  <MapPin className="w-3.5 h-3.5 mr-1.5" />
-                  By State / Territory ({data.byState.length})
+                {!isFranchiseeView && (
+                  <TabsTrigger value="franchisee" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
+                    <Store className="w-3.5 h-3.5 mr-1.5" />
+                    Franchisees ({data.byFranchisee.length})
+                  </TabsTrigger>
+                )}
+                <TabsTrigger value="daily" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
+                  <CalendarDays className="w-3.5 h-3.5 mr-1.5" />
+                  Daily Run-Rate
                 </TabsTrigger>
-              )}
-              <TabsTrigger value="service" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
-                <Package className="w-3.5 h-3.5 mr-1.5" />
-                By Service Line Item ({data.byService.length})
-              </TabsTrigger>
-              <TabsTrigger value="invoiceType" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
-                <Layers className="w-3.5 h-3.5 mr-1.5" />
-                By Invoice Type ({data.byInvoiceType.length})
-              </TabsTrigger>
-              <TabsTrigger value="customer" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
-                <Users className="w-3.5 h-3.5 mr-1.5" />
-                Customer Ledger ({data.byCustomer.length})
-              </TabsTrigger>
-              <TabsTrigger value="invoices" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
-                <FileText className="w-3.5 h-3.5 mr-1.5" />
-                P&amp;L Ledger ({activeTab === 'invoices' && remoteInvoicesTotal > 0 ? remoteInvoicesTotal : data.kpis.totalInvoicesCount})
-              </TabsTrigger>
-              <TabsTrigger value="variance" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
-                <TrendingUp className="w-3.5 h-3.5 mr-1.5" />
-                Movement &amp; Variance ({data.periodComparison?.mode.toUpperCase() || 'MOM'})
-              </TabsTrigger>
-              <TabsTrigger value="partnerPrograms" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
-                <ShieldCheck className="w-3.5 h-3.5 mr-1.5" />
-                Partner Programs ({data.byPartnerChannel?.length || 5})
-              </TabsTrigger>
-              <TabsTrigger value="trends" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
-                <TrendingUp className="w-3.5 h-3.5 mr-1.5" />
-                MoM Trends (12 Mo)
-              </TabsTrigger>
-            </TabsList>
+                <TabsTrigger value="customer" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
+                  <Users className="w-3.5 h-3.5 mr-1.5" />
+                  Customers ({data.byCustomer.length})
+                </TabsTrigger>
+                <TabsTrigger value="invoices" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
+                  <FileText className="w-3.5 h-3.5 mr-1.5" />
+                  P&amp;L Ledger ({activeTab === 'invoices' && remoteInvoicesTotal > 0 ? remoteInvoicesTotal : data.kpis.totalInvoicesCount})
+                </TabsTrigger>
+                <TabsTrigger value="variance" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white font-medium text-xs sm:text-sm py-2 px-3 rounded-xl whitespace-nowrap shrink-0 transition-colors">
+                  <TrendingUp className="w-3.5 h-3.5 mr-1.5" />
+                  Variance ({data.periodComparison?.mode.toUpperCase() || 'MOM'})
+                </TabsTrigger>
+              </TabsList>
+
+              {/* Secondary Analytical Views Selector */}
+              <div className="flex items-center pr-1">
+                <Select
+                  value={
+                    ['state', 'service', 'invoiceType', 'partnerPrograms', 'trends'].includes(activeTab)
+                      ? activeTab
+                      : ''
+                  }
+                  onValueChange={(val) => {
+                    if (val) setActiveTab(val);
+                  }}
+                >
+                  <SelectTrigger
+                    className={`h-9 text-xs sm:text-sm rounded-xl border px-3 font-medium transition-colors ${['state', 'service', 'invoiceType', 'partnerPrograms', 'trends'].includes(activeTab)
+                      ? 'bg-[#095c7b] text-white border-[#095c7b]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                  >
+                    <SelectValue placeholder="More Views…" />
+                  </SelectTrigger>
+                  <SelectContent align="end" className="bg-white">
+                    {!isFranchiseeView && (
+                      <SelectItem value="state">
+                        By State / Territory ({data.byState.length})
+                      </SelectItem>
+                    )}
+                    <SelectItem value="service">
+                      By Service Line Item ({data.byService.length})
+                    </SelectItem>
+                    <SelectItem value="invoiceType">
+                      By Invoice Type ({data.byInvoiceType.length})
+                    </SelectItem>
+                    <SelectItem value="partnerPrograms">
+                      Partner Programs ({data.byPartnerChannel?.length || 5})
+                    </SelectItem>
+                    <SelectItem value="trends">
+                      MoM Trends (12 Mo)
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
 
             {/* TAB: Financial Overview */}
             <TabsContent value="executive" className="space-y-6">
@@ -5291,81 +5317,93 @@ export default function FinancialReportingClient() {
                 const showJournalCard = !isFranchiseeView && jnlCnt > 0;
 
                 return (
-                  <div className={`grid grid-cols-1 sm:grid-cols-2 ${showJournalCard ? 'lg:grid-cols-6' : 'lg:grid-cols-5'} gap-3`}>
-                    <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl p-4">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                        Gross Invoiced (Ex GST)
-                      </p>
-                      <p className="text-xl font-bold text-slate-900 tabular-nums mt-1">
-                        {formatSignedAud(grossEx)}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                        {invCnt.toLocaleString()} positive invoice{invCnt === 1 ? '' : 's'}
-                      </p>
-                    </Card>
+                  <Card className="bg-white border-slate-200/80 shadow-sm rounded-2xl px-5 py-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      {/* Left: P&L Equation Bridge */}
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 tabular-nums">
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                            Gross Invoiced
+                          </p>
+                          <p className="text-sm sm:text-base font-bold text-slate-900">
+                            {formatSignedAud(grossEx)}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {invCnt.toLocaleString()} invoice{invCnt === 1 ? '' : 's'}
+                          </p>
+                        </div>
 
-                    <Card className="bg-white border-rose-200/70 shadow-sm rounded-xl p-4">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-rose-700">
-                        Less: Credit Memos (Ex GST)
-                      </p>
-                      <p className="text-xl font-bold text-rose-700 tabular-nums mt-1">
-                        {cmEx > 0 ? formatSignedAud(-cmEx) : '$0.00'}
-                      </p>
-                      <p className="text-xs text-rose-600/80 mt-1 tabular-nums">
-                        {cmCnt.toLocaleString()} credit memo{cmCnt === 1 ? '' : 's'} &bull; {creditRatePct}% of gross
-                      </p>
-                    </Card>
+                        <span className="text-slate-400 font-semibold text-sm">−</span>
 
-                    {showJournalCard && (
-                      <Card className="bg-white border-amber-200/80 shadow-sm rounded-xl p-4">
-                        <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-800">
-                          Manual Journals (Ex GST)
-                        </p>
-                        <p className={`text-xl font-bold tabular-nums mt-1 ${jnlNetEx < 0 ? 'text-rose-700' : 'text-amber-800'}`}>
-                          {formatSignedAud(jnlNetEx)}
-                        </p>
-                        <p className="text-xs text-amber-700/80 mt-1 tabular-nums">
-                          {jnlCnt.toLocaleString()} journal entr{jnlCnt === 1 ? 'y' : 'ies'}
-                        </p>
-                      </Card>
-                    )}
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-rose-700">
+                            Credit Memos
+                          </p>
+                          <p className="text-sm sm:text-base font-bold text-rose-700">
+                            {cmEx > 0 ? formatSignedAud(cmEx) : '$0.00'}
+                          </p>
+                          <p className="text-[11px] text-rose-600/80">
+                            {cmCnt.toLocaleString()} memo{cmCnt === 1 ? '' : 's'} ({creditRatePct}%)
+                          </p>
+                        </div>
 
-                    <Card className="bg-white border-[#095c7b]/30 shadow-sm rounded-xl p-4 ring-1 ring-[#095c7b]/10">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#095c7b]">
-                        Net P&amp;L Revenue (Ex GST)
-                      </p>
-                      <p className="text-xl font-bold text-[#095c7b] tabular-nums mt-1">
-                        {formatSignedAud(netEx)}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                        {formatSignedAud(netInc)} Inc GST
-                      </p>
-                    </Card>
+                        {showJournalCard && (
+                          <>
+                            <span className="text-slate-400 font-semibold text-sm">
+                              {jnlNetEx >= 0 ? '+' : '−'}
+                            </span>
+                            <div>
+                              <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-800">
+                                Manual Journals
+                              </p>
+                              <p className={`text-sm sm:text-base font-bold ${jnlNetEx < 0 ? 'text-rose-700' : 'text-amber-800'}`}>
+                                {formatSignedAud(Math.abs(jnlNetEx))}
+                              </p>
+                              <p className="text-[11px] text-amber-700/80">
+                                {jnlCnt.toLocaleString()} entr{jnlCnt === 1 ? 'y' : 'ies'}
+                              </p>
+                            </div>
+                          </>
+                        )}
 
-                    <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl p-4">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
-                        Net Commission (Ex GST)
-                      </p>
-                      <p className="text-xl font-bold text-emerald-700 tabular-nums mt-1">
-                        {formatSignedAud(netComm)}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                        After credit memo clawbacks
-                      </p>
-                    </Card>
+                        <span className="text-slate-400 font-semibold text-sm">=</span>
 
-                    <Card className="bg-white border-slate-200/80 shadow-sm rounded-xl p-4">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                        Net Retained Margin
-                      </p>
-                      <p className="text-xl font-bold text-[#095c7b] tabular-nums mt-1">
-                        {formatSignedAud(netRetained)}
-                      </p>
-                      <p className="text-xs text-slate-500 mt-1 tabular-nums">
-                        {netMarginPct}% net franchisor margin
-                      </p>
-                    </Card>
-                  </div>
+                        <div className="pl-3 border-l border-slate-200">
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-[#095c7b]">
+                            Net P&amp;L Revenue (Ex GST)
+                          </p>
+                          <p className="text-base sm:text-lg font-extrabold text-[#095c7b]">
+                            {formatSignedAud(netEx)}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {formatSignedAud(netInc)} Inc GST
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Right: Commission & Retained Margin */}
+                      <div className="flex items-center gap-6 pl-4 border-l border-slate-200 tabular-nums">
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700">
+                            Net Commission
+                          </p>
+                          <p className="text-sm sm:text-base font-bold text-emerald-700">
+                            {formatSignedAud(netComm)}
+                          </p>
+                          <p className="text-[11px] text-slate-500">Ex GST</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                            Retained Margin
+                          </p>
+                          <p className="text-sm sm:text-base font-bold text-[#095c7b]">
+                            {formatSignedAud(netRetained)}
+                          </p>
+                          <p className="text-[11px] text-slate-500">{netMarginPct}% margin</p>
+                        </div>
+                      </div>
+                    </div>
+                  </Card>
                 );
               })()}
 
@@ -5400,11 +5438,10 @@ export default function FinancialReportingClient() {
                           setLedgerEntryType('all');
                           setInvoicePage(1);
                         }}
-                        className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                          ledgerEntryType === 'all'
-                            ? 'bg-[#095c7b] text-white shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                        className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${ledgerEntryType === 'all'
+                          ? 'bg-[#095c7b] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                          }`}
                       >
                         All Entries
                       </button>
@@ -5414,11 +5451,10 @@ export default function FinancialReportingClient() {
                           setLedgerEntryType('invoice');
                           setInvoicePage(1);
                         }}
-                        className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
-                          ledgerEntryType === 'invoice'
-                            ? 'bg-[#095c7b] text-white shadow-xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                        className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${ledgerEntryType === 'invoice'
+                          ? 'bg-[#095c7b] text-white shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                          }`}
                       >
                         Invoices
                       </button>
@@ -5428,20 +5464,18 @@ export default function FinancialReportingClient() {
                           setLedgerEntryType('credit_memo');
                           setInvoicePage(1);
                         }}
-                        className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-1 ${
-                          ledgerEntryType === 'credit_memo'
-                            ? 'bg-rose-700 text-white shadow-xs'
-                            : 'text-rose-700 hover:bg-rose-50'
-                        }`}
+                        className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-1 ${ledgerEntryType === 'credit_memo'
+                          ? 'bg-rose-700 text-white shadow-xs'
+                          : 'text-rose-700 hover:bg-rose-50'
+                          }`}
                       >
                         Credit Memos
                         {(remoteInvoicesTotals.creditMemosCount ?? 0) > 0 && (
                           <span
-                            className={`px-1.5 py-0 rounded-full text-[10px] font-semibold tabular-nums ${
-                              ledgerEntryType === 'credit_memo'
-                                ? 'bg-white/20 text-white'
-                                : 'bg-rose-100 text-rose-800'
-                            }`}
+                            className={`px-1.5 py-0 rounded-full text-[10px] font-semibold tabular-nums ${ledgerEntryType === 'credit_memo'
+                              ? 'bg-white/20 text-white'
+                              : 'bg-rose-100 text-rose-800'
+                              }`}
                           >
                             {remoteInvoicesTotals.creditMemosCount}
                           </span>
@@ -5454,20 +5488,18 @@ export default function FinancialReportingClient() {
                             setLedgerEntryType('journal');
                             setInvoicePage(1);
                           }}
-                          className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-1 ${
-                            ledgerEntryType === 'journal'
-                              ? 'bg-amber-700 text-white shadow-xs'
-                              : 'text-amber-800 hover:bg-amber-50'
-                          }`}
+                          className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors inline-flex items-center gap-1 ${ledgerEntryType === 'journal'
+                            ? 'bg-amber-700 text-white shadow-xs'
+                            : 'text-amber-800 hover:bg-amber-50'
+                            }`}
                         >
                           Journals
                           {(remoteInvoicesTotals.journalsCount ?? 0) > 0 && (
                             <span
-                              className={`px-1.5 py-0 rounded-full text-[10px] font-semibold tabular-nums ${
-                                ledgerEntryType === 'journal'
-                                  ? 'bg-white/20 text-white'
-                                  : 'bg-amber-100 text-amber-800'
-                              }`}
+                              className={`px-1.5 py-0 rounded-full text-[10px] font-semibold tabular-nums ${ledgerEntryType === 'journal'
+                                ? 'bg-white/20 text-white'
+                                : 'bg-amber-100 text-amber-800'
+                                }`}
                             >
                               {remoteInvoicesTotals.journalsCount}
                             </span>
@@ -5594,11 +5626,10 @@ export default function FinancialReportingClient() {
                         </TableRow>
                       </TableHeader>
                       <TableBody
-                        className={`divide-y divide-slate-100 transition-opacity duration-150 ${
-                          remoteInvoicesLoading && paginatedInvoices.length > 0
-                            ? 'opacity-50 pointer-events-none'
-                            : 'opacity-100'
-                        }`}
+                        className={`divide-y divide-slate-100 transition-opacity duration-150 ${remoteInvoicesLoading && paginatedInvoices.length > 0
+                          ? 'opacity-50 pointer-events-none'
+                          : 'opacity-100'
+                          }`}
                       >
                         {remoteInvoicesLoading && paginatedInvoices.length === 0 ? (
                           <TableRow>
@@ -5650,19 +5681,18 @@ export default function FinancialReportingClient() {
                               <React.Fragment key={rowKey}>
                                 <TableRow
                                   onClick={() => toggleInvoiceExpanded(rowKey)}
-                                  className={`cursor-pointer transition-colors ${
-                                    isExpanded
-                                      ? isCreditMemoRow
-                                        ? 'bg-rose-50/80'
-                                        : isJournalRow
-                                          ? 'bg-amber-50/80'
-                                          : 'bg-[#095c7b]/[0.04]'
-                                      : isCreditMemoRow
-                                        ? 'bg-rose-50/40 hover:bg-rose-50/70'
-                                        : isJournalRow
-                                          ? 'bg-amber-50/40 hover:bg-amber-50/70'
-                                          : 'hover:bg-slate-50/80'
-                                  }`}
+                                  className={`cursor-pointer transition-colors ${isExpanded
+                                    ? isCreditMemoRow
+                                      ? 'bg-rose-50/80'
+                                      : isJournalRow
+                                        ? 'bg-amber-50/80'
+                                        : 'bg-[#095c7b]/[0.04]'
+                                    : isCreditMemoRow
+                                      ? 'bg-rose-50/40 hover:bg-rose-50/70'
+                                      : isJournalRow
+                                        ? 'bg-amber-50/40 hover:bg-amber-50/70'
+                                        : 'hover:bg-slate-50/80'
+                                    }`}
                                 >
                                   <TableCell className="py-2.5 px-2 text-center">
                                     <button
@@ -5685,13 +5715,12 @@ export default function FinancialReportingClient() {
                                     <div className="flex items-center gap-1.5">
                                       <Badge
                                         variant="outline"
-                                        className={`text-[10px] font-semibold px-1.5 py-0 ${
-                                          isCreditMemoRow
-                                            ? 'bg-rose-100 text-rose-800 border-rose-200'
-                                            : isJournalRow
-                                              ? 'bg-amber-100 text-amber-800 border-amber-200'
-                                              : 'bg-slate-100 text-slate-700 border-slate-200'
-                                        }`}
+                                        className={`text-[10px] font-semibold px-1.5 py-0 ${isCreditMemoRow
+                                          ? 'bg-rose-100 text-rose-800 border-rose-200'
+                                          : isJournalRow
+                                            ? 'bg-amber-100 text-amber-800 border-amber-200'
+                                            : 'bg-slate-100 text-slate-700 border-slate-200'
+                                          }`}
                                       >
                                         {isCreditMemoRow ? 'CM' : isJournalRow ? 'JNL' : 'INV'}
                                       </Badge>
@@ -5730,11 +5759,10 @@ export default function FinancialReportingClient() {
                                   <TableCell className="py-2.5 px-3 whitespace-nowrap">
                                     <Badge
                                       variant="outline"
-                                      className={`text-[11px] font-medium ${
-                                        isCreditMemoRow
-                                          ? 'border-rose-200 text-rose-700 bg-rose-50'
-                                          : 'border-slate-200 text-slate-700 bg-white'
-                                      }`}
+                                      className={`text-[11px] font-medium ${isCreditMemoRow
+                                        ? 'border-rose-200 text-rose-700 bg-rose-50'
+                                        : 'border-slate-200 text-slate-700 bg-white'
+                                        }`}
                                     >
                                       {inv.invoiceType}
                                     </Badge>
@@ -5749,47 +5777,41 @@ export default function FinancialReportingClient() {
                                   </TableCell>
                                   <TableCell className="text-right py-2.5 px-3 tabular-nums">
                                     <span
-                                      className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold ${
-                                        isCreditMemoRow
-                                          ? 'bg-rose-100 text-rose-700'
-                                          : 'bg-[#095c7b]/10 text-[#095c7b]'
-                                      }`}
+                                      className={`inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold ${isCreditMemoRow
+                                        ? 'bg-rose-100 text-rose-700'
+                                        : 'bg-[#095c7b]/10 text-[#095c7b]'
+                                        }`}
                                     >
                                       {inv.lineItemsCount}
                                     </span>
                                   </TableCell>
                                   <TableCell
-                                    className={`text-right font-semibold text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${
-                                      isCreditMemoRow ? 'text-rose-700' : 'text-slate-900'
-                                    }`}
+                                    className={`text-right font-semibold text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${isCreditMemoRow ? 'text-rose-700' : 'text-slate-900'
+                                      }`}
                                   >
                                     {formatSignedAud(inv.subtotalExGst)}
                                   </TableCell>
                                   <TableCell
-                                    className={`text-right text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${
-                                      isCreditMemoRow ? 'text-rose-600' : 'text-slate-600'
-                                    }`}
+                                    className={`text-right text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${isCreditMemoRow ? 'text-rose-600' : 'text-slate-600'
+                                      }`}
                                   >
                                     {formatSignedAud(inv.gstAmount)}
                                   </TableCell>
                                   <TableCell
-                                    className={`text-right font-medium text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${
-                                      isCreditMemoRow ? 'text-rose-700' : 'text-slate-800'
-                                    }`}
+                                    className={`text-right font-medium text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${isCreditMemoRow ? 'text-rose-700' : 'text-slate-800'
+                                      }`}
                                   >
                                     {formatSignedAud(inv.totalIncGst)}
                                   </TableCell>
                                   <TableCell
-                                    className={`text-right font-semibold text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${
-                                      isCreditMemoRow ? 'text-rose-700' : 'text-emerald-700'
-                                    }`}
+                                    className={`text-right font-semibold text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${isCreditMemoRow ? 'text-rose-700' : 'text-emerald-700'
+                                      }`}
                                   >
                                     {formatSignedAud(inv.commissionExGst)}
                                   </TableCell>
                                   <TableCell
-                                    className={`text-right font-medium text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${
-                                      isCreditMemoRow ? 'text-rose-700' : 'text-[#095c7b]'
-                                    }`}
+                                    className={`text-right font-medium text-sm tabular-nums py-2.5 px-3 whitespace-nowrap ${isCreditMemoRow ? 'text-rose-700' : 'text-[#095c7b]'
+                                      }`}
                                   >
                                     {formatSignedAud(inv.retainedExGst)}
                                   </TableCell>
@@ -6011,37 +6033,32 @@ export default function FinancialReportingClient() {
                                 {remoteInvoicesTotals.lineItemsCount.toLocaleString('en-AU')} lines
                               </TableCell>
                               <TableCell
-                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${
-                                  remoteInvoicesTotals.subtotalExGst < 0 ? 'text-rose-700' : 'text-slate-900'
-                                }`}
+                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${remoteInvoicesTotals.subtotalExGst < 0 ? 'text-rose-700' : 'text-slate-900'
+                                  }`}
                               >
                                 {formatSignedAud(remoteInvoicesTotals.subtotalExGst)}
                               </TableCell>
                               <TableCell
-                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${
-                                  remoteInvoicesTotals.gstAmount < 0 ? 'text-rose-600' : 'text-slate-700'
-                                }`}
+                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${remoteInvoicesTotals.gstAmount < 0 ? 'text-rose-600' : 'text-slate-700'
+                                  }`}
                               >
                                 {formatSignedAud(remoteInvoicesTotals.gstAmount)}
                               </TableCell>
                               <TableCell
-                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${
-                                  remoteInvoicesTotals.totalIncGst < 0 ? 'text-rose-700' : 'text-slate-900'
-                                }`}
+                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${remoteInvoicesTotals.totalIncGst < 0 ? 'text-rose-700' : 'text-slate-900'
+                                  }`}
                               >
                                 {formatSignedAud(remoteInvoicesTotals.totalIncGst)}
                               </TableCell>
                               <TableCell
-                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${
-                                  remoteInvoicesTotals.commissionExGst < 0 ? 'text-rose-700' : 'text-emerald-700'
-                                }`}
+                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${remoteInvoicesTotals.commissionExGst < 0 ? 'text-rose-700' : 'text-emerald-700'
+                                  }`}
                               >
                                 {formatSignedAud(remoteInvoicesTotals.commissionExGst)}
                               </TableCell>
                               <TableCell
-                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${
-                                  remoteInvoicesTotals.retainedExGst < 0 ? 'text-rose-700' : 'text-[#095c7b]'
-                                }`}
+                                className={`text-right text-sm tabular-nums py-3 px-3 whitespace-nowrap ${remoteInvoicesTotals.retainedExGst < 0 ? 'text-rose-700' : 'text-[#095c7b]'
+                                  }`}
                               >
                                 {formatSignedAud(remoteInvoicesTotals.retainedExGst)}
                               </TableCell>

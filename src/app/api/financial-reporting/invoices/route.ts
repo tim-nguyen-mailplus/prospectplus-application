@@ -358,12 +358,18 @@ export async function GET(req: NextRequest) {
           'Entry Type,Entry ID,Document ID,Linked Invoice,Date,Customer,State,Servicing Franchisee,Type,Status,Line Items Count,Subtotal (Ex GST),GST,Total (Inc GST),Commission (Ex GST),Retained Margin (Ex GST),Margin %'
         );
         for (const inv of rows) {
+          const isCm = inv.entryType === 'credit_memo';
           const entryLabel =
             inv.entryType === 'journal'
               ? 'Journal Entry'
-              : inv.entryType === 'credit_memo'
+              : isCm
                 ? 'Credit Memo'
                 : 'Invoice';
+          const subEx = isCm ? -Math.abs(inv.subtotalExGst) : inv.subtotalExGst;
+          const gstAmt = isCm ? -Math.abs(inv.gstAmount) : inv.gstAmount;
+          const totInc = isCm ? -Math.abs(inv.totalIncGst) : inv.totalIncGst;
+          const commEx = isCm ? -Math.abs(inv.commissionExGst) : inv.commissionExGst;
+          const retEx = isCm ? -Math.abs(inv.retainedExGst) : inv.retainedExGst;
           lines.push(
             [
               csvEsc(entryLabel),
@@ -377,11 +383,11 @@ export async function GET(req: NextRequest) {
               csvEsc(inv.invoiceType),
               csvEsc(inv.status),
               inv.lineItemsCount,
-              inv.subtotalExGst.toFixed(2),
-              inv.gstAmount.toFixed(2),
-              inv.totalIncGst.toFixed(2),
-              inv.commissionExGst.toFixed(2),
-              inv.retainedExGst.toFixed(2),
+              subEx.toFixed(2),
+              gstAmt.toFixed(2),
+              totInc.toFixed(2),
+              commEx.toFixed(2),
+              retEx.toFixed(2),
               `${inv.marginPercent}%`,
             ].join(',')
           );
@@ -472,15 +478,21 @@ export async function GET(req: NextRequest) {
         let lineCount = 0;
         for (const inv of rows) {
           const isCm = inv.entryType === 'credit_memo';
+          const isJournal = inv.entryType === 'journal';
+          const entryLabel = isJournal ? 'Journal Entry' : isCm ? 'Credit Memo' : 'Invoice';
           for (const li of inv.lineItems) {
+            const unitRate = isCm ? -Math.abs(li.unitRateExGst) : li.unitRateExGst;
+            const lineTotal = isCm ? -Math.abs(li.lineTotalExGst) : li.lineTotalExGst;
+            const lineComm = isCm ? -Math.abs(li.commissionTotalExGst) : li.commissionTotalExGst;
+            const lineRet = isCm ? -Math.abs(li.retainedExGst) : li.retainedExGst;
             lineCount += 1;
             totalQty += li.qty;
-            totalLineExGst += li.lineTotalExGst;
-            totalLineCommExGst += li.commissionTotalExGst;
-            totalLineRetainedExGst += li.retainedExGst;
+            totalLineExGst += lineTotal;
+            totalLineCommExGst += lineComm;
+            totalLineRetainedExGst += lineRet;
             lines.push(
               [
-                csvEsc(isCm ? 'Credit Memo' : 'Invoice'),
+                csvEsc(entryLabel),
                 csvEsc(inv.id),
                 csvEsc(inv.documentId),
                 csvEsc(inv.linkedInvoiceDocumentId || ''),
@@ -494,10 +506,10 @@ export async function GET(req: NextRequest) {
                 csvEsc(li.itemCode || ''),
                 csvEsc(li.category),
                 li.qty,
-                li.unitRateExGst.toFixed(2),
-                li.lineTotalExGst.toFixed(2),
-                li.commissionTotalExGst.toFixed(2),
-                li.retainedExGst.toFixed(2),
+                unitRate.toFixed(2),
+                lineTotal.toFixed(2),
+                lineComm.toFixed(2),
+                lineRet.toFixed(2),
               ].join(',')
             );
           }

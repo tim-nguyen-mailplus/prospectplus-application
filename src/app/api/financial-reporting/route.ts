@@ -2,11 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
+  buildPnLLedger,
   computeFinancialReport,
   type FilterOptions,
 } from '@/lib/financial-reporting-helper';
 import {
+  loadCreditMemosForMonths,
   loadFinancialReportData,
+  loadManualJournalsForMonths,
   getOffsetMonth,
 } from '@/lib/financial-reporting-server';
 import {
@@ -86,6 +89,7 @@ export async function GET(req: NextRequest) {
 
     let effectiveState: string | string[] = rawState;
     let effectiveFranchisee: string | string[] = rawFranchisee;
+    let canViewJournals = false;
 
     if (uid) {
       const userSnap = await db.collection('users').doc(uid).get().catch(() => null);
@@ -102,6 +106,10 @@ export async function GET(req: NextRequest) {
           isFranchiseeRole(userProfile) ||
           roleLower === 'franchisee' ||
           Boolean(userProfile.franchiseeId || (userProfile as any).franchiseeInternalId);
+
+        if (!(isFranchisee && !isFinance)) {
+          canViewJournals = true;
+        }
 
         if (isFranchisee && !isFinance) {
           if (!hasFranchiseeCustomerInvoicingAccess(userProfile)) {
@@ -253,6 +261,12 @@ export async function GET(req: NextRequest) {
       forceRefresh
     );
 
+    // 2. Load standalone credit memos & manual journals for P&L reconciliation parity
+    const [rawCreditMemos, rawJournals] = await Promise.all([
+      loadCreditMemosForMonths(db, targetMonths, lookups, forceRefresh),
+      canViewJournals ? loadManualJournalsForMonths(db, targetMonths, forceRefresh) : Promise.resolve([]),
+    ]);
+
     // 3. Compute reporting payload in memory
     const report = computeFinancialReport(
       rawInvoices,
@@ -261,9 +275,24 @@ export async function GET(req: NextRequest) {
       filters
     );
 
+    const pnlLedger = buildPnLLedger(
+      rawInvoices,
+      rawBills,
+      rawCreditMemos,
+      lookups.franchiseeStateMap,
+      {
+        ...filters,
+        journals: rawJournals,
+        includeJournals: canViewJournals,
+      }
+    );
+
     return NextResponse.json({
       success: true,
-      data: report,
+      data: {
+        ...report,
+        pnlSummary: pnlLedger.totals,
+      },
     });
   } catch (error: any) {
     console.error('Error generating financial report:', error);

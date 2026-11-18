@@ -561,6 +561,7 @@ export interface FinancialReportPayload {
   quarterlyTrends: QuarterlyTrendRow[];
   yearlyTrends: YearlyTrendRow[];
   executiveCommentary: string[];
+  pnlSummary?: PnLLedgerResult['totals'];
   generatedAt: string;
 }
 
