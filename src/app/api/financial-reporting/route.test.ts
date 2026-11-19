@@ -281,6 +281,13 @@ async function runTests() {
   );
   assert.equal(
     resolveCustomerPartnerChannel(
+      { companyName: 'SC - mycar - Chermside' },
+      { lines: [{ itemName: 'Counter Banking > 10 bags' }] }
+    ),
+    'Secure Cash'
+  );
+  assert.equal(
+    resolveCustomerPartnerChannel(
       { companyName: 'SC - Westpac Alexandria' },
       { items: [{ service: 'Standard Parcel Delivery' }] }
     ),

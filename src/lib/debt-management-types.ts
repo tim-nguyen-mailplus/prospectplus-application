@@ -215,6 +215,20 @@ export interface MarkInvoicePaidRequest {
   paymentNotes?: string;
 }
 
+export type DebtStatementItemType = 'invoice' | 'credit' | 'payment' | 'adjustment';
+
+export interface DebtStatementItem {
+  id: string;
+  type: DebtStatementItemType;
+  reference: string;
+  date: string;
+  dueDate?: string;
+  description?: string;
+  daysOverdue?: number;
+  amount: number; // Positive for invoices/charges, negative for credits/payments
+  isCustom?: boolean;
+}
+
 export interface SendInvoicesEmailRequest {
   action: 'send_invoices_email';
   companyId: string;
@@ -226,6 +240,8 @@ export interface SendInvoicesEmailRequest {
   subject?: string;
   customMessage?: string;
   invoices: DebtInvoice[];
+  statementItems?: DebtStatementItem[];
+  templateId?: string;
   totalOverdueBalance?: number;
   maapBankAcctNo?: string;
 }

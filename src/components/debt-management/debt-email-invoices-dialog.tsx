@@ -4,10 +4,6 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -16,53 +12,134 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
   Mail,
   Send,
   Loader2,
-  CheckCircle2,
   FileText,
   AlertCircle,
   Plus,
   Receipt,
   User,
-  Building,
+  Users,
+  Eye,
+  Trash2,
+  X,
+  Sparkles,
+  FileSpreadsheet,
+  Check,
 } from 'lucide-react';
-import { DebtAccount, DebtInvoice, formatCurrency } from '@/lib/debt-management-types';
+import {
+  DebtAccount,
+  DebtContact,
+  DebtStatementItem,
+  DebtStatementItemType,
+  formatCurrency,
+} from '@/lib/debt-management-types';
+import {
+  DEBT_EMAIL_TEMPLATES,
+  DebtEmailTemplateId,
+  buildOverdueInvoicesEmailHtml,
+} from '@/lib/debt-management-email-templates';
 import { useToast } from '@/hooks/use-toast';
 
 interface DebtEmailInvoicesDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   account: DebtAccount | null;
+  contacts?: DebtContact[];
   initialSelectedInvoiceIds?: string[];
   currentUser?: { name?: string; email?: string; uid?: string };
   onSuccess?: () => void;
+}
+
+type DialogTab = 'compose' | 'statement' | 'preview';
+
+function formatSignedCurrency(amount: number): string {
+  const abs = Math.abs(amount).toLocaleString('en-AU', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return amount < 0 ? `-$${abs}` : `$${abs}`;
 }
 
 export function DebtEmailInvoicesDialog({
   open,
   onOpenChange,
   account,
+  contacts = [],
   initialSelectedInvoiceIds,
   currentUser,
   onSuccess,
 }: DebtEmailInvoicesDialogProps) {
   const { toast } = useToast();
 
+  const [activeTab, setActiveTab] = useState<DialogTab>('compose');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<DebtEmailTemplateId>('standard');
+
+  // Recipients
   const [includePrimaryEmail, setIncludePrimaryEmail] = useState(true);
-  const [additionalEmails, setAdditionalEmails] = useState('');
+  const [selectedContactEmails, setSelectedContactEmails] = useState<string[]>([]);
+  const [manualEmails, setManualEmails] = useState<string[]>([]);
+  const [newEmailInput, setNewEmailInput] = useState('');
   const [ccEmails, setCcEmails] = useState('');
+
+  // Content
   const [subject, setSubject] = useState('');
   const [customMessage, setCustomMessage] = useState('');
+
+  // Statement Items
   const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<string[]>([]);
+  const [customStatementItems, setCustomStatementItems] = useState<DebtStatementItem[]>([]);
+
+  // Inline Add Statement Entry form
+  const [showAddEntryForm, setShowAddEntryForm] = useState(false);
+  const [entryType, setEntryType] = useState<DebtStatementItemType>('credit');
+  const [entryReference, setEntryReference] = useState('');
+  const [entryDate, setEntryDate] = useState('');
+  const [entryDescription, setEntryDescription] = useState('');
+  const [entryAmount, setEntryAmount] = useState('');
+
   const [isSending, setIsSending] = useState(false);
+
+  // Merge contacts prop + account.contacts and deduplicate by lowercase email
+  const availableContacts = useMemo(() => {
+    const combined = [...contacts, ...(account?.contacts || [])];
+    const seen = new Set<string>();
+    const result: DebtContact[] = [];
+    for (const c of combined) {
+      const email = (c.email || '').trim().toLowerCase();
+      if (!email || !email.includes('@')) continue;
+      if (seen.has(email)) continue;
+      seen.add(email);
+      result.push({ ...c, email: c.email!.trim() });
+    }
+    return result;
+  }, [contacts, account?.contacts]);
 
   // Initialize form when dialog opens or account changes
   useEffect(() => {
     if (account && open) {
+      setActiveTab('compose');
+      setSelectedTemplateId('standard');
       setIncludePrimaryEmail(Boolean(account.email));
-      setAdditionalEmails('');
+      setSelectedContactEmails([]);
+      setManualEmails([]);
+      setNewEmailInput('');
       setCcEmails(currentUser?.email ? currentUser.email : '');
+      setCustomStatementItems([]);
+      setShowAddEntryForm(false);
+      setEntryType('credit');
+      setEntryReference('');
+      setEntryDate(new Date().toLocaleDateString('en-AU'));
+      setEntryDescription('');
+      setEntryAmount('');
 
       const allIds = account.invoices.map((inv) => inv.id);
       const preselected =
@@ -71,14 +148,24 @@ export function DebtEmailInvoicesDialog({
           : allIds;
       setSelectedInvoiceIds(preselected);
 
-      setSubject(
-        `Overdue Invoices Statement - ${account.companyName}${
-          account.accountNumber ? ` (${account.accountNumber})` : ''
-        }`
-      );
+      const defaultTpl = DEBT_EMAIL_TEMPLATES[0];
+      const initTotal = account.invoices
+        .filter((inv) => preselected.includes(inv.id))
+        .reduce((sum, inv) => sum + (inv.invoiceTotal || 0), 0);
 
+      setSubject(
+        defaultTpl.buildSubject({
+          companyName: account.companyName,
+          accountNumber: account.accountNumber,
+        })
+      );
       setCustomMessage(
-        `Please find attached the statement and details for your overdue invoice(s) with MailPlus Australia.\n\nCould you please arrange payment for the outstanding balance or reply with remittance advice once EFT is scheduled?\n\nIf you have any questions or require updated copies, please let us know.`
+        defaultTpl.buildBody({
+          companyName: account.companyName,
+          accountNumber: account.accountNumber,
+          totalBalance: initTotal,
+          itemCount: preselected.length,
+        })
       );
     }
   }, [account, open, initialSelectedInvoiceIds, currentUser?.email]);
@@ -89,9 +176,155 @@ export function DebtEmailInvoicesDialog({
     return account.invoices.filter((inv) => set.has(inv.id));
   }, [account?.invoices, selectedInvoiceIds]);
 
-  const selectedTotal = useMemo(() => {
-    return selectedInvoices.reduce((sum, inv) => sum + (inv.invoiceTotal || 0), 0);
-  }, [selectedInvoices]);
+  const statementItems: DebtStatementItem[] = useMemo(() => {
+    const invoiceItems: DebtStatementItem[] = selectedInvoices.map((inv) => ({
+      id: inv.id,
+      type: 'invoice',
+      reference: inv.invoiceDocumentID,
+      date: inv.invoiceDate || 'N/A',
+      dueDate: inv.dueDate || 'Past Due',
+      daysOverdue: inv.daysOverdue,
+      amount: Number(inv.invoiceTotal || 0),
+      isCustom: false,
+    }));
+    return [...invoiceItems, ...customStatementItems];
+  }, [selectedInvoices, customStatementItems]);
+
+  const statementSummary = useMemo(() => {
+    let charges = 0;
+    let creditsAndPayments = 0;
+    for (const item of statementItems) {
+      if (item.amount >= 0) {
+        charges += item.amount;
+      } else {
+        creditsAndPayments += Math.abs(item.amount);
+      }
+    }
+    return {
+      charges,
+      creditsAndPayments,
+      netBalance: charges - creditsAndPayments,
+    };
+  }, [statementItems]);
+
+  const resolvedRecipientEmails = useMemo(() => {
+    const list: string[] = [];
+    if (includePrimaryEmail && account?.email && account.email.includes('@')) {
+      list.push(account.email.trim().toLowerCase());
+    }
+    for (const e of selectedContactEmails) {
+      if (e.includes('@')) list.push(e.trim().toLowerCase());
+    }
+    for (const e of manualEmails) {
+      if (e.includes('@')) list.push(e.trim().toLowerCase());
+    }
+    if (newEmailInput.trim()) {
+      const typed = newEmailInput
+        .split(/[,;\s]+/)
+        .map((e) => e.trim().toLowerCase())
+        .filter((e) => e.includes('@'));
+      list.push(...typed);
+    }
+    return Array.from(new Set(list));
+  }, [includePrimaryEmail, account?.email, selectedContactEmails, manualEmails, newEmailInput]);
+
+  const parsedCcEmails = useMemo(() => {
+    if (!ccEmails.trim()) return [];
+    return Array.from(
+      new Set(
+        ccEmails
+          .split(/[,;\s]+/)
+          .map((e) => e.trim().toLowerCase())
+          .filter((e) => e.includes('@'))
+      )
+    );
+  }, [ccEmails]);
+
+  const previewHtml = useMemo(() => {
+    if (!account) return '';
+    return buildOverdueInvoicesEmailHtml({
+      companyName: account.companyName,
+      accountNumber: account.accountNumber,
+      contactName: account.contactName,
+      recipientEmails: resolvedRecipientEmails,
+      ccEmails: parsedCcEmails,
+      subject: subject.trim() || `Account Statement - ${account.companyName}`,
+      customMessage: customMessage.trim(),
+      invoices: selectedInvoices,
+      statementItems,
+      totalOverdueBalance: statementSummary.netBalance,
+      collectorName: currentUser?.name || 'MailPlus Credit Management',
+      collectorEmail: currentUser?.email || 'accounts@mailplus.com.au',
+    });
+  }, [
+    account,
+    resolvedRecipientEmails,
+    parsedCcEmails,
+    subject,
+    customMessage,
+    selectedInvoices,
+    statementItems,
+    statementSummary.netBalance,
+    currentUser?.name,
+    currentUser?.email,
+  ]);
+
+  const handleSelectTemplate = (tplId: DebtEmailTemplateId) => {
+    setSelectedTemplateId(tplId);
+    if (!account) return;
+    const tpl = DEBT_EMAIL_TEMPLATES.find((t) => t.id === tplId);
+    if (!tpl) return;
+    setSubject(
+      tpl.buildSubject({
+        companyName: account.companyName,
+        accountNumber: account.accountNumber,
+      })
+    );
+    if (tplId !== 'custom') {
+      setCustomMessage(
+        tpl.buildBody({
+          companyName: account.companyName,
+          accountNumber: account.accountNumber,
+          totalBalance: statementSummary.netBalance,
+          itemCount: statementItems.length,
+        })
+      );
+    }
+  };
+
+  const handleToggleContactEmail = (email: string) => {
+    const normalized = email.trim().toLowerCase();
+    setSelectedContactEmails((prev) =>
+      prev.includes(normalized) ? prev.filter((e) => e !== normalized) : [...prev, normalized]
+    );
+  };
+
+  const handleAddManualEmails = () => {
+    if (!newEmailInput.trim()) return;
+    const parsed = newEmailInput
+      .split(/[,;\s]+/)
+      .map((e) => e.trim().toLowerCase())
+      .filter((e) => e.includes('@'));
+    if (parsed.length === 0) {
+      toast({
+        title: 'Invalid email address',
+        description: 'Please enter a valid email address.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    setManualEmails((prev) => Array.from(new Set([...prev, ...parsed])));
+    setNewEmailInput('');
+  };
+
+  const handleRemoveRecipientEmail = (email: string) => {
+    const normalized = email.trim().toLowerCase();
+    if (account?.email && account.email.trim().toLowerCase() === normalized) {
+      setIncludePrimaryEmail(false);
+    }
+    setSelectedContactEmails((prev) => prev.filter((e) => e !== normalized));
+    setManualEmails((prev) => prev.filter((e) => e !== normalized));
+  };
 
   const handleToggleInvoice = (invId: string) => {
     setSelectedInvoiceIds((prev) =>
@@ -108,20 +341,64 @@ export function DebtEmailInvoicesDialog({
     }
   };
 
-  const resolvedRecipientEmails = useMemo(() => {
-    const list: string[] = [];
-    if (includePrimaryEmail && account?.email && account.email.includes('@')) {
-      list.push(account.email.trim());
+  const handleAddCustomStatementEntry = () => {
+    const rawAmount = parseFloat(entryAmount);
+    if (!entryReference.trim()) {
+      toast({
+        title: 'Reference required',
+        description: 'Please enter a Reference / Document # (e.g. CR-1042, PMT-8821).',
+        variant: 'destructive',
+      });
+      return;
     }
-    if (additionalEmails.trim()) {
-      const extra = additionalEmails
-        .split(/[,;\s]+/)
-        .map((e) => e.trim().toLowerCase())
-        .filter((e) => e.includes('@'));
-      list.push(...extra);
+    if (isNaN(rawAmount) || rawAmount === 0) {
+      toast({
+        title: 'Valid amount required',
+        description: 'Please enter a non-zero amount.',
+        variant: 'destructive',
+      });
+      return;
     }
-    return Array.from(new Set(list));
-  }, [includePrimaryEmail, account?.email, additionalEmails]);
+
+    const signedAmount =
+      entryType === 'credit' || entryType === 'payment'
+        ? -Math.abs(rawAmount)
+        : entryType === 'invoice'
+        ? Math.abs(rawAmount)
+        : rawAmount;
+
+    const newItem: DebtStatementItem = {
+      id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      type: entryType,
+      reference: entryReference.trim(),
+      date: entryDate.trim() || new Date().toLocaleDateString('en-AU'),
+      description:
+        entryDescription.trim() ||
+        (entryType === 'credit'
+          ? 'Credit Note'
+          : entryType === 'payment'
+          ? 'Payment Received'
+          : entryType === 'adjustment'
+          ? 'Account Adjustment'
+          : 'Additional Invoice'),
+      amount: signedAmount,
+      isCustom: true,
+    };
+
+    setCustomStatementItems((prev) => [...prev, newItem]);
+    setEntryReference('');
+    setEntryDescription('');
+    setEntryAmount('');
+    setShowAddEntryForm(false);
+  };
+
+  const handleRemoveStatementItem = (item: DebtStatementItem) => {
+    if (item.isCustom) {
+      setCustomStatementItems((prev) => prev.filter((i) => i.id !== item.id));
+    } else {
+      setSelectedInvoiceIds((prev) => prev.filter((id) => id !== item.id));
+    }
+  };
 
   const handleSend = async () => {
     if (!account) return;
@@ -129,16 +406,16 @@ export function DebtEmailInvoicesDialog({
     if (resolvedRecipientEmails.length === 0) {
       toast({
         title: 'Recipient email required',
-        description: 'Please specify a recipient email address to send this invoice statement to.',
+        description: 'Please specify at least one recipient email address.',
         variant: 'destructive',
       });
       return;
     }
 
-    if (selectedInvoices.length === 0) {
+    if (statementItems.length === 0) {
       toast({
-        title: 'No invoices selected',
-        description: 'Please attach at least one invoice to this email statement.',
+        title: 'Statement is empty',
+        description: 'Please include at least one invoice, credit, payment, or adjustment.',
         variant: 'destructive',
       });
       return;
@@ -161,27 +438,24 @@ export function DebtEmailInvoicesDialog({
           accountNumber: account.accountNumber,
           contactName: account.contactName,
           recipientEmails: resolvedRecipientEmails,
-          ccEmails: ccEmails
-            ? ccEmails
-                .split(/[,;\s]+/)
-                .map((e) => e.trim())
-                .filter((e) => e.includes('@'))
-            : [],
+          ccEmails: parsedCcEmails,
           subject: subject.trim(),
           customMessage: customMessage.trim(),
           invoices: selectedInvoices,
-          totalOverdueBalance: selectedTotal,
+          statementItems,
+          templateId: selectedTemplateId,
+          totalOverdueBalance: statementSummary.netBalance,
         }),
       });
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.message || 'Failed to dispatch invoices email.');
+        throw new Error(data.message || 'Failed to dispatch statement email.');
       }
 
       toast({
         title: 'Statement email dispatched',
-        description: `Successfully emailed statement with ${selectedInvoices.length} attached invoice(s) to ${resolvedRecipientEmails.join(
+        description: `Successfully emailed statement (${statementItems.length} item(s)) to ${resolvedRecipientEmails.join(
           ', '
         )}.`,
       });
@@ -191,7 +465,7 @@ export function DebtEmailInvoicesDialog({
       }
       onOpenChange(false);
     } catch (err: any) {
-      console.error('Failed to send invoices email:', err);
+      console.error('Failed to send statement email:', err);
       toast({
         title: 'Email failed to send',
         description: err.message || 'Could not send statement email. Please try again.',
@@ -204,205 +478,688 @@ export function DebtEmailInvoicesDialog({
 
   if (!account) return null;
 
+  const renderAddEntryForm = () => (
+    <div className="p-3.5 rounded-xl bg-slate-50 border border-[#095c7b]/25 space-y-3">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-bold text-[#095c7b]">
+          Add Invoice, Credit, Payment, or Adjustment to Statement
+        </span>
+        <button
+          type="button"
+          onClick={() => setShowAddEntryForm(false)}
+          className="text-slate-400 hover:text-slate-600 cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-5 gap-2.5">
+        <div>
+          <Label className="text-[11px] font-semibold text-slate-600 mb-1 block">Type</Label>
+          <Select
+            value={entryType}
+            onValueChange={(v) => setEntryType(v as DebtStatementItemType)}
+          >
+            <SelectTrigger className="h-8 text-xs bg-white rounded-lg">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="invoice">Invoice (+)</SelectItem>
+              <SelectItem value="credit">Credit Note (-)</SelectItem>
+              <SelectItem value="payment">Payment (-)</SelectItem>
+              <SelectItem value="adjustment">Adjustment (+/-)</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div>
+          <Label className="text-[11px] font-semibold text-slate-600 mb-1 block">Ref / Doc #</Label>
+          <Input
+            value={entryReference}
+            onChange={(e) => setEntryReference(e.target.value)}
+            placeholder="e.g. CR-1042"
+            className="h-8 text-xs bg-white rounded-lg"
+          />
+        </div>
+        <div>
+          <Label className="text-[11px] font-semibold text-slate-600 mb-1 block">Date</Label>
+          <Input
+            value={entryDate}
+            onChange={(e) => setEntryDate(e.target.value)}
+            placeholder="DD/MM/YYYY"
+            className="h-8 text-xs bg-white rounded-lg"
+          />
+        </div>
+        <div>
+          <Label className="text-[11px] font-semibold text-slate-600 mb-1 block">
+            Amount ($)
+          </Label>
+          <Input
+            type="number"
+            step="0.01"
+            value={entryAmount}
+            onChange={(e) => setEntryAmount(e.target.value)}
+            placeholder="0.00"
+            className="h-8 text-xs bg-white rounded-lg font-mono"
+          />
+        </div>
+        <div className="flex items-end">
+          <Button
+            type="button"
+            onClick={handleAddCustomStatementEntry}
+            className="w-full h-8 text-xs bg-[#095c7b] hover:bg-[#074760] text-white rounded-lg gap-1"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add
+          </Button>
+        </div>
+      </div>
+      <div>
+        <Input
+          value={entryDescription}
+          onChange={(e) => setEntryDescription(e.target.value)}
+          placeholder="Optional description (e.g. Partial EFT payment received, Fuel surcharge credit)"
+          className="h-8 text-xs bg-white rounded-lg"
+        />
+      </div>
+    </div>
+  );
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-white p-0 border border-slate-200">
+      <DialogContent className="sm:max-w-4xl max-h-[92vh] flex flex-col bg-white p-0 border border-slate-200 overflow-hidden">
         {/* Modal Header */}
-        <div className="p-5 bg-gradient-to-r from-[#095c7b] via-[#074760] to-[#042838] text-white flex items-start justify-between gap-4">
+        <div className="p-5 bg-gradient-to-r from-[#095c7b] via-[#074760] to-[#042838] text-white flex items-start justify-between gap-4 shrink-0">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="w-8 h-8 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center text-white shrink-0">
                 <Mail className="w-4 h-4" />
               </span>
               <h2 className="text-lg font-bold tracking-tight text-white">
-                Email Overdue Invoices Statement
+                Email Invoices &amp; Account Statement
               </h2>
             </div>
             <p className="text-xs text-white/80 pl-10">
-              Attach overdue invoices and send an official MailPlus statement to the customer.
+              Select a template, manage recipients or contacts, customize the statement, and preview before sending.
             </p>
           </div>
           <div className="text-right shrink-0">
             <div className="text-[10px] text-white/70 uppercase font-bold">Customer</div>
-            <div className="text-sm font-bold text-white max-w-[180px] truncate">
+            <div className="text-sm font-bold text-white max-w-[200px] truncate">
               {account.companyName}
             </div>
           </div>
         </div>
 
-        {/* Modal Body */}
-        <div className="p-6 space-y-5 text-xs text-slate-700">
-          {/* Section 1: Recipients */}
-          <div className="p-4 rounded-xl bg-slate-50/80 border border-slate-200/90 space-y-3">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-              <User className="w-3.5 h-3.5 text-[#095c7b]" />
-              Recipient Email Address
-            </h3>
-
-            {/* Primary customer email option */}
-            {account.email ? (
-              <div className="flex items-center gap-2.5 bg-white p-2.5 rounded-lg border border-slate-200">
-                <Checkbox
-                  id="include-primary-email"
-                  checked={includePrimaryEmail}
-                  onCheckedChange={(checked) => setIncludePrimaryEmail(Boolean(checked))}
-                />
-                <label
-                  htmlFor="include-primary-email"
-                  className="text-xs cursor-pointer flex-1 flex flex-wrap items-center justify-between gap-1"
-                >
-                  <span className="font-semibold text-slate-800">
-                    Primary on Record: <strong>{account.email}</strong>
-                  </span>
-                  <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-600">
-                    Customer Account Email
-                  </Badge>
-                </label>
-              </div>
-            ) : (
-              <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] flex items-center gap-2">
-                <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                <span>No primary email on record for this customer. Enter a recipient email below.</span>
-              </div>
-            )}
-
-            {/* Send to a New or Additional Email ID */}
-            <div>
-              <Label className="text-xs font-semibold text-slate-700 mb-1 block">
-                Send to a New or Additional Email ID:
-              </Label>
-              <Input
-                type="text"
-                value={additionalEmails}
-                onChange={(e) => setAdditionalEmails(e.target.value)}
-                placeholder="e.g. accounts@customer.com.au, ap@company.com"
-                className="bg-white text-xs border-slate-200 rounded-xl h-9"
-              />
-              <p className="text-[11px] text-slate-400 mt-1">
-                Enter accounts payable, finance director, or alternative customer contacts (separated by commas).
-              </p>
-            </div>
-
-            {/* CC Email */}
-            <div>
-              <Label className="text-xs font-semibold text-slate-700 mb-1 block">
-                CC Email (Optional):
-              </Label>
-              <Input
-                type="text"
-                value={ccEmails}
-                onChange={(e) => setCcEmails(e.target.value)}
-                placeholder="e.g. accounts@mailplus.com.au"
-                className="bg-white text-xs border-slate-200 rounded-xl h-9 font-mono"
-              />
-            </div>
+        {/* Navigation Tabs */}
+        <div className="px-6 pt-3 pb-0 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('compose')}
+              className={`px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'compose'
+                  ? 'border-[#095c7b] text-[#095c7b] bg-white'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Mail className="w-3.5 h-3.5" />
+              Compose &amp; Recipients
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('statement')}
+              className={`px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'statement'
+                  ? 'border-[#095c7b] text-[#095c7b] bg-white'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              View Statement ({statementItems.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('preview')}
+              className={`px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
+                activeTab === 'preview'
+                  ? 'border-[#095c7b] text-[#095c7b] bg-white'
+                  : 'border-transparent text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              Preview Full Email
+            </button>
           </div>
 
-          {/* Section 2: Attached Invoices */}
-          <div className="p-4 rounded-xl bg-slate-50/80 border border-slate-200/90 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
-                <Receipt className="w-3.5 h-3.5 text-[#095c7b]" />
-                Attach Overdue Invoices
-              </h3>
-              <button
-                type="button"
-                onClick={handleToggleAllInvoices}
-                className="text-xs font-semibold text-[#095c7b] hover:underline cursor-pointer"
-              >
-                {selectedInvoiceIds.length === account.invoices.length ? 'Deselect All' : 'Select All'}
-              </button>
-            </div>
-
-            {/* Invoices List */}
-            <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
-              {account.invoices.map((inv) => {
-                const isSelected = selectedInvoiceIds.includes(inv.id);
-                return (
-                  <div
-                    key={inv.id}
-                    onClick={() => handleToggleInvoice(inv.id)}
-                    className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 text-xs transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-white border-[#095c7b] shadow-2xs'
-                        : 'bg-white/60 border-slate-200 opacity-60 hover:opacity-100'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <Checkbox
-                        checked={isSelected}
-                        onCheckedChange={() => handleToggleInvoice(inv.id)}
-                        onClick={(e) => e.stopPropagation()}
-                      />
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-slate-900">
-                            {inv.invoiceDocumentID}
-                          </span>
-                          <span className="text-[10px] px-1.5 py-0.2 rounded font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                            {inv.daysOverdue}d overdue
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          Date: {inv.invoiceDate || 'N/A'} • Due: <strong className="text-rose-600">{inv.dueDate}</strong>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="font-mono font-bold text-slate-900 text-sm">
-                      {formatCurrency(inv.invoiceTotal)}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-
-            {/* Attached Summary */}
-            <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between font-medium">
-              <span className="text-slate-600">
-                Attached: <strong className="text-slate-900">{selectedInvoices.length}</strong> of{' '}
-                {account.invoices.length} invoice(s)
-              </span>
-              <span className="text-emerald-800 font-bold font-mono text-sm bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                Total Attached: ${selectedTotal.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </span>
-            </div>
-          </div>
-
-          {/* Section 3: Subject & Custom Message */}
-          <div className="space-y-3">
-            <div>
-              <Label className="text-xs font-semibold text-slate-700 mb-1 block">
-                Email Subject
-              </Label>
-              <Input
-                type="text"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                className="bg-white text-xs border-slate-200 rounded-xl h-9"
-              />
-            </div>
-
-            <div>
-              <Label className="text-xs font-semibold text-slate-700 mb-1 block">
-                Cover Message / Collector Notes
-              </Label>
-              <Textarea
-                rows={4}
-                value={customMessage}
-                onChange={(e) => setCustomMessage(e.target.value)}
-                placeholder="Write any specific notes or payment deadlines for the customer..."
-                className="bg-white text-xs border-slate-200 rounded-xl resize-y"
-              />
-              <p className="text-[10px] text-slate-400 mt-1">
-                The email will automatically render with the official MailPlus brand navy banner, a formatted statement table of attached invoices, EFT remittance details (NAB BSB 082-057), and the standard brand footer.
-              </p>
-            </div>
+          <div className="hidden sm:flex items-center gap-2 pb-1.5 text-xs">
+            <span className="text-slate-500">Statement Balance:</span>
+            <span
+              className={`font-mono font-bold px-2 py-0.5 rounded-md border ${
+                statementSummary.netBalance <= 0
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-rose-50 text-rose-700 border-rose-200'
+              }`}
+            >
+              {formatSignedCurrency(statementSummary.netBalance)}
+            </span>
           </div>
         </div>
 
+        {/* Scrollable Body */}
+        <div className="flex-1 overflow-y-auto p-6 text-xs text-slate-700">
+          {activeTab === 'compose' && (
+            <div className="space-y-5">
+              {/* Section 1: Recipients & Contacts */}
+              <div className="p-4 rounded-xl bg-slate-50/80 border border-slate-200/90 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                    <User className="w-3.5 h-3.5 text-[#095c7b]" />
+                    Recipients &amp; Contacts
+                  </h3>
+                  <span className="text-[11px] text-slate-500">
+                    {resolvedRecipientEmails.length} recipient(s) selected
+                  </span>
+                </div>
+
+                {/* Primary customer email option */}
+                {account.email ? (
+                  <div className="flex items-center gap-2.5 bg-white p-2.5 rounded-lg border border-slate-200">
+                    <Checkbox
+                      id="include-primary-email"
+                      checked={includePrimaryEmail}
+                      onCheckedChange={(checked) => setIncludePrimaryEmail(Boolean(checked))}
+                    />
+                    <label
+                      htmlFor="include-primary-email"
+                      className="text-xs cursor-pointer flex-1 flex flex-wrap items-center justify-between gap-1"
+                    >
+                      <span className="font-semibold text-slate-800">
+                        Primary on Record: <strong>{account.email}</strong>
+                      </span>
+                      <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-600">
+                        Account Email
+                      </Badge>
+                    </label>
+                  </div>
+                ) : (
+                  <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] flex items-center gap-2">
+                    <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span>No primary email on record. Select a contact or enter an email below.</span>
+                  </div>
+                )}
+
+                {/* Select from Linked Contacts */}
+                {availableContacts.length > 0 && (
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                      <Users className="w-3.5 h-3.5 text-[#095c7b]" />
+                      Select from Linked Contacts:
+                    </Label>
+                    <div className="flex flex-wrap gap-2">
+                      {availableContacts.map((c, idx) => {
+                        const emailLower = (c.email || '').trim().toLowerCase();
+                        const isSelected = resolvedRecipientEmails.includes(emailLower);
+                        return (
+                          <button
+                            key={`${emailLower}-${idx}`}
+                            type="button"
+                            onClick={() => handleToggleContactEmail(emailLower)}
+                            className={`px-2.5 py-1.5 rounded-lg border text-left transition-all flex items-center gap-2 cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#095c7b]/10 border-[#095c7b] text-[#095c7b]'
+                                : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                            }`}
+                          >
+                            <span
+                              className={`w-4 h-4 rounded flex items-center justify-center border ${
+                                isSelected
+                                  ? 'bg-[#095c7b] border-[#095c7b] text-white'
+                                  : 'bg-white border-slate-300'
+                              }`}
+                            >
+                              {isSelected && <Check className="w-3 h-3" />}
+                            </span>
+                            <div>
+                              <div className="font-semibold text-[11px] flex items-center gap-1">
+                                <span>{c.name || 'Contact'}</span>
+                                {c.isPrimary && (
+                                  <span className="text-[9px] px-1 rounded bg-sky-100 text-sky-800 font-bold">
+                                    Primary
+                                  </span>
+                                )}
+                                {c.isAccountsPayable && (
+                                  <span className="text-[9px] px-1 rounded bg-emerald-100 text-emerald-800 font-bold">
+                                    AP
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[10px] text-slate-500 font-mono">{c.email}</div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Selected To Chips + Add New Email */}
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-slate-700 block">
+                    To Email ID(s):
+                  </Label>
+                  {resolvedRecipientEmails.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 p-2 rounded-lg bg-white border border-slate-200">
+                      {resolvedRecipientEmails.map((email) => (
+                        <span
+                          key={email}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-800 text-[11px] font-mono border border-slate-200"
+                        >
+                          {email}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveRecipientEmail(email)}
+                            className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                            title="Remove email"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <Input
+                      type="text"
+                      value={newEmailInput}
+                      onChange={(e) => setNewEmailInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ',') {
+                          e.preventDefault();
+                          handleAddManualEmails();
+                        }
+                      }}
+                      placeholder="Add email ID (e.g. accounts@customer.com.au) and press Enter"
+                      className="bg-white text-xs border-slate-200 rounded-xl h-9 flex-1"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleAddManualEmails}
+                      className="h-9 px-3 rounded-xl text-xs gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add
+                    </Button>
+                  </div>
+                </div>
+
+                {/* CC Email */}
+                <div>
+                  <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                    CC Email (Optional):
+                  </Label>
+                  <Input
+                    type="text"
+                    value={ccEmails}
+                    onChange={(e) => setCcEmails(e.target.value)}
+                    placeholder="e.g. accounts@mailplus.com.au"
+                    className="bg-white text-xs border-slate-200 rounded-xl h-9 font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Section 2: Template, Subject & Email Body */}
+              <div className="p-4 rounded-xl bg-slate-50/80 border border-slate-200/90 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-[#095c7b]" />
+                    Email Template &amp; Content
+                  </h3>
+                  <div className="w-full sm:w-64">
+                    <Select
+                      value={selectedTemplateId}
+                      onValueChange={(v) => handleSelectTemplate(v as DebtEmailTemplateId)}
+                    >
+                      <SelectTrigger className="h-8 text-xs bg-white rounded-lg border-slate-200">
+                        <SelectValue placeholder="Select email template..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {DEBT_EMAIL_TEMPLATES.map((tpl) => (
+                          <SelectItem key={tpl.id} value={tpl.id} className="text-xs">
+                            {tpl.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div>
+                  <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                    Email Subject
+                  </Label>
+                  <Input
+                    type="text"
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
+                    className="bg-white text-xs border-slate-200 rounded-xl h-9"
+                  />
+                </div>
+
+                <div>
+                  <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                    Email Body / Cover Message
+                  </Label>
+                  <Textarea
+                    rows={5}
+                    value={customMessage}
+                    onChange={(e) => setCustomMessage(e.target.value)}
+                    placeholder="Write any specific notes or payment deadlines for the customer..."
+                    className="bg-white text-xs border-slate-200 rounded-xl resize-y"
+                  />
+                </div>
+              </div>
+
+              {/* Section 3: Statement Items Quick Selector */}
+              <div className="p-4 rounded-xl bg-slate-50/80 border border-slate-200/90 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                    <Receipt className="w-3.5 h-3.5 text-[#095c7b]" />
+                    Statement Items ({statementItems.length})
+                  </h3>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddEntryForm((v) => !v)}
+                      className="text-xs font-semibold text-[#095c7b] hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Invoice / Credit / Payment
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleToggleAllInvoices}
+                      className="text-xs font-semibold text-slate-600 hover:underline cursor-pointer"
+                    >
+                      {selectedInvoiceIds.length === account.invoices.length
+                        ? 'Deselect All Invoices'
+                        : 'Select All Invoices'}
+                    </button>
+                  </div>
+                </div>
+
+                {showAddEntryForm && renderAddEntryForm()}
+
+                {/* Overdue Invoices Checkboxes */}
+                <div className="max-h-44 overflow-y-auto space-y-2 pr-1">
+                  {account.invoices.map((inv) => {
+                    const isSelected = selectedInvoiceIds.includes(inv.id);
+                    return (
+                      <div
+                        key={inv.id}
+                        onClick={() => handleToggleInvoice(inv.id)}
+                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 text-xs transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-white border-[#095c7b] shadow-2xs'
+                            : 'bg-white/60 border-slate-200 opacity-60 hover:opacity-100'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <Checkbox
+                            checked={isSelected}
+                            onCheckedChange={() => handleToggleInvoice(inv.id)}
+                            onClick={(e) => e.stopPropagation()}
+                          />
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-bold text-slate-900">
+                                {inv.invoiceDocumentID}
+                              </span>
+                              <span className="text-[10px] px-1.5 py-0.2 rounded font-bold bg-rose-50 text-rose-700 border border-rose-200">
+                                {inv.daysOverdue}d overdue
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              Date: {inv.invoiceDate || 'N/A'} • Due:{' '}
+                              <strong className="text-rose-600">{inv.dueDate}</strong>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="font-mono font-bold text-slate-900 text-sm">
+                          {formatCurrency(inv.invoiceTotal)}
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {/* Custom Added Statement Entries */}
+                  {customStatementItems.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-2.5 rounded-xl border bg-white border-emerald-300 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] uppercase ${
+                            item.type === 'credit'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : item.type === 'payment'
+                              ? 'bg-blue-50 text-blue-700 border-blue-200'
+                              : item.type === 'adjustment'
+                              ? 'bg-amber-50 text-amber-700 border-amber-200'
+                              : 'bg-slate-100 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {item.type}
+                        </Badge>
+                        <div>
+                          <div className="font-mono font-bold text-slate-900">{item.reference}</div>
+                          <div className="text-[11px] text-slate-500">
+                            {item.date} {item.description ? `• ${item.description}` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span
+                          className={`font-mono font-bold text-sm ${
+                            item.amount < 0 ? 'text-emerald-700' : 'text-slate-900'
+                          }`}
+                        >
+                          {formatSignedCurrency(item.amount)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveStatementItem(item)}
+                          className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                          title="Remove from statement"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'statement' && (
+            <div className="space-y-4">
+              {/* Statement Header & Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Account Statement Builder</h3>
+                  <p className="text-xs text-slate-500">
+                    Review the statement below. You can add or remove invoices, credits, payments, and adjustments.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowAddEntryForm((v) => !v)}
+                  className="h-8 text-xs rounded-xl border-[#095c7b]/30 text-[#095c7b] gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Invoice / Credit / Payment
+                </Button>
+              </div>
+
+              {showAddEntryForm && renderAddEntryForm()}
+
+              {/* Printable-style Statement Card */}
+              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+                <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider font-bold text-slate-400">
+                      Statement For
+                    </div>
+                    <div className="text-sm font-bold text-slate-900">{account.companyName}</div>
+                    <div className="text-xs text-slate-500">
+                      Account: <span className="font-mono">{account.accountNumber || 'N/A'}</span>
+                      {account.abn ? ` • ABN: ${account.abn}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-4 text-right">
+                    <div>
+                      <div className="text-[10px] uppercase font-bold text-slate-400">Charges</div>
+                      <div className="text-xs font-mono font-bold text-slate-800">
+                        {formatCurrency(statementSummary.charges)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] uppercase font-bold text-slate-400">
+                        Credits / Payments
+                      </div>
+                      <div className="text-xs font-mono font-bold text-emerald-700">
+                        -{formatCurrency(statementSummary.creditsAndPayments)}
+                      </div>
+                    </div>
+                    <div className="pl-3 border-l border-slate-200">
+                      <div className="text-[10px] uppercase font-bold text-slate-400">
+                        Net Statement Balance
+                      </div>
+                      <div className="text-base font-mono font-extrabold text-[#095c7b]">
+                        {formatSignedCurrency(statementSummary.netBalance)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Statement Table */}
+                {statementItems.length === 0 ? (
+                  <div className="p-8 text-center text-slate-400 text-xs">
+                    No items in this statement. Use &ldquo;Add Invoice / Credit / Payment&rdquo; above or select invoices in the Compose tab.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead className="bg-slate-50/70 border-b border-slate-200 text-[11px] uppercase text-slate-500">
+                        <tr>
+                          <th className="py-2.5 px-3 text-left font-bold">Type</th>
+                          <th className="py-2.5 px-3 text-left font-bold">Ref #</th>
+                          <th className="py-2.5 px-3 text-left font-bold">Date</th>
+                          <th className="py-2.5 px-3 text-left font-bold">Due / Description</th>
+                          <th className="py-2.5 px-3 text-right font-bold">Amount</th>
+                          <th className="py-2.5 px-3 text-center font-bold w-12">Remove</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {statementItems.map((item) => (
+                          <tr key={item.id} className="hover:bg-slate-50/60">
+                            <td className="py-2.5 px-3">
+                              <Badge
+                                variant="outline"
+                                className={`text-[10px] uppercase ${
+                                  item.type === 'credit'
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : item.type === 'payment'
+                                    ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                    : item.type === 'adjustment'
+                                    ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                    : 'bg-rose-50 text-rose-700 border-rose-200'
+                                }`}
+                              >
+                                {item.type}
+                              </Badge>
+                            </td>
+                            <td className="py-2.5 px-3 font-mono font-bold text-slate-900">
+                              {item.reference}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600">{item.date}</td>
+                            <td className="py-2.5 px-3 text-slate-600">
+                              {item.type === 'invoice' && !item.isCustom ? (
+                                <span>
+                                  Due: <strong className="text-rose-600">{item.dueDate}</strong>{' '}
+                                  {item.daysOverdue ? `(${item.daysOverdue}d overdue)` : ''}
+                                </span>
+                              ) : (
+                                item.description || '—'
+                              )}
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 text-right font-mono font-bold ${
+                                item.amount < 0 ? 'text-emerald-700' : 'text-slate-900'
+                              }`}
+                            >
+                              {formatSignedCurrency(item.amount)}
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveStatementItem(item)}
+                                className="text-slate-400 hover:text-rose-600 p-1 rounded cursor-pointer"
+                                title="Remove item from statement"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'preview' && (
+            <div className="space-y-3">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs">
+                <div>
+                  <span className="font-bold text-slate-500 w-16 inline-block">To:</span>
+                  <span className="font-mono text-slate-800">
+                    {resolvedRecipientEmails.length > 0
+                      ? resolvedRecipientEmails.join(', ')
+                      : '(No recipient selected)'}
+                  </span>
+                </div>
+                {parsedCcEmails.length > 0 && (
+                  <div>
+                    <span className="font-bold text-slate-500 w-16 inline-block">CC:</span>
+                    <span className="font-mono text-slate-800">{parsedCcEmails.join(', ')}</span>
+                  </div>
+                )}
+                <div>
+                  <span className="font-bold text-slate-500 w-16 inline-block">Subject:</span>
+                  <span className="font-semibold text-slate-900">{subject}</span>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 overflow-hidden bg-[#f4f7f8]">
+                <iframe
+                  title="Email Statement Preview"
+                  srcDoc={previewHtml}
+                  className="w-full h-[460px] border-0"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* Modal Footer */}
-        <div className="p-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
+        <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <Button
             type="button"
             variant="outline"
@@ -413,27 +1170,40 @@ export function DebtEmailInvoicesDialog({
             Cancel
           </Button>
 
-          <Button
-            type="button"
-            onClick={handleSend}
-            disabled={isSending || resolvedRecipientEmails.length === 0 || selectedInvoices.length === 0}
-            className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl px-5 h-9 gap-2 shadow-sm shadow-[#095c7b]/25 active:scale-[0.98] transition-all disabled:opacity-50"
-          >
-            {isSending ? (
-              <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Sending Statement Email...
-              </>
-            ) : (
-              <>
-                <Send className="w-3.5 h-3.5" />
-                Send Statement Email ({selectedInvoices.length} attached)
-              </>
+          <div className="flex items-center gap-2">
+            {activeTab !== 'preview' && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setActiveTab('preview')}
+                className="text-xs rounded-xl h-9 gap-1.5 border-[#095c7b]/30 text-[#095c7b]"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Preview Email
+              </Button>
             )}
-          </Button>
+
+            <Button
+              type="button"
+              onClick={handleSend}
+              disabled={isSending || resolvedRecipientEmails.length === 0 || statementItems.length === 0}
+              className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl px-5 h-9 gap-2 shadow-sm shadow-[#095c7b]/25 active:scale-[0.98] transition-all disabled:opacity-50"
+            >
+              {isSending ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Sending Statement Email...
+                </>
+              ) : (
+                <>
+                  <Send className="w-3.5 h-3.5" />
+                  Confirm &amp; Send Email ({statementItems.length} items)
+                </>
+              )}
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>
   );
 }
-

@@ -2416,6 +2416,7 @@ ${refText}` : refText));
         open={isEmailInvoicesOpen}
         onOpenChange={setIsEmailInvoicesOpen}
         account={account}
+        contacts={contacts}
         initialSelectedInvoiceIds={emailSelectedInvoiceIds}
         currentUser={currentUser}
         onSuccess={() => {

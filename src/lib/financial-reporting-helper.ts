@@ -823,7 +823,7 @@ export function resolveCustomerPartnerChannel(
       .toLowerCase()
       .replace(/\s*:\s*/g, ':')
       .trim();
-    return s === 'counter banking' || s === 'counter banking:petty cash';
+    return s.startsWith('counter banking');
   });
   const hasIronMountainService = items.some((it: any) => {
     const s = String(it.service || it.item || it.itemName || '').toLowerCase();
@@ -837,7 +837,8 @@ export function resolveCustomerPartnerChannel(
   });
 
   // 1. Secure Cash Check
-  // Only companies prefixed with "SC -" and invoices with a "Counter Banking" or "Counter Banking:Petty Cash" line item
+  // Only companies prefixed with "SC -" and invoices/credit memos with a Counter Banking line item
+  // ("Counter Banking", "Counter Banking: Petty Cash", or "Counter Banking > 10 bags")
   if (compName.startsWith('sc -') && hasCounterBankingItem) {
     return 'Secure Cash';
   }

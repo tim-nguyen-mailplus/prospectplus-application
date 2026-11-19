@@ -519,7 +519,8 @@ export async function POST(req: NextRequest) {
           ccEmails,
           subject,
           customMessage,
-          invoices,
+          invoices = [],
+          statementItems,
           totalOverdueBalance,
         } = body as any;
 
@@ -537,9 +538,12 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        if (!invoices || !Array.isArray(invoices) || invoices.length === 0) {
+        const hasStatementItems = Array.isArray(statementItems) && statementItems.length > 0;
+        const hasInvoices = Array.isArray(invoices) && invoices.length > 0;
+
+        if (!hasStatementItems && !hasInvoices) {
           return NextResponse.json(
-            { success: false, message: 'Please select at least one invoice to attach.' },
+            { success: false, message: 'Please include at least one statement item or invoice.' },
             { status: 400 }
           );
         }
@@ -556,12 +560,18 @@ export async function POST(req: NextRequest) {
 
         const calculatedTotal =
           totalOverdueBalance ??
-          invoices.reduce((sum: number, inv: any) => sum + (Number(inv.invoiceTotal) || 0), 0);
-        const invoiceIdsList = invoices.map((inv: any) => inv.invoiceDocumentID || inv.id).join(', ');
+          (hasStatementItems
+            ? statementItems.reduce((sum: number, item: any) => sum + (Number(item.amount) || 0), 0)
+            : invoices.reduce((sum: number, inv: any) => sum + (Number(inv.invoiceTotal) || 0), 0));
+
+        const itemRefsList = hasStatementItems
+          ? statementItems.map((item: any) => item.reference || item.id).join(', ')
+          : invoices.map((inv: any) => inv.invoiceDocumentID || inv.id).join(', ');
+        const itemCount = hasStatementItems ? statementItems.length : invoices.length;
 
         const effectiveSubject =
           subject ||
-          `Overdue Invoices Statement - ${companyName || 'MailPlus Customer'} (${invoices.length} invoice(s))`;
+          `Overdue Invoices Statement - ${companyName || 'MailPlus Customer'} (${itemCount} item(s))`;
 
         // Dispatch Email
         const dispatchRes = await sendOverdueInvoicesEmail({
@@ -573,6 +583,7 @@ export async function POST(req: NextRequest) {
           subject: effectiveSubject,
           customMessage,
           invoices,
+          statementItems: hasStatementItems ? statementItems : undefined,
           totalOverdueBalance: calculatedTotal,
           collectorName: author.name || 'MailPlus Credit Management',
           collectorEmail: author.email || 'accounts@mailplus.com.au',
@@ -580,7 +591,7 @@ export async function POST(req: NextRequest) {
         });
 
         // Record a DebtCallNote in the audit trail
-        const noteText = `Emailed statement with ${invoices.length} attached invoice(s) [${invoiceIdsList}] totaling $${calculatedTotal.toFixed(
+        const noteText = `Emailed statement with ${itemCount} item(s) [${itemRefsList}] totaling $${calculatedTotal.toFixed(
           2
         )} to ${recipientEmails.join(', ')}${ccEmails?.length ? ` (CC: ${ccEmails.join(', ')})` : ''}.${
           customMessage ? `\n\nNotes: "${customMessage}"` : ''
@@ -599,7 +610,7 @@ export async function POST(req: NextRequest) {
 
         return NextResponse.json({
           success: true,
-          message: `Statement email with ${invoices.length} invoice(s) sent successfully to ${recipientEmails.join(
+          message: `Statement email with ${itemCount} item(s) sent successfully to ${recipientEmails.join(
             ', '
           )}.`,
           simulated: dispatchRes.simulated,
