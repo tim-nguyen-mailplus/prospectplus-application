@@ -2092,16 +2092,28 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const [additionalAddressToEdit, setAdditionalAddressToEdit] = useState<TaggedAddress | null>(null);
 
   const handleAddAdditionalAddress = () => {
+    if (!canEditSignedCustomerAddress(userProfile, isSuperAdmin)) {
+      toast({ variant: 'destructive', title: 'Permission Denied', description: 'Only admins can edit addresses for signed customers.' });
+      return;
+    }
     setAdditionalAddressToEdit(null);
     setIsAdditionalAddressDialogOpen(true);
   };
 
   const handleEditAdditionalAddress = (addr: TaggedAddress) => {
+    if (!canEditSignedCustomerAddress(userProfile, isSuperAdmin)) {
+      toast({ variant: 'destructive', title: 'Permission Denied', description: 'Only admins can edit addresses for signed customers.' });
+      return;
+    }
     setAdditionalAddressToEdit(addr);
     setIsAdditionalAddressDialogOpen(true);
   };
 
   const handleDeleteAdditionalAddress = async (addrId: string) => {
+    if (!canEditSignedCustomerAddress(userProfile, isSuperAdmin)) {
+      toast({ variant: 'destructive', title: 'Permission Denied', description: 'Only admins can edit addresses for signed customers.' });
+      return;
+    }
     if (!confirm("Are you sure you want to delete this address?")) return;
     try {
       await deleteAdditionalAddress(company.id, addrId, true);
@@ -3631,12 +3643,16 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                                 <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => setSelectedAddress(addrStr)}>
                                   <Search className="h-3.5 w-3.5" />
                                 </Button>
-                                <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => handleEditAdditionalAddress(addr)}>
-                                  <Edit className="h-3.5 w-3.5" />
-                                </Button>
-                                <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:bg-destructive/10" onClick={() => handleDeleteAdditionalAddress(addr.id!)}>
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </Button>
+                                {canEditSignedCustomerAddress(userProfile, isSuperAdmin) && (
+                                  <>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => handleEditAdditionalAddress(addr)}>
+                                      <Edit className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:bg-destructive/10" onClick={() => handleDeleteAdditionalAddress(addr.id!)}>
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                  </>
+                                )}
                               </div>
                             </div>
                           );
@@ -3645,10 +3661,12 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     </div>
                   )}
 
-                  <Button variant="outline" className="w-full bg-sidebar-accent/10 border border-dashed hover:bg-sidebar-accent/20 text-foreground font-medium py-3 rounded-xl mt-4 flex items-center justify-center gap-1.5" onClick={() => handleAddAdditionalAddress()}>
-                    <Plus className="h-4 w-4" />
-                    Add Tagged Address
-                  </Button>
+                  {canEditSignedCustomerAddress(userProfile, isSuperAdmin) && (
+                    <Button variant="outline" className="w-full bg-sidebar-accent/10 border border-dashed hover:bg-sidebar-accent/20 text-foreground font-medium py-3 rounded-xl mt-4 flex items-center justify-center gap-1.5" onClick={() => handleAddAdditionalAddress()}>
+                      <Plus className="h-4 w-4" />
+                      Add Tagged Address
+                    </Button>
+                  )}
                 </CardContent>
               </Card>
             </div>
@@ -4617,7 +4635,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
       <MapModal isOpen={!!selectedAddress} onClose={() => setSelectedAddress(null)} address={selectedAddress || ''} />
       <LogNoteDialog lead={company} onNoteLogged={handleNoteLoggedAndClose} isOpen={isLogNoteOpen} onOpenChange={setIsLogNoteOpen} collectionName="companies" />
-      <EditAddressDialog lead={company} isOpen={isAddressDialogOpen} onOpenChange={setIsAddressDialogOpen} onLeadUpdated={(updates) => setCompany(prev => ({ ...prev, ...updates }))} />
+      <EditAddressDialog lead={company} isOpen={isAddressDialogOpen} onOpenChange={setIsAddressDialogOpen} onLeadUpdated={(updates) => setCompany(prev => ({ ...prev, ...updates }))} userProfile={userProfile} isSuperAdmin={isSuperAdmin} />
       <RequestAddressChangeDialog company={company} isOpen={isReqAddressDialogOpen} onOpenChange={setIsReqAddressDialogOpen} />
       <NotifyUpsellDialog company={company} isOpen={isNotifyUpsellDialogOpen} onOpenChange={setIsNotifyUpsellDialogOpen} />
 

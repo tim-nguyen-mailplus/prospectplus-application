@@ -1,18 +1,20 @@
 'use client';
 
 import { useAuth } from '@/hooks/use-auth';
+import { usePermissions } from '@/hooks/use-permissions';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { AccountsEnquiriesDashboard } from '@/components/accounts-enquiries/accounts-enquiries-dashboard';
-import { canAccessDebtManagement } from '@/lib/lead-permissions';
+import { isExcludedAccountingUser } from '@/lib/lead-permissions';
 
 export default function AccountsEnquiriesPage() {
-  const { user, loading, isSuperAdmin, userProfile } = useAuth();
+  const { user, loading, userProfile } = useAuth();
+  const { canView, loadingPermissions } = usePermissions();
 
-  if (loading) {
+  if (loading || loadingPermissions) {
     return <FullScreenLoader />;
   }
 
-  const hasAccess = canAccessDebtManagement(userProfile, isSuperAdmin, user?.uid);
+  const hasAccess = !isExcludedAccountingUser(userProfile, user?.uid) && canView('debtManagement');
 
   if (!hasAccess) {
     return (

@@ -816,8 +816,8 @@ export function resolveCustomerPartnerChannel(
     .trim();
   const scfNumber = String(company.scfNumber || company.signedScfNumber || '').toLowerCase().trim();
 
-  // Check invoice items / services
-  const items = invoiceData.items || [];
+  // Check invoice / credit memo items / services
+  const items = invoiceData.items || invoiceData.lines || [];
   const hasCounterBankingItem = items.some((it: any) => {
     const s = String(it.service || it.item || it.itemName || it.description || '')
       .toLowerCase()
@@ -3390,7 +3390,7 @@ export function buildPnLLedger(
   // Build filter sets for credit memos matching computeFinancialReport semantics
   const hasCustomDateRange = Boolean(
     (options.startDate && /^\d{4}-\d{2}-\d{2}$/.test(options.startDate)) ||
-      (options.endDate && /^\d{4}-\d{2}-\d{2}$/.test(options.endDate))
+    (options.endDate && /^\d{4}-\d{2}-\d{2}$/.test(options.endDate))
   );
   const startDate = options.startDate?.trim() || '';
   const endDate = options.endDate?.trim() || '';
@@ -3473,9 +3473,9 @@ export function buildPnLLedger(
     const franName = String(cm.franchiseeName || linkedInv?.franchiseeName || 'MailPlus').trim();
     const resolvedState = normalizeState(
       cm.state ||
-        linkedInv?.state ||
-        (franId ? franchiseeStateMap.get(franId) : undefined) ||
-        (franName ? franchiseeStateMap.get(franName.toLowerCase()) : undefined)
+      linkedInv?.state ||
+      (franId ? franchiseeStateMap.get(franId) : undefined) ||
+      (franName ? franchiseeStateMap.get(franName.toLowerCase()) : undefined)
     );
 
     if (selectedStatesSet && !selectedStatesSet.has(resolvedState.toUpperCase())) return;
@@ -3586,38 +3586,38 @@ export function buildPnLLedger(
     const lineItems: InvoiceLineItemDetail[] =
       filteredLines.length > 0
         ? filteredLines.map((l) => {
-            const lineEx = Math.abs(Number(l.amountExGst || 0));
-            const qty = Math.abs(Number(l.quantity || 1)) || 1;
-            const unitEx =
-              l.itemRate !== undefined && l.itemRate !== null
-                ? Math.abs(Number(l.itemRate))
-                : lineEx / qty;
-            const lineComm = cmEx > 0 ? cmCommEx * (lineEx / cmEx) : lineEx * commRatio;
-            const lineRetained = lineEx - lineComm;
-            return {
-              itemName: l.itemName || 'Credit Memo Adjustment',
-              category: 'Credit Memo',
-              qty,
-              unitRateExGst: -round2(unitEx),
-              lineTotalExGst: -round2(lineEx),
-              commissionTotalExGst: -round2(lineComm),
-              retainedExGst: -round2(lineRetained),
-              isCreditMemo: true,
-            };
-          })
+          const lineEx = Math.abs(Number(l.amountExGst || 0));
+          const qty = Math.abs(Number(l.quantity || 1)) || 1;
+          const unitEx =
+            l.itemRate !== undefined && l.itemRate !== null
+              ? Math.abs(Number(l.itemRate))
+              : lineEx / qty;
+          const lineComm = cmEx > 0 ? cmCommEx * (lineEx / cmEx) : lineEx * commRatio;
+          const lineRetained = lineEx - lineComm;
+          return {
+            itemName: l.itemName || 'Credit Memo Adjustment',
+            category: 'Credit Memo',
+            qty,
+            unitRateExGst: -round2(unitEx),
+            lineTotalExGst: -round2(lineEx),
+            commissionTotalExGst: -round2(lineComm),
+            retainedExGst: -round2(lineRetained),
+            isCreditMemo: true,
+          };
+        })
         : [
-            {
-              itemName: `Credit Memo ${cmDocNum}${cm.invoiceDocumentNumber ? ` (Ref: ${cm.invoiceDocumentNumber})` : ''}`,
-              itemCode: cmDocNum || undefined,
-              category: 'Credit Memo',
-              qty: 1,
-              unitRateExGst: -round2(cmEx),
-              lineTotalExGst: -round2(cmEx),
-              commissionTotalExGst: -round2(cmCommEx),
-              retainedExGst: -round2(cmRetainedEx),
-              isCreditMemo: true,
-            },
-          ];
+          {
+            itemName: `Credit Memo ${cmDocNum}${cm.invoiceDocumentNumber ? ` (Ref: ${cm.invoiceDocumentNumber})` : ''}`,
+            itemCode: cmDocNum || undefined,
+            category: 'Credit Memo',
+            qty: 1,
+            unitRateExGst: -round2(cmEx),
+            lineTotalExGst: -round2(cmEx),
+            commissionTotalExGst: -round2(cmCommEx),
+            retainedExGst: -round2(cmRetainedEx),
+            isCreditMemo: true,
+          },
+        ];
 
     const creditTypeLabel =
       cm.creditType === 'Full'

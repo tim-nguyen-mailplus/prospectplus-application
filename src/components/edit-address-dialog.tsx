@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useCallback } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
@@ -16,6 +16,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Label } from "@/components/ui/label"
 import { useToast } from "@/hooks/use-toast"
+import { useAuth } from "@/hooks/use-auth"
+import { canEditSignedCustomerAddress, isSignedCustomer } from "@/lib/lead-permissions"
 import { updateLeadDetails, logActivity } from "@/services/firebase"
 import { sendAddressUpdateToNetSuite, sendCompanyCustomerUpdateToNetSuite } from "@/services/netsuite"
 import type { Lead, UserProfile, Address } from "@/lib/types"
@@ -23,6 +25,36 @@ import { AddressAutocomplete } from "./address-autocomplete"
 import { firestore } from "@/lib/firebase"
 import { collection, getDocs } from "firebase/firestore"
 import { AlertTriangle, CheckCircle2, Mail, Loader2 } from "lucide-react"
+
+function matchFranchiseesForAddress(
+  franchisees: any[],
+  city?: string | null,
+  state?: string | null,
+  zip?: string | null
+): any[] {
+  const cityLower = (city || '').trim().toLowerCase();
+  const stateLower = (state || '').trim().toLowerCase();
+  const zipLower = (zip || '').trim().toLowerCase();
+
+  if (!cityLower || !stateLower || !zipLower) return [];
+
+  const matchesList = (tList: any[]) => {
+    if (!Array.isArray(tList)) return false;
+    return tList.some((t: any) => {
+      const subStr = (t.suburbs || t.suburb || '').toLowerCase().trim();
+      const subMatch =
+        subStr === cityLower ||
+        subStr.split(',').map((s: string) => s.trim()).includes(cityLower);
+      const stateMatch = (t.state || '').toLowerCase().trim() === stateLower;
+      const zipMatch = String(t.post_code ?? t.postcode ?? '').toLowerCase().trim() === zipLower;
+      return subMatch && stateMatch && zipMatch;
+    });
+  };
+
+  return franchisees.filter(
+    (f) => matchesList(f.territoryJson) || matchesList(f.ausPostSuburbsJson)
+  );
+}
 
 const formSchema = z.object({
   address: z.object({
@@ -62,6 +94,7 @@ interface EditAddressDialogProps {
   onOpenChange: (open: boolean) => void
   onLeadUpdated: (updatedLead: Partial<Lead>, oldLead: Lead) => void
   userProfile?: UserProfile | null
+  isSuperAdmin?: boolean
 }
 
 export function EditAddressDialog({
@@ -69,10 +102,18 @@ export function EditAddressDialog({
   isOpen,
   onOpenChange,
   onLeadUpdated,
-  userProfile,
+  userProfile: userProfileProp,
+  isSuperAdmin: isSuperAdminProp,
 }: EditAddressDialogProps) {
   const { toast } = useToast()
+  const { userProfile: authUserProfile, isSuperAdmin: authIsSuperAdmin } = useAuth()
+  const userProfile = userProfileProp ?? authUserProfile
+  const isSuperAdmin = isSuperAdminProp ?? authIsSuperAdmin
 
+  const isSigned = isSignedCustomer(lead)
+  const canEditThisSignedCustomer = !isSigned || canEditSignedCustomerAddress(userProfile, isSuperAdmin)
+
+  const [franchiseesList, setFranchiseesList] = useState<any[]>([])
   const [isCheckingTerritory, setIsCheckingTerritory] = useState(false)
   const [matchedFranchisees, setMatchedFranchisees] = useState<any[]>([])
   const [territoryCheckDone, setTerritoryCheckDone] = useState(false)
@@ -89,35 +130,43 @@ export function EditAddressDialog({
     },
   })
 
-  const checkTerritory = async (city: string, zip: string) => {
-    if (!city || !zip) return;
+  const loadFranchisees = useCallback(async () => {
+    if (franchiseesList.length > 0) return franchiseesList;
+    const snap = await getDocs(collection(firestore, 'franchisees'));
+    const loaded = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
+    setFranchiseesList(loaded);
+    return loaded;
+  }, [franchiseesList]);
+
+  const checkTerritory = useCallback(async (city?: string | null, state?: string | null, zip?: string | null) => {
+    if (!city?.trim() || !state?.trim() || !zip?.trim()) {
+      setMatchedFranchisees([]);
+      setTerritoryCheckDone(false);
+      return;
+    }
     setIsCheckingTerritory(true);
     try {
-      const snap = await getDocs(collection(firestore, 'franchisees'));
-      const franchisees = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as any));
-      const cityLower = city.trim().toLowerCase();
-      const zipLower = zip.trim().toLowerCase();
-
-      const matches = franchisees.filter(f => {
-        if (!f.territoryJson) return false;
-        return f.territoryJson.some((t: any) =>
-          t.suburbs?.toLowerCase().trim() === cityLower &&
-          t.post_code?.toLowerCase().trim() === zipLower
-        );
-      });
+      const franchisees = await loadFranchisees();
+      const matches = matchFranchiseesForAddress(franchisees, city, state, zip);
 
       setMatchedFranchisees(matches);
       setTerritoryCheckDone(true);
       if (matches.length > 0) {
-        const firstId = matches[0].internalId || matches[0].id;
-        setSelectedFranchiseeId(String(firstId));
+        setSelectedFranchiseeId((prev) => {
+          const stillExists = matches.some(
+            (m) => String(m.internalId || m.id) === prev
+          );
+          return stillExists ? prev : String(matches[0].internalId || matches[0].id);
+        });
+      } else {
+        setSelectedFranchiseeId('');
       }
     } catch (error) {
       console.error('Error checking territory:', error);
     } finally {
       setIsCheckingTerritory(false);
     }
-  };
+  }, [loadFranchisees]);
 
   useEffect(() => {
     if (isOpen) {
@@ -130,15 +179,32 @@ export function EditAddressDialog({
       setSelectedFranchiseeId('')
       setEmailSent(false)
 
-      if (initial.city && initial.zip) {
-        checkTerritory(initial.city, initial.zip);
+      if (initial.city && initial.state && initial.zip) {
+        checkTerritory(initial.city, initial.state, initial.zip);
       }
     }
-  }, [isOpen, lead, form])
+  }, [isOpen, lead, form, checkTerritory])
+
+  const watchedCity = form.watch('address.city');
+  const watchedState = form.watch('address.state');
+  const watchedZip = form.watch('address.zip');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = setTimeout(() => {
+      if (watchedCity?.trim() && watchedState?.trim() && watchedZip?.trim()) {
+        checkTerritory(watchedCity, watchedState, watchedZip);
+      } else {
+        setMatchedFranchisees([]);
+        setTerritoryCheckDone(false);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [isOpen, watchedCity, watchedState, watchedZip, checkTerritory]);
 
   const handleAddressSelect = (parsed: Address) => {
-    if (parsed.city && parsed.zip) {
-      checkTerritory(parsed.city, parsed.zip);
+    if (parsed.city && parsed.state && parsed.zip) {
+      checkTerritory(parsed.city, parsed.state, parsed.zip);
     }
   };
 
@@ -189,6 +255,15 @@ export function EditAddressDialog({
   };
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
+    if (!canEditThisSignedCustomer) {
+      toast({
+        variant: "destructive",
+        title: "Permission Denied",
+        description: "Only admins can edit addresses for signed customers.",
+      });
+      return;
+    }
+
     try {
       const addressUpdate: Address = {
         street: values.address.street || '',
@@ -219,21 +294,35 @@ export function EditAddressDialog({
 
       let activityNote = `Site address updated to ${addressUpdate.street}, ${addressUpdate.city} ${addressUpdate.state} ${addressUpdate.zip}.`;
 
-      if (territoryCheckDone) {
-        if (matchedFranchisees.length > 1) {
+      let finalMatches = matchedFranchisees;
+      let finalTerritoryCheckDone = territoryCheckDone;
+
+      if (!isSigned && addressUpdate.city?.trim() && addressUpdate.state?.trim() && addressUpdate.zip?.trim()) {
+        const franchisees = await loadFranchisees();
+        finalMatches = matchFranchiseesForAddress(
+          franchisees,
+          addressUpdate.city,
+          addressUpdate.state,
+          addressUpdate.zip
+        );
+        finalTerritoryCheckDone = true;
+      }
+
+      if (!isSigned && finalTerritoryCheckDone) {
+        if (finalMatches.length > 1) {
           if (isUserRole) {
             payload.status = 'Address Check';
             payload.customerStatus = 'Address Check';
             activityNote += ` Multiple franchisees match. Status updated to Address Check (Waiting on Aleyna confirmation).`;
           } else {
-            const chosen = matchedFranchisees.find(m => String(m.id) === selectedFranchiseeId || String(m.internalId) === selectedFranchiseeId) || matchedFranchisees[0];
+            const chosen = finalMatches.find(m => String(m.id) === selectedFranchiseeId || String(m.internalId) === selectedFranchiseeId) || finalMatches[0];
             const chosenName = chosen.name || chosen.franchiseeName || chosen.id;
             const chosenId = chosen.internalId || chosen.id;
             payload.franchisee = chosenName;
             payload.franchisee_id = chosenId;
             activityNote += ` Mapped franchisee set to ${chosenName}.`;
           }
-        } else if (matchedFranchisees.length === 0) {
+        } else if (finalMatches.length === 0) {
           payload.status = 'Lost';
           payload.customerStatus = 'Lost';
           payload.statusReason = 'Out of Territory';
@@ -245,8 +334,8 @@ export function EditAddressDialog({
           payload.cancellationReasonId = '9';
           payload.cancellationdate = new Date().toISOString().split('T')[0];
           activityNote += ` Out of territory. Status changed to Lost (Out of Territory).`;
-        } else if (matchedFranchisees.length === 1) {
-          const matched = matchedFranchisees[0];
+        } else if (finalMatches.length === 1) {
+          const matched = finalMatches[0];
           const matchedName = matched.name || matched.franchiseeName || matched.id;
           const matchedId = matched.internalId || matched.id;
           payload.franchisee = matchedName;
@@ -310,13 +399,13 @@ export function EditAddressDialog({
         });
       }
 
-      if (territoryCheckDone && matchedFranchisees.length === 0) {
+      if (!isSigned && finalTerritoryCheckDone && finalMatches.length === 0) {
         toast({
           variant: "destructive",
           title: "Out of Territory",
           description: "New address is out of territory. Lead status updated to Lost.",
         });
-      } else if (territoryCheckDone && matchedFranchisees.length > 1 && isUserRole) {
+      } else if (!isSigned && finalTerritoryCheckDone && finalMatches.length > 1 && isUserRole) {
         toast({
           title: "Address Check Needed",
           description: "Multiple franchisees service this area. Status set to Address Check.",
@@ -345,6 +434,22 @@ export function EditAddressDialog({
         <DialogHeader>
           <DialogTitle>Edit Site Address</DialogTitle>
         </DialogHeader>
+        {!canEditThisSignedCustomer ? (
+          <div className="space-y-4 py-2">
+            <Alert variant="destructive">
+              <AlertTriangle className="h-4 w-4" />
+              <AlertTitle className="font-semibold">Admin Access Required</AlertTitle>
+              <AlertDescription className="text-xs">
+                Only admins can edit addresses for signed customers.
+              </AlertDescription>
+            </Alert>
+            <div className="flex justify-end">
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                Close
+              </Button>
+            </div>
+          </div>
+        ) : (
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit, (errors) => {
             console.warn("Form validation errors:", errors);
@@ -377,7 +482,7 @@ export function EditAddressDialog({
                         <strong className="font-semibold">{matchedFranchisees.map(m => m.name || m.franchiseeName).join(', ')}</strong>.
                       </p>
 
-                      {isUserRole ? (
+                      {!isSigned && isUserRole ? (
                         <div className="pt-1 space-y-2">
                           <p className="font-medium text-amber-800 dark:text-amber-300">
                             Waiting on confirmation from Aleyna. Please send notification email below.
@@ -400,7 +505,7 @@ export function EditAddressDialog({
                             {emailSent ? "Email Sent to Aleyna & Ankith" : "Send Email Notification to Aleyna & Ankith"}
                           </Button>
                         </div>
-                      ) : (
+                      ) : !isSigned ? (
                         <div className="pt-2 space-y-1.5">
                           <Label className="text-xs font-semibold">Select Assigned Franchisee:</Label>
                           <Select value={selectedFranchiseeId} onValueChange={setSelectedFranchiseeId}>
@@ -416,7 +521,7 @@ export function EditAddressDialog({
                             </SelectContent>
                           </Select>
                         </div>
-                      )}
+                      ) : null}
                     </AlertDescription>
                   </Alert>
                 )}
@@ -426,7 +531,10 @@ export function EditAddressDialog({
                     <AlertTriangle className="h-4 w-4" />
                     <AlertTitle className="font-semibold">Out of Territory</AlertTitle>
                     <AlertDescription className="text-xs">
-                      No franchisee services this suburb and postcode. Saving will automatically change the lead status to <strong>Lost (Out of Territory)</strong>.
+                      No franchisee services this suburb, state, and postcode.
+                      {!isSigned && (
+                        <> Saving will automatically change the lead status to <strong>Lost (Out of Territory)</strong>.</>
+                      )}
                     </AlertDescription>
                   </Alert>
                 )}
@@ -436,7 +544,8 @@ export function EditAddressDialog({
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                     <AlertTitle className="font-semibold">Serviced Territory Matched</AlertTitle>
                     <AlertDescription className="text-xs">
-                      This address is serviced by <strong>{matchedFranchisees[0].name || matchedFranchisees[0].franchiseeName}</strong>. Lead will be assigned to this franchisee on save.
+                      This address is serviced by <strong>{matchedFranchisees[0].name || matchedFranchisees[0].franchiseeName}</strong>.
+                      {!isSigned && <> Lead will be assigned to this franchisee on save.</>}
                     </AlertDescription>
                   </Alert>
                 )}
@@ -453,6 +562,7 @@ export function EditAddressDialog({
             </div>
           </form>
         </Form>
+        )}
       </DialogContent>
     </Dialog>
   )

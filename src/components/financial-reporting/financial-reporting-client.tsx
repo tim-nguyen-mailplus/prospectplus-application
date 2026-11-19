@@ -555,7 +555,7 @@ export default function FinancialReportingClient() {
   const [invoiceSearch, setInvoiceSearch] = useState('');
   const [ledgerEntryType, setLedgerEntryType] = useState<'all' | 'invoice' | 'credit_memo' | 'journal'>('all');
   const [invoicePage, setInvoicePage] = useState<number>(1);
-  const [invoicePageSize, setInvoicePageSize] = useState<number>(25);
+  const [invoicePageSize, setInvoicePageSize] = useState<number>(999999);
   const [invoiceSortField, setInvoiceSortField] = useState<
     | 'invoiceDate'
     | 'id'
@@ -1153,7 +1153,7 @@ export default function FinancialReportingClient() {
         const params = buildAppliedFilterParams();
         params.set('customerId', customer.customerId);
         params.set('page', '1');
-        params.set('pageSize', '500');
+        params.set('pageSize', '999999');
         const res = await fetch(`/api/financial-reporting/invoices?${params.toString()}`);
         const json = await res.json();
         if (json.success && Array.isArray(json.invoices)) {

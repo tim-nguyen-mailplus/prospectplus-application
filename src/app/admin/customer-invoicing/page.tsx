@@ -2,19 +2,28 @@
 
 import React, { Suspense } from 'react';
 import { useAuth } from '@/hooks/use-auth';
+import { usePermissions } from '@/hooks/use-permissions';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { AccessDenied } from '@/components/access-denied';
 import { CustomerInvoicingClient } from '@/components/admin/customer-invoicing-client';
-import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
+import { canAccessCustomerInvoicing, isExcludedAccountingUser, isFranchiseeRole } from '@/lib/lead-permissions';
 
 export default function CustomerInvoicingPage() {
-  const { userProfile, isSuperAdmin, loading } = useAuth();
+  const { user, userProfile, isSuperAdmin, loading } = useAuth();
+  const { canView, loadingPermissions } = usePermissions();
 
-  if (loading) {
+  if (loading || loadingPermissions) {
     return <FullScreenLoader />;
   }
 
-  const hasAccess = canAccessCustomerInvoicing(userProfile, isSuperAdmin);
+  const isFranchiseeUser =
+    isFranchiseeRole(userProfile) ||
+    String(userProfile?.activeRole || userProfile?.role || '').toLowerCase() === 'franchisee';
+
+  const hasAccess =
+    !isExcludedAccountingUser(userProfile, user?.uid) &&
+    (canView('customerInvoicing') ||
+      (isFranchiseeUser && canAccessCustomerInvoicing(userProfile, isSuperAdmin, user?.uid)));
 
   if (!hasAccess) {
     return <AccessDenied customPageName="Customer Invoicing" />;

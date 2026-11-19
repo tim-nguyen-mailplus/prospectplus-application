@@ -1,18 +1,20 @@
 'use client';
 
 import { useAuth } from '@/hooks/use-auth';
+import { usePermissions } from '@/hooks/use-permissions';
 import { FullScreenLoader } from '@/components/ui/loader';
-import { canAccessDebtReporting } from '@/lib/lead-permissions';
+import { isExcludedAccountingUser } from '@/lib/lead-permissions';
 import DebtReportingClient from '@/components/debt-reporting/debt-reporting-client';
 
 export default function DebtReportingPage() {
-  const { user, loading, isSuperAdmin, userProfile } = useAuth();
+  const { user, loading, userProfile } = useAuth();
+  const { canView, loadingPermissions } = usePermissions();
 
-  if (loading) {
+  if (loading || loadingPermissions) {
     return <FullScreenLoader />;
   }
 
-  const hasAccess = canAccessDebtReporting(userProfile, isSuperAdmin, user?.uid);
+  const hasAccess = !isExcludedAccountingUser(userProfile, user?.uid) && canView('debtReporting');
 
   if (!hasAccess) {
     return (

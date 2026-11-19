@@ -2,12 +2,14 @@
 
 import React, { useState } from 'react';
 import { useAuth } from '@/hooks/use-auth';
+import { usePermissions } from '@/hooks/use-permissions';
 import { FullScreenLoader } from '@/components/ui/loader';
 import FranchiseeCommissionClient from '@/components/franchisee-commission/franchisee-commission-client';
 import { FranchiseeCommissionComingSoon } from '@/components/franchisee-commission/franchisee-commission-coming-soon';
 import {
   canAccessFranchiseeCommission,
   canAccessAccountingAndFinance,
+  isExcludedAccountingUser,
   isFranchiseeRole,
 } from '@/lib/lead-permissions';
 import { ShieldAlert, Eye } from 'lucide-react';
@@ -16,13 +18,21 @@ import Link from 'next/link';
 
 export default function FranchiseeCommissionPage() {
   const { user, loading, isSuperAdmin, userProfile } = useAuth();
+  const { canView, loadingPermissions } = usePermissions();
   const [adminPreviewComingSoon, setAdminPreviewComingSoon] = useState(false);
 
-  if (loading) {
+  if (loading || loadingPermissions) {
     return <FullScreenLoader />;
   }
 
-  const hasAccess = canAccessFranchiseeCommission(userProfile, isSuperAdmin, user?.uid);
+  const isFranchiseeUser =
+    isFranchiseeRole(userProfile) ||
+    String(userProfile?.activeRole || userProfile?.role || '').toLowerCase() === 'franchisee';
+
+  const hasAccess =
+    !isExcludedAccountingUser(userProfile, user?.uid) &&
+    (canView('franchiseeCommission') ||
+      (isFranchiseeUser && canAccessFranchiseeCommission(userProfile, isSuperAdmin, user?.uid)));
 
   if (!hasAccess) {
     return (

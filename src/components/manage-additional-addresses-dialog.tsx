@@ -14,6 +14,8 @@ import { Form, FormField, FormItem, FormLabel, FormControl, FormMessage } from "
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
+import { useAuth } from "@/hooks/use-auth"
+import { canEditSignedCustomerAddress } from "@/lib/lead-permissions"
 import { addAdditionalAddress, updateAdditionalAddress } from "@/services/firebase"
 import { sendAddressUpdateToNetSuite } from "@/services/netsuite"
 import type { TaggedAddress } from "@/lib/types"
@@ -55,6 +57,7 @@ export function ManageAdditionalAddressesDialog({
   onAddressSaved,
 }: ManageAdditionalAddressesDialogProps) {
   const { toast } = useToast()
+  const { userProfile, isSuperAdmin } = useAuth()
   const [showCustomTag, setShowCustomTag] = useState(false)
 
   const form = useForm<z.infer<typeof formSchema>>({
@@ -115,6 +118,14 @@ export function ManageAdditionalAddressesDialog({
   }, [isOpen, addressToEdit, form])
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
+    if (isCompany && !canEditSignedCustomerAddress(userProfile, isSuperAdmin)) {
+      toast({
+        variant: "destructive",
+        title: "Permission Denied",
+        description: "Only admins can edit addresses for signed customers.",
+      });
+      return;
+    }
     try {
       const finalTag = values.tag === "Custom" ? (values.customTag || "Other").trim() : values.tag;
       if (!finalTag) {

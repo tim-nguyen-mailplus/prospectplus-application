@@ -108,7 +108,7 @@ import { rekeyLeadToNetSuite } from '@/services/rekey-lead'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
 import { encryptLeadId } from '@/lib/localmile-security'
-import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance } from '@/lib/lead-permissions'
+import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canEditSignedCustomerAddress } from '@/lib/lead-permissions'
 import { AccessDenied } from '@/components/access-denied'
 import { checkHasAmpo, checkHasAmStreet, checkHasSofAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order'
 import { Pencil } from 'lucide-react'
@@ -1347,16 +1347,28 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [additionalAddressToEdit, setAdditionalAddressToEdit] = useState<TaggedAddress | null>(null);
 
   const handleAddAdditionalAddress = () => {
+    if (isSignedCustomer(lead) && !canEditSignedCustomerAddress(userProfile, isSuperAdmin)) {
+      toast({ variant: 'destructive', title: 'Permission Denied', description: 'Only admins can edit addresses for signed customers.' });
+      return;
+    }
     setAdditionalAddressToEdit(null);
     setIsAdditionalAddressDialogOpen(true);
   };
 
   const handleEditAdditionalAddress = (addr: TaggedAddress) => {
+    if (isSignedCustomer(lead) && !canEditSignedCustomerAddress(userProfile, isSuperAdmin)) {
+      toast({ variant: 'destructive', title: 'Permission Denied', description: 'Only admins can edit addresses for signed customers.' });
+      return;
+    }
     setAdditionalAddressToEdit(addr);
     setIsAdditionalAddressDialogOpen(true);
   };
 
   const handleDeleteAdditionalAddress = async (addrId: string) => {
+    if (isSignedCustomer(lead) && !canEditSignedCustomerAddress(userProfile, isSuperAdmin)) {
+      toast({ variant: 'destructive', title: 'Permission Denied', description: 'Only admins can edit addresses for signed customers.' });
+      return;
+    }
     if (!confirm("Are you sure you want to delete this address?")) return;
     try {
       await deleteAdditionalAddress(lead.id, addrId, false);
@@ -8587,9 +8599,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       Locations &amp; Territory Coverage
                     </CardTitle>
                     <div className="flex items-center gap-2">
-                      {!isCompanyProfile && (
+                      {(!isCompanyProfile || canEditSignedCustomerAddress(userProfile, isSuperAdmin)) && (
                         <>
-                          {!isFranchiseeRole(userProfile) ? (
+                          {(isSignedCustomer(lead) ? canEditSignedCustomerAddress(userProfile, isSuperAdmin) : !isFranchiseeRole(userProfile)) ? (
                             <Button variant="outline" size="sm" className="h-7 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsAddressDialogOpen(true)}>
                               <Edit className="mr-1.5 h-3 w-3 text-[#095c7b]" />
                               Edit Site
@@ -8600,10 +8612,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               Request Site Edit
                             </Button>
                           )}
-                          <Button variant="outline" size="sm" className="h-7 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsPostalAddressDialogOpen(true)}>
-                            <Inbox className="mr-1.5 h-3 w-3 text-[#095c7b]" />
-                            {lead.postalAddress?.street ? 'Edit Postal' : 'Add Postal'}
-                          </Button>
+                          {(!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin)) && (
+                            <Button variant="outline" size="sm" className="h-7 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsPostalAddressDialogOpen(true)}>
+                              <Inbox className="mr-1.5 h-3 w-3 text-[#095c7b]" />
+                              {lead.postalAddress?.street ? 'Edit Postal' : 'Add Postal'}
+                            </Button>
+                          )}
                         </>
                       )}
                     </div>
@@ -8638,7 +8652,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
                               <Check className="h-3 w-3" /> Billing Address
                             </span>
-                          ) : (
+                          ) : (!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin)) ? (
                             <Button
                               variant="outline"
                               size="sm"
@@ -8655,6 +8669,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             >
                               Mark as Billing
                             </Button>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">Not Billing</span>
                           )}
                         </div>
                       </div>
@@ -8705,7 +8721,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
                                 <Check className="h-3 w-3" /> Billing Address
                               </span>
-                            ) : (
+                            ) : (!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin)) ? (
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -8722,6 +8738,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               >
                                 Mark as Billing
                               </Button>
+                            ) : (
+                              <span className="text-[11px] text-muted-foreground">Not Billing</span>
                             )
                           ) : (
                             <span className="text-[11px] text-slate-400 italic">No postal address</span>
@@ -8846,10 +8864,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         <div className="pt-3 border-t border-slate-100 space-y-2.5">
                           <div className="flex items-center justify-between">
                             <h4 className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Additional Tagged Addresses</h4>
-                            <Button variant="outline" size="sm" className="h-7 text-xs font-medium" onClick={() => handleAddAdditionalAddress()}>
-                              <Plus className="h-3 w-3 mr-1" />
-                              Add Tagged Address
-                            </Button>
+                            {(!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin)) && (
+                              <Button variant="outline" size="sm" className="h-7 text-xs font-medium" onClick={() => handleAddAdditionalAddress()}>
+                                <Plus className="h-3 w-3 mr-1" />
+                                Add Tagged Address
+                              </Button>
+                            )}
                           </div>
                           {lead.additionalAddresses && lead.additionalAddresses.length > 0 ? (
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -8871,7 +8891,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                       <p className="text-xs text-muted-foreground break-words">{addrStr}</p>
                                     </div>
                                     <div className="flex items-center gap-1 shrink-0">
-                                      {lead.billingAddressType !== addr.id && (
+                                      {lead.billingAddressType !== addr.id && (!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin)) && (
                                         <Button
                                           variant="ghost"
                                           size="sm"
@@ -8892,12 +8912,16 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                       <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => setSelectedAddress(addrStr)}>
                                         <Search className="h-3.5 w-3.5" />
                                       </Button>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => handleEditAdditionalAddress(addr)}>
-                                        <Edit className="h-3.5 w-3.5" />
-                                      </Button>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:bg-destructive/10" onClick={() => handleDeleteAdditionalAddress(addr.id!)}>
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                      </Button>
+                                      {(!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin)) && (
+                                        <>
+                                          <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground" onClick={() => handleEditAdditionalAddress(addr)}>
+                                            <Edit className="h-3.5 w-3.5" />
+                                          </Button>
+                                          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:bg-destructive/10" onClick={() => handleDeleteAdditionalAddress(addr.id!)}>
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                          </Button>
+                                        </>
+                                      )}
                                     </div>
                                   </div>
                                 );
@@ -13941,10 +13965,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {!isFranchiseeRole(userProfile) && (
-        <EditAddressDialog lead={lead} isOpen={isAddressDialogOpen} onOpenChange={setIsAddressDialogOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
-      )}
-      {isFranchiseeRole(userProfile) && (
+      {(isSignedCustomer(lead) ? canEditSignedCustomerAddress(userProfile, isSuperAdmin) : !isFranchiseeRole(userProfile)) ? (
+        <EditAddressDialog lead={lead} isOpen={isAddressDialogOpen} onOpenChange={setIsAddressDialogOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} userProfile={userProfile} isSuperAdmin={isSuperAdmin} />
+      ) : (
         <EmailAleynaDialog
           lead={lead}
           isOpen={isEmailAleynaOpen}

@@ -3,14 +3,16 @@
 import { useEffect, useState, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { usePermissions } from '@/hooks/use-permissions';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { ServiceLineItemsManager } from '@/components/admin/service-line-items-manager';
 import { ProductsCatalogManager } from '@/components/admin/products-catalog-manager';
 import { Package, Box } from 'lucide-react';
-import { canAccessAccountingAndFinance } from '@/lib/lead-permissions';
+import { isExcludedAccountingUser } from '@/lib/lead-permissions';
 
 function AdminProductsContent() {
-  const { user, userProfile, loading: authLoading, isSuperAdmin } = useAuth();
+  const { user, userProfile, loading: authLoading } = useAuth();
+  const { canView, loadingPermissions } = usePermissions();
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialTab = searchParams.get('tab') === 'services' ? 'services' : 'products';
@@ -23,15 +25,15 @@ function AdminProductsContent() {
     }
   }, [searchParams]);
 
-  const hasAdminAccess = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
+  const hasAdminAccess = !isExcludedAccountingUser(userProfile, user?.uid) && canView('accountingAndFinance');
 
   useEffect(() => {
-    if (!authLoading && !hasAdminAccess) {
+    if (!authLoading && !loadingPermissions && !hasAdminAccess) {
       router.replace('/leads');
     }
-  }, [userProfile, authLoading, router, hasAdminAccess]);
+  }, [userProfile, authLoading, loadingPermissions, router, hasAdminAccess]);
 
-  if (authLoading || !hasAdminAccess) {
+  if (authLoading || loadingPermissions || !hasAdminAccess) {
     return <FullScreenLoader />;
   }
 

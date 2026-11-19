@@ -28,6 +28,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
+import { useAuth } from "@/hooks/use-auth"
+import { canEditSignedCustomerAddress, isSignedCustomer } from "@/lib/lead-permissions"
 import { sendAddressUpdateToNetSuite } from "@/services/netsuite"
 import type { Lead, Address } from "@/lib/types"
 import { useGoogleMapsScript } from '@/hooks/use-google-maps'
@@ -157,6 +159,7 @@ export function EditPostalAddressDialog({
   onLeadUpdated,
 }: EditPostalAddressDialogProps) {
   const { toast } = useToast()
+  const { userProfile, isSuperAdmin } = useAuth()
   const [predictions, setPredictions] = useState<google.maps.places.AutocompletePrediction[]>([]);
   const [isFocused, setIsFocused] = useState(false);
   const [partnerLocations, setPartnerLocations] = useState<any[]>([]);
@@ -406,6 +409,14 @@ export function EditPostalAddressDialog({
   }, [form]);
 
   async function onSubmit(values: z.infer<typeof formSchema>) {
+    if (isSignedCustomer(lead) && !canEditSignedCustomerAddress(userProfile, isSuperAdmin)) {
+      toast({
+        variant: "destructive",
+        title: "Permission Denied",
+        description: "Only admins can edit addresses for signed customers.",
+      });
+      return;
+    }
     try {
       const selectedPartnerLoc = partnerLocations.find(l => l.id === values.partnerLocationId || l.internalId === values.partnerLocationId);
       const partnerLocName = selectedPartnerLoc ? (selectedPartnerLoc.name || selectedPartnerLoc.locationName || '') : '';

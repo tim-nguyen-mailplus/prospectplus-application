@@ -2,21 +2,23 @@
 
 import React from 'react';
 import { useAuth } from '@/hooks/use-auth';
+import { usePermissions } from '@/hooks/use-permissions';
 import { FullScreenLoader } from '@/components/ui/loader';
 import ChartOfAccountsClient from '@/components/admin/chart-of-accounts-client';
-import { canAccessAccountingAndFinance } from '@/lib/lead-permissions';
+import { isExcludedAccountingUser } from '@/lib/lead-permissions';
 import { ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 
 export default function ChartOfAccountsPage() {
-  const { user, loading, isSuperAdmin, userProfile } = useAuth();
+  const { user, loading, userProfile } = useAuth();
+  const { canView, loadingPermissions } = usePermissions();
 
-  if (loading) {
+  if (loading || loadingPermissions) {
     return <FullScreenLoader />;
   }
 
-  const hasAccess = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
+  const hasAccess = !isExcludedAccountingUser(userProfile, user?.uid) && canView('accountingAndFinance');
 
   if (!hasAccess) {
     return (

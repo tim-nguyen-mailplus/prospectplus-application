@@ -251,15 +251,16 @@ export async function GET(req: NextRequest) {
     }
 
     // Hits warm in-memory cache with 0 extra Firestore reads when overview has loaded
+    const forceRefresh = searchParams.get('refresh') === '1';
     const targetMonthsArr = Array.from(targetMonthsSet);
     const { lookups, rawBills, rawInvoices } = await loadFinancialReportData(
       db,
       targetMonthsArr,
-      false
+      forceRefresh
     );
     const [rawCreditMemos, rawJournals] = await Promise.all([
-      loadCreditMemosForMonths(db, targetMonthsArr, lookups, false),
-      canViewJournals ? loadManualJournalsForMonths(db, targetMonthsArr, false) : Promise.resolve([]),
+      loadCreditMemosForMonths(db, targetMonthsArr, lookups, forceRefresh),
+      canViewJournals ? loadManualJournalsForMonths(db, targetMonthsArr, forceRefresh) : Promise.resolve([]),
     ]);
 
     const pnlLedger = buildPnLLedger(
@@ -597,13 +598,15 @@ export async function GET(req: NextRequest) {
     );
 
     const page = Math.max(1, Number(searchParams.get('page') || 1));
-    const pageSizeRaw = Number(searchParams.get('pageSize') || 25);
-    const pageSize = pageSizeRaw >= 999999 ? rows.length || 1 : Math.max(1, Math.min(1000, pageSizeRaw));
+    const pageSizeParam = searchParams.get('pageSize');
+    const pageSizeRaw = pageSizeParam !== null ? Number(pageSizeParam) : 999999;
+    const showAll = !Number.isFinite(pageSizeRaw) || pageSizeRaw <= 0 || pageSizeRaw >= 999999;
+    const pageSize = showAll ? rows.length || 1 : Math.max(1, pageSizeRaw);
     const totalCount = rows.length;
     const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
     const safePage = Math.min(page, totalPages);
     const start = (safePage - 1) * pageSize;
-    const paginated = pageSizeRaw >= 999999 ? rows : rows.slice(start, start + pageSize);
+    const paginated = showAll ? rows : rows.slice(start, start + pageSize);
 
     // When search is empty & entryType is all, pnlTotals matches pnlLedger.totals; otherwise use search-scoped totals
     const summaryTotals = search

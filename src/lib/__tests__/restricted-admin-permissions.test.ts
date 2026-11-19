@@ -93,6 +93,9 @@ function runTests() {
   assert.equal(canAccessAmLeaveSettings(salesManager, false), true);
   assert.equal(canAccessAmCalendars(salesManager, false), false);
   assert.equal(canAccessMenuAndPageAccess(salesManager, false), false);
+
+  const operationsUser = { uid: 'ops-1', activeRole: 'Operations' as any };
+  assert.equal(canAccessFinancialReporting(operationsUser, false), true);
   passed++;
 
   console.log(`All ${passed} restricted-admin-permissions test suites passed cleanly!`);

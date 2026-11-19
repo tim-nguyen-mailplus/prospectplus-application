@@ -204,14 +204,10 @@ export function canEditSignedCustomerAddress(
   isSuperAdmin: boolean = false
 ): boolean {
   if (!userProfile) return false;
-  if (isSuperAdmin) return true;
+  if (isSuperAdmin || (userProfile as any)?.superAdmin || (userProfile as any)?.isSuperAdmin) return true;
 
   const roleLower = (userProfile.activeRole || userProfile.role || '').toLowerCase().trim();
-  return ![
-    'user',
-    'customer success',
-    'customer service'
-  ].includes(roleLower);
+  return roleLower === 'admin' || roleLower === 'superadmin';
 }
 
 export function isFranchiseeRole(userProfile: Partial<UserProfile> | null | undefined): boolean {
@@ -1100,10 +1096,10 @@ export function canAccessFinancialReporting(
     return false;
   }
 
-  const isManagerRoleToken = (r: string) =>
-    r === 'manager' || r.includes('manager') || r === 'am';
+  const isManagerOrOperationsRoleToken = (r: string) =>
+    r === 'manager' || r.includes('manager') || r === 'am' || r === 'operations';
 
-  if (activeRoleLower && isManagerRoleToken(activeRoleLower)) {
+  if (activeRoleLower && isManagerOrOperationsRoleToken(activeRoleLower)) {
     return true;
   }
 
@@ -1111,7 +1107,7 @@ export function canAccessFinancialReporting(
     ? userProfile.assignedRoles.map((r) => String(r).toLowerCase().trim())
     : [];
 
-  return assignedRoles.some(isManagerRoleToken);
+  return assignedRoles.some(isManagerOrOperationsRoleToken);
 }
 
 /**

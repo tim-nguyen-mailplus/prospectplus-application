@@ -1069,7 +1069,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   );
   const canViewTickets = canView('tickets');
   const canViewLpoLeads = canView('lpoLeads');
-  const canAccessAsk = canAccessAskProspectPlus(userProfile, isSuperAdmin);
+  const canAccessAsk = canView('askProspectPlus');
   const canAccessLoginReport = canAccessLoginActivity(userProfile?.uid || user?.uid, isSuperAdmin);
   const activeRoleStr = userProfile?.activeRole as string;
   const isAleynaUser = userProfile?.email?.toLowerCase() === 'aleyna.harnett@mailplus.com.au' || userProfile?.displayName?.toLowerCase().includes('aleyna') || user?.uid === 'a543AEr3TcaHyj4c1Gh0fJoQ6UB2';
@@ -1119,13 +1119,19 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   );
 
   const canViewCustomers = canView('signedCustomers');
-  const canViewCustomerInvoicing = canAccessCustomerInvoicing(userProfile, isSuperAdmin, user?.uid) || canView('customerInvoicing');
-  const canAccessAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid) || canView('accountingAndFinance');
-  const canAccessCommission = canAccessFranchiseeCommission(userProfile, isSuperAdmin, user?.uid) || canView('franchiseeCommission');
-  const canAccessFinReporting = canAccessFinancialReporting(userProfile, isSuperAdmin, user?.uid) || canView('financialReporting');
-  const canDebt = canAccessDebtManagement(userProfile, isSuperAdmin, user?.uid) || canView('debtManagement');
-  const canAccessDebtReport = canAccessDebtReporting(userProfile, isSuperAdmin, user?.uid) || canView('debtReporting');
-  const canViewRunSchedules = canManageRunSchedules(userProfile, isSuperAdmin) || canView('runSchedules');
+  const canViewCustomerInvoicing =
+    canView('customerInvoicing') ||
+    (isFranchiseeRole && canAccessCustomerInvoicing(userProfile, isSuperAdmin, user?.uid));
+  const canAccessAccounting = canView('accountingAndFinance');
+  const canAccessCommission =
+    canView('franchiseeCommission') ||
+    (isFranchiseeRole && canAccessFranchiseeCommission(userProfile, isSuperAdmin, user?.uid));
+  const canAccessFinReporting =
+    canView('financialReporting') ||
+    (isFranchiseeRole && canAccessFinancialReporting(userProfile, isSuperAdmin, user?.uid));
+  const canDebt = canView('debtManagement');
+  const canAccessDebtReport = canView('debtReporting');
+  const canViewRunSchedules = canView('runSchedules');
   const canViewFranchiseeLeaveRegister =
     isSuperAdmin ||
     isFranchiseeRole ||
@@ -2749,7 +2755,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         )}
 
         <div ref={containerRef} className="p-3 sm:p-6 lg:p-8 pb-20 md:pb-8 flex-grow max-w-full overflow-x-hidden animate-enter-fade-up">
-          {isBlockedForUserRole(pathname, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid) ? (
+          {isBlockedForUserRole(pathname, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid, canView) ? (
             <AccessDenied />
           ) : (
             children
@@ -2924,13 +2930,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   )
 }
 
-const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: boolean, userProfileObj?: any, userUid?: string | null) => {
+const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: boolean, userProfileObj?: any, userUid?: string | null, canViewFeature?: (feature: string) => boolean) => {
   // Strictly lock Login Activity Report to authorized UIDs only (blocks excluded SuperAdmins)
   if (path === '/admin/login-report' || path.startsWith('/admin/login-report/')) {
     return !canAccessLoginActivity(userProfileObj?.uid || userUid, Boolean(isSuperAdminFlag));
   }
 
-  // Strictly lock Accounting, Chart of Accounts, Financial Dashboard, and Service Line Items & Commissions to Admins, SuperAdmins, and Finance Managers
+  // Strictly lock Accounting, Chart of Accounts, Financial Dashboard, and Service Line Items & Commissions
   if (
     path === '/admin/chart-of-accounts' ||
     path.startsWith('/admin/chart-of-accounts/') ||
@@ -2943,24 +2949,37 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     path === '/admin/products' ||
     path.startsWith('/admin/products/')
   ) {
+    if (canViewFeature) {
+      return !canViewFeature('accountingAndFinance');
+    }
     return !canAccessAccountingAndFinance(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
 
-  // Strictly lock Franchisee Commission & Financial Reporting to authorized Franchisees (with invoicing enabled), Finance Managers, and Admins
+  // Strictly lock Franchisee Commission & Financial Reporting
   if (
     path === '/admin/franchisee-commission' ||
     path.startsWith('/admin/franchisee-commission/')
   ) {
+    const isFran = role === 'Franchisee' || role?.toLowerCase() === 'franchisee';
+    if (canViewFeature) {
+      if (canViewFeature('franchiseeCommission')) return false;
+      return !(isFran && canAccessFranchiseeCommission(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid));
+    }
     return !canAccessFranchiseeCommission(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
   if (
     path === '/financial-reporting' ||
     path.startsWith('/financial-reporting/')
   ) {
+    const isFran = role === 'Franchisee' || role?.toLowerCase() === 'franchisee';
+    if (canViewFeature) {
+      if (canViewFeature('financialReporting')) return false;
+      return !(isFran && canAccessFinancialReporting(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid));
+    }
     return !canAccessFinancialReporting(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
 
-  // Strictly lock Accounts Enquiries Report to Admins, SuperAdmins, Finance Managers, Customer Success, Marketing Managers, and Sales Managers
+  // Strictly lock Accounts Enquiries Report
   if (
     path === '/admin/accounts-enquiries/reporting' ||
     path.startsWith('/admin/accounts-enquiries/reporting/')
@@ -2968,24 +2987,43 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     return !canAccessAccountsEnquiriesReporting(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag));
   }
 
-  // Strictly lock Debt Management and Accounts Enquiries to Admins, SuperAdmins, Finance Managers, and Finance
+  // Strictly lock Debt Management and Accounts Enquiries
   if (
     path === '/admin/debt-management' ||
     path.startsWith('/admin/debt-management/') ||
     path === '/admin/accounts-enquiries' ||
     path.startsWith('/admin/accounts-enquiries/')
   ) {
+    if (canViewFeature) {
+      return !canViewFeature('debtManagement');
+    }
     return !canAccessDebtManagement(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
 
-  // Strictly lock Debt Collections Report to Admins, SuperAdmins, and Finance Managers only
+  // Strictly lock Debt Collections Report
   if (path === '/admin/debt-reporting' || path.startsWith('/admin/debt-reporting/')) {
+    if (canViewFeature) {
+      return !canViewFeature('debtReporting');
+    }
     return !canAccessDebtReporting(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
 
-  // Strictly lock Customer Invoicing for excluded accounting UIDs
+  // Strictly lock Customer Invoicing
   if (path === '/admin/customer-invoicing' || path.startsWith('/admin/customer-invoicing/')) {
+    const isFran = role === 'Franchisee' || role?.toLowerCase() === 'franchisee';
+    if (canViewFeature) {
+      if (canViewFeature('customerInvoicing')) return false;
+      return !(isFran && canAccessCustomerInvoicing(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid));
+    }
     return !canAccessCustomerInvoicing(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+
+  // Control Ask Prospect+ via Menu & Page Access
+  if (path === '/ask' || path.startsWith('/ask/')) {
+    if (canViewFeature) {
+      return !canViewFeature('askProspectPlus');
+    }
+    return !canAccessAskProspectPlus(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag));
   }
 
   // Strictly lock Menu & Page Access, AM Leave, AM Calendars, and Locations Import for restricted admin UIDs
@@ -3023,7 +3061,6 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
   }
   if (isFranchisee) {
     const blockedFranchiseePaths = [
-      '/ask',
       '/admin/debt-management',
       '/admin/accounts-enquiries',
       '/reports',

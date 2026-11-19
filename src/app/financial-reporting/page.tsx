@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useAuth } from '@/hooks/use-auth';
+import { usePermissions } from '@/hooks/use-permissions';
 import { FullScreenLoader } from '@/components/ui/loader';
 import FinancialReportingClient from '@/components/financial-reporting/financial-reporting-client';
 import { FinancialReportingComingSoon } from '@/components/financial-reporting/financial-reporting-coming-soon';
@@ -9,6 +10,7 @@ import {
   canAccessAccountingAndFinance,
   canAccessFinancialReporting,
   hasFranchiseeCustomerInvoicingAccess,
+  isExcludedAccountingUser,
   isFranchiseeRole,
 } from '@/lib/lead-permissions';
 import { ShieldAlert, Eye } from 'lucide-react';
@@ -17,13 +19,21 @@ import Link from 'next/link';
 
 export default function FinancialReportingPage() {
   const { user, loading, isSuperAdmin, userProfile } = useAuth();
+  const { canView, loadingPermissions } = usePermissions();
   const [adminPreviewComingSoon, setAdminPreviewComingSoon] = useState(false);
 
-  if (loading) {
+  if (loading || loadingPermissions) {
     return <FullScreenLoader />;
   }
 
-  const hasAccess = canAccessFinancialReporting(userProfile, isSuperAdmin, user?.uid);
+  const isFranchiseeUser =
+    isFranchiseeRole(userProfile) ||
+    String(userProfile?.activeRole || userProfile?.role || '').toLowerCase() === 'franchisee';
+
+  const hasAccess =
+    !isExcludedAccountingUser(userProfile, user?.uid) &&
+    (canView('financialReporting') ||
+      (isFranchiseeUser && canAccessFinancialReporting(userProfile, isSuperAdmin, user?.uid)));
 
   if (!hasAccess) {
     return (

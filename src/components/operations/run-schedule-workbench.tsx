@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { usePermissions } from '@/hooks/use-permissions';
 import { useToast } from '@/hooks/use-toast';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
@@ -151,7 +152,8 @@ export function RunScheduleWorkbench() {
         .toLowerCase()
         .trim()
     );
-  const hasAccess = canManageRunSchedules(userProfile, isSuperAdmin);
+  const { canView } = usePermissions();
+  const hasAccess = canView('runSchedules');
 
   // Franchisee & Workbench Staged Filter State
   const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);

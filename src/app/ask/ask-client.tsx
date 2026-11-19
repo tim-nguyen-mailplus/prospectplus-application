@@ -32,7 +32,7 @@ import {
   Play
 } from "lucide-react";
 import { toast } from "sonner";
-import { canAccessAskProspectPlus } from "@/lib/lead-permissions";
+import { usePermissions } from "@/hooks/use-permissions";
 import { AskChatMessage, AskChatSession, UserAiTrainingConfig } from "@/lib/ask/query-spec";
 import { AccessDenied } from "@/components/access-denied";
 
@@ -144,7 +144,8 @@ export function AskClient() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  const isAllowed = !!user && canAccessAskProspectPlus(userProfile, isSuperAdmin);
+  const { canView } = usePermissions();
+  const isAllowed = !!user && canView('askProspectPlus');
 
   // Auto-scroll to bottom of chat
   useEffect(() => {
