@@ -80,6 +80,19 @@ export function BulkImportServices() {
             const rawNetSuiteName = (row['NetSuite Item'] || row['NetSuite Item Name'] || row['netsuiteItemName'] || '').toString().trim();
             const code = rawCode || rawNetSuiteName;
             const netsuiteItemName = rawNetSuiteName || rawCode;
+            const rawTaxCode = (row['Tax Code'] || row['Tax code'] || row['taxCode'] || row['tax_code'] || '').toString().trim();
+            const rawGstApplicable = (row['GST Applicable'] || row['gstApplicable'] || '').toString().trim();
+
+            let gstApplicable = rawGstApplicable;
+            if (rawTaxCode) {
+              if (rawTaxCode.toLowerCase() === 'gtfr') {
+                gstApplicable = 'No';
+              } else if (!rawGstApplicable) {
+                gstApplicable = 'Yes';
+              }
+            } else if (rawGstApplicable.toLowerCase() === 'gtfr') {
+              gstApplicable = 'No';
+            }
 
             return {
               id: rawId || undefined,
@@ -92,7 +105,8 @@ export function BulkImportServices() {
               partnerCommissionModel: row['Partner Commission Model'] || row['partnerCommissionModel'] || '',
               partnerCommissionRate: row['Partner Commission Rate'] || row['partnerCommissionRate'] || '',
               basePrice: row['Base Price'] || row['basePrice'] || row['Base Rate'] || row['baseRate'] || '',
-              gstApplicable: row['GST Applicable'] || row['gstApplicable'] || '',
+              taxCode: rawTaxCode || undefined,
+              gstApplicable,
               description: row['Description'] || row['description'] || row['Details'] || row['details'] || '',
               details: row['Description'] || row['description'] || row['Details'] || row['details'] || '',
             };

@@ -46,6 +46,22 @@ function categorizeService(code: string, name: string): string {
   return "Other";
 }
 
+function resolveGstApplicable(gstApplicable: any, taxCode?: any): string | null {
+  const taxStr = taxCode !== undefined && taxCode !== null ? String(taxCode).trim().toLowerCase() : "";
+  if (taxStr === "gtfr") return "No";
+
+  const gstStr = gstApplicable !== undefined && gstApplicable !== null ? String(gstApplicable).trim() : "";
+  const gstLower = gstStr.toLowerCase();
+  if (gstLower === "gtfr" || gstLower === "no" || gstLower === "false" || gstLower === "0" || gstLower === "n") {
+    return "No";
+  }
+  if (gstLower === "yes" || gstLower === "true" || gstLower === "1" || gstLower === "y") {
+    return "Yes";
+  }
+  if (taxStr) return "Yes";
+  return gstStr || null;
+}
+
 export const bulkImportServices = functions
   .region("australia-southeast1")
   .runWith({ timeoutSeconds: 540, memory: "1GB" })
@@ -194,7 +210,7 @@ export const bulkImportServices = functions
       const partnerCommissionModel = service.partnerCommissionModel ?? null;
       const partnerCommissionRate = service.partnerCommissionRate !== undefined && service.partnerCommissionRate !== "" ? service.partnerCommissionRate : null;
       const basePrice = service.basePrice !== undefined && service.basePrice !== "" ? (isNaN(Number(service.basePrice)) ? service.basePrice : Number(service.basePrice)) : null;
-      const gstApplicable = service.gstApplicable ?? null;
+      const gstApplicable = resolveGstApplicable(service.gstApplicable, service.taxCode);
 
       currentBatch.set(docRef, {
         id: idStr,
