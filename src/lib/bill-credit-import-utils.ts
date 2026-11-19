@@ -98,7 +98,8 @@ export function parseBillCreditMemo(rawMemo: unknown): ParsedBillCreditMemo {
     /^-?(\d+(?:\.\d+)?)\s*x\s*(.+?)\s*@\s*\$?([\d,]+(?:\.\d+)?)$/i
   );
   if (match) {
-    const quantity = Math.abs(parseFloat(match[1])) || 1;
+    const parsedQty = parseFloat(match[1]);
+    const quantity = Number.isFinite(parsedQty) ? Math.abs(parsedQty) : 1;
     const itemName = match[2].trim();
     const customerUnitRateExGst = round2(parseCurrencyValue(match[3]));
     const customerLineCreditExGst = round2(quantity * customerUnitRateExGst);

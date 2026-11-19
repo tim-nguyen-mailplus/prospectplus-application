@@ -711,6 +711,41 @@ const parseStr = (val: any): string => {
 };
 
 /**
+ * All Firestore fields that can hold invoice line items or header-injected surcharge flags.
+ * Cleared on existing invoices before reimporting fresh line items.
+ */
+export const LEGACY_LINE_ITEM_FIELDS_TO_CLEAR = [
+  'items',
+  'lines',
+  'lineItems',
+  'itemLines',
+  'invoiceItems',
+  'adminFeeRows',
+  'products',
+  'services',
+  'includeFuelSurcharge',
+  'fuelSurchargeAmount',
+  'fuelSurchargePercent',
+] as const;
+
+const hasProvidedValue = (val: any): boolean => {
+  if (val === undefined || val === null) return false;
+  return String(val).trim() !== '';
+};
+
+const resolveQuantityAndAmount = (
+  rawQty: any,
+  rawAmount: any,
+  rate: number
+): { qty: number; amount: number } => {
+  const qty = hasProvidedValue(rawQty) ? parseNum(rawQty) : 1;
+  const amount = hasProvidedValue(rawAmount)
+    ? parseNum(rawAmount)
+    : Number((rate * qty).toFixed(2));
+  return { qty, amount };
+};
+
+/**
  * Formats a raw line item into a normalized InvoiceImportLineItem.
  */
 export function formatInvoiceLineItem(
@@ -721,8 +756,7 @@ export function formatInvoiceLineItem(
     // Array positional: 9: Item, 10: Item Rate, 11: Quantity, 12: Amount, 16: Item Details (optional)
     const item = parseStr(row[9] || 'Service');
     const rate = parseNum(row[10]);
-    const qty = parseNum(row[11]) || 1;
-    const amount = parseNum(row[12]) || Number((rate * qty).toFixed(2));
+    const { qty, amount } = resolveQuantityAndAmount(row[11], row[12], rate);
     const itemDetails = normalizeItemDetails(row.length > 16 ? row[16] : '');
 
     return {
@@ -773,8 +807,9 @@ export function formatInvoiceLineItem(
     );
     const itemDetails = normalizeItemDetails(rawDetails);
     const rate = parseNum(mapping.itemRateColumn ? row[mapping.itemRateColumn] : row['Item Rate'] || row.itemRate || row.rate);
-    const qty = parseNum(mapping.quantityColumn ? row[mapping.quantityColumn] : row.Quantity || row.quantity || row.qty) || 1;
-    const amount = parseNum(mapping.amountColumn ? row[mapping.amountColumn] : row.Amount || row.amount || row.totalAmount) || Number((rate * qty).toFixed(2));
+    const rawQty = mapping.quantityColumn ? row[mapping.quantityColumn] : row.Quantity ?? row.quantity ?? row.qty;
+    const rawAmount = mapping.amountColumn ? row[mapping.amountColumn] : row.Amount ?? row.amount ?? row.totalAmount;
+    const { qty, amount } = resolveQuantityAndAmount(rawQty, rawAmount, rate);
 
     return {
       service: item || 'Service',
@@ -821,8 +856,9 @@ export function formatInvoiceLineItem(
   );
   const itemDetails = normalizeItemDetails(rawDetails);
   const rate = parseNum(row['Item Rate'] || row.itemRate || row.rate);
-  const qty = parseNum(row.Quantity || row.quantity || row.qty) || 1;
-  const amount = parseNum(row.Amount || row.amount || row.totalAmount) || Number((rate * qty).toFixed(2));
+  const rawQty = row.Quantity ?? row.quantity ?? row.qty;
+  const rawAmount = row.Amount ?? row.amount ?? row.totalAmount;
+  const { qty, amount } = resolveQuantityAndAmount(rawQty, rawAmount, rate);
 
   return {
     service: item,
@@ -1118,12 +1154,17 @@ export function buildInvoiceDocumentPayload(
         service: it.service || 'Service',
         itemName: it.itemName || it.service || 'Service',
         item: it.item || it.service || 'Service',
-        rate: Number(it.rate || 0),
-        itemRate: Number(it.itemRate || it.rate || 0),
-        qty: Number(it.qty || 1),
-        quantity: Number(it.quantity || it.qty || 1),
-        totalAmount: Number(it.totalAmount || 0),
-        amount: Number(it.amount || it.totalAmount || 0),
+        rate: Number(it.rate ?? 0),
+        itemRate: Number(it.itemRate ?? it.rate ?? 0),
+        qty: it.qty !== undefined && it.qty !== null && !Number.isNaN(Number(it.qty)) ? Number(it.qty) : 1,
+        quantity:
+          it.quantity !== undefined && it.quantity !== null && !Number.isNaN(Number(it.quantity))
+            ? Number(it.quantity)
+            : it.qty !== undefined && it.qty !== null && !Number.isNaN(Number(it.qty))
+              ? Number(it.qty)
+              : 1,
+        totalAmount: Number(it.totalAmount ?? 0),
+        amount: Number(it.amount ?? it.totalAmount ?? 0),
         gstApplicable: it.gstApplicable || 'Yes'
       };
       if (trimmedDetails) {

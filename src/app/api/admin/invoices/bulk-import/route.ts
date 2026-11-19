@@ -5,6 +5,7 @@ import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import {
   GroupedInvoiceImportPayload,
+  LEGACY_LINE_ITEM_FIELDS_TO_CLEAR,
   buildInvoiceDocumentPayload,
   classifyInvoiceStatus
 } from '@/lib/invoice-import-helper';
@@ -336,30 +337,29 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 4. Perform atomic batch commits (max 400 operations per batch)
+    // 4. Perform two-phase atomic batch commits (max 400 operations per batch):
+    //    Phase A: Clear all existing line items (and legacy line-item fields) on existing invoices
+    //             and delete any duplicate alternate documents.
+    //    Phase B: Reimport the fresh invoice documents with updated line items and recalculated totals.
     let totalImported = 0;
     let totalUpdated = 0;
     let totalPaid = 0;
     let totalVoided = 0;
     let totalOpen = 0;
     const CHUNK_SIZE = 400;
-    let currentBatch = db.batch();
-    let currentBatchCount = 0;
 
-    for (const item of validInvoices) {
+    const resolvedItems = validInvoices.map((item) => {
       const { inv, targetDocId, collectionName, parentDocId, parentData, docRef } = item;
       const internalId = String(inv.invoiceInternalId || '').trim();
       const docNum = String(inv.documentNumber || '').trim();
 
       const existingSnap = existingInvoicesMap.get(docRef.path);
-      
-      // Check for any alternate/duplicate document under Document Number
+
       const altDocNumPath = docNum && docNum !== targetDocId
         ? db.collection(collectionName).doc(parentDocId).collection('invoices').doc(docNum).path
         : null;
       const altDocNumSnap = altDocNumPath ? existingInvoicesMap.get(altDocNumPath) : null;
 
-      // Check for any alternate document under Internal ID
       const altInternalPath = internalId && internalId !== targetDocId
         ? db.collection(collectionName).doc(parentDocId).collection('invoices').doc(internalId).path
         : null;
@@ -370,25 +370,79 @@ export async function POST(req: NextRequest) {
       const hasAltInternal = Boolean(altInternalSnap && altInternalSnap.exists);
       const isUpdate = hasDirectDoc || hasAltDocNum || hasAltInternal;
 
-      // Consolidate metadata from alternate/duplicate document if present (e.g. invoiceURL, createdAt)
       const existingData = {
         ...(hasAltInternal ? altInternalSnap!.data() || {} : {}),
         ...(hasAltDocNum ? altDocNumSnap!.data() || {} : {}),
         ...(hasDirectDoc ? existingSnap!.data() || {} : {})
       };
 
-      // If a duplicate document existed under Document Number, delete it
-      if (hasAltDocNum && altDocNumPath && altDocNumSnap) {
-        currentBatch.delete(altDocNumSnap.ref);
-        currentBatchCount++;
+      return {
+        inv,
+        parentData,
+        docRef,
+        altDocNumSnap,
+        altInternalSnap,
+        hasDirectDoc,
+        hasAltDocNum,
+        hasAltInternal,
+        isUpdate,
+        existingData
+      };
+    });
+
+    // Phase A: Clear all existing line items on existing invoices and remove duplicate docs
+    const clearFieldsMap: Record<string, any> = {
+      lastUpdatedAt: FieldValue.serverTimestamp()
+    };
+    for (const field of LEGACY_LINE_ITEM_FIELDS_TO_CLEAR) {
+      clearFieldsMap[field] = FieldValue.delete();
+    }
+
+    let clearBatch = db.batch();
+    let clearBatchCount = 0;
+
+    for (const entry of resolvedItems) {
+      if (entry.hasAltDocNum && entry.altDocNumSnap) {
+        clearBatch.delete(entry.altDocNumSnap.ref);
+        clearBatchCount++;
+        if (clearBatchCount >= CHUNK_SIZE) {
+          await clearBatch.commit();
+          clearBatch = db.batch();
+          clearBatchCount = 0;
+        }
       }
 
-      // If a duplicate document existed under another Internal ID, delete it
-      if (hasAltInternal && altInternalPath && altInternalSnap) {
-        currentBatch.delete(altInternalSnap.ref);
-        currentBatchCount++;
+      if (entry.hasAltInternal && entry.altInternalSnap) {
+        clearBatch.delete(entry.altInternalSnap.ref);
+        clearBatchCount++;
+        if (clearBatchCount >= CHUNK_SIZE) {
+          await clearBatch.commit();
+          clearBatch = db.batch();
+          clearBatchCount = 0;
+        }
       }
 
+      if (entry.hasDirectDoc) {
+        clearBatch.update(entry.docRef, clearFieldsMap);
+        clearBatchCount++;
+        if (clearBatchCount >= CHUNK_SIZE) {
+          await clearBatch.commit();
+          clearBatch = db.batch();
+          clearBatchCount = 0;
+        }
+      }
+    }
+
+    if (clearBatchCount > 0) {
+      await clearBatch.commit();
+    }
+
+    // Phase B: Reimport new line items and updated invoice metadata
+    let currentBatch = db.batch();
+    let currentBatchCount = 0;
+
+    for (const entry of resolvedItems) {
+      const { inv, parentData, docRef, isUpdate, existingData } = entry;
       const payload = buildInvoiceDocumentPayload(inv, existingData, parentData);
 
       // Track financial status category for summary report metrics
@@ -407,14 +461,6 @@ export async function POST(req: NextRequest) {
 
       if (isUpdate) {
         payload.lastUpdatedAt = FieldValue.serverTimestamp();
-        // User Requirement: If the invoice already exists, existing line items MUST be deleted/replaced,
-        // and whatever is newly imported needs to be added as the new items.
-        // Also remove any legacy line item fields so only the new items array exists.
-        payload.lines = FieldValue.delete();
-        payload.lineItems = FieldValue.delete();
-        payload.itemLines = FieldValue.delete();
-        payload.invoiceItems = FieldValue.delete();
-        payload.adminFeeRows = FieldValue.delete();
         currentBatch.set(docRef, payload, { merge: true });
         totalUpdated++;
       } else {

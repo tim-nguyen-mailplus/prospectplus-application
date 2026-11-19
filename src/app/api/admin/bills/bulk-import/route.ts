@@ -505,12 +505,41 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 4. Batch write bills to `franchisee_bills` and patch parent customer invoices
+    // 4. Two-phase batch write bills to `franchisee_bills` and patch parent customer invoices
+    //    Phase A: Clear existing line items (`lines`, `lineItems`, `items`) on existing bills first.
     let totalImported = 0;
     let totalUpdated = 0;
     let totalLinked = 0;
 
     const CHUNK_SIZE = 400;
+    let clearBatch = db.batch();
+    let clearBatchCount = 0;
+
+    for (const match of resolvedBills) {
+      const billId = `BILL-${match.cleanInvoiceId}`;
+      const billDocRef = db.collection('franchisee_bills').doc(billId);
+      const existingPrimarySnap = existingBillsMap.get(billDocRef.path);
+      if (existingPrimarySnap && existingPrimarySnap.exists) {
+        clearBatch.update(billDocRef, {
+          lines: FieldValue.delete(),
+          lineItems: FieldValue.delete(),
+          items: FieldValue.delete(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        clearBatchCount++;
+        if (clearBatchCount >= CHUNK_SIZE) {
+          await clearBatch.commit();
+          clearBatch = db.batch();
+          clearBatchCount = 0;
+        }
+      }
+    }
+
+    if (clearBatchCount > 0) {
+      await clearBatch.commit();
+    }
+
+    //    Phase B: Reimport fresh bill records & line items
     let currentBatch = db.batch();
     let currentBatchCount = 0;
 
@@ -628,8 +657,6 @@ export async function POST(req: NextRequest) {
         lines:
           Array.isArray(bill.lineItems) && bill.lineItems.length > 0
             ? bill.lineItems
-            : Array.isArray(existingData.lines) && existingData.lines.length > 0
-            ? existingData.lines
             : [
                 {
                   lineNumber: 1,
@@ -645,7 +672,7 @@ export async function POST(req: NextRequest) {
                   ruleExplanation: 'Imported via CSV Bill Import',
                 },
               ],
-        lineItems: bill.lineItems || existingData.lineItems || [],
+        lineItems: Array.isArray(bill.lineItems) ? bill.lineItems : [],
         updatedAt: FieldValue.serverTimestamp()
       };
 

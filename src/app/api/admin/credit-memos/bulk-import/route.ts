@@ -337,6 +337,31 @@ export async function POST(req: NextRequest) {
       byInvoicePath.set(item.invoice.path, list);
     }
 
+    // Phase A: Clear existing line items (`lines`, `lineItems`, `items`) on any existing credit memos
+    const cmRefsToCheck = matchedGroups.map((m) =>
+      db.collection('customer_credit_memos').doc(m.group.deterministicId)
+    );
+    const existingCmRefs: FirebaseFirestore.DocumentReference[] = [];
+    for (let i = 0; i < cmRefsToCheck.length; i += 100) {
+      const snaps = await db.getAll(...cmRefsToCheck.slice(i, i + 100));
+      for (const snap of snaps) {
+        if (snap.exists) existingCmRefs.push(snap.ref);
+      }
+    }
+    for (let i = 0; i < existingCmRefs.length; i += 400) {
+      const clearBatch = db.batch();
+      for (const ref of existingCmRefs.slice(i, i + 400)) {
+        clearBatch.update(ref, {
+          lines: FieldValue.delete(),
+          lineItems: FieldValue.delete(),
+          items: FieldValue.delete(),
+          updatedAt: now,
+        });
+      }
+      await clearBatch.commit();
+    }
+
+    // Phase B: Reimport credit memos with fresh line items & updated totals
     const batch = db.batch();
 
     for (const items of byInvoicePath.values()) {

@@ -350,6 +350,31 @@ export async function POST(req: NextRequest) {
       byBillId.set(item.bill.billId, list);
     }
 
+    // Phase A: Clear existing line items (`lines`, `lineItems`, `items`) on any existing bill credits
+    const bcRefsToCheck = matchedGroups.map((m) =>
+      db.collection('franchisee_bill_credits').doc(m.group.deterministicId)
+    );
+    const existingBcRefs: FirebaseFirestore.DocumentReference[] = [];
+    for (let i = 0; i < bcRefsToCheck.length; i += 100) {
+      const snaps = await db.getAll(...bcRefsToCheck.slice(i, i + 100));
+      for (const snap of snaps) {
+        if (snap.exists) existingBcRefs.push(snap.ref);
+      }
+    }
+    for (let i = 0; i < existingBcRefs.length; i += 400) {
+      const clearBatch = db.batch();
+      for (const ref of existingBcRefs.slice(i, i + 400)) {
+        clearBatch.update(ref, {
+          lines: FieldValue.delete(),
+          lineItems: FieldValue.delete(),
+          items: FieldValue.delete(),
+          updatedAt: now,
+        });
+      }
+      await clearBatch.commit();
+    }
+
+    // Phase B: Reimport bill credits with fresh line items & updated totals
     const batch = db.batch();
 
     for (const items of byBillId.values()) {

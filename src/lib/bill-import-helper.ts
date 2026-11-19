@@ -450,7 +450,8 @@ export function parseBillMemo(
   // Example: "1 x Fuel Surcharge @ $31.49"
   const fullMatch = memo.match(/^(\d+(?:\.\d+)?)\s*[xX]\s*(.*?)\s*@\s*\$?\s*([\d,]+(?:\.\d+)?)$/);
   if (fullMatch) {
-    const qty = Math.max(1, parseFloat(fullMatch[1]) || 1);
+    const parsedQty = parseFloat(fullMatch[1]);
+    const qty = Number.isFinite(parsedQty) ? parsedQty : 1;
     const serviceName = fullMatch[2].trim();
     const customerUnitRate = parseFinancialNumber(fullMatch[3]);
     const customerLineTotalExGst = Number((qty * customerUnitRate).toFixed(2));
@@ -467,9 +468,10 @@ export function parseBillMemo(
   // Example: "4 x Pick up and Delivery from PO"
   const qtyMatch = memo.match(/^(\d+(?:\.\d+)?)\s*[xX]\s*(.*)$/);
   if (qtyMatch) {
-    const qty = Math.max(1, parseFloat(qtyMatch[1]) || 1);
+    const parsedQty = parseFloat(qtyMatch[1]);
+    const qty = Number.isFinite(parsedQty) ? parsedQty : 1;
     const serviceName = qtyMatch[2].trim();
-    const customerUnitRate = lineAmount > 0 ? Number((lineAmount / qty).toFixed(2)) : 0;
+    const customerUnitRate = qty > 0 && lineAmount > 0 ? Number((lineAmount / qty).toFixed(2)) : 0;
     return {
       isTaxLine: false,
       serviceName: serviceName || 'Delivery Services',

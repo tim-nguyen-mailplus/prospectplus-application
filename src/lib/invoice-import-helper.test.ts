@@ -12,7 +12,8 @@ import {
   buildInvoiceDocumentPayload,
   autoDetectColumnMappings,
   createInvoiceHeaderTransformer,
-  normalizeItemDetails
+  normalizeItemDetails,
+  LEGACY_LINE_ITEM_FIELDS_TO_CLEAR
 } from './invoice-import-helper';
 
 function runTests() {
@@ -625,6 +626,136 @@ function runTests() {
   assert.equal(classifyInvoiceStatus('Partially Paid'), 'open');
   assert.equal(classifyInvoiceStatus(''), 'open');
   assert.equal(classifyInvoiceStatus(undefined, null, false), 'open');
+  passed++;
+
+  // 27. Preserve explicit 0 quantity and 0 amount (e.g. INV1377183 / 5531066)
+  const zeroQtyRows = [
+    {
+      'Customer Internal ID': '1869409',
+      'ID': '71194994',
+      'Company Name': 'IM - Brisbane',
+      'Franchisee': 'Brisbane CBD',
+      'Invoice Internal ID': '5531066',
+      'Last Invoice Date': '31/10/2026',
+      'Document Number': 'INV1377183',
+      'Invoice Type': '- None -',
+      'Item': 'Fuel Surcharge',
+      'Item Rate': '30.45',
+      'Item Description': '- None -',
+      'Quantity': '1',
+      'Amount': '30.45',
+      'Invoice Status': 'Open',
+      'Due Date/Receive By': '15/11/2026'
+    },
+    {
+      'Customer Internal ID': '1869409',
+      'ID': '71194994',
+      'Company Name': 'IM - Brisbane',
+      'Franchisee': 'Brisbane CBD',
+      'Invoice Internal ID': '5531066',
+      'Last Invoice Date': '31/10/2026',
+      'Document Number': 'INV1377183',
+      'Invoice Type': '- None -',
+      'Item': 'Hand to Hand',
+      'Item Rate': '10',
+      'Item Description': '-',
+      'Quantity': '0',
+      'Amount': '0',
+      'Invoice Status': 'Open',
+      'Due Date/Receive By': '15/11/2026'
+    },
+    {
+      'Customer Internal ID': '1869409',
+      'ID': '71194994',
+      'Company Name': 'IM - Brisbane',
+      'Franchisee': 'Brisbane CBD',
+      'Invoice Internal ID': '5531066',
+      'Last Invoice Date': '31/10/2026',
+      'Document Number': 'INV1377183',
+      'Invoice Type': '- None -',
+      'Item': 'Hand to Hand',
+      'Item Rate': '10',
+      'Item Description': '-',
+      'Quantity': '0',
+      'Amount': '0',
+      'Invoice Status': 'Open',
+      'Due Date/Receive By': '15/11/2026'
+    },
+    {
+      'Customer Internal ID': '1869409',
+      'ID': '71194994',
+      'Company Name': 'IM - Brisbane',
+      'Franchisee': 'Brisbane CBD',
+      'Invoice Internal ID': '5531066',
+      'Last Invoice Date': '31/10/2026',
+      'Document Number': 'INV1377183',
+      'Invoice Type': '- None -',
+      'Item': 'Outgoing Mail',
+      'Item Rate': '10',
+      'Item Description': '-',
+      'Quantity': '12',
+      'Amount': '120',
+      'Invoice Status': 'Open',
+      'Due Date/Receive By': '15/11/2026'
+    },
+    {
+      'Customer Internal ID': '1869409',
+      'ID': '71194994',
+      'Company Name': 'IM - Brisbane',
+      'Franchisee': 'Brisbane CBD',
+      'Invoice Internal ID': '5531066',
+      'Last Invoice Date': '31/10/2026',
+      'Document Number': 'INV1377183',
+      'Invoice Type': '- None -',
+      'Item': 'Pick up and Delivery',
+      'Item Rate': '6',
+      'Item Description': 'GPO Box 164',
+      'Quantity': '15',
+      'Amount': '90',
+      'Invoice Status': 'Open',
+      'Due Date/Receive By': '15/11/2026'
+    }
+  ];
+  const zeroQtyGrouped = groupCsvRowsIntoInvoices(zeroQtyRows);
+  assert.equal(zeroQtyGrouped.length, 1);
+
+  const existingInvoiceBeforeReimport = {
+    id: '5531066',
+    items: [
+      { service: 'Hand to Hand', rate: 10, qty: 2, quantity: 2, totalAmount: 20, amount: 20 },
+      { service: 'Legacy Extra Item', rate: 50, qty: 1, quantity: 1, totalAmount: 50, amount: 50 }
+    ],
+    lineItems: [{ service: 'Old Line', rate: 10, qty: 1, totalAmount: 10 }],
+    invoiceTotal: 88
+  };
+
+  const reimportedPayload = buildInvoiceDocumentPayload(
+    zeroQtyGrouped[0],
+    existingInvoiceBeforeReimport
+  );
+  assert.equal(reimportedPayload.items.length, 5);
+  assert.equal(reimportedPayload.items[0].service, 'Hand to Hand');
+  assert.equal(reimportedPayload.items[0].qty, 0);
+  assert.equal(reimportedPayload.items[0].quantity, 0);
+  assert.equal(reimportedPayload.items[0].totalAmount, 0);
+  assert.equal(reimportedPayload.items[1].qty, 0);
+  assert.equal(reimportedPayload.items[2].qty, 12);
+  assert.equal(reimportedPayload.items[3].qty, 15);
+  assert.equal(reimportedPayload.items[4].service, 'Fuel Surcharge');
+  assert.equal(reimportedPayload.items[4].qty, 1);
+  assert.equal(reimportedPayload.subtotal, 240.45);
+  assert.equal(reimportedPayload.gst, 24.05);
+  assert.equal(reimportedPayload.invoiceTotal, 264.5);
+  assert.equal(reimportedPayload.isPaid, false);
+  passed++;
+
+  // 28. LEGACY_LINE_ITEM_FIELDS_TO_CLEAR includes items and all legacy/surcharge fields
+  assert.ok(LEGACY_LINE_ITEM_FIELDS_TO_CLEAR.includes('items'));
+  assert.ok(LEGACY_LINE_ITEM_FIELDS_TO_CLEAR.includes('lines'));
+  assert.ok(LEGACY_LINE_ITEM_FIELDS_TO_CLEAR.includes('lineItems'));
+  assert.ok(LEGACY_LINE_ITEM_FIELDS_TO_CLEAR.includes('products'));
+  assert.ok(LEGACY_LINE_ITEM_FIELDS_TO_CLEAR.includes('services'));
+  assert.ok(LEGACY_LINE_ITEM_FIELDS_TO_CLEAR.includes('includeFuelSurcharge'));
   passed++;
 
   console.log(`✓ All ${passed} invoice-import-helper tests passed!`);
