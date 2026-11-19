@@ -28,6 +28,8 @@ import {
   DEFAULT_CURRENT_FUEL_SURCHARGE_RATE,
   DEFAULT_ENQUIRY_TYPE_CONFIGS,
   DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
+  deriveAveInvValueExFuelGst,
+  deriveSurchargeBilledEst,
   ENQUIRY_TYPE_LABELS,
   evaluateParallelTracks,
   evaluateStraightToSarah,
@@ -269,6 +271,12 @@ export interface CreateAccountsEnquiryInput {
   loggedByEmail?: string;
   source?: 'accounts_dashboard' | 'customer_profile' | 'debt_management';
   franchiseeEmail?: string;
+  aveInvValueExFuelGst?: number;
+  surchargeBilledEst?: number;
+  firstCustomerContactAt?: string;
+  ppPic?: string;
+  nextStepComments?: string;
+  emailThreadUrl?: string;
   immediateAction?:
   | 'log_only'
   | 'send_standard'
@@ -439,6 +447,27 @@ export async function createAccountsEnquiry(
     ...(input.invoiceNumber ? { invoiceNumber: input.invoiceNumber } : {}),
     summary: input.summary,
     monthlySpend,
+    aveInvValueExFuelGst:
+      input.aveInvValueExFuelGst !== undefined
+        ? Number(input.aveInvValueExFuelGst)
+        : deriveAveInvValueExFuelGst(monthlySpend, currentFuelSurchargeRate),
+    surchargeBilledEst:
+      input.surchargeBilledEst !== undefined
+        ? Number(input.surchargeBilledEst)
+        : deriveSurchargeBilledEst(
+            input.aveInvValueExFuelGst !== undefined
+              ? Number(input.aveInvValueExFuelGst)
+              : deriveAveInvValueExFuelGst(monthlySpend, currentFuelSurchargeRate),
+            currentFuelSurchargeRate
+          ),
+    firstCustomerContactAt: input.firstCustomerContactAt || nowIso,
+    ppPic: input.ppPic?.trim() || input.loggedBy,
+    ...(input.nextStepComments?.trim()
+      ? { nextStepComments: input.nextStepComments.trim() }
+      : {}),
+    ...(input.emailThreadUrl?.trim()
+      ? { emailThreadUrl: input.emailThreadUrl.trim() }
+      : {}),
     isHighValue500Plus: sarahEval.isHighValue500Plus,
     currentFuelSurchargeRate,
     offeredFuelSurchargeRate,
@@ -725,6 +754,7 @@ export async function sendEnquiryTemplateEmail(
     owner: meta.owner,
     colorCode: meta.colorCode,
     currentHandler: input.actor,
+    ...(!enquiry.firstAccountsReplyAt ? { firstAccountsReplyAt: nowIso } : {}),
     offeredFuelSurchargeRate: effectiveOfferedRate,
     discountPercentagePoints: Number(
       Math.max(0, enquiry.currentFuelSurchargeRate - effectiveOfferedRate).toFixed(1)
@@ -984,6 +1014,8 @@ export async function acceptEnquiryOffer(
     closedBy: input.actor,
     closedAt: nowIso,
     offeredFuelSurchargeRate: targetRate,
+    finalSurchargeRate: targetRate,
+    ...(!enquiry.firstAccountsReplyAt ? { firstAccountsReplyAt: nowIso } : {}),
     discountPercentagePoints: updatedEnquiryForEmail.discountPercentagePoints,
     offerDecision: 'accepted',
     offerRespondedAt: nowIso,
@@ -1591,6 +1623,10 @@ export async function updateAccountsEnquiryStatus(
     owner: meta.owner,
     colorCode: meta.colorCode,
     currentHandler: input.actor,
+    ...(!enquiry.firstAccountsReplyAt ? { firstAccountsReplyAt: nowIso } : {}),
+    ...(input.status === 'resolved_full_rate' && enquiry.finalSurchargeRate === undefined
+      ? { finalSurchargeRate: enquiry.currentFuelSurchargeRate }
+      : {}),
     previousState: {
       status: enquiry.status,
       owner: enquiry.owner,
@@ -1641,6 +1677,17 @@ export async function updateAccountsEnquiryDetails(
     invoiceNumber?: string;
     enquiryTypes?: string[];
     note?: string;
+    aveInvValueExFuelGst?: number;
+    surchargeBilledEst?: number;
+    firstCustomerContactAt?: string;
+    firstAccountsReplyAt?: string;
+    finalSurchargeRate?: number;
+    otherMonthlyReduction?: number;
+    creditIssuedAmount?: number;
+    dateInvoicePaid?: string;
+    emailThreadUrl?: string;
+    ppPic?: string;
+    nextStepComments?: string;
     actor: string;
   }
 ): Promise<AccountsEnquiry> {
@@ -1723,6 +1770,37 @@ export async function updateAccountsEnquiryDetails(
       : {}),
     ...(input.invoiceNumber !== undefined
       ? { invoiceNumber: input.invoiceNumber.trim() }
+      : {}),
+    ...(input.aveInvValueExFuelGst !== undefined
+      ? { aveInvValueExFuelGst: Number(input.aveInvValueExFuelGst) }
+      : {}),
+    ...(input.surchargeBilledEst !== undefined
+      ? { surchargeBilledEst: Number(input.surchargeBilledEst) }
+      : {}),
+    ...(input.firstCustomerContactAt !== undefined
+      ? { firstCustomerContactAt: input.firstCustomerContactAt }
+      : {}),
+    ...(input.firstAccountsReplyAt !== undefined
+      ? { firstAccountsReplyAt: input.firstAccountsReplyAt }
+      : {}),
+    ...(input.finalSurchargeRate !== undefined
+      ? { finalSurchargeRate: Number(input.finalSurchargeRate) }
+      : {}),
+    ...(input.otherMonthlyReduction !== undefined
+      ? { otherMonthlyReduction: Number(input.otherMonthlyReduction) }
+      : {}),
+    ...(input.creditIssuedAmount !== undefined
+      ? { creditIssuedAmount: Number(input.creditIssuedAmount) }
+      : {}),
+    ...(input.dateInvoicePaid !== undefined
+      ? { dateInvoicePaid: input.dateInvoicePaid }
+      : {}),
+    ...(input.emailThreadUrl !== undefined
+      ? { emailThreadUrl: input.emailThreadUrl.trim() }
+      : {}),
+    ...(input.ppPic !== undefined ? { ppPic: input.ppPic.trim() } : {}),
+    ...(input.nextStepComments !== undefined
+      ? { nextStepComments: input.nextStepComments.trim() }
       : {}),
     enquiryType: nextPrimaryType,
     enquiryTypes: nextTypes,
@@ -1835,6 +1913,9 @@ export async function syncCsOutcomeToAccountsEnquiry(input: {
               ...(input.newMrr !== undefined ? { newMrr: input.newMrr } : {}),
               ...(summaryText ? { summary: summaryText } : {}),
             },
+            ...(input.previousMrr !== undefined && input.newMrr !== undefined
+              ? { otherMonthlyReduction: Math.max(0, Number((input.previousMrr - input.newMrr).toFixed(2))) }
+              : {}),
           }
           : {}),
         timeline: [
@@ -1878,6 +1959,66 @@ export async function getWeeklyEnquiriesReport(
       .get()
       .catch(() => null),
   ]);
+
+  // Auto-sync Date Invoice Paid for enquiries with a linked leadId + invoiceNumber
+  const invoiceSyncCandidates = enquiries.filter(
+    (e) =>
+      !e.dateInvoicePaid &&
+      e.leadId &&
+      e.invoiceNumber &&
+      new Date(e.createdAt).getTime() >= startMs &&
+      new Date(e.createdAt).getTime() <= endMs
+  );
+  if (invoiceSyncCandidates.length > 0) {
+    const uniqueLeadCols = Array.from(
+      new Set(
+        invoiceSyncCandidates.map((e) => `${e.targetCollection || 'companies'}:${e.leadId}`)
+      )
+    ).slice(0, 40);
+    const invMapByLead = new Map<string, Map<string, string>>();
+    await Promise.all(
+      uniqueLeadCols.map(async (key) => {
+        const [col, lId] = key.split(':');
+        try {
+          const snap = await adminDb.collection(col).doc(lId).collection('invoices').get();
+          const byNum = new Map<string, string>();
+          snap.docs.forEach((d) => {
+            const data = d.data() || {};
+            const statusStr = String(data.status || data.invoiceStatus || '').toLowerCase();
+            if (statusStr.includes('paid')) {
+              const paidDate =
+                data.datePaid || data.paidAt || data.lastModifiedDate || data.updatedAt || '';
+              const paidIso =
+                typeof paidDate === 'string' && paidDate
+                  ? paidDate
+                  : paidDate?.toDate
+                  ? paidDate.toDate().toISOString()
+                  : '';
+              if (paidIso) {
+                [d.id, data.invoiceDocumentID, data.documentId, data.tranId]
+                  .filter(Boolean)
+                  .forEach((num) => {
+                    byNum.set(String(num).replace(/^#/, '').trim().toUpperCase(), paidIso);
+                  });
+              }
+            }
+          });
+          invMapByLead.set(key, byNum);
+        } catch {
+          // ignore
+        }
+      })
+    );
+
+    for (const item of invoiceSyncCandidates) {
+      const key = `${item.targetCollection || 'companies'}:${item.leadId}`;
+      const invKey = String(item.invoiceNumber || '').replace(/^#/, '').trim().toUpperCase();
+      const matchedPaidIso = invMapByLead.get(key)?.get(invKey);
+      if (matchedPaidIso) {
+        item.dateInvoicePaid = matchedPaidIso;
+      }
+    }
+  }
 
   const metrics = calculateWeeklyEnquiryMetrics(enquiries, startIso, endIso);
 

@@ -246,6 +246,19 @@ export interface AccountsEnquiry {
     summary?: string;
   };
 
+  // Phase 51: Excel Master Report & Non-Fuel Financial Tracking Fields
+  aveInvValueExFuelGst?: number;
+  surchargeBilledEst?: number;
+  firstCustomerContactAt?: string;
+  firstAccountsReplyAt?: string;
+  finalSurchargeRate?: number;
+  otherMonthlyReduction?: number;
+  creditIssuedAmount?: number;
+  dateInvoicePaid?: string;
+  emailThreadUrl?: string;
+  ppPic?: string;
+  nextStepComments?: string;
+
   loggedBy: string;
   loggedByUid?: string;
   loggedByEmail?: string;
@@ -367,6 +380,35 @@ export interface WeeklyEnquiryReportMetrics {
     lastFranchiseeChasedAt?: string;
     source?: string;
     isParallelOwnership?: boolean;
+    // Phase 51: Full Excel Master & Non-Fuel Columns
+    isFuelSurcharge: boolean;
+    netsuiteId?: string;
+    contactName?: string;
+    invoiceNumber?: string;
+    aveInvValueExFuelGst: number;
+    surchargeBilledEst: number;
+    isHighValue500Plus: boolean;
+    firstCustomerContactAt: string;
+    templateSentLabel?: string;
+    firstAccountsReplyAt?: string;
+    workingDaysToReply: number | null;
+    offerSentAt?: string;
+    customerResponseLabel?: string;
+    dateEscalatedToSarah?: string;
+    escalationReasonLabel?: string;
+    sarahAttemptCount: number;
+    sarahOutcomeLabel?: string;
+    finalSurchargeRate?: number;
+    otherMonthlyReduction: number;
+    creditIssuedAmount: number;
+    fuelSurchargeConcededPerMonth: number;
+    totalConcededPerMonth: number;
+    latestCorrespondenceAt: string;
+    emailThreadUrl?: string;
+    dateInvoicePaid?: string;
+    daysOpen: number | null;
+    ppPic: string;
+    nextStepComments?: string;
   }>;
   byEnquiryType: Array<{
     enquiryType: AccountsEnquiryType;
@@ -376,6 +418,8 @@ export interface WeeklyEnquiryReportMetrics {
   }>;
   debtManagementSourcedCount: number;
   parallelOwnershipCount?: number;
+  totalOneOffCreditsIssued?: number;
+  totalOtherMonthlyReduction?: number;
   totalEmailsSent: number;
   totalCallsMade: number;
 }

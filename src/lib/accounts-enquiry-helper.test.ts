@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateWeeklyEnquiryMetrics,
+  calculateWorkingDaysBetween,
+  deriveAveInvValueExFuelGst,
+  deriveSurchargeBilledEst,
   estimateMonthlyConcessionDollars,
   evaluateStraightToSarah,
   getStatusMetadata,
@@ -233,4 +236,19 @@ test('isEligibleForThreeDayReminder enforces initial email, 72h elapsed, no subs
     ),
     false
   );
+});
+
+test('calculateWorkingDaysBetween and Ex Fuel & GST helpers compute Excel metrics accurately', () => {
+  // Fri 2026-11-13 -> Mon 2026-11-16 = 1 working day (skips Sat/Sun)
+  assert.equal(
+    calculateWorkingDaysBetween('2026-11-13T09:00:00.000Z', '2026-11-16T15:00:00.000Z'),
+    1
+  );
+  assert.equal(
+    calculateWorkingDaysBetween('2026-11-16T09:00:00.000Z', '2026-11-16T17:00:00.000Z'),
+    0
+  );
+  const aveExFuelGst = deriveAveInvValueExFuelGst(1460.8, 32.8);
+  assert.equal(aveExFuelGst, 1000);
+  assert.equal(deriveSurchargeBilledEst(aveExFuelGst, 32.8), 328);
 });

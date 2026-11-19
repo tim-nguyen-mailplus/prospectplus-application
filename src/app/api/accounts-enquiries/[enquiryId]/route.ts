@@ -48,13 +48,50 @@ export async function PATCH(
       body?.summary !== undefined ||
       body?.invoiceNumber !== undefined ||
       Array.isArray(body?.enquiryTypes) ||
-      body?.note !== undefined
+      body?.note !== undefined ||
+      body?.aveInvValueExFuelGst !== undefined ||
+      body?.surchargeBilledEst !== undefined ||
+      body?.firstCustomerContactAt !== undefined ||
+      body?.firstAccountsReplyAt !== undefined ||
+      body?.finalSurchargeRate !== undefined ||
+      body?.otherMonthlyReduction !== undefined ||
+      body?.creditIssuedAmount !== undefined ||
+      body?.dateInvoicePaid !== undefined ||
+      body?.emailThreadUrl !== undefined ||
+      body?.ppPic !== undefined ||
+      body?.nextStepComments !== undefined
     ) {
       const enquiry = await updateAccountsEnquiryDetails(enquiryId, {
         summary: body.summary,
         invoiceNumber: body.invoiceNumber,
         enquiryTypes: body.enquiryTypes,
         note: body.note,
+        aveInvValueExFuelGst:
+          body.aveInvValueExFuelGst !== undefined
+            ? Number(body.aveInvValueExFuelGst)
+            : undefined,
+        surchargeBilledEst:
+          body.surchargeBilledEst !== undefined
+            ? Number(body.surchargeBilledEst)
+            : undefined,
+        firstCustomerContactAt: body.firstCustomerContactAt,
+        firstAccountsReplyAt: body.firstAccountsReplyAt,
+        finalSurchargeRate:
+          body.finalSurchargeRate !== undefined
+            ? Number(body.finalSurchargeRate)
+            : undefined,
+        otherMonthlyReduction:
+          body.otherMonthlyReduction !== undefined
+            ? Number(body.otherMonthlyReduction)
+            : undefined,
+        creditIssuedAmount:
+          body.creditIssuedAmount !== undefined
+            ? Number(body.creditIssuedAmount)
+            : undefined,
+        dateInvoicePaid: body.dateInvoicePaid,
+        emailThreadUrl: body.emailThreadUrl,
+        ppPic: body.ppPic,
+        nextStepComments: body.nextStepComments,
         actor,
       });
       return NextResponse.json({ success: true, enquiry });

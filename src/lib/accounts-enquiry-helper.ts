@@ -407,6 +407,69 @@ export function estimateMonthlyConcessionDollars(
 }
 
 /**
+ * Counts Mon-Fri working days elapsed between two ISO timestamps/dates.
+ * Same-day replies return 0.
+ */
+export function calculateWorkingDaysBetween(
+  startIso?: string,
+  endIso?: string
+): number | null {
+  if (!startIso || !endIso) return null;
+  const start = new Date(startIso);
+  const end = new Date(endIso);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+
+  const startDay = new Date(
+    Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate())
+  );
+  const endDay = new Date(
+    Date.UTC(end.getUTCFullYear(), end.getUTCMonth(), end.getUTCDate())
+  );
+  if (endDay.getTime() <= startDay.getTime()) return 0;
+
+  let count = 0;
+  const cursor = new Date(startDay);
+  while (cursor.getTime() < endDay.getTime()) {
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    const day = cursor.getUTCDay();
+    if (day !== 0 && day !== 6) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function calculateCalendarDaysBetween(
+  startIso?: string,
+  endIso?: string
+): number | null {
+  if (!startIso || !endIso) return null;
+  const start = new Date(startIso);
+  const end = new Date(endIso);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return null;
+  const diffMs = Math.max(0, end.getTime() - start.getTime());
+  return Math.floor(diffMs / (24 * 60 * 60 * 1000));
+}
+
+export function deriveAveInvValueExFuelGst(
+  monthlySpendIncGst: number,
+  currentRatePercent = DEFAULT_CURRENT_FUEL_SURCHARGE_RATE
+): number {
+  if (!monthlySpendIncGst || monthlySpendIncGst <= 0) return 0;
+  const exGst = monthlySpendIncGst / 1.1;
+  const divisor = 1 + Math.max(0, currentRatePercent) / 100;
+  return Number((exGst / divisor).toFixed(2));
+}
+
+export function deriveSurchargeBilledEst(
+  aveInvValueExFuelGst: number,
+  currentRatePercent = DEFAULT_CURRENT_FUEL_SURCHARGE_RATE
+): number {
+  if (!aveInvValueExFuelGst || aveInvValueExFuelGst <= 0) return 0;
+  return Number(((aveInvValueExFuelGst * Math.max(0, currentRatePercent)) / 100).toFixed(2));
+}
+
+/**
  * Aggregates weekly metrics for the Accounts Enquiries report:
  * - Enquiries received (channel & type breakdown)
  * - Resolved at full rate
@@ -478,6 +541,8 @@ export function calculateWeeklyEnquiryMetrics(
   const enquiryTypeMap = new Map<string, { count: number; mrr: number }>();
   let debtManagementSourcedCount = 0;
   let parallelOwnershipCount = 0;
+  let totalOneOffCreditsIssued = 0;
+  let totalOtherMonthlyReduction = 0;
   let totalEmailsSent = 0;
 
   for (const item of inPeriod) {
@@ -673,12 +738,95 @@ export function calculateWeeklyEnquiryMetrics(
     );
     totalEmailsSent += emailsSent.length;
 
+    const isFuelSurcharge = itemTypes.includes('fuel_surcharge');
+    const prevRate = Number(
+      item.currentFuelSurchargeRate || DEFAULT_CURRENT_FUEL_SURCHARGE_RATE
+    );
+    const aveExFuelGst =
+      item.aveInvValueExFuelGst !== undefined
+        ? Number(item.aveInvValueExFuelGst)
+        : deriveAveInvValueExFuelGst(spend, prevRate);
+    const surchargeBilledEst =
+      item.surchargeBilledEst !== undefined
+        ? Number(item.surchargeBilledEst)
+        : deriveSurchargeBilledEst(aveExFuelGst, prevRate);
+    const firstContactAt = item.firstCustomerContactAt || item.createdAt;
+    const firstReplyAt =
+      item.firstAccountsReplyAt ||
+      rawEmails[0]?.sentAt ||
+      (isOpenEnquiry(item) ? undefined : item.closedAt || item.resolvedAt);
+    const workingDaysToReply = calculateWorkingDaysBetween(firstContactAt, firstReplyAt);
+
+    const finalSurchargeRate =
+      item.finalSurchargeRate !== undefined
+        ? Number(item.finalSurchargeRate)
+        : item.status === 'offer_applied'
+        ? Number(item.offeredFuelSurchargeRate || DEFAULT_OFFERED_FUEL_SURCHARGE_RATE)
+        : undefined;
+
+    const fuelConceded =
+      isFuelSurcharge && finalSurchargeRate !== undefined && finalSurchargeRate < prevRate
+        ? estimateMonthlyConcessionDollars(aveExFuelGst || spend, prevRate, finalSurchargeRate)
+        : 0;
+    const otherReduction = Number(
+      item.otherMonthlyReduction !== undefined
+        ? item.otherMonthlyReduction
+        : item.serviceChangeDetails?.previousMrr !== undefined &&
+          item.serviceChangeDetails?.newMrr !== undefined
+        ? Math.max(0, item.serviceChangeDetails.previousMrr - item.serviceChangeDetails.newMrr)
+        : 0
+    );
+    const creditIssuedAmount = Number(item.creditIssuedAmount || 0);
+    totalOneOffCreditsIssued += creditIssuedAmount;
+    totalOtherMonthlyReduction += otherReduction;
+
+    const latestCorrespondenceAt =
+      [
+        item.updatedAt,
+        rawEmails[rawEmails.length - 1]?.sentAt,
+        item.lastFranchiseeChasedAt,
+        item.offerRespondedAt,
+      ]
+        .filter((d): d is string => Boolean(d))
+        .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0] || item.createdAt;
+
+    const daysOpen = isOpenEnquiry(item)
+      ? calculateCalendarDaysBetween(firstContactAt, new Date().toISOString())
+      : null;
+
+    const customerResponseLabel =
+      item.offerDecision === 'accepted'
+        ? 'Accepted offer'
+        : item.offerDecision === 'declined'
+        ? 'Declined offer'
+        : item.status === 'resolved_full_rate'
+        ? 'Accepted full rate'
+        : undefined;
+
+    const escalationReasonLabel =
+      (item.straightToSarahReasons || []).length > 0
+        ? item.straightToSarahReasons
+            .map((r) => STRAIGHT_TO_SARAH_LABELS[r] || r)
+            .join(', ')
+        : undefined;
+
+    const sarahOutcomeLabel =
+      item.status === 'saved'
+        ? 'Saved'
+        : item.status === 'saved_service_change'
+        ? 'Saved (Service Change)'
+        : item.status === 'service_change_completed'
+        ? 'Service Change Completed'
+        : item.status === 'cancelled'
+        ? 'Cancelled'
+        : item.csTrack?.outcome;
+
     enquiryRows.push({
       id: item.id,
       companyName: item.companyName,
       franchisee: item.franchisee,
       enquiryType: item.enquiryType,
-      enquiryTypes: getEnquiryTypes(item),
+      enquiryTypes: itemTypes,
       channel: item.channel,
       status: item.status,
       owner: meta.owner,
@@ -698,6 +846,34 @@ export function calculateWeeklyEnquiryMetrics(
       lastFranchiseeChasedAt: item.lastFranchiseeChasedAt,
       source: item.source,
       isParallelOwnership: item.isParallelOwnership,
+      isFuelSurcharge,
+      netsuiteId: item.netsuiteId,
+      contactName: item.contactName,
+      invoiceNumber: item.invoiceNumber,
+      aveInvValueExFuelGst: aveExFuelGst,
+      surchargeBilledEst,
+      isHighValue500Plus: Boolean(item.isHighValue500Plus || spend >= HIGH_VALUE_THRESHOLD_MONTHLY_SPEND),
+      firstCustomerContactAt: firstContactAt,
+      templateSentLabel: rawEmails[0]?.templateLabel,
+      firstAccountsReplyAt: firstReplyAt,
+      workingDaysToReply,
+      offerSentAt: item.offerSentAt,
+      customerResponseLabel,
+      dateEscalatedToSarah: item.cancellationRaisedAt,
+      escalationReasonLabel,
+      sarahAttemptCount: item.sarahFollowUpAttempts?.length || 0,
+      sarahOutcomeLabel,
+      finalSurchargeRate,
+      otherMonthlyReduction: Number(otherReduction.toFixed(2)),
+      creditIssuedAmount: Number(creditIssuedAmount.toFixed(2)),
+      fuelSurchargeConcededPerMonth: Number(fuelConceded.toFixed(2)),
+      totalConcededPerMonth: Number((fuelConceded + otherReduction).toFixed(2)),
+      latestCorrespondenceAt,
+      emailThreadUrl: item.emailThreadUrl,
+      dateInvoicePaid: item.dateInvoicePaid,
+      daysOpen,
+      ppPic: item.ppPic || currentHandler,
+      nextStepComments: item.nextStepComments || item.summary,
     });
   }
 
@@ -789,6 +965,8 @@ export function calculateWeeklyEnquiryMetrics(
       .sort((a, b) => b.count - a.count),
     debtManagementSourcedCount,
     parallelOwnershipCount,
+    totalOneOffCreditsIssued: Number(totalOneOffCreditsIssued.toFixed(2)),
+    totalOtherMonthlyReduction: Number(totalOtherMonthlyReduction.toFixed(2)),
     totalEmailsSent,
     totalCallsMade: 0,
   };

@@ -175,6 +175,15 @@ export function EnquiryDetailPanel({
   const [editEnquiryOpen, setEditEnquiryOpen] = useState(defaultEditMode);
   const [draftSummary, setDraftSummary] = useState('');
   const [draftInvoiceNumber, setDraftInvoiceNumber] = useState('');
+  const [draftFirstContactDate, setDraftFirstContactDate] = useState('');
+  const [draftFirstReplyDate, setDraftFirstReplyDate] = useState('');
+  const [draftDateInvoicePaid, setDraftDateInvoicePaid] = useState('');
+  const [draftFinalSurchargeRate, setDraftFinalSurchargeRate] = useState('');
+  const [draftCreditIssued, setDraftCreditIssued] = useState('');
+  const [draftOtherReduction, setDraftOtherReduction] = useState('');
+  const [draftPpPic, setDraftPpPic] = useState('');
+  const [draftEmailThreadUrl, setDraftEmailThreadUrl] = useState('');
+  const [draftNextStepComments, setDraftNextStepComments] = useState('');
   const [quickNoteText, setQuickNoteText] = useState('');
   const [keepFinanceChaseOpen, setKeepFinanceChaseOpen] = useState(false);
 
@@ -219,6 +228,27 @@ export function EnquiryDetailPanel({
     setDraftEnquiryTypes(getEnquiryTypes(enquiry));
     setDraftSummary(enquiry.summary || '');
     setDraftInvoiceNumber(enquiry.invoiceNumber || '');
+    setDraftFirstContactDate(
+      (enquiry.firstCustomerContactAt || enquiry.createdAt || '').slice(0, 10)
+    );
+    setDraftFirstReplyDate(
+      (enquiry.firstAccountsReplyAt || '').slice(0, 10)
+    );
+    setDraftDateInvoicePaid(
+      (enquiry.dateInvoicePaid || '').slice(0, 10)
+    );
+    setDraftFinalSurchargeRate(
+      enquiry.finalSurchargeRate !== undefined ? String(enquiry.finalSurchargeRate) : ''
+    );
+    setDraftCreditIssued(
+      enquiry.creditIssuedAmount !== undefined ? String(enquiry.creditIssuedAmount) : ''
+    );
+    setDraftOtherReduction(
+      enquiry.otherMonthlyReduction !== undefined ? String(enquiry.otherMonthlyReduction) : ''
+    );
+    setDraftPpPic(enquiry.ppPic || enquiry.currentHandler || '');
+    setDraftEmailThreadUrl(enquiry.emailThreadUrl || '');
+    setDraftNextStepComments(enquiry.nextStepComments || '');
     setQuickNoteText('');
     setResolveNotes('');
     setCsFollowUpNotes('');
@@ -684,6 +714,119 @@ export function EnquiryDetailPanel({
                 className="bg-white text-xs"
               />
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="space-y-1">
+                <Label className="text-[11px] font-medium text-slate-700">
+                  Date 1st Contact
+                </Label>
+                <Input
+                  type="date"
+                  value={draftFirstContactDate}
+                  onChange={(e) => setDraftFirstContactDate(e.target.value)}
+                  className="bg-white h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px] font-medium text-slate-700">
+                  Date Accounts Replied
+                </Label>
+                <Input
+                  type="date"
+                  value={draftFirstReplyDate}
+                  onChange={(e) => setDraftFirstReplyDate(e.target.value)}
+                  className="bg-white h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px] font-medium text-slate-700">
+                  Date Invoice Paid
+                </Label>
+                <Input
+                  type="date"
+                  value={draftDateInvoicePaid}
+                  onChange={(e) => setDraftDateInvoicePaid(e.target.value)}
+                  className="bg-white h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px] font-medium text-slate-700">
+                  Final Surcharge (%)
+                </Label>
+                <Input
+                  type="number"
+                  step="0.1"
+                  value={draftFinalSurchargeRate}
+                  onChange={(e) => setDraftFinalSurchargeRate(e.target.value)}
+                  placeholder="e.g. 22.8"
+                  className="bg-white h-8 text-xs tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px] font-medium text-slate-700">
+                  One-Off Credit ($)
+                </Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={draftCreditIssued}
+                  onChange={(e) => setDraftCreditIssued(e.target.value)}
+                  placeholder="0.00"
+                  className="bg-white h-8 text-xs tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px] font-medium text-slate-700">
+                  Other Reduction ($/mo)
+                </Label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={draftOtherReduction}
+                  onChange={(e) => setDraftOtherReduction(e.target.value)}
+                  placeholder="0.00"
+                  className="bg-white h-8 text-xs tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <Label className="text-[11px] font-medium text-slate-700">
+                  PP PIC
+                </Label>
+                <Input
+                  value={draftPpPic}
+                  onChange={(e) => setDraftPpPic(e.target.value)}
+                  placeholder="Person in charge..."
+                  className="bg-white h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-[11px] font-medium text-slate-700">
+                  Email Thread Link
+                </Label>
+                <Input
+                  value={draftEmailThreadUrl}
+                  onChange={(e) => setDraftEmailThreadUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="bg-white h-8 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-[11px] font-medium text-slate-700">
+                Next Step / Comments
+              </Label>
+              <Input
+                value={draftNextStepComments}
+                onChange={(e) => setDraftNextStepComments(e.target.value)}
+                placeholder="Next action or reporting comment..."
+                className="bg-white h-8 text-xs"
+              />
+            </div>
+
             <div className="space-y-1">
               <Label className="text-xs font-medium text-slate-700">
                 Add Note to Timeline <span className="text-slate-400 font-normal">(Optional)</span>
@@ -722,6 +865,39 @@ export function EnquiryDetailPanel({
                       summary: draftSummary.trim(),
                       invoiceNumber: draftInvoiceNumber.trim(),
                       enquiryTypes: draftEnquiryTypes,
+                      ...(draftFirstContactDate
+                        ? {
+                            firstCustomerContactAt: new Date(
+                              `${draftFirstContactDate}T09:00:00.000Z`
+                            ).toISOString(),
+                          }
+                        : {}),
+                      ...(draftFirstReplyDate
+                        ? {
+                            firstAccountsReplyAt: new Date(
+                              `${draftFirstReplyDate}T09:00:00.000Z`
+                            ).toISOString(),
+                          }
+                        : {}),
+                      ...(draftDateInvoicePaid
+                        ? {
+                            dateInvoicePaid: new Date(
+                              `${draftDateInvoicePaid}T09:00:00.000Z`
+                            ).toISOString(),
+                          }
+                        : {}),
+                      ...(draftFinalSurchargeRate !== ''
+                        ? { finalSurchargeRate: Number(draftFinalSurchargeRate) }
+                        : {}),
+                      ...(draftCreditIssued !== ''
+                        ? { creditIssuedAmount: Number(draftCreditIssued) }
+                        : {}),
+                      ...(draftOtherReduction !== ''
+                        ? { otherMonthlyReduction: Number(draftOtherReduction) }
+                        : {}),
+                      ppPic: draftPpPic.trim(),
+                      emailThreadUrl: draftEmailThreadUrl.trim(),
+                      nextStepComments: draftNextStepComments.trim(),
                       ...(quickNoteText.trim() ? { note: quickNoteText.trim() } : {}),
                     },
                     'Enquiry updated'

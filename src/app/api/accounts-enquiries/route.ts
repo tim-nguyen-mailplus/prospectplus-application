@@ -62,6 +62,18 @@ export async function POST(req: NextRequest) {
       loggedByEmail: body.loggedByEmail,
       source: body.source || 'accounts_dashboard',
       franchiseeEmail: body.franchiseeEmail,
+      aveInvValueExFuelGst:
+        body.aveInvValueExFuelGst !== undefined
+          ? Number(body.aveInvValueExFuelGst)
+          : undefined,
+      surchargeBilledEst:
+        body.surchargeBilledEst !== undefined
+          ? Number(body.surchargeBilledEst)
+          : undefined,
+      firstCustomerContactAt: body.firstCustomerContactAt,
+      ppPic: body.ppPic,
+      nextStepComments: body.nextStepComments,
+      emailThreadUrl: body.emailThreadUrl,
       immediateAction: body.immediateAction || 'log_only',
       emailOptions: body.emailOptions,
     });

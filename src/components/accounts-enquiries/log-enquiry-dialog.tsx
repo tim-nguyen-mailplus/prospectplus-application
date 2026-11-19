@@ -188,6 +188,10 @@ export function LogEnquiryDialog({
   const [activeSearchIndex, setActiveSearchIndex] = useState(-1);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const [invoiceNumber, setInvoiceNumber] = useState('');
+  const [firstContactDate, setFirstContactDate] = useState(() =>
+    new Date().toISOString().slice(0, 10)
+  );
+  const [nextStepComments, setNextStepComments] = useState('');
   const [summary, setSummary] = useState('');
   const [explicitReasons, setExplicitReasons] = useState<StraightToSarahReason[]>([]);
   const [csUsers, setCsUsers] = useState<Array<{ uid: string; displayName: string; email: string }>>([
@@ -311,6 +315,8 @@ export function LogEnquiryDialog({
     setEnquiryTypes(['fuel_surcharge']);
     setEnableFinanceChaseAlongsideCs(false);
     setInvoiceNumber('');
+    setFirstContactDate(new Date().toISOString().slice(0, 10));
+    setNextStepComments('');
     setSummary('');
     setExplicitReasons([]);
     setErrors({});
@@ -879,6 +885,11 @@ export function LogEnquiryDialog({
             enableFinanceChaseAlongsideCs || parallelEval.needsFinanceFranchiseeTrack,
           channel,
           invoiceNumber: invoiceNumber.trim() || undefined,
+          firstCustomerContactAt: firstContactDate
+            ? new Date(`${firstContactDate}T09:00:00.000Z`).toISOString()
+            : undefined,
+          ppPic: actor,
+          nextStepComments: nextStepComments.trim() || undefined,
           summary: summary.trim(),
           monthlySpend: Number(monthlySpend || 0),
           currentFuelSurchargeRate: Number(
@@ -1419,6 +1430,33 @@ export function LogEnquiryDialog({
                     placeholder="Select one or more types..."
                     searchPlaceholder="Search enquiry types..."
                     sortAlphabetically={false}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
+                <div>
+                  <Label htmlFor="enquiry-first-contact-date" className="text-xs font-medium text-slate-700">
+                    Date of 1st Customer Contact
+                  </Label>
+                  <Input
+                    id="enquiry-first-contact-date"
+                    type="date"
+                    value={firstContactDate}
+                    onChange={(e) => setFirstContactDate(e.target.value)}
+                    className="mt-1.5 h-10"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="enquiry-next-step" className="text-xs font-medium text-slate-700">
+                    Next Step / Comments <span className="text-slate-400 font-normal">(Optional)</span>
+                  </Label>
+                  <Input
+                    id="enquiry-next-step"
+                    value={nextStepComments}
+                    onChange={(e) => setNextStepComments(e.target.value)}
+                    placeholder="e.g. Sent to franchisee to verify pickup..."
+                    className="mt-1.5 h-10"
                   />
                 </div>
               </div>
