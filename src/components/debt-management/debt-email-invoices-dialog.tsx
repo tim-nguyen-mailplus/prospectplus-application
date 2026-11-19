@@ -46,6 +46,8 @@ import {
   DEBT_EMAIL_TEMPLATES,
   DebtEmailTemplateId,
   buildOverdueInvoicesEmailHtml,
+  computeStatementLedger,
+  formatStatementNumber,
 } from '@/lib/debt-management-email-templates';
 import { useToast } from '@/hooks/use-toast';
 
@@ -177,6 +179,9 @@ export function DebtEmailInvoicesDialog({
   }, [account?.invoices, selectedInvoiceIds]);
 
   const statementItems: DebtStatementItem[] = useMemo(() => {
+    const balanceForwards = customStatementItems.filter((i) => i.type === 'balance_forward');
+    const otherCustom = customStatementItems.filter((i) => i.type !== 'balance_forward');
+
     const invoiceItems: DebtStatementItem[] = selectedInvoices.map((inv) => ({
       id: inv.id,
       type: 'invoice',
@@ -184,11 +189,21 @@ export function DebtEmailInvoicesDialog({
       date: inv.invoiceDate || 'N/A',
       dueDate: inv.dueDate || 'Past Due',
       daysOverdue: inv.daysOverdue,
+      taxTotal: inv.gstTotal,
+      invoiceTotal: inv.invoiceTotal,
       amount: Number(inv.invoiceTotal || 0),
       isCustom: false,
     }));
-    return [...invoiceItems, ...customStatementItems];
+    return [...balanceForwards, ...invoiceItems, ...otherCustom];
   }, [selectedInvoices, customStatementItems]);
+
+  const ledger = useMemo(() => {
+    return computeStatementLedger(
+      statementItems,
+      account?.companyName || '',
+      account?.accountNumber
+    );
+  }, [statementItems, account?.companyName, account?.accountNumber]);
 
   const statementSummary = useMemo(() => {
     let charges = 0;
@@ -245,6 +260,7 @@ export function DebtEmailInvoicesDialog({
     return buildOverdueInvoicesEmailHtml({
       companyName: account.companyName,
       accountNumber: account.accountNumber,
+      abn: account.abn,
       contactName: account.contactName,
       recipientEmails: resolvedRecipientEmails,
       ccEmails: parsedCcEmails,
@@ -343,7 +359,12 @@ export function DebtEmailInvoicesDialog({
 
   const handleAddCustomStatementEntry = () => {
     const rawAmount = parseFloat(entryAmount);
-    if (!entryReference.trim()) {
+    const effectiveRef =
+      entryType === 'balance_forward' && !entryReference.trim()
+        ? 'Balance Forward'
+        : entryReference.trim();
+
+    if (!effectiveRef) {
       toast({
         title: 'Reference required',
         description: 'Please enter a Reference / Document # (e.g. CR-1042, PMT-8821).',
@@ -364,23 +385,25 @@ export function DebtEmailInvoicesDialog({
       entryType === 'credit' || entryType === 'payment'
         ? -Math.abs(rawAmount)
         : entryType === 'invoice'
-        ? Math.abs(rawAmount)
-        : rawAmount;
+          ? Math.abs(rawAmount)
+          : rawAmount;
 
     const newItem: DebtStatementItem = {
       id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       type: entryType,
-      reference: entryReference.trim(),
+      reference: effectiveRef,
       date: entryDate.trim() || new Date().toLocaleDateString('en-AU'),
       description:
         entryDescription.trim() ||
-        (entryType === 'credit'
-          ? 'Credit Note'
-          : entryType === 'payment'
-          ? 'Payment Received'
-          : entryType === 'adjustment'
-          ? 'Account Adjustment'
-          : 'Additional Invoice'),
+        (entryType === 'balance_forward'
+          ? 'Balance Forward'
+          : entryType === 'credit'
+            ? 'Credit Note'
+            : entryType === 'payment'
+              ? 'Payment Received'
+              : entryType === 'adjustment'
+                ? 'Account Adjustment'
+                : 'Additional Invoice'),
       amount: signedAmount,
       isCustom: true,
     };
@@ -506,6 +529,7 @@ export function DebtEmailInvoicesDialog({
               <SelectItem value="invoice">Invoice (+)</SelectItem>
               <SelectItem value="credit">Credit Note (-)</SelectItem>
               <SelectItem value="payment">Payment (-)</SelectItem>
+              <SelectItem value="balance_forward">Balance Forward (+/-)</SelectItem>
               <SelectItem value="adjustment">Adjustment (+/-)</SelectItem>
             </SelectContent>
           </Select>
@@ -595,11 +619,10 @@ export function DebtEmailInvoicesDialog({
             <button
               type="button"
               onClick={() => setActiveTab('compose')}
-              className={`px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
-                activeTab === 'compose'
+              className={`px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${activeTab === 'compose'
                   ? 'border-[#095c7b] text-[#095c7b] bg-white'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
+                }`}
             >
               <Mail className="w-3.5 h-3.5" />
               Compose &amp; Recipients
@@ -607,11 +630,10 @@ export function DebtEmailInvoicesDialog({
             <button
               type="button"
               onClick={() => setActiveTab('statement')}
-              className={`px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
-                activeTab === 'statement'
+              className={`px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${activeTab === 'statement'
                   ? 'border-[#095c7b] text-[#095c7b] bg-white'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
+                }`}
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
               View Statement ({statementItems.length})
@@ -619,11 +641,10 @@ export function DebtEmailInvoicesDialog({
             <button
               type="button"
               onClick={() => setActiveTab('preview')}
-              className={`px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${
-                activeTab === 'preview'
+              className={`px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${activeTab === 'preview'
                   ? 'border-[#095c7b] text-[#095c7b] bg-white'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
+                }`}
             >
               <Eye className="w-3.5 h-3.5" />
               Preview Full Email
@@ -633,11 +654,10 @@ export function DebtEmailInvoicesDialog({
           <div className="hidden sm:flex items-center gap-2 pb-1.5 text-xs">
             <span className="text-slate-500">Statement Balance:</span>
             <span
-              className={`font-mono font-bold px-2 py-0.5 rounded-md border ${
-                statementSummary.netBalance <= 0
+              className={`font-mono font-bold px-2 py-0.5 rounded-md border ${statementSummary.netBalance <= 0
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                   : 'bg-rose-50 text-rose-700 border-rose-200'
-              }`}
+                }`}
             >
               {formatSignedCurrency(statementSummary.netBalance)}
             </span>
@@ -703,18 +723,16 @@ export function DebtEmailInvoicesDialog({
                             key={`${emailLower}-${idx}`}
                             type="button"
                             onClick={() => handleToggleContactEmail(emailLower)}
-                            className={`px-2.5 py-1.5 rounded-lg border text-left transition-all flex items-center gap-2 cursor-pointer ${
-                              isSelected
+                            className={`px-2.5 py-1.5 rounded-lg border text-left transition-all flex items-center gap-2 cursor-pointer ${isSelected
                                 ? 'bg-[#095c7b]/10 border-[#095c7b] text-[#095c7b]'
                                 : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
-                            }`}
+                              }`}
                           >
                             <span
-                              className={`w-4 h-4 rounded flex items-center justify-center border ${
-                                isSelected
+                              className={`w-4 h-4 rounded flex items-center justify-center border ${isSelected
                                   ? 'bg-[#095c7b] border-[#095c7b] text-white'
                                   : 'bg-white border-slate-300'
-                              }`}
+                                }`}
                             >
                               {isSelected && <Check className="w-3 h-3" />}
                             </span>
@@ -897,11 +915,10 @@ export function DebtEmailInvoicesDialog({
                       <div
                         key={inv.id}
                         onClick={() => handleToggleInvoice(inv.id)}
-                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 text-xs transition-all cursor-pointer ${
-                          isSelected
+                        className={`p-2.5 rounded-xl border flex items-center justify-between gap-3 text-xs transition-all cursor-pointer ${isSelected
                             ? 'bg-white border-[#095c7b] shadow-2xs'
                             : 'bg-white/60 border-slate-200 opacity-60 hover:opacity-100'
-                        }`}
+                          }`}
                       >
                         <div className="flex items-center gap-2.5">
                           <Checkbox
@@ -941,15 +958,14 @@ export function DebtEmailInvoicesDialog({
                       <div className="flex items-center gap-2.5">
                         <Badge
                           variant="outline"
-                          className={`text-[10px] uppercase ${
-                            item.type === 'credit'
+                          className={`text-[10px] uppercase ${item.type === 'credit'
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                               : item.type === 'payment'
-                              ? 'bg-blue-50 text-blue-700 border-blue-200'
-                              : item.type === 'adjustment'
-                              ? 'bg-amber-50 text-amber-700 border-amber-200'
-                              : 'bg-slate-100 text-slate-700 border-slate-200'
-                          }`}
+                                ? 'bg-blue-50 text-blue-700 border-blue-200'
+                                : item.type === 'adjustment'
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                  : 'bg-slate-100 text-slate-700 border-slate-200'
+                            }`}
                         >
                           {item.type}
                         </Badge>
@@ -962,9 +978,8 @@ export function DebtEmailInvoicesDialog({
                       </div>
                       <div className="flex items-center gap-3">
                         <span
-                          className={`font-mono font-bold text-sm ${
-                            item.amount < 0 ? 'text-emerald-700' : 'text-slate-900'
-                          }`}
+                          className={`font-mono font-bold text-sm ${item.amount < 0 ? 'text-emerald-700' : 'text-slate-900'
+                            }`}
                         >
                           {formatSignedCurrency(item.amount)}
                         </span>
@@ -1007,119 +1022,172 @@ export function DebtEmailInvoicesDialog({
 
               {showAddEntryForm && renderAddEntryForm()}
 
-              {/* Printable-style Statement Card */}
-              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-                <div className="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <div className="text-[10px] uppercase tracking-wider font-bold text-slate-400">
-                      Statement For
+              {/* Printable-style NetSuite/MailPlus Statement Card */}
+              <div className="rounded-xl border border-slate-300 bg-white p-6 shadow-xs space-y-5 text-slate-900">
+                {/* Top Header: MailPlus Logo + Company Details (Left) & Statement Meta (Right) */}
+                <div className="flex flex-wrap items-start justify-between gap-6">
+                  <div className="space-y-3">
+                    <div className="inline-flex items-center justify-center bg-[#59595b] px-5 py-2.5 rounded-sm">
+                      <span className="text-lg font-extrabold tracking-tight text-white">
+                        mail<span className="text-[#f5c518]">plus</span>
+                      </span>
                     </div>
-                    <div className="text-sm font-bold text-slate-900">{account.companyName}</div>
-                    <div className="text-xs text-slate-500">
-                      Account: <span className="font-mono">{account.accountNumber || 'N/A'}</span>
-                      {account.abn ? ` • ABN: ${account.abn}` : ''}
+                    <div className="text-[11px] leading-relaxed text-slate-800">
+                      <div className="text-sm font-bold text-slate-900 mb-1">Mail Plus Pty Ltd</div>
+                      <div>GPO Box 586</div>
+                      <div>Sydney NSW 2001</div>
+                      <div>Ph: 1300 65 65 95</div>
+                      <div>Fax: 1300 65 65 94</div>
+                      <div>Email: remittance@mailplus.com.au</div>
+                      <div>ABN 45 609 801 194</div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-4 text-right">
-                    <div>
-                      <div className="text-[10px] uppercase font-bold text-slate-400">Charges</div>
-                      <div className="text-xs font-mono font-bold text-slate-800">
-                        {formatCurrency(statementSummary.charges)}
+
+                  <div className="w-full sm:w-64 space-y-3">
+                    <div className="text-xl font-bold text-slate-900">Statement</div>
+                    <div className="space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-900">Date</span>
+                        <span className="text-slate-800">
+                          {new Date().toLocaleDateString('en-AU')}
+                        </span>
                       </div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] uppercase font-bold text-slate-400">
-                        Credits / Payments
-                      </div>
-                      <div className="text-xs font-mono font-bold text-emerald-700">
-                        -{formatCurrency(statementSummary.creditsAndPayments)}
-                      </div>
-                    </div>
-                    <div className="pl-3 border-l border-slate-200">
-                      <div className="text-[10px] uppercase font-bold text-slate-400">
-                        Net Statement Balance
-                      </div>
-                      <div className="text-base font-mono font-extrabold text-[#095c7b]">
-                        {formatSignedCurrency(statementSummary.netBalance)}
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-slate-900">Amount Due</span>
+                        <span className="font-bold text-slate-900">
+                          {formatSignedCurrency(ledger.aging.amountDue)}
+                        </span>
                       </div>
                     </div>
                   </div>
                 </div>
 
-                {/* Statement Table */}
-                {statementItems.length === 0 ? (
-                  <div className="p-8 text-center text-slate-400 text-xs">
+                {/* Bill To Block */}
+                <div className="pl-6 sm:pl-14 text-xs leading-relaxed text-slate-800">
+                  <div className="font-bold text-slate-900 mb-0.5">Bill To</div>
+                  <div className="font-medium">{account.companyName}</div>
+                  {account.accountNumber && (
+                    <div className="text-slate-600">Account: {account.accountNumber}</div>
+                  )}
+                  {account.abn && <div className="text-slate-600">ABN: {account.abn}</div>}
+                </div>
+
+                {/* Statement Ledger Table */}
+                {ledger.rows.length === 0 ? (
+                  <div className="p-8 text-center text-slate-400 text-xs border border-dashed border-slate-200 rounded-lg">
                     No items in this statement. Use &ldquo;Add Invoice / Credit / Payment&rdquo; above or select invoices in the Compose tab.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead className="bg-slate-50/70 border-b border-slate-200 text-[11px] uppercase text-slate-500">
-                        <tr>
-                          <th className="py-2.5 px-3 text-left font-bold">Type</th>
-                          <th className="py-2.5 px-3 text-left font-bold">Ref #</th>
-                          <th className="py-2.5 px-3 text-left font-bold">Date</th>
-                          <th className="py-2.5 px-3 text-left font-bold">Due / Description</th>
-                          <th className="py-2.5 px-3 text-right font-bold">Amount</th>
-                          <th className="py-2.5 px-3 text-center font-bold w-12">Remove</th>
+                  <div className="overflow-x-auto border border-[#9ca3af]">
+                    <table className="w-full text-[11px] border-collapse">
+                      <thead>
+                        <tr className="bg-[#9ca3af] text-white">
+                          <th className="py-1.5 px-2 text-left font-bold border-r border-slate-300">Date</th>
+                          <th className="py-1.5 px-2 text-left font-bold border-r border-slate-300">Description</th>
+                          <th className="py-1.5 px-2 text-right font-bold border-r border-slate-300">Tax total</th>
+                          <th className="py-1.5 px-2 text-right font-bold border-r border-slate-300">Invoice Total</th>
+                          <th className="py-1.5 px-2 text-right font-bold border-r border-slate-300">Charge</th>
+                          <th className="py-1.5 px-2 text-right font-bold border-r border-slate-300">Payment</th>
+                          <th className="py-1.5 px-2 text-right font-bold border-r border-slate-300">Balance</th>
+                          <th className="py-1.5 px-2 text-left font-bold border-r border-slate-300">Subcustomer/Project</th>
+                          <th className="py-1.5 px-2 text-center font-bold w-10"></th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100">
-                        {statementItems.map((item) => (
-                          <tr key={item.id} className="hover:bg-slate-50/60">
-                            <td className="py-2.5 px-3">
-                              <Badge
-                                variant="outline"
-                                className={`text-[10px] uppercase ${
-                                  item.type === 'credit'
-                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                    : item.type === 'payment'
-                                    ? 'bg-blue-50 text-blue-700 border-blue-200'
-                                    : item.type === 'adjustment'
-                                    ? 'bg-amber-50 text-amber-700 border-amber-200'
-                                    : 'bg-rose-50 text-rose-700 border-rose-200'
-                                }`}
-                              >
-                                {item.type}
-                              </Badge>
-                            </td>
-                            <td className="py-2.5 px-3 font-mono font-bold text-slate-900">
-                              {item.reference}
-                            </td>
-                            <td className="py-2.5 px-3 text-slate-600">{item.date}</td>
-                            <td className="py-2.5 px-3 text-slate-600">
-                              {item.type === 'invoice' && !item.isCustom ? (
-                                <span>
-                                  Due: <strong className="text-rose-600">{item.dueDate}</strong>{' '}
-                                  {item.daysOverdue ? `(${item.daysOverdue}d overdue)` : ''}
-                                </span>
-                              ) : (
-                                item.description || '—'
-                              )}
-                            </td>
-                            <td
-                              className={`py-2.5 px-3 text-right font-mono font-bold ${
-                                item.amount < 0 ? 'text-emerald-700' : 'text-slate-900'
-                              }`}
-                            >
-                              {formatSignedCurrency(item.amount)}
-                            </td>
-                            <td className="py-2.5 px-3 text-center">
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveStatementItem(item)}
-                                className="text-slate-400 hover:text-rose-600 p-1 rounded cursor-pointer"
-                                title="Remove item from statement"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </td>
-                          </tr>
-                        ))}
+                      <tbody className="divide-y divide-slate-200">
+                        {ledger.rows.map((row) => {
+                          const {
+                            item,
+                            formattedDescription,
+                            charge,
+                            payment,
+                            runningBalance,
+                            subcustomerLabel,
+                          } = row;
+                          return (
+                            <tr key={item.id} className="hover:bg-slate-50">
+                              <td className="py-1.5 px-2 whitespace-nowrap border-r border-slate-200 text-slate-900">
+                                {item.date}
+                              </td>
+                              <td className="py-1.5 px-2 border-r border-slate-200 text-slate-900">
+                                {formattedDescription}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border-r border-slate-200 text-slate-700">
+                                {item.taxTotal != null ? formatStatementNumber(item.taxTotal) : ''}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border-r border-slate-200 text-slate-700">
+                                {item.invoiceTotal != null && item.type === 'invoice'
+                                  ? formatStatementNumber(item.invoiceTotal)
+                                  : ''}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border-r border-slate-200 text-slate-900">
+                                {charge !== null ? formatStatementNumber(charge) : ''}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border-r border-slate-200 text-emerald-700">
+                                {payment !== null ? formatStatementNumber(payment) : ''}
+                              </td>
+                              <td className="py-1.5 px-2 text-right border-r border-slate-200 font-bold text-slate-900">
+                                {formatStatementNumber(runningBalance)}
+                              </td>
+                              <td className="py-1.5 px-2 border-r border-slate-200 text-slate-700 max-w-[180px] truncate">
+                                {subcustomerLabel}
+                              </td>
+                              <td className="py-1.5 px-1 text-center">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveStatementItem(item)}
+                                  className="text-slate-400 hover:text-rose-600 p-0.5 rounded cursor-pointer"
+                                  title="Remove item from statement"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
                 )}
+
+                {/* Aging Summary Table */}
+                <div className="overflow-x-auto border border-[#9ca3af]">
+                  <table className="w-full text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-[#9ca3af] text-white">
+                        <th className="py-1.5 px-2.5 text-left font-bold">Current</th>
+                        <th className="py-1.5 px-2.5 text-left font-bold">1-30 Days</th>
+                        <th className="py-1.5 px-2.5 text-left font-bold">31-60 Days</th>
+                        <th className="py-1.5 px-2.5 text-left font-bold">61-90 Days</th>
+                        <th className="py-1.5 px-2.5 text-left font-bold">Over 90 Days</th>
+                        <th className="py-1.5 px-2.5 text-right font-bold">Amount Due</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr className="bg-white">
+                        <td className="py-2 px-2.5 text-right text-slate-900">
+                          {formatStatementNumber(ledger.aging.current)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right text-slate-900">
+                          {formatStatementNumber(ledger.aging.days1to30)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right text-slate-900">
+                          {formatStatementNumber(ledger.aging.days31to60)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right text-slate-900">
+                          {formatStatementNumber(ledger.aging.days61to90)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right text-slate-900">
+                          {formatStatementNumber(ledger.aging.over90)}
+                        </td>
+                        <td className="py-2 px-2.5 text-right font-bold text-slate-900">
+                          {formatSignedCurrency(ledger.aging.amountDue)}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="text-xs text-slate-700 pt-1">End of Statement</div>
               </div>
             </div>
           )}

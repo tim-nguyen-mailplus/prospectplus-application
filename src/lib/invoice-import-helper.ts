@@ -103,6 +103,14 @@ export interface RawInvoiceRow {
   quantity?: string | number;
   qty?: string | number;
 
+  'Tax Item'?: string;
+  'tax item'?: string;
+  taxItem?: string;
+  'Tax Code'?: string;
+  taxCode?: string;
+  'GST Applicable'?: string;
+  gstApplicable?: string;
+
   'Amount'?: string | number;
   amount?: string | number;
   totalAmount?: string | number;
@@ -168,6 +176,7 @@ export interface InvoiceColumnMapping {
   itemDetailsColumn?: string;
   itemRateColumn?: string;
   quantityColumn?: string;
+  taxItemColumn?: string;
   amountColumn?: string;
   companyNameColumn?: string;
   franchiseeNameColumn?: string;
@@ -305,6 +314,13 @@ export const STANDARD_INVOICE_FIELDS: StandardFieldConfig[] = [
     required: true,
     description: 'Quantity of items or service units.',
     defaultAliases: ['quantity', 'qty', 'count', 'units']
+  },
+  {
+    key: 'taxItemColumn',
+    label: 'Tax Item',
+    required: false,
+    description: 'Tax classification per line item (e.g. GST or GSTFr). When GSTFr, no GST (0%) is calculated for that line item.',
+    defaultAliases: ['tax item', 'taxitem', 'tax code', 'taxcode', 'gst applicable', 'gst', 'tax']
   },
   {
     key: 'amountColumn',
@@ -746,6 +762,63 @@ const resolveQuantityAndAmount = (
 };
 
 /**
+ * Resolves `gstApplicable` ('Yes' | 'No') from a NetSuite `Tax Item` value.
+ * Values like 'GSTFr', 'GSTfr', 'GST Free', 'No', or false disable GST (0%).
+ * Values like 'GST' or empty/unmapped default to 'Yes' (10% GST).
+ */
+export function resolveGstApplicableFromTaxItem(taxItem?: any): 'Yes' | 'No' {
+  if (taxItem === undefined || taxItem === null) return 'Yes';
+  const norm = String(taxItem).trim().toLowerCase();
+  if (!norm) return 'Yes';
+  if (
+    norm === 'gstfr' ||
+    norm === 'gst-fr' ||
+    norm === 'gst free' ||
+    norm === 'gst-free' ||
+    norm === 'gst_free' ||
+    norm === 'no' ||
+    norm === 'false' ||
+    norm === '0' ||
+    norm === 'exempt' ||
+    norm === 'free'
+  ) {
+    return 'No';
+  }
+  return 'Yes';
+}
+
+/**
+ * Calculates invoice subtotal (ex GST), GST total (10% only on gstApplicable !== 'No' items),
+ * and total (inc GST).
+ */
+export function calculateInvoiceTotals(
+  items: Array<{ totalAmount?: number; gstApplicable?: string | boolean }>
+): { subtotalExGst: number; gstTotal: number; totalIncGst: number } {
+  let subtotalExGst = 0;
+  let taxableSubtotal = 0;
+
+  for (const it of items) {
+    const lineAmount = Number(it.totalAmount || 0);
+    subtotalExGst += lineAmount;
+    const gstVal = String(it.gstApplicable ?? 'Yes').trim().toLowerCase();
+    const isGstApplicable = gstVal !== 'no' && gstVal !== 'false' && it.gstApplicable !== false;
+    if (isGstApplicable) {
+      taxableSubtotal += lineAmount;
+    }
+  }
+
+  const roundedSubtotal = Number(subtotalExGst.toFixed(2));
+  const gstTotal = Number((taxableSubtotal * 0.10).toFixed(2));
+  const totalIncGst = Number((roundedSubtotal + gstTotal).toFixed(2));
+
+  return {
+    subtotalExGst: roundedSubtotal,
+    gstTotal,
+    totalIncGst
+  };
+}
+
+/**
  * Formats a raw line item into a normalized InvoiceImportLineItem.
  */
 export function formatInvoiceLineItem(
@@ -810,6 +883,16 @@ export function formatInvoiceLineItem(
     const rawQty = mapping.quantityColumn ? row[mapping.quantityColumn] : row.Quantity ?? row.quantity ?? row.qty;
     const rawAmount = mapping.amountColumn ? row[mapping.amountColumn] : row.Amount ?? row.amount ?? row.totalAmount;
     const { qty, amount } = resolveQuantityAndAmount(rawQty, rawAmount, rate);
+    const rawTaxItem = mapping.taxItemColumn
+      ? row[mapping.taxItemColumn]
+      : row['Tax Item'] ??
+        row['tax item'] ??
+        row.taxItem ??
+        row['Tax Code'] ??
+        row.taxCode ??
+        row['GST Applicable'] ??
+        row.gstApplicable;
+    const gstApplicable = resolveGstApplicableFromTaxItem(rawTaxItem);
 
     return {
       service: item || 'Service',
@@ -822,7 +905,7 @@ export function formatInvoiceLineItem(
       totalAmount: amount,
       amount,
       itemDetails: itemDetails || '',
-      gstApplicable: 'Yes'
+      gstApplicable
     };
   }
 
@@ -859,6 +942,15 @@ export function formatInvoiceLineItem(
   const rawQty = row.Quantity ?? row.quantity ?? row.qty;
   const rawAmount = row.Amount ?? row.amount ?? row.totalAmount;
   const { qty, amount } = resolveQuantityAndAmount(rawQty, rawAmount, rate);
+  const rawTaxItem =
+    row['Tax Item'] ??
+    row['tax item'] ??
+    row.taxItem ??
+    row['Tax Code'] ??
+    row.taxCode ??
+    row['GST Applicable'] ??
+    row.gstApplicable;
+  const gstApplicable = resolveGstApplicableFromTaxItem(rawTaxItem);
 
   return {
     service: item,
@@ -871,7 +963,7 @@ export function formatInvoiceLineItem(
     totalAmount: amount,
     amount,
     itemDetails: itemDetails || '',
-    gstApplicable: 'Yes'
+    gstApplicable
   };
 }
 
@@ -1096,13 +1188,11 @@ export function groupCsvRowsIntoInvoices(
   }
 
   // Calculate invoiceTotal for all grouped invoices and sort line items
-  // User Requirement: CSV item amounts are exc GST, but invoices section requires inc GST.
+  // User Requirement: CSV item amounts are exc GST, but invoices section requires inc GST (unless Tax Item is GSTFr).
   for (const inv of invoiceMap.values()) {
     inv.items.sort((a, b) => getInvoiceLineItemSortPriority(a) - getInvoiceLineItemSortPriority(b));
-    const subtotalExGst = inv.items.reduce((sum, it) => sum + (it.totalAmount || 0), 0);
-    const gstTotal = Number((subtotalExGst * 0.10).toFixed(2));
-    const totalIncGst = Number((subtotalExGst + gstTotal).toFixed(2));
-    inv.subtotalExGst = Number(subtotalExGst.toFixed(2));
+    const { subtotalExGst, gstTotal, totalIncGst } = calculateInvoiceTotals(inv.items);
+    inv.subtotalExGst = subtotalExGst;
     inv.gstTotal = gstTotal;
     inv.invoiceTotal = totalIncGst;
   }
@@ -1174,10 +1264,8 @@ export function buildInvoiceDocumentPayload(
     })
     .sort((a, b) => getInvoiceLineItemSortPriority(a) - getInvoiceLineItemSortPriority(b));
 
-  // User Requirement: CSV amounts are exc GST, but invoiceTotal in the invoices section must be inc GST.
-  const subtotalExGst = items.reduce((sum, it) => sum + (it.totalAmount || 0), 0);
-  const gstTotal = Number((subtotalExGst * 0.10).toFixed(2));
-  const totalIncGst = Number((subtotalExGst + gstTotal).toFixed(2));
+  // User Requirement: CSV amounts are exc GST, but invoiceTotal in the invoices section must be inc GST (unless Tax Item is GSTFr).
+  const { subtotalExGst, gstTotal, totalIncGst } = calculateInvoiceTotals(items);
 
   // User Requirement: Document ID needs to be the Internal ID from the column of the CSV.
   const targetDocId = String(

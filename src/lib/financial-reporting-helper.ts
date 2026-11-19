@@ -3713,6 +3713,12 @@ export function buildPnLLedger(
 
   // Build Manual Journal rows ONLY when explicitly permitted (never for franchisee users)
   const journalRows: InvoiceLedgerRow[] = [];
+  const matchesPartnerChannelForJournals =
+    !selectedPartnerChannelsSet ||
+    Array.from(selectedPartnerChannelsSet).some((ch) => {
+      const normalized = ch.replace(/[^a-z]/gi, '').toLowerCase();
+      return ch === 'Standard (BAU)' || normalized === 'standardbau' || normalized === 'bau';
+    });
   const shouldIncludeJournals =
     options.includeJournals === true &&
     Array.isArray(options.journals) &&
@@ -3720,7 +3726,7 @@ export function buildPnLLedger(
     !selectedFranchiseesSet &&
     !selectedCustomersSet &&
     !selectedStatesSet &&
-    !selectedPartnerChannelsSet &&
+    matchesPartnerChannelForJournals &&
     !selectedCompanyStatusesSet &&
     !selectedSchedCancelSet &&
     (!selectedInvoiceTypesSet || selectedInvoiceTypesSet.has('journal entry'));

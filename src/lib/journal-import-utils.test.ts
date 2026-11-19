@@ -234,5 +234,38 @@ describe('journal-import-utils', () => {
     assert.equal(result.rows[1].subtotalExGst, -41384.68);
     assert.equal(result.totals.journalsCount, 2);
     assert.equal(result.totals.journalsNetExGst, 26391.39);
+
+    // Filtering by Standard (BAU) includes journal entries
+    const bauOnlyResult = buildPnLLedger([], [], [], new Map(), {
+      month: '2026-10',
+      partnerChannel: 'Standard (BAU)',
+      journals: [jnl30370, jnl30498, balanceSheetOnly],
+      includeJournals: true,
+    });
+    assert.equal(bauOnlyResult.rows.length, 2);
+    assert.equal(bauOnlyResult.totals.journalsCount, 2);
+    assert.equal(bauOnlyResult.totals.journalsNetExGst, 26391.39);
+
+    // Filtering by multiple partner channels including Standard (BAU) includes journal entries
+    const multiWithBauResult = buildPnLLedger([], [], [], new Map(), {
+      month: '2026-10',
+      partnerChannel: ['Secure Cash', 'Standard (BAU)'],
+      journals: [jnl30370, jnl30498, balanceSheetOnly],
+      includeJournals: true,
+    });
+    assert.equal(multiWithBauResult.rows.length, 2);
+    assert.equal(multiWithBauResult.totals.journalsCount, 2);
+    assert.equal(multiWithBauResult.totals.journalsNetExGst, 26391.39);
+
+    // Filtering by non-BAU partner channel only excludes journal entries
+    const nonBauResult = buildPnLLedger([], [], [], new Map(), {
+      month: '2026-10',
+      partnerChannel: ['Secure Cash'],
+      journals: [jnl30370, jnl30498, balanceSheetOnly],
+      includeJournals: true,
+    });
+    assert.equal(nonBauResult.rows.length, 0);
+    assert.equal(nonBauResult.totals.journalsCount, 0);
+    assert.equal(nonBauResult.totals.journalsNetExGst, 0);
   });
 });

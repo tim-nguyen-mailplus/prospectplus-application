@@ -171,6 +171,7 @@ export function BulkImportInvoices() {
       'Item Details',
       'Item Rate',
       'Quantity',
+      'Tax Item',
       'Amount',
       'Invoice Status'
     ];
@@ -192,6 +193,7 @@ export function BulkImportInvoices() {
         'Standard monthly processing',
         '9.00',
         '1',
+        'GST',
         '9.00',
         'Paid In Full'
       ],
@@ -211,6 +213,7 @@ export function BulkImportInvoices() {
         'Mon-Thu scheduled banking collection',
         '43.50',
         '4',
+        'GST',
         '174.00',
         'Paid In Full'
       ],
@@ -230,6 +233,7 @@ export function BulkImportInvoices() {
         '11.11% on monthly services',
         '22.88',
         '1',
+        'GST',
         '22.88',
         'Paid In Full'
       ]
@@ -1090,6 +1094,7 @@ export function BulkImportInvoices() {
                                           <TableHead className="py-1 px-2 text-slate-600 font-medium">Item / Service</TableHead>
                                           <TableHead className="py-1 px-2 text-slate-600 font-medium">Service Line Item Details</TableHead>
                                           <TableHead className="py-1 px-2 text-slate-600 font-medium text-center w-16">Qty</TableHead>
+                                          <TableHead className="py-1 px-2 text-slate-600 font-medium text-center w-20">Tax</TableHead>
                                           <TableHead className="py-1 px-2 text-slate-600 font-medium text-right w-24">Rate (Ex GST)</TableHead>
                                           <TableHead className="py-1 px-2 text-slate-600 font-medium text-right w-28">Amount (Ex GST)</TableHead>
                                         </TableRow>
@@ -1109,6 +1114,17 @@ export function BulkImportInvoices() {
                                               )}
                                             </TableCell>
                                             <TableCell className="py-1 px-2 text-center text-slate-700 font-mono">{it.qty}</TableCell>
+                                            <TableCell className="py-1 px-2 text-center">
+                                              <Badge
+                                                variant="outline"
+                                                className={`text-[10px] ${it.gstApplicable === 'No'
+                                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                                  : 'bg-slate-100 text-slate-700 border-slate-200'
+                                                  }`}
+                                              >
+                                                {it.gstApplicable === 'No' ? 'GSTFr' : 'GST'}
+                                              </Badge>
+                                            </TableCell>
                                             <TableCell className="py-1 px-2 text-right font-mono text-slate-700">${Number(it.rate).toFixed(2)}</TableCell>
                                             <TableCell className="py-1 px-2 text-right font-mono font-semibold text-slate-900">${Number(it.totalAmount).toFixed(2)}</TableCell>
                                           </TableRow>

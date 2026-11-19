@@ -13,7 +13,8 @@ import {
   autoDetectColumnMappings,
   createInvoiceHeaderTransformer,
   normalizeItemDetails,
-  LEGACY_LINE_ITEM_FIELDS_TO_CLEAR
+  LEGACY_LINE_ITEM_FIELDS_TO_CLEAR,
+  type RawInvoiceRow
 } from './invoice-import-helper';
 
 function runTests() {
@@ -756,6 +757,106 @@ function runTests() {
   assert.ok(LEGACY_LINE_ITEM_FIELDS_TO_CLEAR.includes('products'));
   assert.ok(LEGACY_LINE_ITEM_FIELDS_TO_CLEAR.includes('services'));
   assert.ok(LEGACY_LINE_ITEM_FIELDS_TO_CLEAR.includes('includeFuelSurcharge'));
+  passed++;
+
+  // 29. Auto-detect "Tax Item" column from CSV headers
+  const headersWithTaxItem = [
+    'Customer Internal ID',
+    'ID',
+    'Company Name',
+    'Franchisee',
+    'Customer Status',
+    'Invoice Internal ID',
+    'Last Invoice Date',
+    'Document Number',
+    'Invoice Type',
+    'Item',
+    'Item Rate',
+    'Item Description',
+    'Quantity',
+    'Tax Item',
+    'Amount',
+    'Invoice Status',
+    'Due Date/Receive By'
+  ];
+  const mappingWithTaxItem = autoDetectColumnMappings(headersWithTaxItem);
+  assert.equal(mappingWithTaxItem.taxItemColumn, 'Tax Item');
+  passed++;
+
+  // 30. Tax Item = GSTfr / GSTFr skips GST calculation (0% GST)
+  const gstFreeRows: RawInvoiceRow[] = [
+    {
+      'Customer Internal ID': '715625',
+      'ID': '71166881',
+      'Company Name': 'Teva Pharma Australia Pty Ltd - Level 1',
+      'Franchisee': 'Ryde',
+      'Customer Status': 'CUSTOMER-Signed',
+      'Invoice Internal ID': '5506802',
+      'Last Invoice Date': '16/10/2026',
+      'Document Number': 'INV1370539',
+      'Invoice Type': '- None -',
+      'Item': 'COGS (no GST)',
+      'Item Rate': '1345.51',
+      'Item Description': 'Express Post Satchel - 7th Oct',
+      'Quantity': '1',
+      'Tax Item': 'GSTfr',
+      'Amount': '1345.51',
+      'Invoice Status': 'Open',
+      'Due Date/Receive By': '31/10/2026'
+    }
+  ];
+  const gstFreeGrouped = groupCsvRowsIntoInvoices(gstFreeRows, mappingWithTaxItem);
+  assert.equal(gstFreeGrouped.length, 1);
+  assert.equal(gstFreeGrouped[0].items[0].gstApplicable, 'No');
+  assert.equal(gstFreeGrouped[0].subtotalExGst, 1345.51);
+  assert.equal(gstFreeGrouped[0].gstTotal, 0);
+  assert.equal(gstFreeGrouped[0].invoiceTotal, 1345.51);
+
+  const gstFreePayload = buildInvoiceDocumentPayload(gstFreeGrouped[0]);
+  assert.equal(gstFreePayload.items[0].gstApplicable, 'No');
+  assert.equal(gstFreePayload.subtotal, 1345.51);
+  assert.equal(gstFreePayload.subtotalExGst, 1345.51);
+  assert.equal(gstFreePayload.gst, 0);
+  assert.equal(gstFreePayload.gstTotal, 0);
+  assert.equal(gstFreePayload.invoiceTotal, 1345.51);
+  assert.equal(gstFreePayload.totalIncGst, 1345.51);
+  passed++;
+
+  // 31. Mixed GST and GSTFr items on the same invoice calculate GST only on GST items
+  const mixedTaxRows: RawInvoiceRow[] = [
+    {
+      'Customer Internal ID': '715625',
+      'Invoice Internal ID': '5506999',
+      'Last Invoice Date': '16/10/2026',
+      'Document Number': 'INV1370999',
+      'Item': 'Account Admin Fee',
+      'Item Rate': '100.00',
+      'Quantity': '1',
+      'Tax Item': 'GST',
+      'Amount': '100.00',
+      'Invoice Status': 'Open'
+    },
+    {
+      'Customer Internal ID': '715625',
+      'Invoice Internal ID': '5506999',
+      'Last Invoice Date': '16/10/2026',
+      'Document Number': 'INV1370999',
+      'Item': 'COGS (no GST)',
+      'Item Rate': '50.00',
+      'Quantity': '1',
+      'Tax Item': 'GSTFr',
+      'Amount': '50.00',
+      'Invoice Status': 'Open'
+    }
+  ];
+  const mixedGrouped = groupCsvRowsIntoInvoices(mixedTaxRows, mappingWithTaxItem);
+  assert.equal(mixedGrouped.length, 1);
+  assert.equal(mixedGrouped[0].subtotalExGst, 150);
+  assert.equal(mixedGrouped[0].gstTotal, 10);
+  assert.equal(mixedGrouped[0].invoiceTotal, 160);
+  const mixedPayload = buildInvoiceDocumentPayload(mixedGrouped[0]);
+  assert.equal(mixedPayload.gst, 10);
+  assert.equal(mixedPayload.invoiceTotal, 160);
   passed++;
 
   console.log(`✓ All ${passed} invoice-import-helper tests passed!`);

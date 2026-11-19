@@ -1,4 +1,4 @@
-import { DebtInvoice, DebtStatementItem, DebtStatementItemType } from './debt-management-types';
+import { DebtInvoice, DebtStatementItem } from './debt-management-types';
 
 export type DebtEmailTemplateId =
   | 'standard'
@@ -26,9 +26,9 @@ export const DEBT_EMAIL_TEMPLATES: DebtEmailTemplate[] = [
     label: 'Standard Overdue Statement',
     description: 'Polite statement reminder with EFT remittance details.',
     buildSubject: ({ companyName, accountNumber }) =>
-      `Overdue Invoices Statement - ${companyName}${accountNumber ? ` (${accountNumber})` : ''}`,
+      `Account Statement - ${companyName}${accountNumber ? ` (${accountNumber})` : ''}`,
     buildBody: () =>
-      `Please find attached the statement and details for your overdue invoice(s) with MailPlus Australia.\n\nCould you please arrange payment for the outstanding balance or reply with remittance advice once EFT is scheduled?\n\nIf you have any questions or require updated copies, please let us know.`,
+      `Please find below your account statement with MailPlus Australia.\n\nCould you please arrange payment for the amount due or reply with remittance advice once EFT is scheduled?\n\nIf you have any questions or require updated copies, please let us know.`,
   },
   {
     id: 'urgent',
@@ -70,6 +70,7 @@ export const DEBT_EMAIL_TEMPLATES: DebtEmailTemplate[] = [
 export interface OverdueInvoicesEmailParams {
   companyName: string;
   accountNumber?: string;
+  abn?: string;
   contactName?: string;
   recipientEmails: string[];
   ccEmails?: string[];
@@ -83,6 +84,128 @@ export interface OverdueInvoicesEmailParams {
   maapBankAcctNo?: string;
 }
 
+export interface StatementLedgerRow {
+  item: DebtStatementItem;
+  formattedDescription: string;
+  charge: number | null;
+  payment: number | null;
+  runningBalance: number;
+  subcustomerLabel: string;
+}
+
+export interface StatementAgingSummary {
+  current: number;
+  days1to30: number;
+  days31to60: number;
+  days61to90: number;
+  over90: number;
+  amountDue: number;
+}
+
+export function formatStatementNumber(val: number): string {
+  return val.toLocaleString('en-AU', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+export function formatStatementCurrency(val: number): string {
+  const abs = Math.abs(val).toLocaleString('en-AU', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return val < 0 ? `-$${abs}` : `$${abs}`;
+}
+
+export function computeStatementLedger(
+  items: DebtStatementItem[],
+  companyName: string,
+  accountNumber?: string
+): { rows: StatementLedgerRow[]; aging: StatementAgingSummary } {
+  let running = 0;
+  let current = 0;
+  let days1to30 = 0;
+  let days31to60 = 0;
+  let days61to90 = 0;
+  let over90 = 0;
+
+  const defaultSubcustomer = [accountNumber, companyName].filter(Boolean).join(' ');
+
+  const rows: StatementLedgerRow[] = items.map((item) => {
+    const amt = Number(item.amount || 0);
+    running += amt;
+
+    let formattedDescription = item.description || '';
+    if (item.type === 'balance_forward') {
+      formattedDescription = item.description || 'Balance Forward';
+    } else if (item.type === 'invoice') {
+      const ref = item.reference.startsWith('#') ? item.reference : `#${item.reference}`;
+      formattedDescription = item.description
+        ? `Invoice ${ref} - ${item.description}`
+        : `Invoice ${ref}`;
+    } else if (item.type === 'credit') {
+      formattedDescription = item.description
+        ? `Credit ${item.reference} - ${item.description}`
+        : `Credit #${item.reference}`;
+    } else if (item.type === 'payment') {
+      formattedDescription = item.description
+        ? `Payment ${item.reference} - ${item.description}`
+        : `Payment #${item.reference}`;
+    } else if (item.type === 'adjustment') {
+      formattedDescription = item.description
+        ? `Adjustment ${item.reference} - ${item.description}`
+        : `Adjustment #${item.reference}`;
+    }
+
+    // For Balance Forward, show directly in Balance column (like NetSuite statement),
+    // otherwise Charge (>0) or Payment (<0).
+    let charge: number | null = null;
+    let payment: number | null = null;
+    if (item.type !== 'balance_forward') {
+      if (amt >= 0) {
+        charge = amt;
+      } else {
+        payment = Math.abs(amt);
+      }
+    }
+
+    // Bucket into aging columns
+    const days = item.daysOverdue;
+    if (item.type === 'balance_forward' || (days !== undefined && days > 90)) {
+      over90 += amt;
+    } else if (days !== undefined && days >= 61) {
+      days61to90 += amt;
+    } else if (days !== undefined && days >= 31) {
+      days31to60 += amt;
+    } else if (days !== undefined && days >= 1) {
+      days1to30 += amt;
+    } else {
+      current += amt;
+    }
+
+    return {
+      item,
+      formattedDescription,
+      charge,
+      payment,
+      runningBalance: running,
+      subcustomerLabel: item.subcustomer || defaultSubcustomer,
+    };
+  });
+
+  return {
+    rows,
+    aging: {
+      current,
+      days1to30,
+      days31to60,
+      days61to90,
+      over90,
+      amountDue: running,
+    },
+  };
+}
+
 function escapeHtml(str: string): string {
   return String(str)
     .replace(/&/g, '&amp;')
@@ -92,43 +215,19 @@ function escapeHtml(str: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function getTypeBadgeHtml(type: DebtStatementItemType, daysOverdue?: number): string {
-  if (type === 'credit') {
-    return `<span style="background-color: #dcfce7; color: #166534; padding: 2px 8px; border-radius: 9999px; font-weight: 700; font-size: 11px;">Credit</span>`;
-  }
-  if (type === 'payment') {
-    return `<span style="background-color: #dbeafe; color: #1e40af; padding: 2px 8px; border-radius: 9999px; font-weight: 700; font-size: 11px;">Payment</span>`;
-  }
-  if (type === 'adjustment') {
-    return `<span style="background-color: #fef3c7; color: #92400e; padding: 2px 8px; border-radius: 9999px; font-weight: 700; font-size: 11px;">Adjustment</span>`;
-  }
-  if (daysOverdue && daysOverdue > 0) {
-    return `<span style="background-color: #fee2e2; color: #991b1b; padding: 2px 8px; border-radius: 9999px; font-weight: 700; font-size: 11px;">${daysOverdue}d overdue</span>`;
-  }
-  return `<span style="background-color: #f1f5f9; color: #334155; padding: 2px 8px; border-radius: 9999px; font-weight: 700; font-size: 11px;">Invoice</span>`;
-}
-
-function formatSignedCurrency(amount: number): string {
-  const abs = Math.abs(amount).toLocaleString('en-AU', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return amount < 0 ? `-$${abs}` : `$${abs}`;
-}
-
 /**
- * Builds a table-based HTML email for overdue invoices / account statement
- * strictly following MailPlus email rules (table layouts, inline CSS, navy header, brand footer).
+ * Builds a table-based HTML email for account statements
+ * matching the MailPlus / NetSuite Statement format inside the MailPlus email wrapper.
  */
 export function buildOverdueInvoicesEmailHtml(params: OverdueInvoicesEmailParams): string {
   const {
     companyName,
     accountNumber,
+    abn,
     contactName,
     customMessage,
     invoices,
     statementItems,
-    totalOverdueBalance,
     collectorName = 'MailPlus Credit Management',
     collectorEmail = 'accounts@mailplus.com.au',
     maapBankAcctNo,
@@ -138,39 +237,53 @@ export function buildOverdueInvoicesEmailHtml(params: OverdueInvoicesEmailParams
     statementItems && statementItems.length > 0
       ? statementItems
       : invoices.map((inv) => ({
-          id: inv.id,
-          type: 'invoice' as const,
-          reference: inv.invoiceDocumentID,
-          date: inv.invoiceDate || 'N/A',
-          dueDate: inv.dueDate || 'Past Due',
-          daysOverdue: inv.daysOverdue,
-          amount: Number(inv.invoiceTotal || 0),
-        }));
+        id: inv.id,
+        type: 'invoice' as const,
+        reference: inv.invoiceDocumentID,
+        date: inv.invoiceDate || 'N/A',
+        dueDate: inv.dueDate || 'Past Due',
+        daysOverdue: inv.daysOverdue,
+        taxTotal: inv.gstTotal,
+        invoiceTotal: inv.invoiceTotal,
+        amount: Number(inv.invoiceTotal || 0),
+      }));
 
-  const statementRowsHtml = effectiveItems
-    .map((item, idx) => {
-      const isDeduction = item.amount < 0;
-      const detailText =
-        item.type === 'invoice'
-          ? item.dueDate || 'Past Due'
-          : item.description || (item.type === 'credit' ? 'Credit Note' : item.type === 'payment' ? 'Payment Received' : 'Account Adjustment');
+  const { rows, aging } = computeStatementLedger(effectiveItems, companyName, accountNumber);
+  const statementDate = new Date().toLocaleDateString('en-AU');
 
+  const statementRowsHtml = rows
+    .map((row) => {
+      const { item, formattedDescription, charge, payment, runningBalance, subcustomerLabel } = row;
+      const taxStr = item.taxTotal != null ? formatStatementNumber(item.taxTotal) : '';
+      const invTotalStr =
+        item.invoiceTotal != null && item.type === 'invoice'
+          ? formatStatementNumber(item.invoiceTotal)
+          : '';
       return `
-      <tr style="background-color: ${idx % 2 === 0 ? '#ffffff' : '#f9fafb'}; border-bottom: 1px solid #e5e7eb;">
-        <td style="padding: 10px 12px; font-size: 13px; font-weight: 700; color: #111827; font-family: monospace;">
-          ${escapeHtml(item.reference)}
+      <tr style="border-bottom: 1px solid #e5e7eb; background-color: #ffffff;">
+        <td style="padding: 6px 8px; font-size: 11px; color: #111827; white-space: nowrap; border-right: 1px solid #d1d5db;">
+          ${escapeHtml(item.date || '')}
         </td>
-        <td style="padding: 10px 12px; font-size: 13px; color: #4b5563;">
-          ${escapeHtml(item.date || 'N/A')}
+        <td style="padding: 6px 8px; font-size: 11px; color: #111827; border-right: 1px solid #d1d5db;">
+          ${escapeHtml(formattedDescription)}
         </td>
-        <td style="padding: 10px 12px; font-size: 13px; color: ${item.type === 'invoice' ? '#dc2626' : '#4b5563'}; font-weight: ${item.type === 'invoice' ? '600' : '400'};">
-          ${escapeHtml(detailText)}
+        <td style="padding: 6px 8px; font-size: 11px; color: #374151; text-align: right; border-right: 1px solid #d1d5db;">
+          ${escapeHtml(taxStr)}
         </td>
-        <td style="padding: 10px 12px; font-size: 12px; text-align: center;">
-          ${getTypeBadgeHtml(item.type, item.daysOverdue)}
+        <td style="padding: 6px 8px; font-size: 11px; color: #374151; text-align: right; border-right: 1px solid #d1d5db;">
+          ${escapeHtml(invTotalStr)}
         </td>
-        <td style="padding: 10px 12px; font-size: 13px; font-weight: 700; color: ${isDeduction ? '#15803d' : '#111827'}; text-align: right; font-family: monospace;">
-          ${formatSignedCurrency(item.amount)}
+        <td style="padding: 6px 8px; font-size: 11px; color: #111827; text-align: right; border-right: 1px solid #d1d5db;">
+          ${charge !== null ? formatStatementNumber(charge) : ''}
+        </td>
+        <td style="padding: 6px 8px; font-size: 11px; color: #15803d; text-align: right; border-right: 1px solid #d1d5db;">
+          ${payment !== null ? formatStatementNumber(payment) : ''}
+        </td>
+        <td style="padding: 6px 8px; font-size: 11px; font-weight: 700; color: #111827; text-align: right; border-right: 1px solid #d1d5db;">
+          ${formatStatementNumber(runningBalance)}
+        </td>
+        <td style="padding: 6px 8px; font-size: 10px; color: #374151;">
+          ${escapeHtml(subcustomerLabel)}
         </td>
       </tr>
     `;
@@ -197,8 +310,8 @@ export function buildOverdueInvoicesEmailHtml(params: OverdueInvoicesEmailParams
   <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f4f7f8; padding: 25px 0;">
     <tr>
       <td align="center">
-        <!-- Inner Box Table (600px max) -->
-        <table align="center" width="600" border="0" cellspacing="0" cellpadding="0" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
+        <!-- Inner Box Table (680px max for statement table clarity) -->
+        <table align="center" width="680" border="0" cellspacing="0" cellpadding="0" style="max-width: 680px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);">
           <!-- Brand Navy Banner -->
           <tr>
             <td align="center" style="background-color: #095c7b; padding: 25px 20px; text-align: center;">
@@ -215,47 +328,103 @@ export function buildOverdueInvoicesEmailHtml(params: OverdueInvoicesEmailParams
 
           <!-- Main Email Content -->
           <tr>
-            <td style="padding: 30px 28px; color: #374151; font-size: 14px; line-height: 1.6;">
-              <p style="margin: 0 0 16px; font-size: 15px; font-weight: 700; color: #111827;">
+            <td style="padding: 28px 24px; color: #374151; font-size: 14px; line-height: 1.6;">
+              <p style="margin: 0 0 14px; font-size: 15px; font-weight: 700; color: #111827;">
                 ${greeting}
-              </p>
-
-              <p style="margin: 0 0 16px; color: #4b5563; font-size: 14px; line-height: 1.6;">
-                Please find below the account statement for <strong>${escapeHtml(companyName)}</strong>${
-                  accountNumber ? ` (Account: <strong>${escapeHtml(accountNumber)}</strong>)` : ''
-                }. Details of the items on your statement are listed below:
               </p>
 
               ${customNotesSection}
 
-              <!-- Statement Table -->
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 20px 0 10px; border-collapse: collapse; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
-                <thead>
-                  <tr style="background-color: #f3f4f6; border-bottom: 2px solid #e5e7eb;">
-                    <th style="padding: 10px 12px; font-size: 11px; text-transform: uppercase; font-weight: 700; color: #4b5563; text-align: left;">Ref #</th>
-                    <th style="padding: 10px 12px; font-size: 11px; text-transform: uppercase; font-weight: 700; color: #4b5563; text-align: left;">Date</th>
-                    <th style="padding: 10px 12px; font-size: 11px; text-transform: uppercase; font-weight: 700; color: #4b5563; text-align: left;">Due / Details</th>
-                    <th style="padding: 10px 12px; font-size: 11px; text-transform: uppercase; font-weight: 700; color: #4b5563; text-align: center;">Type / Aging</th>
-                    <th style="padding: 10px 12px; font-size: 11px; text-transform: uppercase; font-weight: 700; color: #4b5563; text-align: right;">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${statementRowsHtml}
-                </tbody>
-                <tfoot>
-                  <tr style="background-color: #f0fdf4; border-top: 2px solid #bbf7d0;">
-                    <td colspan="4" style="padding: 12px; font-size: 13px; font-weight: 700; color: #166534; text-align: right;">
-                      Total Statement Balance:
-                    </td>
-                    <td style="padding: 12px; font-size: 15px; font-weight: 800; color: #15803d; text-align: right; font-family: monospace;">
-                      ${formatSignedCurrency(totalOverdueBalance)}
-                    </td>
-                  </tr>
-                </tfoot>
+              <!-- NetSuite-Style Statement Document Block -->
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 16px 0 20px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 18px; background-color: #ffffff;">
+                <tr>
+                  <td>
+                    <!-- Top Statement Header: Company Info (Left) + Statement Meta (Right) -->
+                    <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 16px;">
+                      <tr>
+                        <td valign="top" style="width: 55%; font-size: 11px; color: #111827; line-height: 1.45;">
+                          <div style="font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 6px;">Mail Plus Pty Ltd</div>
+                          <div>GPO Box 586</div>
+                          <div>Sydney NSW 2001</div>
+                          <div>Ph: 1300 65 65 95</div>
+                          <div>Fax: 1300 65 65 94</div>
+                          <div>Email: remittance@mailplus.com.au</div>
+                          <div>ABN 45 609 801 194</div>
+                        </td>
+                        <td valign="top" style="width: 45%;">
+                          <div style="font-size: 18px; font-weight: 700; color: #111827; margin-bottom: 12px;">Statement</div>
+                          <table width="100%" border="0" cellspacing="0" cellpadding="0" style="font-size: 12px; color: #111827;">
+                            <tr>
+                              <td style="padding: 3px 0; font-weight: 700;">Date</td>
+                              <td style="padding: 3px 0; text-align: right;">${escapeHtml(statementDate)}</td>
+                            </tr>
+                            <tr>
+                              <td style="padding: 3px 0; font-weight: 700;">Amount Due</td>
+                              <td style="padding: 3px 0; text-align: right; font-weight: 700;">${formatStatementCurrency(aging.amountDue)}</td>
+                            </tr>
+                          </table>
+                        </td>
+                      </tr>
+                    </table>
+
+                    <!-- Bill To Block -->
+                    <div style="margin: 0 0 18px 40px; font-size: 12px; color: #111827; line-height: 1.45;">
+                      <div style="font-weight: 700; margin-bottom: 2px;">Bill To</div>
+                      <div>${escapeHtml(companyName)}</div>
+                      ${accountNumber ? `<div>Account: ${escapeHtml(accountNumber)}</div>` : ''}
+                      ${abn ? `<div>ABN: ${escapeHtml(abn)}</div>` : ''}
+                    </div>
+
+                    <!-- Statement Ledger Table -->
+                    <table width="100%" border="0" cellspacing="0" cellpadding="0" style="border-collapse: collapse; border: 1px solid #9ca3af; margin-bottom: 14px;">
+                      <thead>
+                        <tr style="background-color: #9ca3af; color: #ffffff;">
+                          <th style="padding: 6px 8px; font-size: 10px; font-weight: 700; text-align: left; border-right: 1px solid #d1d5db;">Date</th>
+                          <th style="padding: 6px 8px; font-size: 10px; font-weight: 700; text-align: left; border-right: 1px solid #d1d5db;">Description</th>
+                          <th style="padding: 6px 8px; font-size: 10px; font-weight: 700; text-align: right; border-right: 1px solid #d1d5db;">Tax total</th>
+                          <th style="padding: 6px 8px; font-size: 10px; font-weight: 700; text-align: right; border-right: 1px solid #d1d5db;">Invoice Total</th>
+                          <th style="padding: 6px 8px; font-size: 10px; font-weight: 700; text-align: right; border-right: 1px solid #d1d5db;">Charge</th>
+                          <th style="padding: 6px 8px; font-size: 10px; font-weight: 700; text-align: right; border-right: 1px solid #d1d5db;">Payment</th>
+                          <th style="padding: 6px 8px; font-size: 10px; font-weight: 700; text-align: right; border-right: 1px solid #d1d5db;">Balance</th>
+                          <th style="padding: 6px 8px; font-size: 10px; font-weight: 700; text-align: left;">Subcustomer/Project</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        ${statementRowsHtml}
+                      </tbody>
+                    </table>
+
+                    <!-- Aging Summary Table -->
+                    <table width="100%" border="0" cellspacing="0" cellpadding="0" style="border-collapse: collapse; border: 1px solid #9ca3af; margin-bottom: 14px;">
+                      <thead>
+                        <tr style="background-color: #9ca3af; color: #ffffff;">
+                          <th style="padding: 6px 8px; font-size: 11px; font-weight: 700; text-align: left;">Current</th>
+                          <th style="padding: 6px 8px; font-size: 11px; font-weight: 700; text-align: left;">1-30 Days</th>
+                          <th style="padding: 6px 8px; font-size: 11px; font-weight: 700; text-align: left;">31-60 Days</th>
+                          <th style="padding: 6px 8px; font-size: 11px; font-weight: 700; text-align: left;">61-90 Days</th>
+                          <th style="padding: 6px 8px; font-size: 11px; font-weight: 700; text-align: left;">Over 90 Days</th>
+                          <th style="padding: 6px 8px; font-size: 11px; font-weight: 700; text-align: right;">Amount Due</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr style="background-color: #ffffff;">
+                          <td style="padding: 8px; font-size: 12px; color: #111827; text-align: right;">${formatStatementNumber(aging.current)}</td>
+                          <td style="padding: 8px; font-size: 12px; color: #111827; text-align: right;">${formatStatementNumber(aging.days1to30)}</td>
+                          <td style="padding: 8px; font-size: 12px; color: #111827; text-align: right;">${formatStatementNumber(aging.days31to60)}</td>
+                          <td style="padding: 8px; font-size: 12px; color: #111827; text-align: right;">${formatStatementNumber(aging.days61to90)}</td>
+                          <td style="padding: 8px; font-size: 12px; color: #111827; text-align: right;">${formatStatementNumber(aging.over90)}</td>
+                          <td style="padding: 8px; font-size: 13px; font-weight: 700; color: #111827; text-align: right;">${formatStatementCurrency(aging.amountDue)}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+
+                    <div style="font-size: 11px; color: #374151; margin-top: 8px;">End of Statement</div>
+                  </td>
+                </tr>
               </table>
 
               <!-- Payment & Remittance Information Box -->
-              <div style="margin: 24px 0; padding: 18px 20px; background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px;">
+              <div style="margin: 20px 0; padding: 16px 18px; background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px;">
                 <h4 style="margin: 0 0 10px; font-size: 13px; font-weight: 700; color: #095c7b; text-transform: uppercase; letter-spacing: 0.5px;">
                   Direct Deposit / EFT Remittance Details
                 </h4>
@@ -289,15 +458,10 @@ export function buildOverdueInvoicesEmailHtml(params: OverdueInvoicesEmailParams
 
               <p style="margin: 16px 0; color: #4b5563; font-size: 13px; line-height: 1.6;">
                 Please email your remittance advice once payment is initiated to
-                <a href="mailto:accounts@mailplus.com.au" style="color: #095c7b; font-weight: 600; text-decoration: underline;">accounts@mailplus.com.au</a>.
+                <a href="mailto:remittance@mailplus.com.au" style="color: #095c7b; font-weight: 600; text-decoration: underline;">remittance@mailplus.com.au</a>.
               </p>
 
-              <p style="margin: 20px 0 0; color: #4b5563; font-size: 13px; line-height: 1.5;">
-                If you have already processed payment, thank you and please disregard this reminder.<br />
-                For any account queries, feel free to reply directly to this email or call our team.
-              </p>
-
-              <div style="margin-top: 24px; padding-top: 16px; border-top: 1px solid #e5e7eb; font-size: 13px; color: #4b5563;">
+              <div style="margin-top: 20px; padding-top: 14px; border-top: 1px solid #e5e7eb; font-size: 13px; color: #4b5563;">
                 <strong>${escapeHtml(collectorName)}</strong><br />
                 <span style="color: #6b7280;">MailPlus Credit Management &amp; Customer Support</span><br />
                 <a href="mailto:${escapeHtml(collectorEmail)}" style="color: #095c7b; text-decoration: none;">${escapeHtml(collectorEmail)}</a>

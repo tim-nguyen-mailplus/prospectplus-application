@@ -215,7 +215,12 @@ export interface MarkInvoicePaidRequest {
   paymentNotes?: string;
 }
 
-export type DebtStatementItemType = 'invoice' | 'credit' | 'payment' | 'adjustment';
+export type DebtStatementItemType =
+  | 'invoice'
+  | 'credit'
+  | 'payment'
+  | 'adjustment'
+  | 'balance_forward';
 
 export interface DebtStatementItem {
   id: string;
@@ -225,6 +230,9 @@ export interface DebtStatementItem {
   dueDate?: string;
   description?: string;
   daysOverdue?: number;
+  taxTotal?: number;
+  invoiceTotal?: number;
+  subcustomer?: string;
   amount: number; // Positive for invoices/charges, negative for credits/payments
   isCustom?: boolean;
 }
