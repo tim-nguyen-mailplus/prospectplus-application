@@ -749,8 +749,8 @@ export function resolveInvoiceAmounts(
   const explicitInvGst = toFiniteNumber(inv.gstTotal) ?? toFiniteNumber(inv.gst);
 
   const subtotalEx =
-    toFiniteNumber(linkedBill?.customerInvoiceSubtotalExGst) ??
     explicitInvSubtotalEx ??
+    toFiniteNumber(linkedBill?.customerInvoiceSubtotalExGst) ??
     (explicitInvGst !== undefined
       ? Math.max(0, totalInc - explicitInvGst)
       : totalInc > 0
@@ -758,8 +758,8 @@ export function resolveInvoiceAmounts(
         : 0);
 
   const gstAmt =
-    toFiniteNumber(linkedBill?.customerInvoiceGstTotal) ??
     explicitInvGst ??
+    toFiniteNumber(linkedBill?.customerInvoiceGstTotal) ??
     Math.max(0, totalInc - subtotalEx);
 
   let commEx = 0;
@@ -3714,8 +3714,8 @@ export function buildPnLLedger(
       (linkedInv ? findLinkedBillForInvoice(linkedInv, billLookup) : undefined) ||
       (cm.linkedInvoiceId
         ? normalizeInvoiceLookupKeys(cm.linkedInvoiceId)
-            .map((k) => billLookup.byInvoiceKey.get(k))
-            .find(Boolean)
+          .map((k) => billLookup.byInvoiceKey.get(k))
+          .find(Boolean)
         : undefined);
     const rawRate =
       cm.commissionRate ??

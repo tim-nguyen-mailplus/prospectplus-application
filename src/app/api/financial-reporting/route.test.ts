@@ -1669,6 +1669,53 @@ async function runTests() {
   assert.equal(zeroCommReport.invoicesLedger[0].retainedExGst, 100);
   passed++;
 
+  // 42. Live invoice subtotalExGst/gstTotal takes precedence over stale linkedBill.customerInvoiceSubtotalExGst
+  const staleBillInv: RawInvoiceData[] = [
+    {
+      id: '5506802',
+      invoiceDocumentID: 'INV1370539',
+      invoiceDate: '2026-10-16',
+      invoiceTotal: 2691.02,
+      subtotalExGst: 2691.02,
+      gstTotal: 0,
+      invoiceType: 'Service',
+      franchiseeId: '119988',
+      franchiseeName: 'Ryde',
+      linkedBillId: 'BILL-1370539',
+      items: [
+        {
+          service: 'COGS (no GST)',
+          itemName: 'COGS (no GST)',
+          qty: 2,
+          rate: 1345.51,
+          totalAmount: 2691.02,
+        },
+      ],
+    },
+  ];
+  const staleBillBills: RawFranchiseeBillData[] = [
+    {
+      id: 'BILL-1370539',
+      linkedInvoiceId: '1370539',
+      linkedInvoiceDocId: '5506802',
+      linkedInvoiceDocumentId: 'INV1370539',
+      customerInvoiceSubtotalExGst: 1345.51, // stale
+      billSubtotalExGst: 2691.02,
+      billTotalIncGst: 2691.02,
+    },
+  ];
+  const staleBillReport = computeFinancialReport(staleBillInv, staleBillBills, stateMap, {
+    month: '2026-10',
+  });
+  assert.equal(staleBillReport.invoicesLedger[0].subtotalExGst, 2691.02);
+  assert.equal(staleBillReport.invoicesLedger[0].gstAmount, 0);
+  assert.equal(staleBillReport.invoicesLedger[0].commissionExGst, 2691.02);
+  assert.equal(staleBillReport.invoicesLedger[0].retainedExGst, 0);
+  assert.equal(staleBillReport.invoicesLedger[0].lineItems[0].unitRateExGst, 1345.51);
+  assert.equal(staleBillReport.invoicesLedger[0].lineItems[0].lineTotalExGst, 2691.02);
+  assert.equal(staleBillReport.invoicesLedger[0].lineItems[0].commissionTotalExGst, 2691.02);
+  passed++;
+
   console.log(`✓ All ${passed} financial reporting helper and aggregation tests passed!`);
 }
 
