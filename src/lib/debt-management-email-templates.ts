@@ -78,6 +78,7 @@ export interface OverdueInvoicesEmailParams {
   customMessage?: string;
   invoices: DebtInvoice[];
   statementItems?: DebtStatementItem[];
+  attachments?: Array<{ name: string; url: string }>;
   totalOverdueBalance: number;
   collectorName?: string;
   collectorEmail?: string;

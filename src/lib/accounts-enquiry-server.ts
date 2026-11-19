@@ -284,6 +284,7 @@ export interface CreateAccountsEnquiryInput {
     cc?: string;
     subject?: string;
     customMessage?: string;
+    attachments?: Array<{ name: string; url: string }>;
   };
 }
 
@@ -509,6 +510,7 @@ export async function createAccountsEnquiry(
       subject: input.emailOptions?.subject?.trim() || undefined,
       customMessage: input.emailOptions?.customMessage?.trim() || undefined,
       offeredRate: offeredFuelSurchargeRate,
+      attachments: input.emailOptions?.attachments,
       actor: input.loggedBy,
     });
     const initialEmailSentAt = created.emailsSent?.[0]?.sentAt || new Date().toISOString();
@@ -587,6 +589,7 @@ export async function sendEnquiryTemplateEmail(
     offeredRate?: number;
     acceptButtonLabel?: string;
     declineButtonLabel?: string;
+    attachments?: Array<{ name: string; url: string }>;
     actor: string;
   }
 ): Promise<AccountsEnquiry> {
@@ -675,6 +678,7 @@ export async function sendEnquiryTemplateEmail(
     html,
     leadId: enquiry.leadId,
     customFrom: ACCOUNTS_STAFF_EMAIL,
+    attachments: input.attachments,
     campaignId: 'fuel_surcharge_templates',
     campaignName: 'Fuel Surcharge Templates',
     trackingCategory: 'accounts_enquiry',
@@ -1476,6 +1480,7 @@ export async function sendFranchiseeChaseEmail(
     subject: string;
     bodyText: string;
     templateKey?: string;
+    attachments?: Array<{ name: string; url: string }>;
     actor: string;
   }
 ): Promise<AccountsEnquiry> {
@@ -1505,6 +1510,7 @@ export async function sendFranchiseeChaseEmail(
     html,
     customFrom: fromEmail,
     leadId: enquiry.leadId,
+    attachments: input.attachments,
     skipTracking: true,
     campaignId: 'accounts_enquiry_franchisee_chase',
     campaignName: 'Accounts Enquiry Franchisee Chase',

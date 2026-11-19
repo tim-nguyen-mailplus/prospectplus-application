@@ -249,6 +249,7 @@ export interface SendInvoicesEmailRequest {
   customMessage?: string;
   invoices: DebtInvoice[];
   statementItems?: DebtStatementItem[];
+  attachments?: Array<{ name: string; url: string }>;
   templateId?: string;
   totalOverdueBalance?: number;
   maapBankAcctNo?: string;

@@ -18,6 +18,10 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
+import {
+  EmailAttachmentsInput,
+  EmailAttachmentItem,
+} from './email-attachments-input';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import {
@@ -123,6 +127,12 @@ export function EnquiryDetailPanel({
     Array<{ email: string; name?: string; role?: string }>
   >([]);
   const [showEmailPreview, setShowEmailPreview] = useState(false);
+  const [customerEmailAttachments, setCustomerEmailAttachments] = useState<
+    EmailAttachmentItem[]
+  >([]);
+  const [franchiseeEmailAttachments, setFranchiseeEmailAttachments] = useState<
+    EmailAttachmentItem[]
+  >([]);
   const [emailTouched, setEmailTouched] = useState(false);
   const [offeredRateInput, setOfferedRateInput] = useState('22.8');
   const [acceptBtnLabel, setAcceptBtnLabel] = useState('');
@@ -218,6 +228,8 @@ export function EnquiryDetailPanel({
     setConfirmAdminCancel(false);
     setEmailCc('');
     setShowEmailPreview(false);
+    setCustomerEmailAttachments([]);
+    setFranchiseeEmailAttachments([]);
     setKeepFinanceChaseOpen(
       enquiry.status === 'franchisee_followup' ||
       Boolean(
@@ -1644,6 +1656,12 @@ export function EnquiryDetailPanel({
                   </div>
                 </div>
 
+                <EmailAttachmentsInput
+                  attachments={customerEmailAttachments}
+                  onChange={setCustomerEmailAttachments}
+                  disabled={busy}
+                />
+
                 {enquiry.offerSentAt && (
                   <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
                     A {offeredRate}% offer was already sent on{' '}
@@ -1684,6 +1702,13 @@ export function EnquiryDetailPanel({
                             offeredRateInput !== ''
                               ? Number(offeredRateInput)
                               : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
+                          attachments:
+                            customerEmailAttachments.length > 0
+                              ? customerEmailAttachments.map(({ name, url }) => ({
+                                  name,
+                                  url,
+                                }))
+                              : undefined,
                         },
                         `Sent "${tpl?.name || 'Template'}"`
                       );
@@ -1716,6 +1741,13 @@ export function EnquiryDetailPanel({
                               : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
                           acceptButtonLabel: acceptBtnLabel,
                           declineButtonLabel: declineBtnLabel,
+                          attachments:
+                            customerEmailAttachments.length > 0
+                              ? customerEmailAttachments.map(({ name, url }) => ({
+                                  name,
+                                  url,
+                                }))
+                              : undefined,
                         },
                         `Sent ${offeredRateInput || offeredRate}% offer`
                       );
@@ -2153,6 +2185,12 @@ export function EnquiryDetailPanel({
                         />
                       </div>
 
+                      <EmailAttachmentsInput
+                        attachments={franchiseeEmailAttachments}
+                        onChange={setFranchiseeEmailAttachments}
+                        disabled={busy}
+                      />
+
                       <Button
                         type="button"
                         size="sm"
@@ -2172,6 +2210,13 @@ export function EnquiryDetailPanel({
                               subject: franchiseeEmailSubject.trim(),
                               bodyText: franchiseeEmailBody.trim(),
                               templateKey: franchiseeEmailTemplate,
+                              attachments:
+                                franchiseeEmailAttachments.length > 0
+                                  ? franchiseeEmailAttachments.map(({ name, url }) => ({
+                                      name,
+                                      url,
+                                    }))
+                                  : undefined,
                             },
                             `Chase email sent to ${franchiseeToEmail.trim()}`
                           )

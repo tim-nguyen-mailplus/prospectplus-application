@@ -413,10 +413,10 @@ export async function POST(req: NextRequest) {
             companyId,
             assignedTo: assignedTo
               ? {
-                  ...assignedTo,
-                  assignedAt: new Date().toISOString(),
-                  assignedBy: author.name,
-                }
+                ...assignedTo,
+                assignedAt: new Date().toISOString(),
+                assignedBy: author.name,
+              }
               : null,
             updatedAt: new Date().toISOString(),
           },
@@ -521,6 +521,7 @@ export async function POST(req: NextRequest) {
           customMessage,
           invoices = [],
           statementItems,
+          attachments,
           totalOverdueBalance,
         } = body as any;
 
@@ -573,6 +574,10 @@ export async function POST(req: NextRequest) {
           subject ||
           `Overdue Invoices Statement - ${companyName || 'MailPlus Customer'} (${itemCount} item(s))`;
 
+        const validAttachments: Array<{ name: string; url: string }> = Array.isArray(attachments)
+          ? attachments.filter((a: any) => a && typeof a.name === 'string' && typeof a.url === 'string')
+          : [];
+
         // Dispatch Email
         const dispatchRes = await sendOverdueInvoicesEmail({
           companyName: companyName || 'Valued Customer',
@@ -584,6 +589,7 @@ export async function POST(req: NextRequest) {
           customMessage,
           invoices,
           statementItems: hasStatementItems ? statementItems : undefined,
+          attachments: validAttachments.length > 0 ? validAttachments : undefined,
           totalOverdueBalance: calculatedTotal,
           collectorName: author.name || 'MailPlus Credit Management',
           collectorEmail: author.email || 'accounts@mailplus.com.au',
@@ -591,11 +597,14 @@ export async function POST(req: NextRequest) {
         });
 
         // Record a DebtCallNote in the audit trail
+        const attachmentNote =
+          validAttachments.length > 0
+            ? ` | Attachments (${validAttachments.length}): ${validAttachments.map((a) => a.name).join(', ')}`
+            : '';
         const noteText = `Emailed statement with ${itemCount} item(s) [${itemRefsList}] totaling $${calculatedTotal.toFixed(
           2
-        )} to ${recipientEmails.join(', ')}${ccEmails?.length ? ` (CC: ${ccEmails.join(', ')})` : ''}.${
-          customMessage ? `\n\nNotes: "${customMessage}"` : ''
-        }`;
+        )} to ${recipientEmails.join(', ')}${ccEmails?.length ? ` (CC: ${ccEmails.join(', ')})` : ''}${attachmentNote}.${customMessage ? `\n\nNotes: "${customMessage}"` : ''
+          }`;
 
         await recordDebtCallNote(
           db,
@@ -664,7 +673,7 @@ export async function POST(req: NextRequest) {
               updatedAt: nowIso,
             });
           }
-        } catch {}
+        } catch { }
 
         // Notify tagged collectors via email & in-app!
         const notifyRes = await notifyInvoicePaymentWatchers(db, {

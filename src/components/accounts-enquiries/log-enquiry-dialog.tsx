@@ -20,6 +20,10 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { ManageEnquiryTypesDialog } from './manage-enquiry-types-dialog';
 import {
+  EmailAttachmentsInput,
+  EmailAttachmentItem,
+} from './email-attachments-input';
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -214,6 +218,7 @@ export function LogEnquiryDialog({
   const [emailSubject, setEmailSubject] = useState('');
   const [isSubjectManuallyEdited, setIsSubjectManuallyEdited] = useState(false);
   const [customMessage, setCustomMessage] = useState('');
+  const [emailAttachments, setEmailAttachments] = useState<EmailAttachmentItem[]>([]);
 
   const submitting = submittingAction !== null;
 
@@ -321,6 +326,7 @@ export function LogEnquiryDialog({
     setEmailSubject('');
     setIsSubjectManuallyEdited(false);
     setCustomMessage('');
+    setEmailAttachments([]);
   }, [open, preselectedCustomer]);
 
   // Fetch 12-month average monthly spend (Inc GST) from customer invoices
@@ -910,6 +916,10 @@ export function LogEnquiryDialog({
                 customMessage:
                   shouldSendCustomerEmail && customMessage.trim()
                     ? customMessage.trim()
+                    : undefined,
+                attachments:
+                  shouldSendCustomerEmail && emailAttachments.length > 0
+                    ? emailAttachments.map(({ name, url }) => ({ name, url }))
                     : undefined,
               },
             }
@@ -2063,6 +2073,12 @@ export function LogEnquiryDialog({
                       </p>
                     )}
                   </div>
+
+                  <EmailAttachmentsInput
+                    attachments={emailAttachments}
+                    onChange={setEmailAttachments}
+                    disabled={submitting}
+                  />
 
                   <div>
                     <Label htmlFor="enquiry-add-cc-email" className="text-xs font-medium text-slate-700">

@@ -55,6 +55,7 @@ export async function POST(
       subject: body.subject,
       bodyText: body.bodyText,
       templateKey: body.templateKey,
+      attachments: Array.isArray(body.attachments) ? body.attachments : undefined,
       actor: body.actor || body.fromEmail || 'accounts@mailplus.com.au',
     });
 

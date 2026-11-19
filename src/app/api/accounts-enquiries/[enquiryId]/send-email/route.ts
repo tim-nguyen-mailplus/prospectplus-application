@@ -28,6 +28,7 @@ export async function POST(
         body.offeredRate !== undefined ? Number(body.offeredRate) : undefined,
       acceptButtonLabel: body.acceptButtonLabel,
       declineButtonLabel: body.declineButtonLabel,
+      attachments: Array.isArray(body.attachments) ? body.attachments : undefined,
       actor: body.actor || 'accounts@mailplus.com.au',
     });
 

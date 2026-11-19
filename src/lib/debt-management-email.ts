@@ -29,6 +29,7 @@ export async function sendOverdueInvoicesEmail(params: OverdueInvoicesEmailParam
     cc: cleanCc.length > 0 ? cleanCc.join(', ') : undefined,
     subject: params.subject,
     html,
+    attachments: params.attachments,
     customFrom: params.collectorEmail
       ? `${params.collectorName || 'MailPlus Credit Management'} <${params.collectorEmail}>`
       : undefined,
