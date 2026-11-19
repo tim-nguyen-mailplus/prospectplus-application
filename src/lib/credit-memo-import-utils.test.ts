@@ -178,4 +178,68 @@ assert.equal(zeroServiceResult.groups[0].lines.length, 1);
 assert.equal(zeroServiceResult.groups[0].lines[0].quantity, 0);
 assert.equal(zeroServiceResult.groups[0].amountIncGst, 0);
 
+// Credit Memo with offsetting/re-bill line (CM20873): NetSuite CSV exports credit lines as negative and offsets as positive
+const offsettingRows = [
+  {
+    'Internal ID': '5526940',
+    'Credit Memo Internal ID': '5526940',
+    'Credit Memo Document ID': 'CM20873',
+    Date: '28/10/2026',
+    'Invoice Internal ID': '5500143',
+    'Invoice Document ID': 'INV1369877',
+    'Customer Internal ID': '1876079',
+    'Company Name': 'SC - Amart Darwin',
+    Amount: '20',
+    Item: 'Counter Banking',
+    'Item Rate': '20',
+    Quantity: '1',
+    'Tax Item': 'GST',
+  },
+  {
+    'Internal ID': '5526940',
+    'Credit Memo Internal ID': '5526940',
+    'Credit Memo Document ID': 'CM20873',
+    Date: '28/10/2026',
+    'Invoice Internal ID': '5500143',
+    'Invoice Document ID': 'INV1369877',
+    'Customer Internal ID': '1876079',
+    'Company Name': 'SC - Amart Darwin',
+    Amount: '-54',
+    Item: 'Counter Banking : Petty Cash',
+    'Item Rate': '18',
+    Quantity: '-3',
+    'Tax Item': 'GST',
+  },
+  {
+    'Internal ID': '5526940',
+    'Credit Memo Internal ID': '5526940',
+    'Credit Memo Document ID': 'CM20873',
+    Date: '28/10/2026',
+    'Invoice Internal ID': '5500143',
+    'Invoice Document ID': 'INV1369877',
+    'Customer Internal ID': '',
+    'Company Name': '',
+    Amount: '-3.4',
+    Item: 'GST',
+    'Item Rate': '10',
+    Quantity: '-1',
+    'Tax Item': 'GST',
+  },
+];
+const offsettingResult = normalizeAndGroupCreditMemoRows(offsettingRows, mapping);
+assert.equal(offsettingResult.skipped.length, 0);
+assert.equal(offsettingResult.groups.length, 1);
+assert.equal(offsettingResult.groups[0].amountExGst, 34);
+assert.equal(offsettingResult.groups[0].gstAmount, 3.4);
+assert.equal(offsettingResult.groups[0].amountIncGst, 37.4);
+assert.equal(offsettingResult.groups[0].lines.length, 2);
+assert.equal(offsettingResult.groups[0].lines[0].quantity, -1);
+assert.equal(offsettingResult.groups[0].lines[0].amountExGst, -20);
+assert.equal(offsettingResult.groups[0].lines[0].gstAmount, -2);
+assert.equal(offsettingResult.groups[0].lines[0].amountIncGst, -22);
+assert.equal(offsettingResult.groups[0].lines[1].quantity, 3);
+assert.equal(offsettingResult.groups[0].lines[1].amountExGst, 54);
+assert.equal(offsettingResult.groups[0].lines[1].gstAmount, 5.4);
+assert.equal(offsettingResult.groups[0].lines[1].amountIncGst, 59.4);
+
 console.log('✅ credit-memo-import-utils.test.ts passed!');

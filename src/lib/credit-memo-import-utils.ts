@@ -224,11 +224,15 @@ export function normalizeAndGroupCreditMemoRows(
     const customerInternalId = getVal('customerInternalId');
     const companyName = getVal('companyName');
     const rawAmount = parseCurrencyValue(getVal('amount'));
-    const amountMag = round2(Math.abs(rawAmount));
+    // NetSuite CSV exports invert Credit Memo signs relative to the UI
+    // (credit lines export as negative, offsetting/re-bill lines as positive).
+    // Negate here so credit lines are positive and offsetting lines are negative.
+    const creditAmount = round2(-rawAmount) || 0;
     const itemName = getVal('item') || 'Credit Adjustment';
     const itemRate = round2(Math.abs(parseCurrencyValue(getVal('itemRate'))));
     const rawQtyStr = getVal('quantity');
-    const quantity = rawQtyStr === '' ? 1 : Math.abs(parseCurrencyValue(rawQtyStr));
+    const parsedQty = rawQtyStr === '' ? -1 : parseCurrencyValue(rawQtyStr);
+    const quantity = round2(-parsedQty) || 0;
     const taxItem = getVal('taxItem') || 'GST';
 
     if (!creditMemoInternalId && !creditMemoNumber) {
@@ -306,14 +310,14 @@ export function normalizeAndGroupCreditMemoRows(
 
     if (isExplicitTaxRow) {
       group.hasExplicitGstRow = true;
-      group.gstRowsTotal = round2(group.gstRowsTotal + amountMag);
+      group.gstRowsTotal = round2(group.gstRowsTotal + creditAmount);
     } else {
       group.serviceRows.push({
         rowIndex,
         itemName,
         itemRate,
         quantity,
-        amountExGst: amountMag,
+        amountExGst: creditAmount,
         taxItem,
       });
     }
@@ -336,7 +340,7 @@ export function normalizeAndGroupCreditMemoRows(
     }
 
     const lines: CustomerCreditMemoLine[] = g.serviceRows.map((line, i) => {
-      const ratio = amountExGst > 0 ? line.amountExGst / amountExGst : 0;
+      const ratio = amountExGst !== 0 ? line.amountExGst / amountExGst : 0;
       const lineGst = round2(gstAmount * ratio);
       return {
         lineNumber: i + 1,
