@@ -32,14 +32,14 @@ async function resolveFirestoreDocIds(candidateIds: string[]): Promise<string[]>
       if (compSnap.exists()) {
         resolved.add(compSnap.id);
       }
-    } catch {}
+    } catch { }
 
     try {
       const leadSnap = await getDoc(doc(firestore, 'leads', cleanId));
       if (leadSnap.exists()) {
         resolved.add(leadSnap.id);
       }
-    } catch {}
+    } catch { }
 
     // 2. Query companies collection by netsuiteId, internalid (string or number), prospectPlusId
     const searchKeys = ['netsuiteId', 'internalid', 'internalId', 'prospectPlusId', 'customerEntityId'];
@@ -51,7 +51,7 @@ async function resolveFirestoreDocIds(candidateIds: string[]): Promise<string[]>
         if (!qSnap.empty) {
           resolved.add(qSnap.docs[0].id);
         }
-      } catch {}
+      } catch { }
 
       if (!isNaN(Number(cleanId))) {
         try {
@@ -60,7 +60,7 @@ async function resolveFirestoreDocIds(candidateIds: string[]): Promise<string[]>
           if (!qSnapNum.empty) {
             resolved.add(qSnapNum.docs[0].id);
           }
-        } catch {}
+        } catch { }
       }
     }
 
@@ -72,7 +72,7 @@ async function resolveFirestoreDocIds(candidateIds: string[]): Promise<string[]>
         if (!qSnap.empty) {
           resolved.add(qSnap.docs[0].id);
         }
-      } catch {}
+      } catch { }
 
       if (!isNaN(Number(cleanId))) {
         try {
@@ -81,7 +81,7 @@ async function resolveFirestoreDocIds(candidateIds: string[]): Promise<string[]>
           if (!qSnapNum.empty) {
             resolved.add(qSnapNum.docs[0].id);
           }
-        } catch {}
+        } catch { }
       }
     }
   }

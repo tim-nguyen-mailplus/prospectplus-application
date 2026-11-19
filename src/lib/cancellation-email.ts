@@ -2,6 +2,7 @@ import { adminDb } from '@/services/firebase-server';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { ServiceSelection } from '@/lib/types';
 import { resolveCancellationHierarchy } from '@/lib/cancellation-reasons-mapper';
+import { buildCSRequestCcList } from '@/lib/staff-lookup-utils';
 
 export interface CSRequestNotificationData {
   requestType: 'change_of_service' | 'cancellation';
@@ -14,6 +15,7 @@ export interface CSRequestNotificationData {
   contactPhone?: string;
   requestedBy?: string;
   capturedBy?: string;
+  capturedByEmail?: string;
   
   // Change of service fields
   serviceChangeCategories?: string[];
@@ -69,7 +71,7 @@ export async function sendCSRequestNotificationEmail(data: CSRequestNotification
     } = data;
 
     const to = data.to?.trim() || 'sarah.hart@mailplus.com.au';
-    const cc = 'alexandra.bathman@mailplus.com.au';
+    const cc = buildCSRequestCcList('alexandra.bathman@mailplus.com.au', data.capturedByEmail, to);
     const baseUrl = (rawBaseUrl || 'https://prospect.mailplus.com.au').replace(/\/$/, '');
     const requestsHubUrl = `${baseUrl}/customer-success/requests`;
 
@@ -291,6 +293,7 @@ export async function sendCSRequestNotificationEmail(data: CSRequestNotification
           sentAt: nowIso,
           sender: processedBy || 'ProspectPlus Customer Success System',
           recipient: to,
+          cc,
           status: sendRes.simulated ? 'simulated' : 'sent',
           ...(attachments && attachments.length > 0 ? { attachments } : {}),
         };

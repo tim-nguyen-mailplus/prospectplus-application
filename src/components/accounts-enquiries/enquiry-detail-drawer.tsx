@@ -255,12 +255,12 @@ export function EnquiryDetailPanel({
           setCompanyContacts(
             enquiry.contactEmail
               ? [
-                  {
-                    email: enquiry.contactEmail.trim(),
-                    name: enquiry.contactName || undefined,
-                    role: 'Enquiry Contact',
-                  },
-                ]
+                {
+                  email: enquiry.contactEmail.trim(),
+                  name: enquiry.contactName || undefined,
+                  role: 'Enquiry Contact',
+                },
+              ]
               : []
           );
         });
@@ -785,11 +785,8 @@ export function EnquiryDetailPanel({
         )}
 
         {/* Account & Rate Snapshot (single tonal container, no nested cards) */}
-        {(() => {
-          const isFuelSurcharge = getEnquiryTypes(enquiry).includes('fuel_surcharge');
-          return (
         <div className="rounded-xl border border-slate-200 bg-slate-50/80 divide-y divide-slate-200">
-          <div className={`grid grid-cols-2 ${isFuelSurcharge ? 'sm:grid-cols-4' : 'sm:grid-cols-2'} gap-3 px-4 py-3`}>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 px-4 py-3">
             <div>
               <div className="text-[11px] font-medium text-slate-600">
                 Monthly Spend
@@ -805,26 +802,22 @@ export function EnquiryDetailPanel({
                 )}
               </div>
             </div>
-            {isFuelSurcharge && (
-              <>
-                <div>
-                  <div className="text-[11px] font-medium text-slate-600">
-                    Current Rate
-                  </div>
-                  <div className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
-                    {currentRate}%
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[11px] font-medium text-slate-600">
-                    Offered Rate
-                  </div>
-                  <div className="mt-0.5 text-sm font-bold text-emerald-700 tabular-nums">
-                    {offeredRate}%
-                  </div>
-                </div>
-              </>
-            )}
+            <div>
+              <div className="text-[11px] font-medium text-slate-600">
+                Current Rate
+              </div>
+              <div className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
+                {currentRate}%
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-600">
+                Offered Rate
+              </div>
+              <div className="mt-0.5 text-sm font-bold text-emerald-700 tabular-nums">
+                {offeredRate}%
+              </div>
+            </div>
             <div className="min-w-0">
               <div className="text-[11px] font-medium text-slate-600">
                 Franchisee
@@ -872,8 +865,6 @@ export function EnquiryDetailPanel({
             </div>
           )}
         </div>
-          );
-        })()}
 
         {/* Contextual Alerts */}
         {enquiry.offerDecision && (
@@ -1087,63 +1078,8 @@ export function EnquiryDetailPanel({
               </TabsTrigger>
             </TabsList>
 
-            {/* TAB 1: RESOLVE */}
+            {/* TAB 1: RESOLVE (Current Rate or New Rate) */}
             <TabsContent value="resolve" className="mt-4 space-y-4">
-              {(() => {
-                const isFuelSurcharge = getEnquiryTypes(enquiry).includes('fuel_surcharge');
-                if (!isFuelSurcharge) {
-                  return (
-                    <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
-                      <div>
-                        <h3 className="text-sm font-semibold text-slate-900">
-                          Resolve Enquiry
-                        </h3>
-                        <p className="text-xs text-slate-600 mt-0.5">
-                          Record how this enquiry was resolved and close it out.
-                        </p>
-                      </div>
-                      <div>
-                        <Label
-                          htmlFor="resolve-notes"
-                          className="text-xs font-medium text-slate-700"
-                        >
-                          Resolution Notes
-                        </Label>
-                        <Textarea
-                          id="resolve-notes"
-                          value={resolveNotes}
-                          onChange={(e) => setResolveNotes(e.target.value)}
-                          placeholder="e.g. Sent invoice copy / credit memo issued / billing query answered."
-                          rows={3}
-                          className="mt-1 text-sm"
-                        />
-                      </div>
-                      <Button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          patchStatus(
-                            'resolved_full_rate',
-                            'Resolved',
-                            resolveNotes.trim() || 'Enquiry resolved'
-                          )
-                        }
-                        className="w-full text-white bg-[#095c7b] hover:bg-[#07475f]"
-                      >
-                        {busy ? (
-                          <Loader2
-                            className="h-4 w-4 mr-2 animate-spin"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <CheckCircle2 className="h-4 w-4 mr-2" aria-hidden="true" />
-                        )}
-                        Mark Enquiry Resolved
-                      </Button>
-                    </div>
-                  );
-                }
-                return (
               <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">
@@ -1452,8 +1388,6 @@ export function EnquiryDetailPanel({
                       } Custom Rate & Resolve`}
                 </Button>
               </div>
-                );
-              })()}
             </TabsContent>
 
             {/* TAB 2: EMAIL & OFFER */}

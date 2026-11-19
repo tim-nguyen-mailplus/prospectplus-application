@@ -8,9 +8,9 @@ import { firestore } from '@/lib/firebase';
 import { collection, getDocs, updateDoc, doc, getDoc } from 'firebase/firestore';
 import { CancellationRequest, ServiceSelection, normalizeRetentionStrategy, RETENTION_STRATEGIES } from '@/lib/types';
 import { batchResolveFranchisees } from '@/lib/customer-franchisee-resolver';
-import { 
-  getCancellationTypeInfo, 
-  CANCELLATION_TYPE_CONFIG, 
+import {
+  getCancellationTypeInfo,
+  CANCELLATION_TYPE_CONFIG,
   CancellationType,
   getDualCancellationType,
   DualCancellationTypeInfo,
@@ -35,23 +35,23 @@ import { DateRangePicker } from '@/components/ui/date-range-picker';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
-import { 
-  TrendingDown, 
-  TrendingUp, 
-  Smile, 
-  ShieldAlert, 
-  DollarSign, 
-  HelpCircle, 
-  AlertTriangle, 
-  Calendar as CalendarIcon, 
-  Download, 
-  Search, 
-  Filter, 
-  RefreshCw, 
-  Layers, 
-  BarChart2, 
-  PieChart as PieChartIcon, 
-  CheckCircle2, 
+import {
+  TrendingDown,
+  TrendingUp,
+  Smile,
+  ShieldAlert,
+  DollarSign,
+  HelpCircle,
+  AlertTriangle,
+  Calendar as CalendarIcon,
+  Download,
+  Search,
+  Filter,
+  RefreshCw,
+  Layers,
+  BarChart2,
+  PieChart as PieChartIcon,
+  CheckCircle2,
   Building,
   Sparkles,
   ChevronRight,
@@ -69,18 +69,18 @@ import {
   ChevronsUpDown,
   Repeat
 } from 'lucide-react';
-import { 
-  PieChart, 
-  Pie, 
-  Cell, 
-  Tooltip as RechartsTooltip, 
-  Legend, 
-  BarChart, 
-  Bar, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  ResponsiveContainer 
+import {
+  PieChart,
+  Pie,
+  Cell,
+  Tooltip as RechartsTooltip,
+  Legend,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  ResponsiveContainer
 } from 'recharts';
 import { format, subDays, startOfMonth, endOfMonth, startOfDay, endOfDay, isWithinInterval, parseISO, startOfWeek, endOfWeek, isValid } from 'date-fns';
 import type { DateRange } from 'react-day-picker';
@@ -94,7 +94,7 @@ export const parseAnyDate = (dateVal: any): Date | null => {
     try {
       const dt = dateVal.toDate();
       return isNaN(dt.getTime()) ? null : dt;
-    } catch {}
+    } catch { }
   }
   const s = String(dateVal).trim();
   if (!s) return null;
@@ -231,7 +231,6 @@ export const getCustomerKey = (r: { leadId?: string; companyName?: string; id?: 
 export interface CustomerSummaryGroup {
   customerKey: string;
   leadId: string;
-  customerId?: string;
   companyName: string;
   contactName?: string;
   contactEmail?: string;
@@ -332,13 +331,6 @@ export const groupRequestsByCustomer = (
     const key = getCustomerKey(req);
     const existing = map.get(key);
     const lostInfo = getLostMRRWithSource(req, invoiceMrrMap);
-    const resolvedCustomerId = String(
-      (req as any).entityId ||
-      (req as any).customerId ||
-      (req as any).customerEntityId ||
-      invoiceMrrMap?.[key]?.customerId ||
-      ''
-    ).trim();
 
     const rawSubmissions: CancellationRequest[] = (req as any).customerAllSubmissions || [req];
     const mirroredCount = Math.max(
@@ -356,7 +348,6 @@ export const groupRequestsByCustomer = (
       map.set(key, {
         customerKey: key,
         leadId: req.leadId || '',
-        customerId: resolvedCustomerId || undefined,
         companyName: req.companyName || 'Unknown Company',
         contactName: req.contactName,
         contactEmail: req.contactEmail,
@@ -404,9 +395,6 @@ export const groupRequestsByCustomer = (
         existing.dualType = dual;
         existing.effectiveCancellationType = normalizeCancellationType(req.cancellationType, dual);
       }
-      if (!existing.customerId && resolvedCustomerId) {
-        existing.customerId = resolvedCustomerId;
-      }
       if (lostInfo.source === 'invoice_net') {
         existing.mrrLost = lostInfo.amount;
         existing.lostMrrSource = lostInfo.source;
@@ -449,10 +437,6 @@ export const sortCustomerGroups = (
       case 'franchisee':
         aVal = (a.franchisee || '').toLowerCase();
         bVal = (b.franchisee || '').toLowerCase();
-        break;
-      case 'customerId':
-        aVal = (a.customerId || '').toLowerCase();
-        bVal = (b.customerId || '').toLowerCase();
         break;
       case 'companyName':
         aVal = (a.companyName || '').toLowerCase();
@@ -822,7 +806,7 @@ export default function CancellationReportingClient() {
 
   // Access check
   const activeRoleLower = userProfile?.activeRole?.toLowerCase() || '';
-  const isAuthorized = 
+  const isAuthorized =
     canView('cancellationReporting') ||
     userProfile?.activeRole === 'admin' ||
     activeRoleLower === 'admin' ||
@@ -931,7 +915,7 @@ export default function CancellationReportingClient() {
       });
 
       const normalizeStr = (s?: string) => s ? s.toLowerCase().replace(/[^a-z0-9]/g, '') : '';
-      
+
       // Pre-map all raw submissions per customer so any customer with multiple submissions can be identified and inspected
       const rawCustomerHistoryMap = new Map<string, CancellationRequest[]>();
       for (const item of allItems) {
@@ -1156,11 +1140,11 @@ export default function CancellationReportingClient() {
         await updateDoc(doc(firestore, 'cancellations', id), {
           cancelledByFranchisee: newVal,
           isFranchiseeCancelled: newVal
-        }).catch(() => {});
+        }).catch(() => { });
         await updateDoc(doc(firestore, 'cs_requests', id), {
           cancelledByFranchisee: newVal,
           isFranchiseeCancelled: newVal
-        }).catch(() => {});
+        }).catch(() => { });
       }
       toast({
         title: newVal ? "Tagged as Franchisee EOM" : "Removed Franchisee EOM Tag",
@@ -1188,10 +1172,10 @@ export default function CancellationReportingClient() {
       for (const id of targetIds) {
         await updateDoc(doc(firestore, 'cancellations', id), {
           isReductionTurnedCancellation: newVal
-        }).catch(() => {});
+        }).catch(() => { });
         await updateDoc(doc(firestore, 'cs_requests', id), {
           isReductionTurnedCancellation: newVal
-        }).catch(() => {});
+        }).catch(() => { });
       }
       toast({
         title: newVal ? "Tagged for Commission Save" : "Removed Commission Save Tag",
@@ -1236,12 +1220,12 @@ export default function CancellationReportingClient() {
           cancellationType: newType,
           cancelledByFranchisee: isFranchisee,
           isFranchiseeCancelled: isFranchisee
-        }).catch(() => {});
+        }).catch(() => { });
         await updateDoc(doc(firestore, 'cs_requests', id), {
           cancellationType: newType,
           cancelledByFranchisee: isFranchisee,
           isFranchiseeCancelled: isFranchisee
-        }).catch(() => {});
+        }).catch(() => { });
       }
       toast({
         title: "Cancellation Type Updated",
@@ -1349,14 +1333,6 @@ export default function CancellationReportingClient() {
       // Search
       if (appliedFilters.searchQuery.trim()) {
         const q = appliedFilters.searchQuery.toLowerCase();
-        const resolvedCid = String(
-          (req as any).entityId ||
-          (req as any).customerId ||
-          (req as any).customerEntityId ||
-          invoiceMrrMap[getCustomerKey(req)]?.customerId ||
-          ''
-        ).toLowerCase();
-        const matchCustomerId = resolvedCid.includes(q);
         const matchName = req.companyName?.toLowerCase().includes(q);
         const matchContact = req.contactName?.toLowerCase().includes(q);
         const matchReason = req.cancellationReason?.toLowerCase().includes(q);
@@ -1365,7 +1341,7 @@ export default function CancellationReportingClient() {
         const matchNotes = req.notes?.toLowerCase().includes(q);
         const matchBy = req.processedBy?.toLowerCase().includes(q);
         const matchFran = req.franchisee?.toLowerCase().includes(q);
-        if (!matchCustomerId && !matchName && !matchContact && !matchReason && !matchTheme && !matchWhy && !matchNotes && !matchBy && !matchFran) {
+        if (!matchName && !matchContact && !matchReason && !matchTheme && !matchWhy && !matchNotes && !matchBy && !matchFran) {
           return false;
         }
       }
@@ -1475,8 +1451,8 @@ export default function CancellationReportingClient() {
 
       // General / Fallback Date filter (when dateBasis === 'any' and dateRange is set)
       if (appliedFilters.dateBasis === 'any' && appliedFilters.dateRange?.from) {
-        const targetDateStr = (req.status === 'Saved' 
-          ? (req.savedDate || req.processedAt || req.effectiveDate || req.requestedDate) 
+        const targetDateStr = (req.status === 'Saved'
+          ? (req.savedDate || req.processedAt || req.effectiveDate || req.requestedDate)
           : (req.processedAt || req.requestedDate || req.cancellationDate || req.trueServiceCancellationDate || (req as any).createdAt));
         if (!isDateInRange(targetDateStr, appliedFilters.dateRange)) {
           return false;
@@ -1485,7 +1461,7 @@ export default function CancellationReportingClient() {
 
       return true;
     });
-  }, [requests, appliedFilters, invoiceMrrMap]);
+  }, [requests, appliedFilters]);
 
   // Comprehensive Metrics, Charts, & Tallies (Grouped by Unique Customers)
   const metrics = useMemo(() => {
@@ -1587,32 +1563,32 @@ export default function CancellationReportingClient() {
     const targetRepeatCount = targetCustomerGroups.filter(g => g.hasMultipleRequests).length;
 
     const dualTypePieData = [
-      { 
-        name: 'Customer Cancellation', 
+      {
+        name: 'Customer Cancellation',
         value: dualCustomerCount, // <--- UNIQUE CUSTOMERS!
         customerCount: dualCustomerCount,
         requestCount: dualCustomerRequestCount,
         repeatCustomers: dualCustomerRepeatCount,
-        mrr: Math.round(dualCustomerMRRLost), 
-        color: '#ef4444' 
+        mrr: Math.round(dualCustomerMRRLost),
+        color: '#ef4444'
       },
-      { 
-        name: 'Franchisee', 
+      {
+        name: 'Franchisee',
         value: dualFranchiseeCount, // <--- UNIQUE CUSTOMERS!
         customerCount: dualFranchiseeCount,
         requestCount: dualFranchiseeRequestCount,
         repeatCustomers: dualFranchiseeRepeatCount,
-        mrr: Math.round(dualFranchiseeMRRLost), 
-        color: '#eab308' 
+        mrr: Math.round(dualFranchiseeMRRLost),
+        color: '#eab308'
       },
-      { 
-        name: 'Change of Entity / Relocation / Datawash', 
+      {
+        name: 'Change of Entity / Relocation / Datawash',
         value: dualNonTrueCount, // <--- UNIQUE CUSTOMERS!
         customerCount: dualNonTrueCount,
         requestCount: dualNonTrueRequestCount,
         repeatCustomers: dualNonTrueRepeatCount,
-        mrr: Math.round(dualNonTrueMRRLost), 
-        color: '#64748b' 
+        mrr: Math.round(dualNonTrueMRRLost),
+        color: '#64748b'
       }
     ].filter(d => d.value > 0);
 
@@ -1828,7 +1804,7 @@ export default function CancellationReportingClient() {
             weekKey = format(wStart, 'yyyy-MM-dd');
             weekLabel = `${format(wStart, 'MMM dd')} - ${format(wEnd, 'MMM dd, yyyy')}`;
           }
-        } catch {}
+        } catch { }
       }
 
       if (!weekMap[weekKey]) {
@@ -1874,7 +1850,7 @@ export default function CancellationReportingClient() {
         cancelledCount: data.cancelledCustomers,
         trueCount: data.trueCustomers,
         nonTrueCount: data.nonTrueCustomers,
-        saveRate: (data.savedCustomers + data.cancelledCustomers) > 0 
+        saveRate: (data.savedCustomers + data.cancelledCustomers) > 0
           ? Math.round((data.savedCustomers / (data.savedCustomers + data.cancelledCustomers)) * 100)
           : 0,
         mrrSaved: Math.round(data.mrrSaved),
@@ -2044,7 +2020,6 @@ export default function CancellationReportingClient() {
 
     const headers = [
       'Franchisee',
-      'Customer ID',
       'Company Name',
       'Contact Name',
       'Contact Email',
@@ -2089,17 +2064,9 @@ export default function CancellationReportingClient() {
         : 0;
       const services = r.updatedServices?.length ? r.updatedServices : r.originalServices;
       const resolvedFranchisee = r.franchisee && r.franchisee !== 'Unassigned' ? r.franchisee : 'Unassigned';
-      const resolvedCustomerId = String(
-        (r as any).entityId ||
-        (r as any).customerId ||
-        (r as any).customerEntityId ||
-        invoiceMrrMap[getCustomerKey(r)]?.customerId ||
-        ''
-      ).trim();
 
       return [
         `"${resolvedFranchisee.replace(/"/g, '""')}"`,
-        `"${resolvedCustomerId.replace(/"/g, '""')}"`,
         `"${(r.companyName || '').replace(/"/g, '""')}"`,
         `"${(r.contactName || '').replace(/"/g, '""')}"`,
         `"${(r.contactEmail || '').replace(/"/g, '""')}"`,
@@ -2154,7 +2121,7 @@ export default function CancellationReportingClient() {
 
   return (
     <div className="p-4 sm:p-6 h-full flex flex-col bg-[#d0dfcd] min-h-screen sidebar-nav-theme space-y-5">
-      
+
       {/* Top Executive Header */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white/95 backdrop-blur-sm p-5 rounded-2xl border border-slate-200/80 shadow-sm">
         <div className="flex items-start sm:items-center gap-3.5">
@@ -2178,8 +2145,8 @@ export default function CancellationReportingClient() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto justify-end">
-          <Button 
-            variant="outline" 
+          <Button
+            variant="outline"
             onClick={() => setShowCharts(!showCharts)}
             className="bg-white border-slate-200 hover:bg-slate-50 gap-1.5 text-xs font-semibold text-[#095c7b] h-9 cursor-pointer shadow-2xs"
           >
@@ -2187,9 +2154,9 @@ export default function CancellationReportingClient() {
             {showCharts ? 'Hide Visual Charts' : 'Show Visual Charts'}
           </Button>
 
-          <Button 
-            variant="outline" 
-            onClick={fetchRequests} 
+          <Button
+            variant="outline"
+            onClick={fetchRequests}
             disabled={refreshing}
             className="bg-white border-slate-200 hover:bg-slate-50 gap-1.5 text-xs font-medium text-slate-700 h-9 cursor-pointer shadow-2xs"
           >
@@ -2197,7 +2164,7 @@ export default function CancellationReportingClient() {
             Refresh
           </Button>
 
-          <Button 
+          <Button
             onClick={exportToCSV}
             className="bg-[#095c7b] text-white hover:bg-[#074760] gap-1.5 text-xs shadow-xs font-semibold h-9 cursor-pointer"
           >
@@ -2234,11 +2201,10 @@ export default function CancellationReportingClient() {
               <PopoverTrigger asChild>
                 <Button
                   variant="outline"
-                  className={`text-xs border-slate-200 font-medium justify-between px-3 h-9 gap-1.5 truncate cursor-pointer ${
-                    draftFilters.selectedFranchisees.length > 0
-                      ? 'bg-sky-50/70 border-sky-300 text-[#095c7b] font-semibold'
-                      : 'bg-white text-slate-700'
-                  }`}
+                  className={`text-xs border-slate-200 font-medium justify-between px-3 h-9 gap-1.5 truncate cursor-pointer ${draftFilters.selectedFranchisees.length > 0
+                    ? 'bg-sky-50/70 border-sky-300 text-[#095c7b] font-semibold'
+                    : 'bg-white text-slate-700'
+                    }`}
                 >
                   <div className="flex items-center gap-1.5 truncate">
                     <Building className="h-3.5 w-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
@@ -2246,8 +2212,8 @@ export default function CancellationReportingClient() {
                       {draftFilters.selectedFranchisees.length === 0
                         ? `Franchisee: All (${availableOptions.franchisees.length})`
                         : draftFilters.selectedFranchisees.length === 1
-                        ? `${draftFilters.selectedFranchisees[0]}`
-                        : `${draftFilters.selectedFranchisees.length} Franchisees`}
+                          ? `${draftFilters.selectedFranchisees[0]}`
+                          : `${draftFilters.selectedFranchisees.length} Franchisees`}
                     </span>
                   </div>
                   {draftFilters.selectedFranchisees.length > 0 && (
@@ -2333,9 +2299,8 @@ export default function CancellationReportingClient() {
                                 : [...prev.selectedFranchisees, f],
                             }));
                           }}
-                          className={`flex items-center justify-between p-1.5 rounded cursor-pointer text-xs transition-colors ${
-                            isChecked ? 'bg-sky-50/70 font-semibold text-[#095c7b]' : 'hover:bg-slate-100 text-slate-700'
-                          }`}
+                          className={`flex items-center justify-between p-1.5 rounded cursor-pointer text-xs transition-colors ${isChecked ? 'bg-sky-50/70 font-semibold text-[#095c7b]' : 'hover:bg-slate-100 text-slate-700'
+                            }`}
                         >
                           <div className="flex items-center gap-2 truncate">
                             <Checkbox checked={isChecked} />
@@ -2367,9 +2332,8 @@ export default function CancellationReportingClient() {
                 { value: "SUB_RELOCATION", label: "— Relocation Only" },
                 { value: "SUB_DATAWASH", label: "— Data Wash Only" },
               ]}
-              triggerClassName={`text-xs border-slate-200 font-semibold h-9 ${
-                draftFilters.cancellationTypeFilter !== 'all' ? 'bg-rose-50/80 text-rose-800 border-rose-300' : 'bg-white text-slate-700'
-              }`}
+              triggerClassName={`text-xs border-slate-200 font-semibold h-9 ${draftFilters.cancellationTypeFilter !== 'all' ? 'bg-rose-50/80 text-rose-800 border-rose-300' : 'bg-white text-slate-700'
+                }`}
             />
 
             {/* Status Filter */}
@@ -2384,9 +2348,8 @@ export default function CancellationReportingClient() {
                 { value: "Saved", label: `Saved Only (${metrics.uniqueSavedCount})` },
                 { value: "Service Change Processed", label: `Service Changes (${metrics.uniqueServiceChangeCount})` },
               ]}
-              triggerClassName={`text-xs border-slate-200 h-9 ${
-                draftFilters.statusFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
-              }`}
+              triggerClassName={`text-xs border-slate-200 h-9 ${draftFilters.statusFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
+                }`}
             />
 
             {/* Theme Filter */}
@@ -2399,9 +2362,8 @@ export default function CancellationReportingClient() {
                 { value: "all", label: "Theme: All Themes" },
                 ...availableOptions.themes.map(t => ({ value: t, label: t }))
               ]}
-              triggerClassName={`text-xs border-slate-200 h-9 ${
-                draftFilters.themeFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
-              }`}
+              triggerClassName={`text-xs border-slate-200 h-9 ${draftFilters.themeFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
+                }`}
             />
 
             {/* Category / Why Filter */}
@@ -2414,9 +2376,8 @@ export default function CancellationReportingClient() {
                 { value: "all", label: "Category: All Whys" },
                 ...availableOptions.whys.map(w => ({ value: w, label: w }))
               ]}
-              triggerClassName={`text-xs border-slate-200 h-9 ${
-                draftFilters.whyFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
-              }`}
+              triggerClassName={`text-xs border-slate-200 h-9 ${draftFilters.whyFilter !== 'all' ? 'bg-sky-50/70 text-[#095c7b] border-sky-300 font-semibold' : 'bg-white text-slate-700'
+                }`}
             />
 
             {/* Retention Strategy Filter */}
@@ -2429,9 +2390,8 @@ export default function CancellationReportingClient() {
                 { value: "all", label: "Strategy: All Saves" },
                 ...availableOptions.strategies.map(s => ({ value: s, label: s }))
               ]}
-              triggerClassName={`text-xs border-slate-200 h-9 ${
-                draftFilters.strategyFilter !== 'all' ? 'bg-emerald-50/80 text-emerald-800 border-emerald-300 font-semibold' : 'bg-white text-slate-700'
-              }`}
+              triggerClassName={`text-xs border-slate-200 h-9 ${draftFilters.strategyFilter !== 'all' ? 'bg-emerald-50/80 text-emerald-800 border-emerald-300 font-semibold' : 'bg-white text-slate-700'
+                }`}
             />
 
             {/* Search */}
@@ -2503,11 +2463,10 @@ export default function CancellationReportingClient() {
                 onChange={(r) => updateDraftFilter('requestedDateRange', r)}
                 placeholder="Date Requested: Any"
                 numberOfMonths={1}
-                triggerClassName={`h-8 text-xs ${
-                  draftFilters.requestedDateRange?.from
-                    ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
-                    : 'bg-white text-slate-600'
-                }`}
+                triggerClassName={`h-8 text-xs ${draftFilters.requestedDateRange?.from
+                  ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
+                  : 'bg-white text-slate-600'
+                  }`}
               />
             </div>
 
@@ -2518,11 +2477,10 @@ export default function CancellationReportingClient() {
                 onChange={(r) => updateDraftFilter('processedDateRange', r)}
                 placeholder="Date Processed: Any"
                 numberOfMonths={1}
-                triggerClassName={`h-8 text-xs ${
-                  draftFilters.processedDateRange?.from
-                    ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
-                    : 'bg-white text-slate-600'
-                }`}
+                triggerClassName={`h-8 text-xs ${draftFilters.processedDateRange?.from
+                  ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
+                  : 'bg-white text-slate-600'
+                  }`}
               />
             </div>
 
@@ -2532,11 +2490,10 @@ export default function CancellationReportingClient() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className={`h-8 text-xs border-slate-200 gap-1.5 cursor-pointer ${
-                    draftFilters.effectiveDateRange?.from
-                      ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
-                      : 'bg-white text-slate-600'
-                  }`}
+                  className={`h-8 text-xs border-slate-200 gap-1.5 cursor-pointer ${draftFilters.effectiveDateRange?.from
+                    ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/40 font-semibold'
+                    : 'bg-white text-slate-600'
+                    }`}
                 >
                   <CalendarDays className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
                   {draftFilters.effectiveDateRange?.from ? (
@@ -2618,11 +2575,10 @@ export default function CancellationReportingClient() {
                   variant="outline"
                   size="sm"
                   onClick={() => updateDraftFilter('multiRequestOnlyFilter', !draftFilters.multiRequestOnlyFilter)}
-                  className={`h-8 text-xs font-semibold gap-1.5 transition-all cursor-pointer ${
-                    draftFilters.multiRequestOnlyFilter
-                      ? 'bg-amber-100 text-amber-900 border-amber-400 hover:bg-amber-200'
-                      : 'bg-white text-slate-700 hover:bg-slate-50 border-slate-200'
-                  }`}
+                  className={`h-8 text-xs font-semibold gap-1.5 transition-all cursor-pointer ${draftFilters.multiRequestOnlyFilter
+                    ? 'bg-amber-100 text-amber-900 border-amber-400 hover:bg-amber-200'
+                    : 'bg-white text-slate-700 hover:bg-slate-50 border-slate-200'
+                    }`}
                 >
                   <Repeat className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
                   <span>Multi-Request Customers</span>
@@ -2633,9 +2589,9 @@ export default function CancellationReportingClient() {
               )}
 
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                <Checkbox 
-                  id="commissionFilter" 
-                  checked={draftFilters.commissionOnlyFilter} 
+                <Checkbox
+                  id="commissionFilter"
+                  checked={draftFilters.commissionOnlyFilter}
                   onCheckedChange={(checked) => updateDraftFilter('commissionOnlyFilter', Boolean(checked))}
                 />
                 <Label htmlFor="commissionFilter" className="cursor-pointer flex items-center gap-1.5">
@@ -2662,9 +2618,9 @@ export default function CancellationReportingClient() {
                       <Badge key={f} variant="secondary" className="bg-sky-50 text-[#095c7b] border border-sky-200 text-[11px] gap-1 px-2 py-0.5 font-semibold">
                         <Building className="h-3 w-3" aria-hidden="true" />
                         {f}
-                        <X 
-                          className="h-3 w-3 cursor-pointer hover:text-rose-600" 
-                          onClick={() => applyFilters(prev => ({ ...prev, selectedFranchisees: prev.selectedFranchisees.filter(x => x !== f) }))} 
+                        <X
+                          className="h-3 w-3 cursor-pointer hover:text-rose-600"
+                          onClick={() => applyFilters(prev => ({ ...prev, selectedFranchisees: prev.selectedFranchisees.filter(x => x !== f) }))}
                         />
                       </Badge>
                     ))
@@ -2690,17 +2646,16 @@ export default function CancellationReportingClient() {
               {/* Cancellation Type Badge */}
               {appliedFilters.cancellationTypeFilter !== 'all' && (
                 <Badge variant="secondary" className="bg-rose-50 text-rose-800 border border-rose-200 text-[11px] gap-1.5 px-2 py-0.5 font-bold">
-                  <span className={`h-2 w-2 rounded-full ${
-                    (appliedFilters.cancellationTypeFilter === 'CUSTOMER_CANCELLATION' || appliedFilters.cancellationTypeFilter === 'TRUE_CANCELLATION') ? 'bg-rose-600' :
+                  <span className={`h-2 w-2 rounded-full ${(appliedFilters.cancellationTypeFilter === 'CUSTOMER_CANCELLATION' || appliedFilters.cancellationTypeFilter === 'TRUE_CANCELLATION') ? 'bg-rose-600' :
                     appliedFilters.cancellationTypeFilter === 'FRANCHISEE' ? 'bg-amber-500' : 'bg-slate-400'
-                  }`} aria-hidden="true" />
+                    }`} aria-hidden="true" />
                   Type: {
                     (appliedFilters.cancellationTypeFilter === 'CUSTOMER_CANCELLATION' || appliedFilters.cancellationTypeFilter === 'TRUE_CANCELLATION') ? 'Customer Cancellation' :
-                    appliedFilters.cancellationTypeFilter === 'FRANCHISEE' ? 'Franchisee' :
-                    appliedFilters.cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'Entity / Reloc / Wash' :
-                    appliedFilters.cancellationTypeFilter === 'SUB_ENTITY' ? 'Entity Change' :
-                    appliedFilters.cancellationTypeFilter === 'SUB_RELOCATION' ? 'Relocation' :
-                    'Data Wash'
+                      appliedFilters.cancellationTypeFilter === 'FRANCHISEE' ? 'Franchisee' :
+                        appliedFilters.cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'Entity / Reloc / Wash' :
+                          appliedFilters.cancellationTypeFilter === 'SUB_ENTITY' ? 'Entity Change' :
+                            appliedFilters.cancellationTypeFilter === 'SUB_RELOCATION' ? 'Relocation' :
+                              'Data Wash'
                   }
                   <X className="h-3 w-3 cursor-pointer hover:text-rose-600" onClick={() => applyFilters(prev => ({ ...prev, cancellationTypeFilter: 'all' }))} />
                 </Badge>
@@ -2800,9 +2755,8 @@ export default function CancellationReportingClient() {
           tabIndex={0}
           onClick={() => applyFilters(prev => ({ ...prev, cancellationTypeFilter: prev.cancellationTypeFilter === 'CUSTOMER_CANCELLATION' ? 'all' : 'CUSTOMER_CANCELLATION' }))}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); applyFilters(prev => ({ ...prev, cancellationTypeFilter: prev.cancellationTypeFilter === 'CUSTOMER_CANCELLATION' ? 'all' : 'CUSTOMER_CANCELLATION' })); } }}
-          className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-rose-600 shadow-xs hover:shadow-md transition-all cursor-pointer ${
-            appliedFilters.cancellationTypeFilter === 'CUSTOMER_CANCELLATION' ? 'ring-2 ring-rose-500 border-rose-300 bg-rose-50/30' : 'border-slate-200/80'
-          }`}
+          className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-rose-600 shadow-xs hover:shadow-md transition-all cursor-pointer ${appliedFilters.cancellationTypeFilter === 'CUSTOMER_CANCELLATION' ? 'ring-2 ring-rose-500 border-rose-300 bg-rose-50/30' : 'border-slate-200/80'
+            }`}
         >
           <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
             <div className="flex items-start justify-between gap-2">
@@ -2842,9 +2796,8 @@ export default function CancellationReportingClient() {
           tabIndex={0}
           onClick={() => applyFilters(prev => ({ ...prev, cancellationTypeFilter: prev.cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'all' : 'NON_TRUE_CANCELLATION' }))}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); applyFilters(prev => ({ ...prev, cancellationTypeFilter: prev.cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'all' : 'NON_TRUE_CANCELLATION' })); } }}
-          className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-slate-600 shadow-xs hover:shadow-md transition-all cursor-pointer ${
-            appliedFilters.cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'ring-2 ring-slate-600 border-slate-300 bg-slate-50/60' : 'border-slate-200/80'
-          }`}
+          className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-slate-600 shadow-xs hover:shadow-md transition-all cursor-pointer ${appliedFilters.cancellationTypeFilter === 'NON_TRUE_CANCELLATION' ? 'ring-2 ring-slate-600 border-slate-300 bg-slate-50/60' : 'border-slate-200/80'
+            }`}
         >
           <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
             <div className="flex items-start justify-between gap-2">
@@ -2879,9 +2832,8 @@ export default function CancellationReportingClient() {
           tabIndex={0}
           onClick={() => applyFilters(prev => ({ ...prev, statusFilter: prev.statusFilter === 'Saved' ? 'all' : 'Saved' }))}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); applyFilters(prev => ({ ...prev, statusFilter: prev.statusFilter === 'Saved' ? 'all' : 'Saved' })); } }}
-          className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-emerald-600 shadow-xs hover:shadow-md transition-all cursor-pointer ${
-            appliedFilters.statusFilter === 'Saved' ? 'ring-2 ring-emerald-600 border-emerald-300 bg-emerald-50/30' : 'border-slate-200/80'
-          }`}
+          className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-emerald-600 shadow-xs hover:shadow-md transition-all cursor-pointer ${appliedFilters.statusFilter === 'Saved' ? 'ring-2 ring-emerald-600 border-emerald-300 bg-emerald-50/30' : 'border-slate-200/80'
+            }`}
         >
           <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
             <div className="flex items-start justify-between gap-2">
@@ -2918,9 +2870,8 @@ export default function CancellationReportingClient() {
           tabIndex={0}
           onClick={() => applyFilters(prev => ({ ...prev, commissionOnlyFilter: !prev.commissionOnlyFilter }))}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); applyFilters(prev => ({ ...prev, commissionOnlyFilter: !prev.commissionOnlyFilter })); } }}
-          className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-amber-500 shadow-xs hover:shadow-md transition-all cursor-pointer ${
-            appliedFilters.commissionOnlyFilter ? 'ring-2 ring-amber-500 border-amber-300 bg-amber-50/30' : 'border-slate-200/80'
-          }`}
+          className={`bg-white/95 backdrop-blur-sm border-l-4 border-l-amber-500 shadow-xs hover:shadow-md transition-all cursor-pointer ${appliedFilters.commissionOnlyFilter ? 'ring-2 ring-amber-500 border-amber-300 bg-amber-50/30' : 'border-slate-200/80'
+            }`}
         >
           <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
             <div className="flex items-start justify-between gap-2">
@@ -2979,7 +2930,7 @@ export default function CancellationReportingClient() {
       {/* GRAPHICAL REPRESENTATIONS (4 CORE CHARTS) */}
       {showCharts && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          
+
           {/* CHART 1: CANCELLATION TYPES (2 TYPES: TRUE VS NON-TRUE) */}
           <Card className="bg-white border-slate-200 shadow-sm overflow-hidden">
             <CardHeader className="pb-2">
@@ -3025,13 +2976,13 @@ export default function CancellationReportingClient() {
                         <Cell key={`cell-${index}`} fill={entry.color} />
                       ))}
                     </Pie>
-                    <RechartsTooltip 
+                    <RechartsTooltip
                       formatter={(val: any, name: any, item: any) => {
                         const reqCount = item?.payload?.requests || val;
                         const repeatCount = item?.payload?.repeatCount || 0;
                         const mrr = item?.payload?.mrr || 0;
-                        const reqInfo = reqCount > val 
-                          ? ` (${reqCount} requests • ${repeatCount} multi-request)` 
+                        const reqInfo = reqCount > val
+                          ? ` (${reqCount} requests • ${repeatCount} multi-request)`
                           : ` (${reqCount} request${reqCount > 1 ? 's' : ''})`;
                         return [
                           `${val} unique customers${reqInfo} • $${mrr.toLocaleString()} Lost MRR`,
@@ -3159,15 +3110,15 @@ export default function CancellationReportingClient() {
                     >
                       <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
                       <XAxis type="number" fontSize={11} stroke="#94a3b8" />
-                      <YAxis 
-                        dataKey="strategy" 
-                        type="category" 
-                        width={130} 
-                        fontSize={10} 
-                        stroke="#64748b" 
+                      <YAxis
+                        dataKey="strategy"
+                        type="category"
+                        width={130}
+                        fontSize={10}
+                        stroke="#64748b"
                         tickLine={false}
                       />
-                      <RechartsTooltip 
+                      <RechartsTooltip
                         formatter={(val: any, _name: any, item: any) => {
                           const reqs = item?.payload?.requests || val;
                           const reqInfo = reqs > val ? ` (${reqs} requests)` : '';
@@ -3228,15 +3179,15 @@ export default function CancellationReportingClient() {
                   >
                     <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
                     <XAxis type="number" fontSize={11} stroke="#94a3b8" />
-                    <YAxis 
-                      dataKey="theme" 
-                      type="category" 
-                      width={140} 
-                      fontSize={10} 
-                      stroke="#64748b" 
+                    <YAxis
+                      dataKey="theme"
+                      type="category"
+                      width={140}
+                      fontSize={10}
+                      stroke="#64748b"
                       tickLine={false}
                     />
-                    <RechartsTooltip 
+                    <RechartsTooltip
                       formatter={(val: any, _name: any, item: any) => {
                         const reqs = item?.payload?.requests || val;
                         const reqInfo = reqs > val ? ` (${reqs} requests)` : '';
@@ -3288,15 +3239,15 @@ export default function CancellationReportingClient() {
                   >
                     <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#f1f5f9" />
                     <XAxis type="number" fontSize={11} stroke="#94a3b8" />
-                    <YAxis 
-                      dataKey="category" 
-                      type="category" 
-                      width={140} 
-                      fontSize={10} 
-                      stroke="#64748b" 
+                    <YAxis
+                      dataKey="category"
+                      type="category"
+                      width={140}
+                      fontSize={10}
+                      stroke="#64748b"
                       tickLine={false}
                     />
-                    <RechartsTooltip 
+                    <RechartsTooltip
                       formatter={(val: any, _name: any, item: any) => {
                         const reqs = item?.payload?.requests || val;
                         const reqInfo = reqs > val ? ` (${reqs} requests)` : '';
@@ -3379,7 +3330,6 @@ export default function CancellationReportingClient() {
                     <SortableHeader field="processedAt" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Processed</SortableHeader>
                     <SortableHeader field="effectiveDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Effective Date</SortableHeader>
                     <SortableHeader field="franchisee" currentField={sortField} direction={sortDirection} onSort={handleSort}>Franchisee</SortableHeader>
-                    <SortableHeader field="customerId" currentField={sortField} direction={sortDirection} onSort={handleSort}>Customer ID</SortableHeader>
                     <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company & Contact</SortableHeader>
                     <SortableHeader field="cancellationType" currentField={sortField} direction={sortDirection} onSort={handleSort}>Cancellation Type</SortableHeader>
                     <SortableHeader field="cancellationTheme" currentField={sortField} direction={sortDirection} onSort={handleSort}>Theme & Category</SortableHeader>
@@ -3391,7 +3341,7 @@ export default function CancellationReportingClient() {
                 <TableBody>
                   {sortedCancelledGroups.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={11} className="text-center py-12 text-slate-400 italic text-sm">
+                      <TableCell colSpan={10} className="text-center py-12 text-slate-400 italic text-sm">
                         No cancelled customer records match the selected filters.
                       </TableCell>
                     </TableRow>
@@ -3431,21 +3381,12 @@ export default function CancellationReportingClient() {
                             )}
                           </TableCell>
 
-                          {/* Customer ID */}
-                          <TableCell className="text-xs font-mono text-slate-600 whitespace-nowrap">
-                            {group.customerId ? (
-                              <span className="font-semibold text-slate-700">{group.customerId}</span>
-                            ) : (
-                              <span className="text-slate-400">—</span>
-                            )}
-                          </TableCell>
-
                           {/* Company & Contact */}
                           <TableCell className="text-xs">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <a 
-                                href={`/companies/${group.leadId}`} 
-                                target="_blank" 
+                              <a
+                                href={`/companies/${group.leadId}`}
+                                target="_blank"
                                 rel="noopener noreferrer"
                                 className="font-bold text-[#095c7b] hover:underline flex items-center gap-1"
                               >
@@ -3455,7 +3396,7 @@ export default function CancellationReportingClient() {
                               {group.hasMultipleRequests && (
                                 <Popover>
                                   <PopoverTrigger asChild>
-                                    <button 
+                                    <button
                                       type="button"
                                       className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded text-[10px] font-bold cursor-pointer transition-colors shadow-2xs"
                                       title="Click to view all requests submitted by this customer"
@@ -3517,17 +3458,16 @@ export default function CancellationReportingClient() {
                               value={currentType}
                               onValueChange={(val) => handleUpdateCancellationType(req.id, val)}
                             >
-                              <SelectTrigger 
+                              <SelectTrigger
                                 className={`h-7 w-[145px] text-[11px] font-bold px-2 py-0 border ${badgeClass} rounded-md shadow-2xs focus:ring-1 focus:ring-[#095c7b] cursor-pointer`}
                                 title="Click to change cancellation type"
                               >
                                 <SelectValue placeholder={currentType}>
                                   <span className="inline-flex items-center gap-1.5">
-                                    <span className={`h-2 w-2 rounded-full shrink-0 ${
-                                      currentType === 'Customer' ? 'bg-rose-600' :
+                                    <span className={`h-2 w-2 rounded-full shrink-0 ${currentType === 'Customer' ? 'bg-rose-600' :
                                       currentType === 'Franchisee' ? 'bg-amber-500' :
-                                      'bg-slate-400'
-                                    }`} aria-hidden="true" />
+                                        'bg-slate-400'
+                                      }`} aria-hidden="true" />
                                     {currentType}
                                   </span>
                                 </SelectValue>
@@ -3536,11 +3476,10 @@ export default function CancellationReportingClient() {
                                 {CANCELLATION_TYPE_OPTIONS.map(opt => (
                                   <SelectItem key={opt.value} value={opt.value} className="text-xs font-semibold">
                                     <span className="inline-flex items-center gap-1.5">
-                                      <span className={`h-2 w-2 rounded-full shrink-0 ${
-                                        opt.value === 'Customer' ? 'bg-rose-600' :
+                                      <span className={`h-2 w-2 rounded-full shrink-0 ${opt.value === 'Customer' ? 'bg-rose-600' :
                                         opt.value === 'Franchisee' ? 'bg-amber-500' :
-                                        'bg-slate-400'
-                                      }`} aria-hidden="true" />
+                                          'bg-slate-400'
+                                        }`} aria-hidden="true" />
                                       {opt.value}
                                     </span>
                                   </SelectItem>
@@ -3619,7 +3558,6 @@ export default function CancellationReportingClient() {
                     <SortableHeader field="requestedDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Request Created</SortableHeader>
                     <SortableHeader field="processedAt" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Processed</SortableHeader>
                     <SortableHeader field="effectiveDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Effective</SortableHeader>
-                    <SortableHeader field="customerId" currentField={sortField} direction={sortDirection} onSort={handleSort}>Customer ID</SortableHeader>
                     <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company Name</SortableHeader>
                     <SortableHeader field="franchisee" currentField={sortField} direction={sortDirection} onSort={handleSort}>Franchisee</SortableHeader>
                     <SortableHeader field="saveStrategy" currentField={sortField} direction={sortDirection} onSort={handleSort}>Retention Strategy</SortableHeader>
@@ -3634,7 +3572,7 @@ export default function CancellationReportingClient() {
                 <TableBody>
                   {sortedSavedGroups.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={13} className="text-center py-12 text-slate-400 italic text-sm">
+                      <TableCell colSpan={12} className="text-center py-12 text-slate-400 italic text-sm">
                         No saved customer records found in the selected date range.
                       </TableCell>
                     </TableRow>
@@ -3663,21 +3601,12 @@ export default function CancellationReportingClient() {
                             {safeFormatDate(r.effectiveDate || r.savedDate || r.trueServiceCancellationDate || r.cancellationDate, 'dd MMM yyyy')}
                           </TableCell>
 
-                          {/* Customer ID */}
-                          <TableCell className="text-xs font-mono text-slate-600 whitespace-nowrap">
-                            {group.customerId ? (
-                              <span className="font-semibold text-slate-700">{group.customerId}</span>
-                            ) : (
-                              <span className="text-slate-400">—</span>
-                            )}
-                          </TableCell>
-
                           {/* Company Name & Multi-request Popover */}
                           <TableCell className="text-xs">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <a 
-                                href={`/companies/${group.leadId}`} 
-                                target="_blank" 
+                              <a
+                                href={`/companies/${group.leadId}`}
+                                target="_blank"
                                 rel="noopener noreferrer"
                                 className="font-bold text-[#095c7b] hover:underline flex items-center gap-1"
                               >
@@ -3687,7 +3616,7 @@ export default function CancellationReportingClient() {
                               {group.hasMultipleRequests && (
                                 <Popover>
                                   <PopoverTrigger asChild>
-                                    <button 
+                                    <button
                                       type="button"
                                       className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded text-[10px] font-bold cursor-pointer transition-colors shadow-2xs"
                                       title="Click to view all requests submitted by this customer"
@@ -3767,7 +3696,7 @@ export default function CancellationReportingClient() {
                               <div className="flex items-center gap-1 font-bold">
                                 <span className="text-slate-400 font-normal text-[11px]">Old:</span> ${oldMRR.toFixed(2)}
                                 <span className="text-slate-300">→</span>
-                                <span className="text-slate-400 font-normal text-[11px]">New:</span> 
+                                <span className="text-slate-400 font-normal text-[11px]">New:</span>
                                 <span className="text-emerald-700">${newMRR.toFixed(2)}</span>
                               </div>
                               <div className="text-[10px] font-semibold mt-0.5">
@@ -3844,7 +3773,6 @@ export default function CancellationReportingClient() {
                     <SortableHeader field="processedAt" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Processed</SortableHeader>
                     <SortableHeader field="effectiveDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Effective Date</SortableHeader>
                     <SortableHeader field="franchisee" currentField={sortField} direction={sortDirection} onSort={handleSort}>Franchisee</SortableHeader>
-                    <SortableHeader field="customerId" currentField={sortField} direction={sortDirection} onSort={handleSort}>Customer ID</SortableHeader>
                     <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company & Contact</SortableHeader>
                     <SortableHeader field="cancellationType" currentField={sortField} direction={sortDirection} onSort={handleSort}>Classification Type</SortableHeader>
                     <SortableHeader field="cancellationTheme" currentField={sortField} direction={sortDirection} onSort={handleSort}>Theme & Category</SortableHeader>
@@ -3856,7 +3784,7 @@ export default function CancellationReportingClient() {
                 <TableBody>
                   {sortedServiceChangeGroups.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={11} className="text-center py-12 text-slate-400 italic text-sm">
+                      <TableCell colSpan={10} className="text-center py-12 text-slate-400 italic text-sm">
                         No processed service changes match the selected filters.
                       </TableCell>
                     </TableRow>
@@ -3887,18 +3815,11 @@ export default function CancellationReportingClient() {
                               <span className="text-slate-400 italic text-[11px]">Unassigned</span>
                             )}
                           </TableCell>
-                          <TableCell className="text-xs font-mono text-slate-600 whitespace-nowrap">
-                            {group.customerId ? (
-                              <span className="font-semibold text-slate-700">{group.customerId}</span>
-                            ) : (
-                              <span className="text-slate-400">—</span>
-                            )}
-                          </TableCell>
                           <TableCell className="text-xs">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <a 
-                                href={`/companies/${group.leadId}`} 
-                                target="_blank" 
+                              <a
+                                href={`/companies/${group.leadId}`}
+                                target="_blank"
                                 rel="noopener noreferrer"
                                 className="font-bold text-[#095c7b] hover:underline flex items-center gap-1"
                               >
@@ -3908,7 +3829,7 @@ export default function CancellationReportingClient() {
                               {group.hasMultipleRequests && (
                                 <Popover>
                                   <PopoverTrigger asChild>
-                                    <button 
+                                    <button
                                       type="button"
                                       className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded text-[10px] font-bold cursor-pointer transition-colors shadow-2xs"
                                       title="Click to view all requests submitted by this customer"
@@ -4007,7 +3928,6 @@ export default function CancellationReportingClient() {
                     <SortableHeader field="processedAt" currentField={sortField} direction={sortDirection} onSort={handleSort}>Date Processed</SortableHeader>
                     <SortableHeader field="effectiveDate" currentField={sortField} direction={sortDirection} onSort={handleSort}>Effective Date</SortableHeader>
                     <SortableHeader field="franchisee" currentField={sortField} direction={sortDirection} onSort={handleSort}>Franchisee</SortableHeader>
-                    <SortableHeader field="customerId" currentField={sortField} direction={sortDirection} onSort={handleSort}>Customer ID</SortableHeader>
                     <SortableHeader field="companyName" currentField={sortField} direction={sortDirection} onSort={handleSort}>Company & Contact</SortableHeader>
                     <SortableHeader field="cancellationType" currentField={sortField} direction={sortDirection} onSort={handleSort}>Classification Type</SortableHeader>
                     <SortableHeader field="cancellationTheme" currentField={sortField} direction={sortDirection} onSort={handleSort}>Theme & Category</SortableHeader>
@@ -4019,7 +3939,7 @@ export default function CancellationReportingClient() {
                 <TableBody>
                   {sortedAllGroups.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={11} className="text-center py-12 text-slate-400 italic text-sm">
+                      <TableCell colSpan={10} className="text-center py-12 text-slate-400 italic text-sm">
                         No cancellation records match the selected filters.
                       </TableCell>
                     </TableRow>
@@ -4052,18 +3972,11 @@ export default function CancellationReportingClient() {
                               <span className="text-slate-400 italic text-[11px]">Unassigned</span>
                             )}
                           </TableCell>
-                          <TableCell className="text-xs font-mono text-slate-600 whitespace-nowrap">
-                            {group.customerId ? (
-                              <span className="font-semibold text-slate-700">{group.customerId}</span>
-                            ) : (
-                              <span className="text-slate-400">—</span>
-                            )}
-                          </TableCell>
                           <TableCell className="text-xs">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <a 
-                                href={`/companies/${group.leadId}`} 
-                                target="_blank" 
+                              <a
+                                href={`/companies/${group.leadId}`}
+                                target="_blank"
                                 rel="noopener noreferrer"
                                 className="font-bold text-[#095c7b] hover:underline flex items-center gap-1"
                               >
@@ -4073,7 +3986,7 @@ export default function CancellationReportingClient() {
                               {group.hasMultipleRequests && (
                                 <Popover>
                                   <PopoverTrigger asChild>
-                                    <button 
+                                    <button
                                       type="button"
                                       className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 rounded text-[10px] font-bold cursor-pointer transition-colors shadow-2xs"
                                       title="Click to view all requests submitted by this customer"
@@ -4160,9 +4073,9 @@ export default function CancellationReportingClient() {
                           <TableCell className="text-center">
                             <Badge className={
                               group.status === 'Pending' ? 'bg-amber-500 text-white' :
-                              group.status === 'Saved' ? 'bg-emerald-600 text-white' :
-                              isServiceChangeProcessed(group.status) ? 'bg-sky-700 text-white' :
-                              'bg-rose-600 text-white'
+                                group.status === 'Saved' ? 'bg-emerald-600 text-white' :
+                                  isServiceChangeProcessed(group.status) ? 'bg-sky-700 text-white' :
+                                    'bg-rose-600 text-white'
                             }>
                               {formatStatusBadge(group.status).label}
                             </Badge>
@@ -4406,7 +4319,7 @@ export default function CancellationReportingClient() {
                   Generate an AI synthesis of cancellations, retention performance, classification splits, franchisee drivers, and actionable advice.
                 </CardDescription>
               </div>
-              <Button 
+              <Button
                 onClick={handleGenerateAISummary}
                 disabled={aiSummaryLoading}
                 className="bg-[#095c7b] text-white hover:bg-[#074760] text-xs gap-2 shadow-xs cursor-pointer"

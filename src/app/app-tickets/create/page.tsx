@@ -98,10 +98,10 @@ function CreateAppTicketForm() {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
         const storageRef = ref(storage, `app_tickets/attachments/${generatedTicketId}/${file.name}`);
-        
+
         await uploadBytes(storageRef, file);
         const url = await getDownloadURL(storageRef);
-        
+
         newAttachments.push({
           name: file.name,
           url,
@@ -136,7 +136,7 @@ function CreateAppTicketForm() {
     setIsSubmitting(true);
     try {
       const ticketRef = doc(db, "app_tickets", generatedTicketId);
-      
+
       const payload = {
         title: title.trim(),
         type,
@@ -205,7 +205,7 @@ function CreateAppTicketForm() {
           console.error("Assignment email error:", emailErr);
         }
       }
-      
+
       toast.success("Feedback submitted successfully! Thank you.");
       router.push("/app-tickets");
     } catch (error) {
@@ -236,7 +236,7 @@ function CreateAppTicketForm() {
             <CardDescription>Tell us what features you would like or what bugs you encountered.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            
+
             {/* Title */}
             <div className="space-y-2">
               <label htmlFor="title" className="text-sm font-semibold text-gray-700">
@@ -309,16 +309,15 @@ function CreateAppTicketForm() {
             <div className="space-y-2">
               <label className="text-sm font-semibold text-gray-700">Category *</label>
               <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                
+
                 {/* General Feedback */}
                 <button
                   type="button"
                   onClick={() => setType("feedback")}
-                  className={`flex flex-col items-center justify-center p-3 rounded-lg border-2 text-center transition-all ${
-                    type === "feedback"
-                      ? "border-[#095c7b] bg-[#095c7b]/5 text-[#095c7b] shadow-sm font-semibold"
-                      : "border-gray-100 hover:border-gray-200 text-gray-600 bg-white"
-                  }`}
+                  className={`flex flex-col items-center justify-center p-3 rounded-lg border-2 text-center transition-all ${type === "feedback"
+                    ? "border-[#095c7b] bg-[#095c7b]/5 text-[#095c7b] shadow-sm font-semibold"
+                    : "border-gray-100 hover:border-gray-200 text-gray-600 bg-white"
+                    }`}
                 >
                   <MessageCircle className={`h-5 w-5 mb-1.5 ${type === "feedback" ? "text-[#095c7b]" : "text-gray-400"}`} />
                   <span className="text-xs">General Feedback</span>
@@ -328,11 +327,10 @@ function CreateAppTicketForm() {
                 <button
                   type="button"
                   onClick={() => setType("feature")}
-                  className={`flex flex-col items-center justify-center p-3 rounded-lg border-2 text-center transition-all ${
-                    type === "feature"
-                      ? "border-[#095c7b] bg-[#095c7b]/5 text-[#095c7b] shadow-sm font-semibold"
-                      : "border-gray-100 hover:border-gray-200 text-gray-600 bg-white"
-                  }`}
+                  className={`flex flex-col items-center justify-center p-3 rounded-lg border-2 text-center transition-all ${type === "feature"
+                    ? "border-[#095c7b] bg-[#095c7b]/5 text-[#095c7b] shadow-sm font-semibold"
+                    : "border-gray-100 hover:border-gray-200 text-gray-600 bg-white"
+                    }`}
                 >
                   <Sparkles className={`h-5 w-5 mb-1.5 ${type === "feature" ? "text-[#095c7b]" : "text-gray-400"}`} />
                   <span className="text-xs">Feature Request</span>
@@ -342,11 +340,10 @@ function CreateAppTicketForm() {
                 <button
                   type="button"
                   onClick={() => setType("bug")}
-                  className={`flex flex-col items-center justify-center p-3 rounded-lg border-2 text-center transition-all ${
-                    type === "bug"
-                      ? "border-[#095c7b] bg-[#095c7b]/5 text-[#095c7b] shadow-sm font-semibold"
-                      : "border-gray-100 hover:border-gray-200 text-gray-600 bg-white"
-                  }`}
+                  className={`flex flex-col items-center justify-center p-3 rounded-lg border-2 text-center transition-all ${type === "bug"
+                    ? "border-[#095c7b] bg-[#095c7b]/5 text-[#095c7b] shadow-sm font-semibold"
+                    : "border-gray-100 hover:border-gray-200 text-gray-600 bg-white"
+                    }`}
                 >
                   <AlertCircle className={`h-5 w-5 mb-1.5 ${type === "bug" ? "text-[#095c7b]" : "text-gray-400"}`} />
                   <span className="text-xs">Bug Report</span>
@@ -356,11 +353,10 @@ function CreateAppTicketForm() {
                 <button
                   type="button"
                   onClick={() => setType("issue")}
-                  className={`flex flex-col items-center justify-center p-3 rounded-lg border-2 text-center transition-all ${
-                    type === "issue"
-                      ? "border-[#095c7b] bg-[#095c7b]/5 text-[#095c7b] shadow-sm font-semibold"
-                      : "border-gray-100 hover:border-gray-200 text-gray-600 bg-white"
-                  }`}
+                  className={`flex flex-col items-center justify-center p-3 rounded-lg border-2 text-center transition-all ${type === "issue"
+                    ? "border-[#095c7b] bg-[#095c7b]/5 text-[#095c7b] shadow-sm font-semibold"
+                    : "border-gray-100 hover:border-gray-200 text-gray-600 bg-white"
+                    }`}
                 >
                   <MessageSquare className={`h-5 w-5 mb-1.5 ${type === "issue" ? "text-[#095c7b]" : "text-gray-400"}`} />
                   <span className="text-xs">General Issue</span>
@@ -397,7 +393,7 @@ function CreateAppTicketForm() {
             <CardDescription>Upload files or screenshots to help understand your request.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            
+
             <div className="border-2 border-dashed border-gray-200 rounded-lg p-6 bg-gray-50/50 hover:bg-gray-50 transition-colors flex flex-col items-center justify-center relative">
               <input
                 type="file"
@@ -426,8 +422,8 @@ function CreateAppTicketForm() {
             {attachments.length > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
                 {attachments.map((file, index) => (
-                  <div 
-                    key={index} 
+                  <div
+                    key={index}
                     className="flex items-center justify-between p-3 bg-white rounded-md border border-gray-100 shadow-sm"
                   >
                     <div className="flex items-center space-x-2 overflow-hidden">

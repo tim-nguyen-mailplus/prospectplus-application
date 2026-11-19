@@ -7,6 +7,7 @@ import { sendCSRequestNotificationEmail } from '@/lib/cancellation-email';
 import { getFranchiseeInfoForLead } from '@/lib/cancellation-franchisee-email';
 import { findLeadByIdOrInternalId } from '@/lib/lead-lookup';
 import { syncCsOutcomeToAccountsEnquiry } from '@/lib/accounts-enquiry-server';
+import { isValidEmailAddress } from '@/lib/staff-lookup-utils';
 
 const db = getFirestore(adminApp);
 
@@ -29,6 +30,7 @@ const CSRequestSchema = z.object({
   contactName: z.string().optional().nullable(),
   requestedBy: z.string().optional().nullable(),
   capturedBy: z.string().optional().nullable(),
+  capturedByEmail: z.string().trim().optional().nullable(),
   
   // Change of Service specific fields
   serviceChangeCategories: z.array(z.string()).optional().nullable(),
@@ -76,6 +78,14 @@ export async function POST(request: Request) {
   try {
     const body = await request.json();
     const validated = CSRequestSchema.parse(body);
+
+    const capturedByEmail = validated.capturedByEmail?.trim() || '';
+    if (capturedByEmail && !isValidEmailAddress(capturedByEmail)) {
+      return NextResponse.json(
+        { success: false, error: 'Please provide a valid staff email address.' },
+        { status: 400 }
+      );
+    }
 
     const lookupId = validated.leadId || validated.netsuiteId || validated.prospectPlusId;
     let leadId = lookupId || '';
@@ -204,6 +214,7 @@ export async function POST(request: Request) {
       contactName: validated.contactName || '',
       requestedBy: validated.requestedBy || validated.contactName || '',
       capturedBy: validated.capturedBy || validated.processedBy || 'Customer Portal',
+      capturedByEmail,
       contactEmail: validated.contactEmail || '',
       contactPhone: validated.contactPhone || '',
       requestedDate,
@@ -244,6 +255,7 @@ export async function POST(request: Request) {
         contactName: validated.contactName || '',
         requestedBy: validated.requestedBy || validated.contactName || '',
         capturedBy: validated.capturedBy || validated.processedBy || 'Customer Portal',
+        capturedByEmail,
         contactEmail: validated.contactEmail || '',
         contactPhone: validated.contactPhone || '',
         requestedDate,
@@ -293,6 +305,7 @@ export async function POST(request: Request) {
         contactName: validated.contactName || '',
         requestedBy: validated.requestedBy || validated.contactName || '',
         capturedBy: validated.capturedBy || validated.processedBy || 'Internal Staff / Customer Portal',
+        capturedByEmail: capturedByEmail || undefined,
         contactEmail: validated.contactEmail || '',
         contactPhone: validated.contactPhone || '',
         serviceChangeCategories: validated.serviceChangeCategories || [],

@@ -7,16 +7,16 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 
 const LEAD_SOURCE_ID_MAP: Record<string, string> = {
-  '-4': 'Franchisee Generated',
-  '491777': 'LocalMile.Plus',
-  '487126': 'WooCommerce',
-  '437098': 'ProspectPlus Lead Generation',
-  '246306': 'Shopify',
-  '207048': 'NeoPost',
-  '97943': 'Head Office Generated',
-  '17': 'Inbound - Call',
-  '11': 'Referral',
-  '492239': 'Account Manager Generated'
+    '-4': 'Franchisee Generated',
+    '491777': 'LocalMile.Plus',
+    '487126': 'WooCommerce',
+    '437098': 'ProspectPlus Lead Generation',
+    '246306': 'Shopify',
+    '207048': 'NeoPost',
+    '97943': 'Head Office Generated',
+    '17': 'Inbound - Call',
+    '11': 'Referral',
+    '492239': 'Account Manager Generated'
 };
 
 const TIMEOUT_DURATION = 60000; // 60 seconds for all requests
@@ -29,19 +29,19 @@ class AbortError extends Error {
 }
 
 function getShorthandState(state: string): string {
-  if (!state) return '';
-  const s = state.trim().toLowerCase();
-  switch (s) {
-    case 'new south wales': return 'NSW';
-    case 'victoria': return 'VIC';
-    case 'queensland': return 'QLD';
-    case 'south australia': return 'SA';
-    case 'western australia': return 'WA';
-    case 'tasmania': return 'TAS';
-    case 'northern territory': return 'NT';
-    case 'australian capital territory': return 'ACT';
-    default: return state.toUpperCase(); // Assume it's already an abbreviation, or pass as is
-  }
+    if (!state) return '';
+    const s = state.trim().toLowerCase();
+    switch (s) {
+        case 'new south wales': return 'NSW';
+        case 'victoria': return 'VIC';
+        case 'queensland': return 'QLD';
+        case 'south australia': return 'SA';
+        case 'western australia': return 'WA';
+        case 'tasmania': return 'TAS';
+        case 'northern territory': return 'NT';
+        case 'australian capital territory': return 'ACT';
+        default: return state.toUpperCase(); // Assume it's already an abbreviation, or pass as is
+    }
 }
 
 
@@ -57,25 +57,25 @@ function getShorthandState(state: string): string {
  * @returns A promise that resolves when the data has been "sent".
  */
 export async function sendToNetSuite(lead: Lead): Promise<{ success: boolean; message: string }> {
-  console.log(`[Mock NetSuite API] Received request to send lead ${lead.id} (${lead.companyName}) to NetSuite for LPO.`);
-  
-  // In a real implementation, you would construct the request body and headers here.
-  
-  const requestBody = {
-    leadId: lead.id,
-    companyName: lead.companyName,
-    status: "LPO Review",
-    // Add any other relevant lead details here
-  };
-  
-  console.log('[Mock NetSuite API] Sending data for LPO:', JSON.stringify(requestBody, null, 2));
-  
-  // Simulate an API call
-  await new Promise(resolve => setTimeout(resolve, 500));
-  
-  console.log(`[Mock NetSuite API] Successfully sent lead ${lead.id} to NetSuite for LPO.`);
-  
-  return { success: true, message: `Lead ${lead.id} sent to NetSuite.` };
+    console.log(`[Mock NetSuite API] Received request to send lead ${lead.id} (${lead.companyName}) to NetSuite for LPO.`);
+
+    // In a real implementation, you would construct the request body and headers here.
+
+    const requestBody = {
+        leadId: lead.id,
+        companyName: lead.companyName,
+        status: "LPO Review",
+        // Add any other relevant lead details here
+    };
+
+    console.log('[Mock NetSuite API] Sending data for LPO:', JSON.stringify(requestBody, null, 2));
+
+    // Simulate an API call
+    await new Promise(resolve => setTimeout(resolve, 500));
+
+    console.log(`[Mock NetSuite API] Successfully sent lead ${lead.id} to NetSuite for LPO.`);
+
+    return { success: true, message: `Lead ${lead.id} sent to NetSuite.` };
 }
 
 interface NetSuiteOutcomePayload {
@@ -94,10 +94,10 @@ interface NetSuiteOutcomePayload {
  */
 export async function sendToNetSuiteForOutcome(payload: NetSuiteOutcomePayload): Promise<{ success: boolean; message: string }> {
     const { leadId, outcome, reason, dialerAssigned, notes, salesRecordInternalId } = payload;
-    
+
     const baseUrl = "https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl";
     let params: URLSearchParams;
-    
+
     if (dialerAssigned === 'Lachlan Ball') {
         params = new URLSearchParams({
             script: "2156",
@@ -178,8 +178,8 @@ export async function sendToNetSuiteForOutcome(payload: NetSuiteOutcomePayload):
 
     } catch (error: any) {
         if (error.name === 'AbortError') {
-          console.error(`[NetSuite API] Request for lead outcome ${leadId} timed out.`);
-          return { success: false, message: 'The request to NetSuite timed out.' };
+            console.error(`[NetSuite API] Request for lead outcome ${leadId} timed out.`);
+            return { success: false, message: 'The request to NetSuite timed out.' };
         }
         console.error("[NetSuite API] Error sending outcome:", error);
         return { success: false, message: `An unexpected error occurred: ${error.message}` };
@@ -199,7 +199,7 @@ interface NetSuiteDiscoveryPayload {
 export async function sendDiscoveryDataToNetSuite(payload: NetSuiteDiscoveryPayload): Promise<{ success: boolean, message: string }> {
     console.log('[NetSuite Service] Server action received. Payload:', payload);
     const { leadId, discoveryData } = payload;
-    
+
     if (!leadId || !discoveryData) {
         const errorMsg = 'Invalid payload: leadId and discoveryData are required.';
         console.error(`[NetSuite Service Error] ${errorMsg}`);
@@ -277,7 +277,7 @@ interface NetSuiteContactPayload {
  */
 export async function sendContactToNetSuite(payload: NetSuiteContactPayload): Promise<{ success: boolean, message: string }> {
     const { leadId, contact } = payload;
-    
+
     if (!leadId || !contact) {
         const errorMsg = 'Invalid payload: leadId and contact are required.';
         console.error(`[NetSuite Contact Service Error] ${errorMsg}`);
@@ -373,7 +373,7 @@ interface NetSuiteNotePayload {
  */
 export async function sendNoteToNetSuite(payload: NetSuiteNotePayload): Promise<{ success: boolean, message: string }> {
     const { leadId, noteId, author, content } = payload;
-    
+
     if (!leadId || !noteId || !author || !content) {
         const errorMsg = 'Invalid payload: leadId, noteId, author, and content are required.';
         console.error(`[NetSuite Note Service Error] ${errorMsg}`);
@@ -477,7 +477,7 @@ interface NetSuiteActivityPayload {
  */
 export async function sendActivityToNetSuite(payload: NetSuiteActivityPayload): Promise<{ success: boolean, message: string }> {
     const { leadId, activity } = payload;
-    
+
     if (!leadId || !activity) {
         const errorMsg = 'Invalid payload: leadId and activity data are required.';
         console.error(`[NetSuite Activity Service Error] ${errorMsg}`);
@@ -550,7 +550,6 @@ interface NetSuiteLeadUpdatePayload {
     address?: Partial<Address>;
     franchiseeName?: string;
     franchiseeInternalId?: string;
-    userEmail?: string;
 }
 
 /**
@@ -560,7 +559,7 @@ interface NetSuiteLeadUpdatePayload {
  * @returns A promise that resolves with the result of the API call.
  */
 export async function sendLeadUpdateToNetSuite(payload: NetSuiteLeadUpdatePayload): Promise<{ success: boolean, message: string }> {
-    const { leadId, companyName, email, serviceEmail, accountsEmail, phone, website, industry, abn, franchiseeInternalId, userEmail } = payload;
+    const { leadId, companyName, email, serviceEmail, accountsEmail, phone, website, industry, abn, franchiseeInternalId } = payload;
 
     if (!leadId) {
         const errorMsg = 'Invalid payload: leadId is required.';
@@ -580,7 +579,6 @@ export async function sendLeadUpdateToNetSuite(payload: NetSuiteLeadUpdatePayloa
         franchiseeId: franchiseeInternalId || '',
         prospectPlusId: leadId,
         abn: abn || '',
-        userEmail,
     });
 }
 
@@ -607,7 +605,6 @@ export interface NetSuiteUpdateCustomerPayload {
     invoiceTerms?: string;
     maapBankAcctNo?: string;
     customerPO?: string;
-    userEmail?: string;
 }
 
 /**
@@ -639,7 +636,6 @@ export async function sendCompanyCustomerUpdateToNetSuite(payload: NetSuiteUpdat
         invoiceTerms,
         maapBankAcctNo,
         customerPO,
-        userEmail,
     } = payload;
 
     if (!internalId && !prospectPlusId) {
@@ -681,18 +677,13 @@ export async function sendCompanyCustomerUpdateToNetSuite(payload: NetSuiteUpdat
     if (invoiceTerms !== undefined) requestParams.invoiceTerms = invoiceTerms;
     if (maapBankAcctNo !== undefined) requestParams.maapBankAcctNo = maapBankAcctNo;
     if (customerPO !== undefined) requestParams.customerPO = customerPO;
-    const trimmedUserEmail = String(userEmail || '').trim();
-    if (trimmedUserEmail) requestParams.userEmail = trimmedUserEmail;
 
     const requestData = {
         operation: "updateCustomer",
         requestParams
     };
 
-    let url = `${baseUrl}&requestData=${encodeURIComponent(JSON.stringify(requestData))}`;
-    if (trimmedUserEmail) {
-        url += `&userEmail=${encodeURIComponent(trimmedUserEmail)}`;
-    }
+    const url = `${baseUrl}&requestData=${encodeURIComponent(JSON.stringify(requestData))}`;
 
     console.log(`[NetSuite Customer Update Service] Sending customer update for ${internalId || prospectPlusId} to NetSuite...`);
     console.log(`[NetSuite Customer Update Service] Final Request URL being called: ${url}`);
@@ -741,14 +732,14 @@ async function runAddressSyncInBackground(leadId: string): Promise<void> {
     try {
         console.log(`[NetSuite Address Sync Background] Starting sync for lead/company: ${leadId}`);
         const db = getFirestore(adminApp);
-        
+
         let docSnap = await db.collection('leads').doc(leadId).get();
         let isCompany = false;
         if (!docSnap.exists) {
             docSnap = await db.collection('companies').doc(leadId).get();
             isCompany = true;
         }
-        
+
         if (!docSnap.exists) {
             console.error(`[NetSuite Address Sync Background Error] Document not found in leads or companies for ID: ${leadId}`);
             return;
@@ -756,7 +747,7 @@ async function runAddressSyncInBackground(leadId: string): Promise<void> {
 
         const data = docSnap.data();
         const pathPrefix = isCompany ? 'companies' : 'leads';
-        
+
         const siteAddress = data?.address || {
             address1: data?.address1,
             street: data?.street,
@@ -873,7 +864,7 @@ async function runAddressSyncInBackground(leadId: string): Promise<void> {
 
 export async function sendAddressUpdateToNetSuite(payload: NetSuiteAddressUpdatePayload): Promise<{ success: boolean, message: string }> {
     const { leadId } = payload;
-    
+
     if (!leadId) {
         const errorMsg = 'Invalid payload: leadId is required.';
         console.error(`[NetSuite Address Update Service Error] ${errorMsg}`);
@@ -889,62 +880,62 @@ export async function sendAddressUpdateToNetSuite(payload: NetSuiteAddressUpdate
 
 
 interface NewLeadData {
-  companyName: string;
-  websiteUrl?: string;
-  customerPhone?: string;
-  customerServiceEmail?: string;
-  abn?: string;
-  industryCategory?: string;
-  campaign?: string;
-  address: Address;
-  contact: {
-    firstName?: string;
-    lastName?: string;
-    title?: string;
-    email?: string;
-    phone?: string;
-  };
-  initialNotes?: string;
-  dialerAssigned?: string;
-  salesRepAssigned?: string;
-  fieldRepAssigned?: string;
-  accountManagerAssigned?: string;
-  discoveryData?: Partial<DiscoveryData>;
-  visitNoteID?: string;
-  franchiseeInternalId?: string;
-  franchiseeName?: string;
-  leadSource?: string;
-  bucket?: LeadBucket;
-  noFranchisees?: boolean;
-  selectedServiceOption?: string;
-  droppedOffBrochures?: boolean;
-  hadConversationWithContact?: boolean;
-  isPriority?: boolean;
-  isZeeCreated?: boolean;
-  franchiseeReviewPending?: boolean;
-  parentLeadId?: string;
-  parentId?: string;
-  parentCustomer?: string;
-  isParentLead?: boolean;
-  isChildLead?: boolean;
-  isLpoSubcustomer?: boolean;
-  is_lpo_subcustomer?: boolean | string;
-  billing?: string;
-  jobType?: string;
-  service?: string;
-  serviceInternalId?: string;
-  serviceRate?: string | number;
-  startDate?: string;
-  frequency?: string | string[];
-  preferredTime?: string;
-  timeConstraintType?: string;
-  source?: string;
-  leadType?: string;
-  lpoLeadId?: string;
-  linkedLpoLeadId?: string;
-  custentity_lpo_linked_franchisees?: string;
-  pageUrl?: string;
-  attribution?: Record<string, any>;
+    companyName: string;
+    websiteUrl?: string;
+    customerPhone?: string;
+    customerServiceEmail?: string;
+    abn?: string;
+    industryCategory?: string;
+    campaign?: string;
+    address: Address;
+    contact: {
+        firstName?: string;
+        lastName?: string;
+        title?: string;
+        email?: string;
+        phone?: string;
+    };
+    initialNotes?: string;
+    dialerAssigned?: string;
+    salesRepAssigned?: string;
+    fieldRepAssigned?: string;
+    accountManagerAssigned?: string;
+    discoveryData?: Partial<DiscoveryData>;
+    visitNoteID?: string;
+    franchiseeInternalId?: string;
+    franchiseeName?: string;
+    leadSource?: string;
+    bucket?: LeadBucket;
+    noFranchisees?: boolean;
+    selectedServiceOption?: string;
+    droppedOffBrochures?: boolean;
+    hadConversationWithContact?: boolean;
+    isPriority?: boolean;
+    isZeeCreated?: boolean;
+    franchiseeReviewPending?: boolean;
+    parentLeadId?: string;
+    parentId?: string;
+    parentCustomer?: string;
+    isParentLead?: boolean;
+    isChildLead?: boolean;
+    isLpoSubcustomer?: boolean;
+    is_lpo_subcustomer?: boolean | string;
+    billing?: string;
+    jobType?: string;
+    service?: string;
+    serviceInternalId?: string;
+    serviceRate?: string | number;
+    startDate?: string;
+    frequency?: string | string[];
+    preferredTime?: string;
+    timeConstraintType?: string;
+    source?: string;
+    leadType?: string;
+    lpoLeadId?: string;
+    linkedLpoLeadId?: string;
+    custentity_lpo_linked_franchisees?: string;
+    pageUrl?: string;
+    attribution?: Record<string, any>;
 }
 
 export async function sendNewLeadToNetSuite(payload: NewLeadData): Promise<{ success: boolean; leadId?: string; salesRecordInternalId?: string; message: string; }> {
@@ -1007,18 +998,18 @@ export async function sendNewLeadToNetSuite(payload: NewLeadData): Promise<{ suc
     });
 
     if (attribution) {
-      if (attribution.utmSource) params.append('custentity_utm_source', attribution.utmSource);
-      if (attribution.utmMedium) params.append('custentity_utm_medium', attribution.utmMedium);
-      if (attribution.utmCampaign) params.append('custentity_utm_campaign', attribution.utmCampaign);
-      if (attribution.utmContent) params.append('custentity_utm_content', attribution.utmContent);
-      if (attribution.utmTerm) params.append('custentity_utm_term', attribution.utmTerm);
-      if (attribution.adClickId) params.append('custentity_ad_click_id', attribution.adClickId);
-      if (attribution.channel) params.append('custentity_marketing_channel', attribution.channel);
-      if (attribution.posthogSessionId) params.append('custentity_posthog_session_id', attribution.posthogSessionId);
-      if (attribution.posthogSessionUrl) params.append('custentity_posthog_session_url', attribution.posthogSessionUrl);
-      if (attribution.landingPage) params.append('custentity_landing_page', attribution.landingPage);
+        if (attribution.utmSource) params.append('custentity_utm_source', attribution.utmSource);
+        if (attribution.utmMedium) params.append('custentity_utm_medium', attribution.utmMedium);
+        if (attribution.utmCampaign) params.append('custentity_utm_campaign', attribution.utmCampaign);
+        if (attribution.utmContent) params.append('custentity_utm_content', attribution.utmContent);
+        if (attribution.utmTerm) params.append('custentity_utm_term', attribution.utmTerm);
+        if (attribution.adClickId) params.append('custentity_ad_click_id', attribution.adClickId);
+        if (attribution.channel) params.append('custentity_marketing_channel', attribution.channel);
+        if (attribution.posthogSessionId) params.append('custentity_posthog_session_id', attribution.posthogSessionId);
+        if (attribution.posthogSessionUrl) params.append('custentity_posthog_session_url', attribution.posthogSessionUrl);
+        if (attribution.landingPage) params.append('custentity_landing_page', attribution.landingPage);
     }
-    
+
     const effectiveParentId = parentId || parentLeadId || parentCustomer;
     if (effectiveParentId) {
         params.append('parent', effectiveParentId);
@@ -1047,7 +1038,7 @@ export async function sendNewLeadToNetSuite(payload: NewLeadData): Promise<{ suc
     if (initialNotes) {
         params.append('custentity_initial_notes', initialNotes);
     }
-    if(dialerAssigned) {
+    if (dialerAssigned) {
         params.append('custentity_dialer', dialerAssigned);
     }
     if (salesRepAssigned) {
@@ -1065,21 +1056,21 @@ export async function sendNewLeadToNetSuite(payload: NewLeadData): Promise<{ suc
             .join('\n') : '';
 
         if (attribution) {
-          const attrLines = [];
-          if (attribution.channel) attrLines.push(`Ad Channel: ${attribution.channel}`);
-          if (attribution.utmCampaign) attrLines.push(`Campaign: ${attribution.utmCampaign}`);
-          if (attribution.utmSource) attrLines.push(`UTM Source: ${attribution.utmSource}`);
-          if (attribution.utmMedium) attrLines.push(`UTM Medium: ${attribution.utmMedium}`);
-          if (attribution.utmContent) attrLines.push(`Ad Content: ${attribution.utmContent}`);
-          if (attribution.posthogSessionUrl) attrLines.push(`PostHog Replay: ${attribution.posthogSessionUrl}`);
-          
-          if (attrLines.length > 0) {
-            discoveryString = discoveryString ? `${discoveryString}\n\n--- Marketing Attribution ---\n${attrLines.join('\n')}` : `--- Marketing Attribution ---\n${attrLines.join('\n')}`;
-          }
+            const attrLines = [];
+            if (attribution.channel) attrLines.push(`Ad Channel: ${attribution.channel}`);
+            if (attribution.utmCampaign) attrLines.push(`Campaign: ${attribution.utmCampaign}`);
+            if (attribution.utmSource) attrLines.push(`UTM Source: ${attribution.utmSource}`);
+            if (attribution.utmMedium) attrLines.push(`UTM Medium: ${attribution.utmMedium}`);
+            if (attribution.utmContent) attrLines.push(`Ad Content: ${attribution.utmContent}`);
+            if (attribution.posthogSessionUrl) attrLines.push(`PostHog Replay: ${attribution.posthogSessionUrl}`);
+
+            if (attrLines.length > 0) {
+                discoveryString = discoveryString ? `${discoveryString}\n\n--- Marketing Attribution ---\n${attrLines.join('\n')}` : `--- Marketing Attribution ---\n${attrLines.join('\n')}`;
+            }
         }
 
         if (discoveryString) {
-          params.append('custentity_checkin_questions', discoveryString);
+            params.append('custentity_checkin_questions', discoveryString);
         }
     }
 
@@ -1188,7 +1179,7 @@ export async function sendNewLeadToNetSuite(payload: NewLeadData): Promise<{ suc
 
         const responseBody = await response.text();
         console.log(`[NetSuite New Lead Service] Successfully sent new lead. Response: ${responseBody}`);
-        
+
         try {
             const jsonResponse = JSON.parse(responseBody);
             if (!jsonResponse || typeof jsonResponse !== 'object') {
@@ -1197,18 +1188,18 @@ export async function sendNewLeadToNetSuite(payload: NewLeadData): Promise<{ suc
             const returnedId = jsonResponse.leadID || jsonResponse.leadId || jsonResponse.internalid || jsonResponse.id;
             const salesRecordId = jsonResponse.salesRecordInternalId || jsonResponse.salesrecordid || jsonResponse.salesRecordId || jsonResponse.salesRecordInternalID || jsonResponse.sales_record_id;
             if (jsonResponse.success && returnedId) {
-                 return { 
-                   success: true, 
-                   leadId: String(returnedId), 
-                   salesRecordInternalId: salesRecordId ? String(salesRecordId) : undefined,
-                   message: jsonResponse.message || 'Lead created in NetSuite.' 
-                 };
+                return {
+                    success: true,
+                    leadId: String(returnedId),
+                    salesRecordInternalId: salesRecordId ? String(salesRecordId) : undefined,
+                    message: jsonResponse.message || 'Lead created in NetSuite.'
+                };
             } else {
                 return { success: false, message: jsonResponse.message || 'An unknown error occurred in NetSuite.' };
             }
-         } catch(e) {
+        } catch (e) {
             return { success: false, message: `Failed to parse NetSuite response: ${responseBody}` };
-         }
+        }
 
     } catch (error: any) {
         if (error.name === 'AbortError') {
@@ -1219,7 +1210,7 @@ export async function sendNewLeadToNetSuite(payload: NewLeadData): Promise<{ suc
         return { success: false, message: `An unexpected error occurred: ${error.message}` };
     }
 }
-    
+
 export async function prospectWebsiteTool(input: { leadId: string; websiteUrl: string; }): Promise<{ searchKeywords?: string[], contacts?: Contact[], companyDescription?: string, logoUrl?: string }> {
     const result = await aiProspectWebsiteTool(input);
     return {
@@ -1241,11 +1232,11 @@ export async function prospectWebsiteTool(input: { leadId: string; websiteUrl: s
  * Logs the full payload for integration debugging.
  */
 export async function sendLpoConversionToNetSuite(leadId: string, conversionData: any): Promise<{ success: boolean; message: string }> {
-  console.log(`[LPO Conversion] Conversion data for LPO lead ID ${leadId} processed locally (NetSuite API 2673 discontinued):`, JSON.stringify(conversionData, null, 2));
-  
-  return {
-    success: true,
-    message: "LPO Lead conversion details saved locally."
-  };
+    console.log(`[LPO Conversion] Conversion data for LPO lead ID ${leadId} processed locally (NetSuite API 2673 discontinued):`, JSON.stringify(conversionData, null, 2));
+
+    return {
+        success: true,
+        message: "LPO Lead conversion details saved locally."
+    };
 }
 

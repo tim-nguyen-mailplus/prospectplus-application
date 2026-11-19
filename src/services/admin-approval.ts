@@ -17,7 +17,7 @@ export async function createAdminApprovalRequest(params: {
   requestedByName: string;
 }): Promise<string> {
   const { targetUserId, targetUserEmail, targetUserName, requestedByUid, requestedByName } = params;
-  
+
   const requestId = doc(collection(firestore, 'adminApprovalRequests')).id;
   const now = new Date().toISOString();
 

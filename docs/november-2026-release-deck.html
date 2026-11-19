@@ -551,8 +551,12 @@
                         MailPlus Digital Platforms<br />
                         <span style="color: #93c5fd;">Weekly Engineering &amp; Product Updates</span>
                     </h1>
-                    <p style="font-size: clamp(15px, 1.4vw, 18.5px); color: #e2e8f0; max-width: 920px; line-height: 1.55; margin-bottom: 30px;">
-                        Executive summary of <strong>67 production deployments</strong> shipped over the <strong>last 7 days (10 Nov – 17 Nov 2026)</strong> across <strong>ProspectPlus CRM</strong>, <strong>LocalMile Plus</strong>, <strong>LPO Plus</strong>, and the <strong>MailPlus Corporate Website</strong>.
+                    <p
+                        style="font-size: clamp(15px, 1.4vw, 18.5px); color: #e2e8f0; max-width: 920px; line-height: 1.55; margin-bottom: 30px;">
+                        Executive summary of <strong>67 production deployments</strong> shipped over the <strong>last 7
+                            days (10 Nov – 17 Nov 2026)</strong> across <strong>ProspectPlus CRM</strong>,
+                        <strong>LocalMile Plus</strong>, <strong>LPO Plus</strong>, and the <strong>MailPlus Corporate
+                            Website</strong>.
                     </p>
                     <div class="grid-4" style="gap: 14px;">
                         <div
@@ -675,7 +679,8 @@
                                 variance calculations and 12-month revenue trend charts.</li>
                             <li><strong>Multi-Select &amp; Status Filtering:</strong> Added multi-select filter support,
                                 <code>companyStatus</code>, <code>scheduledCancellation</code>, and lost customer
-                                <code>cancellationDate</code> breakdowns.</li>
+                                <code>cancellationDate</code> breakdowns.
+                            </li>
                             <li><strong>Credit Memo Lines &amp; Paid Status:</strong> Surfaced credit memo adjustments
                                 and real-time invoice paid status directly in the ledger views.</li>
                         </ul>
@@ -933,7 +938,8 @@
                         <ul class="feature-list">
                             <li><strong>AIP Formula &amp; Applicable Rate:</strong> Added AIP fuel calculation formula,
                                 monthly applicable vs. charged rate details, and Nov 2026 surcharge styling on
-                                <code>/surcharges</code>.</li>
+                                <code>/surcharges</code>.
+                            </li>
                             <li><strong>Clause 3o(vi) Legal Update:</strong> Updated temporary surcharge limitation
                                 provisions on <code>/terms</code>.</li>
                             <li><strong>AI / LLM Discovery &amp; SEO:</strong> Added <code>llms</code> discovery,
@@ -952,7 +958,8 @@
                         <span class="eyebrow">07 • 7-Day Release Audit Log</span>
                         <h2 class="slide-h2">Chronological Deployment Log (10 Nov – 17 Nov 2026)</h2>
                     </div>
-                    <div class="slide-subtitle">All 67 production deployments across ProspectPlus CRM, LocalMile Plus, LPO Plus &amp; MailPlus Website</div>
+                    <div class="slide-subtitle">All 67 production deployments across ProspectPlus CRM, LocalMile Plus,
+                        LPO Plus &amp; MailPlus Website</div>
                 </div>
 
                 <div class="release-table-wrap">
@@ -967,24 +974,150 @@
                             </tr>
                         </thead>
                         <tbody>
-                            <tr><td><strong>Nov 17</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Credits &amp; Tax Rows</td><td>Preserve explicit zero/GSTfr tax rows in credit memo &amp; bill credit imports and add Date auto-detection</td><td><code>38ecd39d</code></td></tr>
-                            <tr><td><strong>Nov 16</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Executive Dashboard</td><td>Add signed and cancelled customer drilldown lists, direct/prior-month credit memos &amp; bill credits, and cached API</td><td><code>bc6a3a2e</code></td></tr>
-                            <tr><td><strong>Nov 16</strong></td><td><span class="badge badge-amber">LocalMile Plus</span></td><td>Operator Auth &amp; API</td><td>Add operator auth provisioning &amp; revocation, proof image upload API, branded password reset, and extras report export</td><td><code>d5ba279</code></td></tr>
-                            <tr><td><strong>Nov 16</strong></td><td><span class="badge badge-amber">LocalMile Plus</span></td><td>Proofs Portal</td><td>Add operator proof upload portal, parent proofs viewer, access management, and active company filtering</td><td><code>2a16cff</code></td></tr>
-                            <tr><td><strong>Nov 16</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Calls &amp; Transcripts</td><td>Add bulk transcript download/export across Calls and Transcripts pages and active AirCall users in filter dropdown</td><td><code>73c47024</code></td></tr>
-                            <tr><td><strong>Nov 16</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Financial Reporting</td><td>Add customer/invoice ledgers, lazy invoices API, credit memo lines, paid status, multi-select filters &amp; lost cancellationDate</td><td><code>e0909b8c</code></td></tr>
-                            <tr><td><strong>Nov 16</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>RBAC, CS &amp; Debt</td><td>Centralize RBAC navigation config, add unpaid invoices check to CS Requests, and display companyStatus in Debt Management</td><td><code>e0938476</code></td></tr>
-                            <tr><td><strong>Nov 15</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Credit Memos &amp; Bills</td><td>Add Credit Memos &amp; Bill Credits bulk import and integrate credit adjustments across commission, accounting, debt &amp; finance</td><td><code>928e5501</code></td></tr>
-                            <tr><td><strong>Nov 15</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Payments &amp; Transfers</td><td>Add Customer Payment bulk import, Thursday franchisee bank transfer tracking, all-time outstanding card &amp; Debt Collections report</td><td><code>cf3f03bd</code></td></tr>
-                            <tr><td><strong>Nov 14</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Catalog, Finance &amp; URLs</td><td>Decouple bill storage, add Chart of Accounts &amp; Products Catalog pages, normalize URLs &amp; add Apply Filters across filter bars</td><td><code>bf26fee8</code></td></tr>
-                            <tr><td><strong>Nov 13</strong></td><td><span class="badge badge-green">LPO Plus</span></td><td>Deletion &amp; Job Guards</td><td>Add LPO &amp; subcustomer deletion modals, active job business rule checks, and unprefixed company name handling</td><td><code>83cf775</code></td></tr>
-                            <tr><td><strong>Nov 13</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Commission Workspace</td><td>Launch Franchisee Commission Reporting workspace, fast-load cached API, MoM trend analytics &amp; Vendor Bills bulk importer</td><td><code>af8b896f</code></td></tr>
-                            <tr><td><strong>Nov 13</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>REST v1 API &amp; Debt Dialer</td><td>Add external REST <code>/api/v1</code> endpoints, partner locations, API docs generator, Debt Management telephony/AI notes &amp; Leave Coverage page</td><td><code>ae85bc55</code></td></tr>
-                            <tr><td><strong>Nov 12</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Operator Directory &amp; SCF</td><td>Launch Franchisee Operator Directory &amp; Management portal, auto-cancel prior SCFs, and searchable franchisee dropdowns</td><td><code>2b672acf</code></td></tr>
-                            <tr><td><strong>Nov 11</strong></td><td><span class="badge badge-purple">MailPlus Website</span></td><td>Surcharges &amp; Clause 3o(vi)</td><td>Add AIP formula &amp; monthly applicable rate details, refine surcharge calculation disclosure, and update Clause 3o(vi)</td><td><code>37a58f5</code></td></tr>
-                            <tr><td><strong>Nov 11</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Debt &amp; Barcode Extractor</td><td>Launch Debt Management &amp; Collections workspace, overdue statement emailer, payment watch tags &amp; Barcode Ticket Extractor</td><td><code>74f97737</code></td></tr>
-                            <tr><td><strong>Nov 10</strong></td><td><span class="badge badge-purple">MailPlus Website</span></td><td>AI SEO &amp; Surcharge UI</td><td>Update <code>llms</code> discovery, homepage schema, <code>robots.txt</code>, FAQ, offer URLs, and November 2026 surcharge rate styling</td><td><code>1d56a07</code></td></tr>
-                            <tr><td><strong>Nov 10</strong></td><td><span class="badge">ProspectPlus CRM</span></td><td>Financial Reporting &amp; Leave</td><td>Launch Financial Management Reporting, Customer Invoice &amp; Line Items bulk importer, 1-day cancellation reminders &amp; public holiday detection</td><td><code>cd44c9d8</code></td></tr>
+                            <tr>
+                                <td><strong>Nov 17</strong></td>
+                                <td><span class="badge">ProspectPlus CRM</span></td>
+                                <td>Credits &amp; Tax Rows</td>
+                                <td>Preserve explicit zero/GSTfr tax rows in credit memo &amp; bill credit imports and
+                                    add Date auto-detection</td>
+                                <td><code>38ecd39d</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 16</strong></td>
+                                <td><span class="badge">ProspectPlus CRM</span></td>
+                                <td>Executive Dashboard</td>
+                                <td>Add signed and cancelled customer drilldown lists, direct/prior-month credit memos
+                                    &amp; bill credits, and cached API</td>
+                                <td><code>bc6a3a2e</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 16</strong></td>
+                                <td><span class="badge badge-amber">LocalMile Plus</span></td>
+                                <td>Operator Auth &amp; API</td>
+                                <td>Add operator auth provisioning &amp; revocation, proof image upload API, branded
+                                    password reset, and extras report export</td>
+                                <td><code>d5ba279</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 16</strong></td>
+                                <td><span class="badge badge-amber">LocalMile Plus</span></td>
+                                <td>Proofs Portal</td>
+                                <td>Add operator proof upload portal, parent proofs viewer, access management, and
+                                    active company filtering</td>
+                                <td><code>2a16cff</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 16</strong></td>
+                                <td><span class="badge">ProspectPlus CRM</span></td>
+                                <td>Calls &amp; Transcripts</td>
+                                <td>Add bulk transcript download/export across Calls and Transcripts pages and active
+                                    AirCall users in filter dropdown</td>
+                                <td><code>73c47024</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 16</strong></td>
+                                <td><span class="badge">ProspectPlus CRM</span></td>
+                                <td>Financial Reporting</td>
+                                <td>Add customer/invoice ledgers, lazy invoices API, credit memo lines, paid status,
+                                    multi-select filters &amp; lost cancellationDate</td>
+                                <td><code>e0909b8c</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 16</strong></td>
+                                <td><span class="badge">ProspectPlus CRM</span></td>
+                                <td>RBAC, CS &amp; Debt</td>
+                                <td>Centralize RBAC navigation config, add unpaid invoices check to CS Requests, and
+                                    display companyStatus in Debt Management</td>
+                                <td><code>e0938476</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 15</strong></td>
+                                <td><span class="badge">ProspectPlus CRM</span></td>
+                                <td>Credit Memos &amp; Bills</td>
+                                <td>Add Credit Memos &amp; Bill Credits bulk import and integrate credit adjustments
+                                    across commission, accounting, debt &amp; finance</td>
+                                <td><code>928e5501</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 15</strong></td>
+                                <td><span class="badge">ProspectPlus CRM</span></td>
+                                <td>Payments &amp; Transfers</td>
+                                <td>Add Customer Payment bulk import, Thursday franchisee bank transfer tracking,
+                                    all-time outstanding card &amp; Debt Collections report</td>
+                                <td><code>cf3f03bd</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 14</strong></td>
+                                <td><span class="badge">ProspectPlus CRM</span></td>
+                                <td>Catalog, Finance &amp; URLs</td>
+                                <td>Decouple bill storage, add Chart of Accounts &amp; Products Catalog pages, normalize
+                                    URLs &amp; add Apply Filters across filter bars</td>
+                                <td><code>bf26fee8</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 13</strong></td>
+                                <td><span class="badge badge-green">LPO Plus</span></td>
+                                <td>Deletion &amp; Job Guards</td>
+                                <td>Add LPO &amp; subcustomer deletion modals, active job business rule checks, and
+                                    unprefixed company name handling</td>
+                                <td><code>83cf775</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 13</strong></td>
+                                <td><span class="badge">ProspectPlus CRM</span></td>
+                                <td>Commission Workspace</td>
+                                <td>Launch Franchisee Commission Reporting workspace, fast-load cached API, MoM trend
+                                    analytics &amp; Vendor Bills bulk importer</td>
+                                <td><code>af8b896f</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 13</strong></td>
+                                <td><span class="badge">ProspectPlus CRM</span></td>
+                                <td>REST v1 API &amp; Debt Dialer</td>
+                                <td>Add external REST <code>/api/v1</code> endpoints, partner locations, API docs
+                                    generator, Debt Management telephony/AI notes &amp; Leave Coverage page</td>
+                                <td><code>ae85bc55</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 12</strong></td>
+                                <td><span class="badge">ProspectPlus CRM</span></td>
+                                <td>Operator Directory &amp; SCF</td>
+                                <td>Launch Franchisee Operator Directory &amp; Management portal, auto-cancel prior
+                                    SCFs, and searchable franchisee dropdowns</td>
+                                <td><code>2b672acf</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 11</strong></td>
+                                <td><span class="badge badge-purple">MailPlus Website</span></td>
+                                <td>Surcharges &amp; Clause 3o(vi)</td>
+                                <td>Add AIP formula &amp; monthly applicable rate details, refine surcharge calculation
+                                    disclosure, and update Clause 3o(vi)</td>
+                                <td><code>37a58f5</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 11</strong></td>
+                                <td><span class="badge">ProspectPlus CRM</span></td>
+                                <td>Debt &amp; Barcode Extractor</td>
+                                <td>Launch Debt Management &amp; Collections workspace, overdue statement emailer,
+                                    payment watch tags &amp; Barcode Ticket Extractor</td>
+                                <td><code>74f97737</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 10</strong></td>
+                                <td><span class="badge badge-purple">MailPlus Website</span></td>
+                                <td>AI SEO &amp; Surcharge UI</td>
+                                <td>Update <code>llms</code> discovery, homepage schema, <code>robots.txt</code>, FAQ,
+                                    offer URLs, and November 2026 surcharge rate styling</td>
+                                <td><code>1d56a07</code></td>
+                            </tr>
+                            <tr>
+                                <td><strong>Nov 10</strong></td>
+                                <td><span class="badge">ProspectPlus CRM</span></td>
+                                <td>Financial Reporting &amp; Leave</td>
+                                <td>Launch Financial Management Reporting, Customer Invoice &amp; Line Items bulk
+                                    importer, 1-day cancellation reminders &amp; public holiday detection</td>
+                                <td><code>cd44c9d8</code></td>
+                            </tr>
                         </tbody>
                     </table>
                 </div>
@@ -1003,7 +1136,7 @@
 
     <script>
         const slides = document.querySelectorAll('.slide');
-        const total =th;
+        const total = th;
         let current = 1;
 
         document.getElementById('total').textContent = total;

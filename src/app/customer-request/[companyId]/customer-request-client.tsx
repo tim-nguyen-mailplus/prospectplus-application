@@ -39,6 +39,7 @@ import {
 
 import { useAuth } from '@/hooks/use-auth';
 import { LossReasonPicker } from '@/components/loss-reason-picker';
+import { isValidEmailAddress } from '@/lib/staff-lookup-utils';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs } from 'firebase/firestore';
 
@@ -111,6 +112,8 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
   // Contact Info
   const [contactName, setContactName] = useState('');
   const [capturedBy, setCapturedBy] = useState('');
+  const [capturedByEmail, setCapturedByEmail] = useState('');
+  const [staffLookupStatus, setStaffLookupStatus] = useState<'idle' | 'checking' | 'found' | 'not_found'>('idle');
   const [contactEmail, setContactEmail] = useState('');
   const [contactPhone, setContactPhone] = useState('');
 
@@ -161,6 +164,55 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
       setCapturedBy((prev) => prev || staffName);
     }
   }, [userProfile?.displayName, user?.displayName, user?.email]);
+
+  useEffect(() => {
+    const trimmed = capturedBy.trim();
+    if (trimmed.length < 2) {
+      setStaffLookupStatus('idle');
+      return;
+    }
+
+    const authMatches = [
+      userProfile?.displayName,
+      userProfile?.email,
+      user?.displayName,
+      user?.email,
+    ]
+      .filter((v): v is string => Boolean(v))
+      .map((v) => v.trim().toLowerCase());
+
+    if (authMatches.includes(trimmed.toLowerCase())) {
+      setStaffLookupStatus('found');
+      return;
+    }
+
+    const controller = new AbortController();
+    setStaffLookupStatus('checking');
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/public/staff-lookup?q=${encodeURIComponent(trimmed)}`,
+          { signal: controller.signal }
+        );
+        if (!res.ok) {
+          setStaffLookupStatus('idle');
+          return;
+        }
+        const data = await res.json();
+        setStaffLookupStatus(data.found ? 'found' : 'not_found');
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          setStaffLookupStatus('idle');
+        }
+      }
+    }, 350);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [capturedBy, userProfile?.displayName, userProfile?.email, user?.displayName, user?.email]);
 
   useEffect(() => {
     const fetchHierarchy = async () => {
@@ -344,6 +396,11 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
       return;
     }
 
+    if (staffLookupStatus === 'not_found' && !isValidEmailAddress(capturedByEmail)) {
+      setFormError('Please enter a valid email address so we can CC you on the request notification.');
+      return;
+    }
+
     setFormError(null);
     setSubmitting(true);
     try {
@@ -363,6 +420,7 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
         contactName: contactName.trim(),
         requestedBy: contactName.trim(),
         capturedBy: capturedBy.trim(),
+        capturedByEmail: staffLookupStatus === 'not_found' ? capturedByEmail.trim() : undefined,
         processedBy: capturedBy.trim(),
         contactEmail: contactEmail.trim(),
         contactPhone: contactPhone.trim(),
@@ -1103,20 +1161,52 @@ export default function CustomerRequestClient({ companyId }: { companyId: string
                   <User className="w-4 h-4 text-[#095c7b]" />
                   Internal Staff Verification
                 </Label>
-                <div className="max-w-md">
-                  <Label className="text-xs font-semibold text-slate-700 mb-1 block">
-                    Captured / Submitted By (Internal Staff)*
-                  </Label>
-                  <Input
-                    value={capturedBy}
-                    onChange={(e) => setCapturedBy(e.target.value)}
-                    placeholder="e.g. Staff Member Name"
-                    className="h-9 text-xs font-medium"
-                    required
-                  />
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Name of the MailPlus staff member logging this request.
-                  </p>
+                <div className="max-w-md space-y-3">
+                  <div>
+                    <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                      Captured / Submitted By (Internal Staff)*
+                    </Label>
+                    <Input
+                      value={capturedBy}
+                      onChange={(e) => setCapturedBy(e.target.value)}
+                      placeholder="e.g. Staff Member Name"
+                      className="h-9 text-xs font-medium"
+                      required
+                    />
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Name of the MailPlus staff member logging this request.
+                    </p>
+                    {staffLookupStatus === 'checking' && (
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        Checking ProspectPlus users...
+                      </p>
+                    )}
+                    {staffLookupStatus === 'found' && (
+                      <p className="text-[11px] text-emerald-700 mt-1 flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        ProspectPlus user recognized.
+                      </p>
+                    )}
+                  </div>
+
+                  {staffLookupStatus === 'not_found' && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 space-y-1.5">
+                      <Label className="text-xs font-semibold text-slate-800 block">
+                        Your Email Address (for CC confirmation)*
+                      </Label>
+                      <Input
+                        type="email"
+                        value={capturedByEmail}
+                        onChange={(e) => setCapturedByEmail(e.target.value)}
+                        placeholder="e.g. name@mailplus.com.au"
+                        className="h-9 text-xs font-medium bg-white"
+                        required
+                      />
+                      <p className="text-[11px] text-amber-800 leading-relaxed">
+                        You&apos;re not listed in ProspectPlus users. Enter your email address so you&apos;ll be CC&apos;ed on the confirmation email sent to Sarah and Alex.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </div>
 
