@@ -89,12 +89,15 @@ const FRANCHISEE_FIELDS = [
 const BILL_FIELDS = [
   'billNumber',
   'linkedInvoiceId',
+  'linkedInvoiceDocId',
+  'linkedInvoiceDocumentId',
   'linkedCompanyId',
   'customerId',
   'customerName',
   'franchiseeId',
   'franchiseeName',
   'franchiseeDefaultCommissionRate',
+  'commissionRatePercent',
   'billingMonth',
   'billDate',
   'customerInvoiceSubtotalExGst',
@@ -110,6 +113,8 @@ const BILL_FIELDS = [
   'billCreditTotalExGst',
   'billCreditTotalIncGst',
   'billCredits',
+  'lines',
+  'lineItems',
 ] as const;
 
 const INVOICE_FIELDS = [
@@ -460,6 +465,11 @@ function mapInvoiceDoc(
     documentId: String(data.invoiceDocumentID || data.documentId || '').trim(),
     invoiceDate: data.invoiceDate || data.rawInvoiceDate || data.createdAt || '',
     invoiceTotal: data.invoiceTotal,
+    subtotalExGst: data.subtotalExGst,
+    subtotal: data.subtotal,
+    gstTotal: data.gstTotal,
+    gst: data.gst,
+    totalIncGst: data.totalIncGst,
     invoiceType: data.invoiceType || data.type,
     invoiceStatus: data.invoiceStatus || data.status,
     status: data.status,

@@ -14,6 +14,11 @@ export interface RawInvoiceData {
   documentId?: string;
   invoiceDate?: string;
   invoiceTotal?: number | string;
+  subtotalExGst?: number | string;
+  subtotal?: number | string;
+  gstTotal?: number | string;
+  gst?: number | string;
+  totalIncGst?: number | string;
   invoiceType?: string;
   invoiceStatus?: string;
   status?: string;
@@ -60,12 +65,15 @@ export interface RawFranchiseeBillData {
   id: string;
   billNumber?: string;
   linkedInvoiceId?: string;
+  linkedInvoiceDocId?: string;
+  linkedInvoiceDocumentId?: string;
   linkedCompanyId?: string;
   customerId?: string;
   customerName?: string;
   franchiseeId?: string;
   franchiseeName?: string;
   franchiseeDefaultCommissionRate?: number;
+  commissionRatePercent?: number;
   billingMonth?: string;
   billDate?: string;
   customerInvoiceSubtotalExGst?: number;
@@ -82,14 +90,21 @@ export interface RawFranchiseeBillData {
     itemId?: string;
     itemCode?: string;
     itemName?: string;
+    service?: string;
+    item?: string;
     qty?: number;
+    quantity?: number;
+    rate?: number;
+    amount?: number;
     customerUnitRate?: number;
     customerLineTotalExGst?: number;
+    customerAmountExGst?: number;
     billUnitRate?: number;
     billLineTotalExGst?: number;
     franchisorRetainedExGst?: number;
     revenueAccountName?: string;
   }>;
+  lineItems?: Array<Record<string, any>>;
 }
 
 export interface FuelSurchargeMetrics {
@@ -637,14 +652,155 @@ export function normalizeInvoiceType(raw?: string): string {
   return raw && raw !== '- None -' ? raw.trim() : 'Service';
 }
 
+export interface BillLookup {
+  byId: Map<string, RawFranchiseeBillData>;
+  byInvoiceKey: Map<string, RawFranchiseeBillData>;
+}
+
+function normalizeInvoiceLookupKeys(raw: unknown): string[] {
+  const s = String(raw ?? '').trim();
+  if (!s) return [];
+  const keys = [s, s.toLowerCase()];
+  if (/^inv/i.test(s)) {
+    const stripped = s.replace(/^inv/i, '').trim();
+    if (stripped) {
+      keys.push(stripped, stripped.toLowerCase());
+    }
+  } else if (/^\d+$/.test(s)) {
+    keys.push(`INV${s}`, `inv${s}`);
+  }
+  return keys;
+}
+
+/**
+ * Indexes franchisee bills by their bill ID and all linked invoice identifiers
+ * (linkedInvoiceDocId, linkedInvoiceId, linkedInvoiceDocumentId) for reliable lookup.
+ */
+export function buildBillLookup(bills: RawFranchiseeBillData[]): BillLookup {
+  const byId = new Map<string, RawFranchiseeBillData>();
+  const byInvoiceKey = new Map<string, RawFranchiseeBillData>();
+
+  for (const b of bills) {
+    if (b.id) {
+      byId.set(String(b.id).trim(), b);
+    }
+    const rawKeys = [
+      b.linkedInvoiceDocId,
+      b.linkedInvoiceId,
+      b.linkedInvoiceDocumentId,
+    ];
+    for (const rk of rawKeys) {
+      for (const k of normalizeInvoiceLookupKeys(rk)) {
+        if (!byInvoiceKey.has(k)) {
+          byInvoiceKey.set(k, b);
+        }
+      }
+    }
+  }
+
+  return { byId, byInvoiceKey };
+}
+
+/**
+ * Finds the linked franchisee bill for an invoice, checking inv.linkedBillId first
+ * and then matching inv.id, inv.invoiceDocumentID, or inv.documentId.
+ */
+export function findLinkedBillForInvoice(
+  inv: RawInvoiceData,
+  lookup: BillLookup
+): RawFranchiseeBillData | undefined {
+  if (inv.linkedBillId) {
+    const byBillId = lookup.byId.get(String(inv.linkedBillId).trim());
+    if (byBillId) return byBillId;
+  }
+  const candidates = [inv.id, inv.invoiceDocumentID, inv.documentId];
+  for (const c of candidates) {
+    for (const k of normalizeInvoiceLookupKeys(c)) {
+      const match = lookup.byInvoiceKey.get(k);
+      if (match) return match;
+    }
+  }
+  return undefined;
+}
+
+function toFiniteNumber(val: unknown): number | undefined {
+  if (val === undefined || val === null || val === '') return undefined;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/**
+ * Resolves customer invoice subtotal/GST/total and franchisee commission from the linked bill
+ * (when present) or explicit invoice fields, falling back to 10% GST / 70% commission only if absent.
+ */
+export function resolveInvoiceAmounts(
+  inv: RawInvoiceData,
+  linkedBill?: RawFranchiseeBillData
+): {
+  totalInc: number;
+  subtotalEx: number;
+  gstAmt: number;
+  commEx: number;
+  commInc: number;
+  retainedEx: number;
+} {
+  const totalInc = Number(inv.invoiceTotal ?? inv.totalIncGst ?? 0);
+  const explicitInvSubtotalEx = toFiniteNumber(inv.subtotalExGst) ?? toFiniteNumber(inv.subtotal);
+  const explicitInvGst = toFiniteNumber(inv.gstTotal) ?? toFiniteNumber(inv.gst);
+
+  const subtotalEx =
+    toFiniteNumber(linkedBill?.customerInvoiceSubtotalExGst) ??
+    explicitInvSubtotalEx ??
+    (explicitInvGst !== undefined
+      ? Math.max(0, totalInc - explicitInvGst)
+      : totalInc > 0
+        ? totalInc / 1.1
+        : 0);
+
+  const gstAmt =
+    toFiniteNumber(linkedBill?.customerInvoiceGstTotal) ??
+    explicitInvGst ??
+    Math.max(0, totalInc - subtotalEx);
+
+  let commEx = 0;
+  const billSubEx = toFiniteNumber(linkedBill?.billSubtotalExGst);
+  const invLinkedSubEx = toFiniteNumber(inv.linkedBillSubtotalExGst);
+
+  if (billSubEx !== undefined) {
+    commEx = billSubEx;
+  } else if (invLinkedSubEx !== undefined) {
+    commEx = invLinkedSubEx;
+  } else {
+    const rate =
+      inv.commissionRate !== undefined && inv.commissionRate > 0
+        ? inv.commissionRate > 1
+          ? inv.commissionRate / 100
+          : inv.commissionRate
+        : 0.70;
+    commEx = Math.round(subtotalEx * rate * 100) / 100;
+  }
+
+  const commInc = toFiniteNumber(linkedBill?.billTotalIncGst) ?? commEx * 1.1;
+  const retainedEx =
+    toFiniteNumber(linkedBill?.franchisorRetainedExGst) ?? Math.max(0, subtotalEx - commEx);
+
+  return { totalInc, subtotalEx, gstAmt, commEx, commInc, retainedEx };
+}
+
 /**
  * Determines whether the line items in an invoice are priced Ex GST or Inc GST.
  * Compares the sum of items against invoiceTotal vs invoiceTotal / 1.1.
  */
 export function areInvoiceItemsExGst(inv: RawInvoiceData): boolean {
   if (!Array.isArray(inv.items) || inv.items.length === 0) return true;
-  const totalInc = Number(inv.invoiceTotal || 0);
+  const totalInc = Number(inv.invoiceTotal ?? inv.totalIncGst ?? 0);
   if (totalInc <= 0) return true;
+  const explicitGst = toFiniteNumber(inv.gstTotal) ?? toFiniteNumber(inv.gst);
+  if (explicitGst === 0) return true;
+  const explicitSub = toFiniteNumber(inv.subtotalExGst) ?? toFiniteNumber(inv.subtotal);
+  if (explicitSub !== undefined && Math.abs(explicitSub - totalInc) < 0.02) {
+    return true;
+  }
   const itemsSum = inv.items.reduce((acc, it) => acc + Number(it.totalAmount ?? it.amount ?? (Number(it.qty || 1) * Number(it.rate || 0))), 0);
   const subtotalEx = totalInc / 1.1;
   const diffFromInc = Math.abs(itemsSum - totalInc);
@@ -1224,10 +1380,7 @@ export function computePeriodComparison(
 ): PeriodComparisonReport | null {
   if (invoices.length === 0) return null;
 
-  const billsByInvoiceId = new Map<string, RawFranchiseeBillData>();
-  for (const b of bills) {
-    if (b.linkedInvoiceId) billsByInvoiceId.set(b.linkedInvoiceId, b);
-  }
+  const billLookup = buildBillLookup(bills);
 
   // Anchor month determination
   const anchorMonth = (activeMonth && activeMonth !== 'all' && /^\d{4}-\d{2}$/.test(activeMonth))
@@ -1344,24 +1497,11 @@ export function computePeriodComparison(
         continue;
       }
 
-      const linkedBill = inv.id ? billsByInvoiceId.get(inv.id) : undefined;
+      const linkedBill = findLinkedBillForInvoice(inv, billLookup);
       const isPaid = isPaidStatusWithoutFullCredit(inv, linkedBill);
       if (!matchesPaymentStatusSet(isPaid, selectedStatusesSet)) continue;
 
-      const totalInc = Number(inv.invoiceTotal || 0);
-      const subtotalEx = linkedBill?.customerInvoiceSubtotalExGst ?? (totalInc > 0 ? totalInc / 1.1 : 0);
-
-      let commEx = 0;
-      if (linkedBill?.billSubtotalExGst !== undefined && linkedBill.billSubtotalExGst > 0) {
-        commEx = Number(linkedBill.billSubtotalExGst);
-      } else if (inv.linkedBillSubtotalExGst !== undefined && inv.linkedBillSubtotalExGst > 0) {
-        commEx = Number(inv.linkedBillSubtotalExGst);
-      } else {
-        const rate = inv.commissionRate !== undefined && inv.commissionRate > 0
-          ? (inv.commissionRate > 1 ? inv.commissionRate / 100 : inv.commissionRate)
-          : 0.70;
-        commEx = Math.round(subtotalEx * rate * 100) / 100;
-      }
+      const { totalInc, subtotalEx, commEx } = resolveInvoiceAmounts(inv, linkedBill);
 
       const creditMemoEx = Number((inv as any).creditAmountTotalExGst || 0);
       const creditMemoInc = Number((inv as any).creditAmountTotalIncGst || 0);
@@ -2163,13 +2303,8 @@ export function computeFinancialReport(
       ? selectedMonthsList[selectedMonthsList.length - 1]
       : 'all';
 
-  // Map bills by linkedInvoiceId for fast lookup
-  const billsByInvoiceId = new Map<string, RawFranchiseeBillData>();
-  for (const b of bills) {
-    if (b.linkedInvoiceId) {
-      billsByInvoiceId.set(b.linkedInvoiceId, b);
-    }
-  }
+  // Map bills by bill ID and linked invoice keys for fast lookup
+  const billLookup = buildBillLookup(bills);
 
   // 2. Filter invoices & compute 12-month rolling trends (unfiltered by selectedMonth for historical context,
   //    but filtered by franchisee, state, invoiceType, partnerChannel, customer, status, and fuelSurchargeMode)
@@ -2258,29 +2393,17 @@ export function computeFinancialReport(
       continue;
     }
 
-    const linkedBill = inv.id ? billsByInvoiceId.get(inv.id) : undefined;
+    const linkedBill = findLinkedBillForInvoice(inv, billLookup);
     const isPaid = isPaidStatusWithoutFullCredit(inv, linkedBill);
     if (!matchesPaymentStatusSet(isPaid, selectedStatusesSet)) continue;
 
     // Monetary amounts
-    const totalInc = Number(inv.invoiceTotal || 0);
-    const subtotalEx = linkedBill?.customerInvoiceSubtotalExGst ?? (totalInc > 0 ? totalInc / 1.1 : 0);
-    const gstAmt = linkedBill?.customerInvoiceGstTotal ?? (totalInc - subtotalEx);
-
-    let commEx = 0;
-    if (linkedBill?.billSubtotalExGst !== undefined && linkedBill.billSubtotalExGst > 0) {
-      commEx = Number(linkedBill.billSubtotalExGst);
-    } else if (inv.linkedBillSubtotalExGst !== undefined && inv.linkedBillSubtotalExGst > 0) {
-      commEx = Number(inv.linkedBillSubtotalExGst);
-    } else {
-      const rate = inv.commissionRate !== undefined && inv.commissionRate > 0
-        ? (inv.commissionRate > 1 ? inv.commissionRate / 100 : inv.commissionRate)
-        : 0.70;
-      commEx = Math.round(subtotalEx * rate * 100) / 100;
-    }
-
-    const commInc = linkedBill?.billTotalIncGst ?? (commEx * 1.1);
-    const retainedEx = linkedBill?.franchisorRetainedExGst ?? Math.max(0, subtotalEx - commEx);
+    const {
+      totalInc,
+      subtotalEx,
+      commEx,
+      commInc,
+    } = resolveInvoiceAmounts(inv, linkedBill);
 
     const fuel = extractInvoiceFuelSurcharge(inv);
 
@@ -2596,7 +2719,12 @@ export function computeFinancialReport(
 
   for (const item of filteredInvoices) {
     const invItems = item.inv.items || [];
-    const billLines = item.bill?.lines || [];
+    const billLines =
+      Array.isArray(item.bill?.lines) && item.bill.lines.length > 0
+        ? item.bill.lines
+        : Array.isArray(item.bill?.lineItems)
+          ? item.bill.lineItems
+          : [];
     const cid = String(
       item.inv.customerId || item.inv.companyId || item.inv.customerName || item.inv.companyName || ''
     )
@@ -2608,15 +2736,22 @@ export function computeFinancialReport(
         if (fuelSurchargeMode === 'without_fuel' && isFuelSurchargeItem(bl)) {
           continue;
         }
-        const sName = bl.itemName || bl.itemCode || 'General Postal Service';
+        const sName = bl.itemName || bl.service || bl.item || bl.itemCode || 'General Postal Service';
         const cat = categorizeServiceLine(sName);
-        const qty = Number(bl.qty || 1);
-        const lineTotalEx = Number(bl.customerLineTotalExGst || 0);
-        const commLineEx = Number(bl.billLineTotalExGst || 0);
+        const qty = Number(bl.qty ?? bl.quantity ?? 1);
+        const lineTotalEx = Number(
+          bl.customerLineTotalExGst ?? bl.customerAmountExGst ?? bl.amount ?? 0
+        );
+        const commLineEx = Number(bl.billLineTotalExGst ?? bl.amount ?? 0);
         recordServiceLine(sName, cat, qty, lineTotalEx, commLineEx, cid);
       }
     } else if (invItems.length > 0) {
       const itemsAreEx = areInvoiceItemsExGst(item.inv);
+      const hasLinkedComm = Boolean(item.bill) || item.inv.linkedBillSubtotalExGst !== undefined;
+      const effectiveRate =
+        hasLinkedComm && item.subtotalExGst > 0
+          ? item.commissionExGst / item.subtotalExGst
+          : 0.70;
       for (const ii of invItems) {
         if (fuelSurchargeMode === 'without_fuel' && isFuelSurchargeItem(ii)) {
           continue;
@@ -2626,8 +2761,7 @@ export function computeFinancialReport(
         const qty = Number(ii.qty || ii.quantity || 1);
         const amount = Number(ii.totalAmount || ii.amount || 0);
         const amountEx = itemsAreEx ? amount : (amount > 0 ? amount / 1.1 : 0);
-        // Estimate commission at typical 70% if unlinked
-        const comm = amountEx * 0.70;
+        const comm = amountEx * effectiveRate;
         recordServiceLine(sName, cat, qty, amountEx, comm, cid);
       }
 
@@ -2638,7 +2772,7 @@ export function computeFinancialReport(
         if (!hasFuelInItems && (item.inv.includeFuelSurcharge || Number(item.inv.fuelSurchargeAmount || 0) > 0)) {
           const fuelAmt = Number(item.inv.fuelSurchargeAmount || 0);
           if (fuelAmt > 0) {
-            recordServiceLine('Fuel Surcharge', 'Fuel Surcharge', 1, fuelAmt, fuelAmt * 0.70, cid);
+            recordServiceLine('Fuel Surcharge', 'Fuel Surcharge', 1, fuelAmt, fuelAmt * effectiveRate, cid);
           }
         }
       }
@@ -3114,7 +3248,12 @@ export function computeFinancialReport(
     : filteredInvoices
       .map((item) => {
         const invItems = item.inv.items || [];
-        const billLines = item.bill?.lines || [];
+        const billLines =
+          Array.isArray(item.bill?.lines) && item.bill.lines.length > 0
+            ? item.bill.lines
+            : Array.isArray(item.bill?.lineItems)
+              ? item.bill.lineItems
+              : [];
         const lineItems: InvoiceLineItemDetail[] = [];
 
         if (billLines.length > 0) {
@@ -3122,16 +3261,20 @@ export function computeFinancialReport(
             if (fuelSurchargeMode === 'without_fuel' && isFuelSurchargeItem(bl)) {
               continue;
             }
-            const itemName = bl.itemName || bl.itemCode || 'General Postal Service';
-            const qty = Number(bl.qty || 1);
-            const lineTotalEx = Number(bl.customerLineTotalExGst || 0);
-            const commTotalEx = Number(bl.billLineTotalExGst || 0);
+            const itemName = bl.itemName || bl.service || bl.item || bl.itemCode || 'General Postal Service';
+            const qty = Number(bl.qty ?? bl.quantity ?? 1);
+            const lineTotalEx = Number(
+              bl.customerLineTotalExGst ?? bl.customerAmountExGst ?? bl.amount ?? 0
+            );
+            const commTotalEx = Number(bl.billLineTotalExGst ?? bl.amount ?? 0);
             const unitRateEx =
               bl.customerUnitRate !== undefined && bl.customerUnitRate !== null
                 ? Number(bl.customerUnitRate)
-                : qty > 0
-                  ? lineTotalEx / qty
-                  : lineTotalEx;
+                : bl.rate !== undefined && bl.rate !== null
+                  ? Number(bl.rate)
+                  : qty > 0
+                    ? lineTotalEx / qty
+                    : lineTotalEx;
             const retainedEx =
               bl.franchisorRetainedExGst !== undefined && bl.franchisorRetainedExGst !== null
                 ? Number(bl.franchisorRetainedExGst)
@@ -3149,6 +3292,11 @@ export function computeFinancialReport(
           }
         } else if (invItems.length > 0) {
           const itemsAreEx = areInvoiceItemsExGst(item.inv);
+          const hasLinkedComm = Boolean(item.bill) || item.inv.linkedBillSubtotalExGst !== undefined;
+          const effectiveRate =
+            hasLinkedComm && item.subtotalExGst > 0
+              ? item.commissionExGst / item.subtotalExGst
+              : 0.7;
           for (const ii of invItems) {
             if (fuelSurchargeMode === 'without_fuel' && isFuelSurchargeItem(ii)) {
               continue;
@@ -3168,7 +3316,7 @@ export function computeFinancialReport(
                 : qty > 0
                   ? lineTotalEx / qty
                   : lineTotalEx;
-            const commTotalEx = lineTotalEx * 0.7;
+            const commTotalEx = lineTotalEx * effectiveRate;
             const retainedEx = Math.max(0, lineTotalEx - commTotalEx);
             lineItems.push({
               itemName,
@@ -3186,7 +3334,7 @@ export function computeFinancialReport(
             const hasFuelInItems = invItems.some(isFuelSurchargeItem);
             const fuelAmt = Number(item.inv.fuelSurchargeAmount || 0);
             if (!hasFuelInItems && (item.inv.includeFuelSurcharge || fuelAmt > 0) && fuelAmt > 0) {
-              const commFuel = fuelAmt * 0.7;
+              const commFuel = fuelAmt * effectiveRate;
               lineItems.push({
                 itemName: 'Fuel Surcharge',
                 category: 'Fuel Surcharge',
@@ -3440,13 +3588,8 @@ export function buildPnLLedger(
   );
   const selectedSchedCancelSet = schedCancelList.length > 0 ? new Set(schedCancelList) : null;
 
-  // Map bills by linkedInvoiceId for accurate commission clawback lookup
-  const billByInvoiceId = new Map<string, RawFranchiseeBillData>();
-  for (const b of bills) {
-    if (b.linkedInvoiceId) {
-      billByInvoiceId.set(String(b.linkedInvoiceId), b);
-    }
-  }
+  // Map bills by bill ID and linked invoice keys for accurate commission clawback lookup
+  const billLookup = buildBillLookup(bills);
 
   const seenCmKeys = new Set<string>();
   const creditMemoRows: InvoiceLedgerRow[] = [];
@@ -3567,7 +3710,13 @@ export function buildPnLLedger(
 
     if (!(cmEx > 0) && !(cmInc > 0)) return;
 
-    const linkedBill = cm.linkedInvoiceId ? billByInvoiceId.get(String(cm.linkedInvoiceId)) : undefined;
+    const linkedBill =
+      (linkedInv ? findLinkedBillForInvoice(linkedInv, billLookup) : undefined) ||
+      (cm.linkedInvoiceId
+        ? normalizeInvoiceLookupKeys(cm.linkedInvoiceId)
+            .map((k) => billLookup.byInvoiceKey.get(k))
+            .find(Boolean)
+        : undefined);
     const rawRate =
       cm.commissionRate ??
       linkedInv?.commissionRate ??

@@ -1571,6 +1571,104 @@ async function runTests() {
   assert.equal(cmOnlyResult.totals.invoicesCount, 2);
   passed++;
 
+  // 40. Linked bill lookup via linkedInvoiceDocId / linkedInvoiceDocumentId / linkedBillId + 100% COGS (no GST)
+  const cogsInvoices: RawInvoiceData[] = [
+    {
+      id: '5506802',
+      invoiceDocumentID: 'INV1370539',
+      documentId: '5506802',
+      invoiceDate: '2026-10-16',
+      invoiceTotal: 1345.51,
+      subtotalExGst: 1345.51,
+      gstTotal: 0,
+      invoiceType: 'Service',
+      franchiseeId: '119988',
+      franchiseeName: 'Ryde',
+      linkedBillId: 'BILL-1370539',
+      items: [
+        {
+          service: 'COGS (no GST)',
+          itemName: 'COGS (no GST)',
+          qty: 1,
+          rate: 1345.51,
+          totalAmount: 1345.51,
+        },
+      ],
+    },
+  ];
+  const cogsBills: RawFranchiseeBillData[] = [
+    {
+      id: 'BILL-1370539',
+      billNumber: '5506803',
+      linkedInvoiceId: '1370539',
+      linkedInvoiceDocId: '5506802',
+      linkedInvoiceDocumentId: 'INV1370539',
+      franchiseeId: '119988',
+      franchiseeName: 'Ryde',
+      customerInvoiceSubtotalExGst: 1345.51,
+      billSubtotalExGst: 1345.51,
+      billTotalIncGst: 1345.51,
+      franchisorRetainedExGst: 0,
+      lines: [
+        {
+          itemName: 'COGS (no GST)',
+          service: 'COGS (no GST)',
+          qty: 1,
+          rate: 1345.51,
+          amount: 1345.51,
+          customerUnitRate: 1345.51,
+          customerLineTotalExGst: 1345.51,
+          franchisorRetainedExGst: 0,
+        },
+      ],
+    },
+  ];
+  const cogsReport = computeFinancialReport(cogsInvoices, cogsBills, stateMap, {
+    month: '2026-10',
+  });
+  assert.equal(cogsReport.invoicesLedger.length, 1);
+  assert.equal(cogsReport.invoicesLedger[0].subtotalExGst, 1345.51);
+  assert.equal(cogsReport.invoicesLedger[0].gstAmount, 0);
+  assert.equal(cogsReport.invoicesLedger[0].commissionExGst, 1345.51);
+  assert.equal(cogsReport.invoicesLedger[0].retainedExGst, 0);
+  assert.equal(cogsReport.invoicesLedger[0].lineItems[0].commissionTotalExGst, 1345.51);
+  assert.equal(cogsReport.invoicesLedger[0].lineItems[0].retainedExGst, 0);
+  assert.equal(cogsReport.byService[0].totalCommissionExGst, 1345.51);
+  passed++;
+
+  // 41. Zero-commission linked bill (billSubtotalExGst === 0) must not fall back to 70%
+  const zeroCommInvoices: RawInvoiceData[] = [
+    {
+      id: '5474889',
+      invoiceDocumentID: 'INV1362864',
+      invoiceDate: '2026-10-16',
+      invoiceTotal: 110,
+      subtotalExGst: 100,
+      gstTotal: 10,
+      invoiceType: 'Service',
+      franchiseeId: 'FRAN-SYD',
+      franchiseeName: 'Sydney',
+    },
+  ];
+  const zeroCommBills: RawFranchiseeBillData[] = [
+    {
+      id: 'BILL-1362864',
+      linkedInvoiceId: '1362864',
+      linkedInvoiceDocId: '5474889',
+      linkedInvoiceDocumentId: 'INV1362864',
+      customerInvoiceSubtotalExGst: 100,
+      billSubtotalExGst: 0,
+      billTotalIncGst: 0,
+      franchisorRetainedExGst: 100,
+    },
+  ];
+  const zeroCommReport = computeFinancialReport(zeroCommInvoices, zeroCommBills, stateMap, {
+    month: '2026-10',
+  });
+  assert.equal(zeroCommReport.invoicesLedger[0].commissionExGst, 0);
+  assert.equal(zeroCommReport.invoicesLedger[0].retainedExGst, 100);
+  passed++;
+
   console.log(`✓ All ${passed} financial reporting helper and aggregation tests passed!`);
 }
 

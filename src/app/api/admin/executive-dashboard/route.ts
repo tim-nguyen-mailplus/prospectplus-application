@@ -370,7 +370,15 @@ export async function GET(req: NextRequest) {
     const billByInvoiceId = new Map<string, (typeof rawFinancialData.rawBills)[number]>();
     for (const b of rawFinancialData.rawBills) {
       if (b.id) billById.set(String(b.id).trim(), b);
-      if (b.linkedInvoiceId) billByInvoiceId.set(String(b.linkedInvoiceId).trim(), b);
+      for (const rawKey of [b.linkedInvoiceDocId, b.linkedInvoiceId, b.linkedInvoiceDocumentId]) {
+        const k = String(rawKey || '').trim();
+        if (!k) continue;
+        if (!billByInvoiceId.has(k)) billByInvoiceId.set(k, b);
+        if (/^inv/i.test(k)) {
+          const stripped = k.replace(/^inv/i, '').trim();
+          if (stripped && !billByInvoiceId.has(stripped)) billByInvoiceId.set(stripped, b);
+        }
+      }
     }
 
     const byDateMap = new Map<string, PriorMonthCreditDatePoint>();
