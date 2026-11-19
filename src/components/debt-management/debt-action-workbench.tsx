@@ -66,9 +66,12 @@ import {
   Volume2,
   RefreshCw,
   Wand2,
+  Power,
+  PowerOff,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { DebtCancellationDialog } from './debt-cancellation-dialog';
+import { RtaShipMateStatusDialog } from '@/components/rta-shipmate-status-dialog';
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
 import { DebtEmailInvoicesDialog } from './debt-email-invoices-dialog';
 import { LogEnquiryDialog } from '@/components/accounts-enquiries/log-enquiry-dialog';
@@ -231,6 +234,16 @@ export function DebtActionWorkbench({
 
   // Escalation Modal
   const [showCancelModal, setShowCancelModal] = useState<boolean>(false);
+
+  // RTA (ShipMate) Deactivation / Reactivation Modal
+  const [rtaStatusModalMode, setRtaStatusModalMode] = useState<'deactivate' | 'activate' | null>(null);
+  const [isRtaDeactivated, setIsRtaDeactivated] = useState<boolean>(
+    Boolean(account.mailplusCustomerDeactivated)
+  );
+
+  useEffect(() => {
+    setIsRtaDeactivated(Boolean(account.mailplusCustomerDeactivated));
+  }, [account.companyId, account.mailplusCustomerDeactivated]);
 
   // Invoice Details Dialog State
   const [viewingInvoice, setViewingInvoice] = useState<any | null>(null);
@@ -950,6 +963,12 @@ export function DebtActionWorkbench({
                   Escalated to Sarah (Cancel)
                 </Badge>
               )}
+              {isRtaDeactivated && (
+                <Badge variant="outline" className="text-xs font-bold bg-rose-50 text-rose-700 border-rose-300 shadow-2xs gap-1">
+                  <PowerOff className="w-3 h-3" />
+                  RTA (ShipMate): Deactivated
+                </Badge>
+              )}
               {account.franchiseeName && (
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">
                   <Building className="w-3.5 h-3.5 text-emerald-600" />
@@ -1065,6 +1084,31 @@ export function DebtActionWorkbench({
               <ShieldAlert className="w-4 h-4 text-rose-600" />
               <span>Escalate to Sarah (Cancel)</span>
             </Button>
+
+            {/* RTA (ShipMate) Deactivate / Reactivate Button */}
+            {isRtaDeactivated ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setRtaStatusModalMode('activate')}
+                className="h-9 px-3.5 rounded-xl border-emerald-300 bg-emerald-50/80 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold gap-1.5 shadow-2xs cursor-pointer"
+                title="Reactivate this customer account in RTA (ShipMate)"
+              >
+                <Power className="w-4 h-4 text-emerald-600" />
+                <span>Reactivate in RTA (ShipMate)</span>
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setRtaStatusModalMode('deactivate')}
+                className="h-9 px-3.5 rounded-xl border-amber-300 bg-amber-50/80 text-amber-800 hover:bg-amber-100 text-xs font-semibold gap-1.5 shadow-2xs cursor-pointer"
+                title="Deactivate this customer account in RTA (ShipMate)"
+              >
+                <PowerOff className="w-4 h-4 text-amber-700" />
+                <span>Deactivate in RTA (ShipMate)</span>
+              </Button>
+            )}
           </div>
 
           {/* Assigned Collector Selector */}
@@ -2399,6 +2443,28 @@ export function DebtActionWorkbench({
           onClose();
         }}
         currentUser={currentUser}
+      />
+
+      {/* RTA (ShipMate) Deactivate / Reactivate Modal */}
+      <RtaShipMateStatusDialog
+        open={rtaStatusModalMode !== null}
+        onOpenChange={(open) => {
+          if (!open) setRtaStatusModalMode(null);
+        }}
+        mode={rtaStatusModalMode || 'deactivate'}
+        companyId={account.companyId}
+        companyName={account.companyName}
+        nsId={account.companyId}
+        triggeredBy={currentUser?.name || currentUser?.email}
+        debtManagementContext={{
+          userUid: currentUser?.uid,
+          userEmail: currentUser?.email,
+          userName: currentUser?.name,
+        }}
+        onSuccess={(nowDeactivated) => {
+          setIsRtaDeactivated(nowDeactivated);
+          onUpdated();
+        }}
       />
 
       {/* View Full Invoice Details & Printable Dialog */}

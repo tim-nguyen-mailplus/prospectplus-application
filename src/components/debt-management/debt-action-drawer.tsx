@@ -87,7 +87,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Headphones, Volume2, Play, RefreshCw, Wand2 } from 'lucide-react';
+import { Headphones, Volume2, Play, RefreshCw, Wand2, Power, PowerOff } from 'lucide-react';
+import { RtaShipMateStatusDialog } from '@/components/rta-shipmate-status-dialog';
 
 interface DebtActionDrawerProps {
   open: boolean;
@@ -228,6 +229,14 @@ export function DebtActionDrawer({
   // Cancellation Modal State
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [showLogEnquiryModal, setShowLogEnquiryModal] = useState(false);
+  const [rtaStatusModalMode, setRtaStatusModalMode] = useState<'deactivate' | 'activate' | null>(null);
+  const [isRtaDeactivated, setIsRtaDeactivated] = useState(
+    Boolean(account?.mailplusCustomerDeactivated)
+  );
+
+  useEffect(() => {
+    setIsRtaDeactivated(Boolean(account?.mailplusCustomerDeactivated));
+  }, [account?.companyId, account?.mailplusCustomerDeactivated]);
 
   // View Invoice Details Dialog State
   const [viewingInvoice, setViewingInvoice] = useState<any | null>(null);
@@ -1925,6 +1934,27 @@ ${refText}` : refText));
                           >
                             Log Enquiry
                           </Button>
+                          {isRtaDeactivated ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => setRtaStatusModalMode('activate')}
+                              className="border border-emerald-300 bg-emerald-50/80 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold rounded-xl px-4 py-2 h-9 gap-2 shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
+                            >
+                              <Power className="w-4 h-4 text-emerald-600" />
+                              Reactivate in RTA (ShipMate)
+                            </Button>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => setRtaStatusModalMode('deactivate')}
+                              className="border border-amber-300 bg-amber-50/80 text-amber-800 hover:bg-amber-100 text-xs font-semibold rounded-xl px-4 py-2 h-9 gap-2 shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
+                            >
+                              <PowerOff className="w-4 h-4 text-amber-700" />
+                              Deactivate in RTA (ShipMate)
+                            </Button>
+                          )}
                         </div>
 
                         <Button
@@ -2377,6 +2407,29 @@ ${refText}` : refText));
         }}
         currentUser={currentUser}
       />
+
+      {account && (
+        <RtaShipMateStatusDialog
+          open={rtaStatusModalMode !== null}
+          onOpenChange={(open) => {
+            if (!open) setRtaStatusModalMode(null);
+          }}
+          mode={rtaStatusModalMode || 'deactivate'}
+          companyId={account.companyId}
+          companyName={account.companyName}
+          nsId={account.companyId}
+          triggeredBy={currentUser?.name || currentUser?.email}
+          debtManagementContext={{
+            userUid: currentUser?.uid,
+            userEmail: currentUser?.email,
+            userName: currentUser?.name,
+          }}
+          onSuccess={(nowDeactivated) => {
+            setIsRtaDeactivated(nowDeactivated);
+            onUpdated();
+          }}
+        />
+      )}
 
       <LogEnquiryDialog
         open={showLogEnquiryModal}

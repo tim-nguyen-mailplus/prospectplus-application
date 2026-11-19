@@ -672,6 +672,12 @@ export function canEditCompanyInvoicingAndFuelRules(
 export const canManageCompanyInvoicingRules = canEditCompanyInvoicingAndFuelRules;
 
 /**
+ * Determines whether a user can directly deactivate or reactivate a customer in RTA (ShipMate).
+ * Strictly restricted to Admin, SuperAdmin, and Finance team roles.
+ */
+export const canManageRtaCustomerStatus = canEditCompanyInvoicingAndFuelRules;
+
+/**
  * Determines whether a user has permission to access and manage Customer Run Schedules.
  * Allowed roles: Operations, Operations Manager, Admin, SuperAdmin, and Franchisee.
  */

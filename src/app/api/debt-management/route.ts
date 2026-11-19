@@ -693,6 +693,64 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      case 'set_rta_customer_status': {
+        const { companyId, rtaAction, nsId, reason } = body;
+        if (!companyId || (rtaAction !== 'deactivate' && rtaAction !== 'activate')) {
+          return NextResponse.json(
+            { success: false, message: 'Missing or invalid companyId / rtaAction.' },
+            { status: 400 }
+          );
+        }
+
+        const {
+          deactivateMailPlusCustomerOnServer,
+          activateMailPlusCustomerOnServer,
+        } = await import('@/services/mailplus-customer-deactivation-server');
+
+        const apiResult =
+          rtaAction === 'deactivate'
+            ? await deactivateMailPlusCustomerOnServer({
+                leadId: companyId,
+                nsId,
+                triggeredBy: author.name,
+              })
+            : await activateMailPlusCustomerOnServer({
+                leadId: companyId,
+                nsId,
+                triggeredBy: author.name,
+              });
+
+        if (!apiResult.success) {
+          return NextResponse.json(
+            { success: false, message: apiResult.message || 'RTA (ShipMate) API call failed.' },
+            { status: 502 }
+          );
+        }
+
+        const actionVerb = rtaAction === 'deactivate' ? 'deactivated' : 'reactivated';
+        const auditNote = `RTA (ShipMate) customer account ${actionVerb} (ns_id: ${apiResult.nsId || companyId}) via Debt Management by ${author.name}.${reason ? ` Reason: ${reason}` : ''}`;
+
+        await recordDebtCallNote(
+          db,
+          {
+            action: 'log_call_note',
+            companyId,
+            note: auditNote,
+            outcome: 'General Note',
+          },
+          author
+        );
+
+        invalidateDebtAccountsCache();
+
+        return NextResponse.json({
+          success: true,
+          nsId: apiResult.nsId,
+          mailplusCustomerDeactivated: rtaAction === 'deactivate',
+          message: apiResult.message,
+        });
+      }
+
       default:
         return NextResponse.json(
           { success: false, message: `Unsupported action "${(body as any).action}".` },

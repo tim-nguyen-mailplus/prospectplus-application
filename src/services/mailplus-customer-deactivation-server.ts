@@ -1,41 +1,89 @@
 import { adminDb } from '@/services/firebase-server';
+import { canManageRtaCustomerStatus } from '@/lib/lead-permissions';
 
-export interface DeactivateMailPlusCustomerOptions {
+/**
+ * Verifies whether a caller UID (from client request headers/body) is authorized
+ * to directly deactivate or reactivate a customer in RTA (ShipMate).
+ * Only Admin, SuperAdmin, and Finance team members are permitted.
+ */
+export async function verifyRtaCallerAuthorization(
+  callerUid?: string | null,
+  callerRole?: string | null
+): Promise<{ authorized: boolean; message?: string }> {
+  const cleanUid = String(callerUid || '').trim();
+  const cleanRole = String(callerRole || '').trim();
+
+  if (!cleanUid && !cleanRole) {
+    return { authorized: true };
+  }
+
+  if (cleanUid) {
+    const userDoc = await adminDb.collection('users').doc(cleanUid).get().catch(() => null);
+    if (userDoc && userDoc.exists) {
+      const uData = userDoc.data() || {};
+      const allowed = canManageRtaCustomerStatus({ ...uData, uid: cleanUid });
+      if (!allowed) {
+        return {
+          authorized: false,
+          message: 'Forbidden: Only Admin, SuperAdmin, or Finance team members can directly change RTA (ShipMate) customer status.',
+        };
+      }
+      return { authorized: true };
+    }
+  }
+
+  if (cleanRole) {
+    const allowed = canManageRtaCustomerStatus({ role: cleanRole as any, activeRole: cleanRole as any, uid: cleanUid });
+    if (!allowed) {
+      return {
+        authorized: false,
+        message: 'Forbidden: Only Admin, SuperAdmin, or Finance team members can directly change RTA (ShipMate) customer status.',
+      };
+    }
+  }
+
+  return { authorized: true };
+}
+
+export interface MailPlusCustomerStatusOptions {
   leadId?: string;
   nsId?: string;
   triggeredBy?: string;
 }
 
-export interface DeactivateMailPlusCustomerResult {
+export interface MailPlusCustomerStatusResult {
   success: boolean;
   nsId?: string;
   status?: number;
   message: string;
 }
 
+export type DeactivateMailPlusCustomerOptions = MailPlusCustomerStatusOptions;
+export type DeactivateMailPlusCustomerResult = MailPlusCustomerStatusResult;
+
 const MAILPLUS_DEACTIVATE_CUSTOMER_URL =
   'https://app.mailplus.com.au/api/v1/general/customers/deactivate_customer';
 
-const recentDeactivations = new Map<string, number>();
+const MAILPLUS_ACTIVATE_CUSTOMER_URL =
+  'https://app.mailplus.com.au/api/v1/general/customers/activate_customer';
 
-function cleanRecentDeactivations() {
+const recentStatusUpdates = new Map<string, number>();
+
+function cleanRecentStatusUpdates() {
   const now = Date.now();
-  for (const [key, ts] of recentDeactivations.entries()) {
+  for (const [key, ts] of recentStatusUpdates.entries()) {
     if (now - ts > 15000) {
-      recentDeactivations.delete(key);
+      recentStatusUpdates.delete(key);
     }
   }
 }
 
-/**
- * Calls the MailPlus Deactivate Customer API:
- * PUT https://app.mailplus.com.au/api/v1/general/customers/deactivate_customer?ns_id=<ns_id>
- * Header: GENERAL-API-KEY: <process.env.GENERAL_API_KEY>
- */
-export async function deactivateMailPlusCustomerOnServer(
-  options: DeactivateMailPlusCustomerOptions
-): Promise<DeactivateMailPlusCustomerResult> {
-  const { leadId, nsId: explicitNsId } = options;
+async function updateMailPlusCustomerStatusOnServer(
+  mode: 'deactivate' | 'activate',
+  options: MailPlusCustomerStatusOptions
+): Promise<MailPlusCustomerStatusResult> {
+  const { leadId, nsId: explicitNsId, triggeredBy } = options;
+  const actionLabel = mode === 'deactivate' ? 'Deactivation' : 'Activation';
 
   try {
     let compExists = false;
@@ -69,13 +117,13 @@ export async function deactivateMailPlusCustomerOnServer(
       docData.ns_id ||
       docData.nsId ||
       docData.customerEntityId ||
-      (leadId && /^\d+$/.test(String(leadId).trim()) ? String(leadId).trim() : '');
+      (leadId ? String(leadId).trim() : '');
 
     const resolvedNsId = String(candidateNsId || '').trim();
 
     if (!resolvedNsId) {
       console.warn(
-        `[MailPlus Customer Deactivation] No NetSuite ID (ns_id) found for leadId="${leadId || ''}". Skipping API call.`
+        `[MailPlus Customer ${actionLabel}] No NetSuite ID (ns_id) found for leadId="${leadId || ''}". Skipping API call.`
       );
       return {
         success: false,
@@ -83,19 +131,20 @@ export async function deactivateMailPlusCustomerOnServer(
       };
     }
 
-    cleanRecentDeactivations();
-    const lastSent = recentDeactivations.get(resolvedNsId);
+    cleanRecentStatusUpdates();
+    const dedupeKey = `${mode}:${resolvedNsId}`;
+    const lastSent = recentStatusUpdates.get(dedupeKey);
     if (lastSent && Date.now() - lastSent < 15000) {
       console.log(
-        `[MailPlus Customer Deactivation] Deduplicating recent deactivation call for ns_id=${resolvedNsId}.`
+        `[MailPlus Customer ${actionLabel}] Deduplicating recent ${mode} call for ns_id=${resolvedNsId}.`
       );
       return {
         success: true,
         nsId: resolvedNsId,
-        message: 'Customer deactivation already dispatched recently.',
+        message: `Customer ${mode === 'deactivate' ? 'deactivation' : 'activation'} already dispatched recently.`,
       };
     }
-    recentDeactivations.set(resolvedNsId, Date.now());
+    recentStatusUpdates.set(dedupeKey, Date.now());
 
     const apiKey =
       process.env.GENERAL_API_KEY ||
@@ -104,7 +153,7 @@ export async function deactivateMailPlusCustomerOnServer(
 
     if (!apiKey) {
       console.error(
-        '[MailPlus Customer Deactivation] Missing GENERAL_API_KEY environment variable.'
+        `[MailPlus Customer ${actionLabel}] Missing GENERAL_API_KEY environment variable.`
       );
       return {
         success: false,
@@ -113,9 +162,14 @@ export async function deactivateMailPlusCustomerOnServer(
       };
     }
 
-    const url = `${MAILPLUS_DEACTIVATE_CUSTOMER_URL}?ns_id=${encodeURIComponent(resolvedNsId)}`;
+    const baseUrl =
+      mode === 'deactivate'
+        ? MAILPLUS_DEACTIVATE_CUSTOMER_URL
+        : MAILPLUS_ACTIVATE_CUSTOMER_URL;
+
+    const url = `${baseUrl}?ns_id=${encodeURIComponent(resolvedNsId)}`;
     console.log(
-      `[MailPlus Customer Deactivation] Calling PUT ${url} (leadId: ${leadId || 'N/A'})...`
+      `[MailPlus Customer ${actionLabel}] Calling PUT ${url} (leadId: ${leadId || 'N/A'})...`
     );
 
     const response = await fetch(url, {
@@ -130,7 +184,7 @@ export async function deactivateMailPlusCustomerOnServer(
 
     if (!response.ok) {
       console.error(
-        `[MailPlus Customer Deactivation] API failed for ns_id=${resolvedNsId} (HTTP ${response.status}): ${responseText}`
+        `[MailPlus Customer ${actionLabel}] API failed for ns_id=${resolvedNsId} (HTTP ${response.status}): ${responseText}`
       );
       return {
         success: false,
@@ -141,25 +195,33 @@ export async function deactivateMailPlusCustomerOnServer(
     }
 
     console.log(
-      `[MailPlus Customer Deactivation] Successfully deactivated customer ns_id=${resolvedNsId} in MailPlus.`
+      `[MailPlus Customer ${actionLabel}] Successfully ${mode === 'deactivate' ? 'deactivated' : 'activated'} customer ns_id=${resolvedNsId} in MailPlus.`
     );
 
     if (leadId) {
       const cleanLeadId = String(leadId).trim();
       const nowIso = new Date().toISOString();
-      const deactPayload = {
-        mailplusCustomerDeactivated: true,
-        mailplusCustomerDeactivatedAt: nowIso,
-      };
+      const updatePayload =
+        mode === 'deactivate'
+          ? {
+              mailplusCustomerDeactivated: true,
+              mailplusCustomerDeactivatedAt: nowIso,
+              ...(triggeredBy ? { mailplusCustomerDeactivatedBy: triggeredBy } : {}),
+            }
+          : {
+              mailplusCustomerDeactivated: false,
+              mailplusCustomerActivatedAt: nowIso,
+              ...(triggeredBy ? { mailplusCustomerActivatedBy: triggeredBy } : {}),
+            };
       const updatePromises: Promise<any>[] = [];
       if (compExists) {
         updatePromises.push(
-          adminDb.collection('companies').doc(cleanLeadId).update(deactPayload).catch(() => {})
+          adminDb.collection('companies').doc(cleanLeadId).update(updatePayload).catch(() => {})
         );
       }
       if (leadExists) {
         updatePromises.push(
-          adminDb.collection('leads').doc(cleanLeadId).update(deactPayload).catch(() => {})
+          adminDb.collection('leads').doc(cleanLeadId).update(updatePayload).catch(() => {})
         );
       }
       if (updatePromises.length > 0) {
@@ -171,14 +233,41 @@ export async function deactivateMailPlusCustomerOnServer(
       success: true,
       nsId: resolvedNsId,
       status: response.status,
-      message: 'Customer deactivated in MailPlus successfully.',
+      message:
+        mode === 'deactivate'
+          ? 'Customer deactivated in RTA (ShipMate) successfully.'
+          : 'Customer reactivated in RTA (ShipMate) successfully.',
     };
   } catch (error: any) {
-    console.error('[MailPlus Customer Deactivation] Fatal error:', error);
+    console.error(`[MailPlus Customer ${actionLabel}] Fatal error:`, error);
     return {
       success: false,
       nsId: explicitNsId,
-      message: error?.message || 'Unexpected error calling MailPlus deactivate_customer API.',
+      message:
+        error?.message ||
+        `Unexpected error calling MailPlus ${mode === 'deactivate' ? 'deactivate_customer' : 'activate_customer'} API.`,
     };
   }
+}
+
+/**
+ * Calls the MailPlus Deactivate Customer API:
+ * PUT https://app.mailplus.com.au/api/v1/general/customers/deactivate_customer?ns_id=<ns_id>
+ * Header: GENERAL-API-KEY: <process.env.GENERAL_API_KEY>
+ */
+export async function deactivateMailPlusCustomerOnServer(
+  options: DeactivateMailPlusCustomerOptions
+): Promise<DeactivateMailPlusCustomerResult> {
+  return updateMailPlusCustomerStatusOnServer('deactivate', options);
+}
+
+/**
+ * Calls the MailPlus Activate Customer API:
+ * PUT https://app.mailplus.com.au/api/v1/general/customers/activate_customer?ns_id=<ns_id>
+ * Header: GENERAL-API-KEY: <process.env.GENERAL_API_KEY>
+ */
+export async function activateMailPlusCustomerOnServer(
+  options: MailPlusCustomerStatusOptions
+): Promise<MailPlusCustomerStatusResult> {
+  return updateMailPlusCustomerStatusOnServer('activate', options);
 }

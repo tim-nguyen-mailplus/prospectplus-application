@@ -1,10 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { deactivateMailPlusCustomerOnServer } from '@/services/mailplus-customer-deactivation-server';
+import {
+  deactivateMailPlusCustomerOnServer,
+  verifyRtaCallerAuthorization,
+} from '@/services/mailplus-customer-deactivation-server';
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
-    const { leadId, nsId, triggeredBy } = body || {};
+    const { leadId, nsId, triggeredBy, callerUid: bodyUid, callerRole: bodyRole } = body || {};
+
+    const callerUid = req.headers.get('x-user-uid') || bodyUid;
+    const callerRole = req.headers.get('x-user-role') || bodyRole;
+    const authCheck = await verifyRtaCallerAuthorization(callerUid, callerRole);
+    if (!authCheck.authorized) {
+      return NextResponse.json(
+        { success: false, error: authCheck.message },
+        { status: 403 }
+      );
+    }
 
     if (!leadId && !nsId) {
       return NextResponse.json(

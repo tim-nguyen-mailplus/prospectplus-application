@@ -108,7 +108,7 @@ import { rekeyLeadToNetSuite } from '@/services/rekey-lead'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
 import { encryptLeadId } from '@/lib/localmile-security'
-import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canEditSignedCustomerAddress } from '@/lib/lead-permissions'
+import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canEditSignedCustomerAddress, canManageRtaCustomerStatus } from '@/lib/lead-permissions'
 import { AccessDenied } from '@/components/access-denied'
 import { checkHasAmpo, checkHasAmStreet, checkHasSofAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order'
 import { Pencil } from 'lucide-react'
@@ -233,6 +233,8 @@ import { DeactivateLocalMileDialog } from './deactivate-localmile-dialog'
 import { TransferLocalMileDialog } from './transfer-localmile-dialog'
 import type { LocalMileCompanyStatusResponse } from '@/services/localmile-company-service'
 import { ShipMateAccessDialog } from './shipmate-access-dialog'
+import { RtaShipMateStatusDialog } from '@/components/rta-shipmate-status-dialog'
+import { Power, PowerOff } from 'lucide-react'
 import { EditPostalAddressDialog } from './edit-postal-address-dialog'
 import { EditAddressDialog } from './edit-address-dialog'
 import { EmailAleynaDialog, type AleynaRequestType } from './email-aleyna-dialog'
@@ -2660,6 +2662,10 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     localMileStatus?.canReactivate
   );
   const [isShipMateDialogOpen, setIsShipMateDialogOpen] = useState(false);
+  const [rtaStatusModalMode, setRtaStatusModalMode] = useState<'deactivate' | 'activate' | null>(null);
+  const [isRtaDeactivated, setIsRtaDeactivated] = useState<boolean>(
+    Boolean((initialLead as any).mailplusCustomerDeactivated)
+  );
   const [stopTrialType, setStopTrialType] = useState<'LocalMile' | 'ShipMate' | null>(null);
   const [stopTrialReason, setStopTrialReason] = useState('');
   const [isStoppingTrial, setIsStoppingTrial] = useState(false);
@@ -7415,6 +7421,36 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         onTransferClick={() => setIsTransferLocalMileOpen(true)}
                       />
                     )}
+                    {userProfile?.activeRole?.toLowerCase() !== 'user' && (isCompanyProfile || isRtaDeactivated || lead.status === 'Won' || lead.customerStatus === 'Won' || (lead.status as string) === 'Signed' || (lead.customerStatus as string) === 'Signed') && (() => {
+                      const canDirectlyManageRta = canManageRtaCustomerStatus(userProfile, isSuperAdmin);
+                      return isRtaDeactivated ? (
+                        <>
+                          <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-300 font-semibold text-xs px-2.5 py-0.5">
+                            <PowerOff className="mr-1 h-3 w-3" />
+                            RTA (ShipMate): Deactivated
+                          </Badge>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setRtaStatusModalMode('activate')}
+                            className="border-emerald-500 text-emerald-700 hover:bg-emerald-50 font-semibold h-7 text-xs shadow-2xs"
+                          >
+                            <Power className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
+                            {canDirectlyManageRta ? 'Reactivate in RTA (ShipMate)' : 'Request RTA Reactivation'}
+                          </Button>
+                        </>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setRtaStatusModalMode('deactivate')}
+                          className="border-amber-300 text-amber-800 hover:bg-amber-50 font-semibold h-7 text-xs shadow-2xs"
+                        >
+                          <PowerOff className="mr-1.5 h-3.5 w-3.5 text-amber-700" />
+                          {canDirectlyManageRta ? 'Deactivate in RTA (ShipMate)' : 'Request RTA Deactivation'}
+                        </Button>
+                      );
+                    })()}
                     {hasLocalMileAccount && (
                       <>
                         {hasJobs ? (
@@ -13916,6 +13952,28 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         }}
       />
       <ShipMateAccessDialog isOpen={isShipMateDialogOpen} onOpenChange={setIsShipMateDialogOpen} lead={lead} onConfirm={handleShipMateConfirm} />
+      <RtaShipMateStatusDialog
+        open={rtaStatusModalMode !== null}
+        onOpenChange={(open) => {
+          if (!open) setRtaStatusModalMode(null);
+        }}
+        mode={rtaStatusModalMode || 'deactivate'}
+        companyId={lead.id}
+        companyName={lead.companyName}
+        nsId={lead.id}
+        triggeredBy={userProfile?.displayName || userProfile?.name || userProfile?.email || 'Staff User'}
+        requestOnly={!canManageRtaCustomerStatus(userProfile, isSuperAdmin)}
+        requesterInfo={{
+          uid: user?.uid || userProfile?.uid,
+          name: userProfile?.displayName || userProfile?.name || user?.displayName || userProfile?.email || 'Staff User',
+          email: user?.email || userProfile?.email,
+          role: String(userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''),
+        }}
+        onSuccess={async (nowDeactivated) => {
+          setIsRtaDeactivated(nowDeactivated);
+          await refreshLeadData();
+        }}
+      />
       <Dialog open={!!stopTrialType} onOpenChange={(open) => { if (!open) { setStopTrialType(null); setStopTrialReason(''); } }}>
         <DialogContent className="sm:max-w-[425px]">
           <DialogHeader>

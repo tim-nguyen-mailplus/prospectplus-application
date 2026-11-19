@@ -59,7 +59,11 @@ import {
   ArrowUp,
   ArrowDown,
   X,
+  Power,
+  PowerOff,
 } from 'lucide-react'
+import { RtaShipMateStatusDialog } from '@/components/rta-shipmate-status-dialog'
+import { canManageRtaCustomerStatus } from '@/lib/lead-permissions'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
 import { getOnboardingRequestByLeadId } from '@/services/onboarding-service'
@@ -308,6 +312,10 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const [loadingLocalMileStatus, setLoadingLocalMileStatus] = useState(false);
   const [isReactivateLocalMileOpen, setIsReactivateLocalMileOpen] = useState(false);
   const [isTransferLocalMileOpen, setIsTransferLocalMileOpen] = useState(false);
+  const [rtaStatusModalMode, setRtaStatusModalMode] = useState<'deactivate' | 'activate' | null>(null);
+  const [isRtaDeactivated, setIsRtaDeactivated] = useState<boolean>(
+    Boolean((initialCompany as any).mailplusCustomerDeactivated)
+  );
   const [shipMateJobs, setShipMateJobs] = useState<any[]>([]);
   const [loadingShipMateJobs, setLoadingShipMateJobs] = useState<boolean>(true);
   const [selectedShipMateJob, setSelectedShipMateJob] = useState<any | null>(null);
@@ -2461,6 +2469,36 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     onReactivateClick={() => setIsReactivateLocalMileOpen(true)}
                     onTransferClick={() => setIsTransferLocalMileOpen(true)}
                   />
+                  {userProfile?.activeRole?.toLowerCase() !== 'user' && (() => {
+                    const canDirectlyManageRta = canManageRtaCustomerStatus(userProfile, isSuperAdmin);
+                    return isRtaDeactivated ? (
+                      <>
+                        <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-300 font-semibold text-xs">
+                          <PowerOff className="mr-1 h-3 w-3" />
+                          RTA (ShipMate): Deactivated
+                        </Badge>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setRtaStatusModalMode('activate')}
+                          className="border-emerald-500 text-emerald-700 hover:bg-emerald-50 font-semibold h-7 text-xs shadow-2xs"
+                        >
+                          <Power className="mr-1.5 h-3.5 w-3.5 text-emerald-600" />
+                          {canDirectlyManageRta ? 'Reactivate in RTA (ShipMate)' : 'Request RTA Reactivation'}
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setRtaStatusModalMode('deactivate')}
+                        className="border-amber-300 text-amber-800 hover:bg-amber-50 font-semibold h-7 text-xs shadow-2xs"
+                      >
+                        <PowerOff className="mr-1.5 h-3.5 w-3.5 text-amber-700" />
+                        {canDirectlyManageRta ? 'Deactivate in RTA (ShipMate)' : 'Request RTA Deactivation'}
+                      </Button>
+                    );
+                  })()}
                   {hasLocalMileAccount && (
                     <>
                       {localMileStatus?.canReactivate && (
@@ -5020,6 +5058,31 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
           }}
         />
       )}
+      <RtaShipMateStatusDialog
+        open={rtaStatusModalMode !== null}
+        onOpenChange={(open) => {
+          if (!open) setRtaStatusModalMode(null);
+        }}
+        mode={rtaStatusModalMode || 'deactivate'}
+        companyId={company.id}
+        companyName={company.companyName}
+        nsId={company.id}
+        triggeredBy={userProfile?.displayName || userProfile?.name || userProfile?.email || 'Staff User'}
+        requestOnly={!canManageRtaCustomerStatus(userProfile, isSuperAdmin)}
+        requesterInfo={{
+          uid: user?.uid || userProfile?.uid,
+          name: userProfile?.displayName || userProfile?.name || user?.displayName || userProfile?.email || 'Staff User',
+          email: user?.email || userProfile?.email,
+          role: String(userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''),
+        }}
+        onSuccess={(nowDeactivated) => {
+          setIsRtaDeactivated(nowDeactivated);
+          setCompany((prev) => ({
+            ...prev,
+            mailplusCustomerDeactivated: nowDeactivated,
+          } as any));
+        }}
+      />
     </>
   )
 }

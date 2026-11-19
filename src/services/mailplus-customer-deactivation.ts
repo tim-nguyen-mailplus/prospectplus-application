@@ -1,21 +1,27 @@
 /**
- * Client-safe helper to trigger MailPlus customer deactivation via server proxy
- * (/api/companies/deactivate-mailplus), keeping GENERAL_API_KEY strictly on the server.
+ * Client-safe helpers to trigger MailPlus / RTA (ShipMate) customer deactivation
+ * and reactivation via server proxies, keeping GENERAL_API_KEY strictly on the server.
  */
-export async function deactivateMailPlusCustomerForLead(
+async function callMailPlusCustomerEndpoint(
+  mode: 'deactivate' | 'activate',
   leadId?: string,
   nsId?: string,
   triggeredBy?: string
 ): Promise<{ success: boolean; nsId?: string; message?: string }> {
   try {
     if (typeof window === 'undefined') {
-      const { deactivateMailPlusCustomerOnServer } = await import(
-        '@/services/mailplus-customer-deactivation-server'
-      );
-      return await deactivateMailPlusCustomerOnServer({ leadId, nsId, triggeredBy });
+      const serverModule = await import('@/services/mailplus-customer-deactivation-server');
+      return mode === 'deactivate'
+        ? await serverModule.deactivateMailPlusCustomerOnServer({ leadId, nsId, triggeredBy })
+        : await serverModule.activateMailPlusCustomerOnServer({ leadId, nsId, triggeredBy });
     }
 
-    const response = await fetch('/api/companies/deactivate-mailplus', {
+    const endpoint =
+      mode === 'deactivate'
+        ? '/api/companies/deactivate-mailplus'
+        : '/api/companies/activate-mailplus';
+
+    const response = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ leadId, nsId, triggeredBy }),
@@ -28,10 +34,26 @@ export async function deactivateMailPlusCustomerForLead(
       message: data?.message || data?.error,
     };
   } catch (error: any) {
-    console.error('[deactivateMailPlusCustomerForLead] Error:', error);
+    console.error(`[${mode}MailPlusCustomerForLead] Error:`, error);
     return {
       success: false,
-      message: error?.message || 'Failed to call MailPlus deactivation endpoint.',
+      message: error?.message || `Failed to call MailPlus ${mode} endpoint.`,
     };
   }
+}
+
+export async function deactivateMailPlusCustomerForLead(
+  leadId?: string,
+  nsId?: string,
+  triggeredBy?: string
+): Promise<{ success: boolean; nsId?: string; message?: string }> {
+  return callMailPlusCustomerEndpoint('deactivate', leadId, nsId, triggeredBy);
+}
+
+export async function activateMailPlusCustomerForLead(
+  leadId?: string,
+  nsId?: string,
+  triggeredBy?: string
+): Promise<{ success: boolean; nsId?: string; message?: string }> {
+  return callMailPlusCustomerEndpoint('activate', leadId, nsId, triggeredBy);
 }

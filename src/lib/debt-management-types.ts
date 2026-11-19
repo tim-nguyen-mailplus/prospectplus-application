@@ -133,6 +133,9 @@ export interface DebtAccount {
   lastNoteSnippet: string | null;
   cancellationRequested: boolean;
   cancellationRequestId?: string;
+  mailplusCustomerDeactivated?: boolean;
+  mailplusCustomerDeactivatedAt?: string | null;
+  mailplusCustomerActivatedAt?: string | null;
   invoiceTerms?: string;
   customerInvoiceTerms?: string;
   outstandingDebtIncGst?: number;
@@ -255,6 +258,14 @@ export interface SendInvoicesEmailRequest {
   maapBankAcctNo?: string;
 }
 
+export interface SetRtaCustomerStatusRequest {
+  action: 'set_rta_customer_status';
+  companyId: string;
+  rtaAction: 'deactivate' | 'activate';
+  nsId?: string;
+  reason?: string;
+}
+
 export type DebtManagementPostRequest =
   | AssignEvenSplitRequest
   | AssignSingleRequest
@@ -263,7 +274,8 @@ export type DebtManagementPostRequest =
   | SendCancellationEscalationRequest
   | ToggleInvoicePaymentWatchRequest
   | MarkInvoicePaidRequest
-  | SendInvoicesEmailRequest;
+  | SendInvoicesEmailRequest
+  | SetRtaCustomerStatusRequest;
 
 /**
  * Formats a financial amount as Australian currency with commas.
