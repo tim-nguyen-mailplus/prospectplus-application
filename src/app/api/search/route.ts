@@ -142,6 +142,7 @@ export async function GET(req: NextRequest) {
     const leadPromises: Promise<any>[] = [];
     const companyPromises: Promise<any>[] = [];
     const contactPromises: Promise<any>[] = [];
+    const invoicePromises: Promise<any>[] = [];
     const callActivityPromises: { promise: Promise<any>; callId: string; source: 'activity' | 'transcript' | 'unassigned' }[] = [];
 
     const strippedAircallId = q.replace(/^(aircall|call)[\s\-_:]*/i, '').trim();
@@ -246,12 +247,127 @@ export async function GET(req: NextRequest) {
           .get()
       );
 
+      // Per-word array-contains queries so generic words (e.g. "accountants") cannot crowd out distinctive words (e.g. "messnerco")
+      for (const word of queryWords.slice(0, 3)) {
+        leadPromises.push(
+          db.collection('leads')
+            .where('searchKeywords', 'array-contains', word)
+            .limit(15)
+            .get()
+        );
+        companyPromises.push(
+          db.collection('companies')
+            .where('searchKeywords', 'array-contains', word)
+            .limit(15)
+            .get()
+        );
+      }
+
       if (isEmailDomain) {
         contactPromises.push(
           db.collectionGroup('contacts')
             .where('searchKeywords', 'array-contains-any', arrayQueryWords)
             .limit(20)
             .get()
+        );
+      }
+    }
+
+    // Lowercase prefix search + first-word prefix fallback for multi-word queries
+    const qLower = q.toLowerCase();
+    leadPromises.push(
+      db.collection('leads')
+        .where('companyNameLower', '>=', qLower)
+        .where('companyNameLower', '<=', qLower + '\uf8ff')
+        .limit(15)
+        .get()
+        .catch(() => ({ docs: [] }))
+    );
+    companyPromises.push(
+      db.collection('companies')
+        .where('companyNameLower', '>=', qLower)
+        .where('companyNameLower', '<=', qLower + '\uf8ff')
+        .limit(15)
+        .get()
+        .catch(() => ({ docs: [] }))
+    );
+
+    if (queryWords.length > 1 && queryWords[0].length >= 2) {
+      const firstWordLower = queryWords[0];
+      const firstWordVariants = Array.from(
+        new Set([
+          firstWordLower,
+          firstWordLower.charAt(0).toUpperCase() + firstWordLower.slice(1),
+          firstWordLower.toUpperCase(),
+        ])
+      );
+      leadPromises.push(
+        db.collection('leads')
+          .where('companyNameLower', '>=', firstWordLower)
+          .where('companyNameLower', '<=', firstWordLower + '\uf8ff')
+          .limit(10)
+          .get()
+          .catch(() => ({ docs: [] }))
+      );
+      companyPromises.push(
+        db.collection('companies')
+          .where('companyNameLower', '>=', firstWordLower)
+          .where('companyNameLower', '<=', firstWordLower + '\uf8ff')
+          .limit(10)
+          .get()
+          .catch(() => ({ docs: [] }))
+      );
+      for (const fw of firstWordVariants) {
+        leadPromises.push(
+          db.collection('leads')
+            .where('companyName', '>=', fw)
+            .where('companyName', '<=', fw + '\uf8ff')
+            .limit(10)
+            .get()
+        );
+        companyPromises.push(
+          db.collection('companies')
+            .where('companyName', '>=', fw)
+            .where('companyName', '<=', fw + '\uf8ff')
+            .limit(10)
+            .get()
+        );
+      }
+    }
+
+    // Search invoices by invoice number / document ID and resolve to parent company/lead
+    const qUpper = q.toUpperCase();
+    const invoiceCandidates = Array.from(
+      new Set([q, qUpper, q.replace(/^#/, ''), qUpper.replace(/^#/, '')])
+    ).filter(c => c.length >= 2 && !c.includes('/'));
+
+    for (const candidate of invoiceCandidates) {
+      for (const field of ['invoiceDocumentID', 'invoiceNum', 'documentId', 'invoiceInternalID', 'tranId', 'tranid']) {
+        invoicePromises.push(
+          db.collectionGroup('invoices')
+            .where(field, '==', candidate)
+            .limit(5)
+            .get()
+            .catch(() => null)
+        );
+      }
+    }
+    if (qUpper.length >= 3 && !qUpper.includes('/')) {
+      const prefixClean = qUpper.replace(/^#/, '');
+      if (prefixClean.length >= 3) {
+        invoicePromises.push(
+          db.collectionGroup('invoices')
+            .where('invoiceDocumentID', '>=', prefixClean)
+            .where('invoiceDocumentID', '<=', prefixClean + '\uf8ff')
+            .limit(8)
+            .get()
+            .catch(() => null),
+          db.collectionGroup('invoices')
+            .where('invoiceNum', '>=', prefixClean)
+            .where('invoiceNum', '<=', prefixClean + '\uf8ff')
+            .limit(8)
+            .get()
+            .catch(() => null)
         );
       }
     }
@@ -333,10 +449,11 @@ export async function GET(req: NextRequest) {
     }
 
     // Resolve all queries in parallel
-    const [leadSnapshots, companySnapshots, contactSnapshots, callSnapshots] = await Promise.all([
+    const [leadSnapshots, companySnapshots, contactSnapshots, invoiceSnapshots, callSnapshots] = await Promise.all([
       Promise.all(leadPromises),
       Promise.all(companyPromises),
       Promise.all(contactPromises),
+      Promise.all(invoicePromises),
       Promise.all(
         callActivityPromises.map(item =>
           item.promise
@@ -597,8 +714,138 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // Limit overall results to a reasonable amount
-    const results = Array.from(resultsMap.values()).slice(0, 20);
+    // Process invoice matches -> resolve to parent company/lead
+    const invoiceParentQueue: Array<{
+      ref: FirebaseFirestore.DocumentReference;
+      type: 'lead' | 'company';
+      parentId: string;
+      invoiceNo: string;
+    }> = [];
+    const seenInvoiceParentKeys = new Set<string>();
+
+    for (const snap of invoiceSnapshots) {
+      if (!snap || snap.empty) continue;
+      for (const invDoc of snap.docs) {
+        const parentRef = invDoc.ref.parent.parent;
+        if (!parentRef) continue;
+        const parentType: 'lead' | 'company' = parentRef.parent.id === 'leads' ? 'lead' : 'company';
+        const parentId = parentRef.id;
+        const invData = invDoc.data() || {};
+        const invNo = String(
+          invData.invoiceDocumentID ||
+          invData.invoiceNum ||
+          invData.documentId ||
+          invData.tranId ||
+          invData.tranid ||
+          invData.invoiceInternalID ||
+          invDoc.id
+        );
+        const dedupeKey = `${parentType}-${parentId}-${invNo}`;
+        if (seenInvoiceParentKeys.has(dedupeKey)) continue;
+        seenInvoiceParentKeys.add(dedupeKey);
+
+        const existingKey = `${parentType}-${parentId}`;
+        if (resultsMap.has(existingKey)) {
+          const existing = resultsMap.get(existingKey);
+          if (!existing.matchedInvoiceNumber) {
+            existing.matchedInvoiceNumber = invNo;
+          }
+          if (!existing.description.includes(`Invoice: ${invNo}`)) {
+            existing.description += ` • Matched Invoice: ${invNo}`;
+          }
+        } else {
+          invoiceParentQueue.push({ ref: parentRef, type: parentType, parentId, invoiceNo: invNo });
+        }
+      }
+    }
+
+    if (invoiceParentQueue.length > 0) {
+      const parentSnaps = await Promise.all(
+        invoiceParentQueue.map(item => item.ref.get().catch(() => null))
+      );
+      parentSnaps.forEach((snap, idx) => {
+        if (!snap || !snap.exists) return;
+        const match = invoiceParentQueue[idx];
+        const data = snap.data() || {};
+        if (data.isDuplicate) return;
+        if (isFranchisee && !matchesUserFranchisee(data)) return;
+        const entityId = data.customerEntityId || data.entityId || '';
+        const prospectPlusId = data.prospectPlusId ? ` • ${data.prospectPlusId}` : '';
+        const actualStatus = resolveSearchStatus(data, match.type);
+        const key = `${match.type}-${match.parentId}`;
+        if (resultsMap.has(key)) {
+          const existing = resultsMap.get(key);
+          if (!existing.matchedInvoiceNumber) {
+            existing.matchedInvoiceNumber = match.invoiceNo;
+          }
+          if (!existing.description.includes(`Invoice: ${match.invoiceNo}`)) {
+            existing.description += ` • Matched Invoice: ${match.invoiceNo}`;
+          }
+          return;
+        }
+        resultsMap.set(key, {
+          type: match.type,
+          id: match.parentId,
+          title: data.companyName || (match.type === 'lead' ? 'Unknown Lead' : 'Unknown Company'),
+          description: `${match.type === 'lead' ? 'Lead' : 'Company'} • ${actualStatus}${entityId ? ` (${entityId})` : ''}${prospectPlusId} • Matched Invoice: ${match.invoiceNo}`,
+          entityId,
+          matchedInvoiceNumber: match.invoiceNo,
+        });
+      });
+    }
+
+    // Score and rank results so exact/full matches and matched invoices surface above generic single-word overlaps
+    const qNorm = q.toLowerCase().trim();
+    const invoiceCandidateSet = new Set(invoiceCandidates.map(c => c.toLowerCase()));
+
+    const scoreResult = (item: any): number => {
+      const titleLower = String(item.title || '').toLowerCase().trim();
+      const entityLower = String(item.entityId || '').toLowerCase().trim();
+      const descLower = String(item.description || '').toLowerCase();
+      const invLower = String(item.matchedInvoiceNumber || '').toLowerCase().trim();
+
+      let score = 0;
+
+      if (titleLower === qNorm || (entityLower && entityLower === qNorm)) {
+        score += 1000;
+      } else if (invLower && invoiceCandidateSet.has(invLower)) {
+        score += 950;
+      } else if (titleLower.startsWith(qNorm)) {
+        score += 800;
+      } else if (titleLower.includes(qNorm)) {
+        score += 700;
+      } else if (invLower && invLower.startsWith(qNorm.replace(/^#/, ''))) {
+        score += 650;
+      }
+
+      if (queryWords.length > 0) {
+        const matchedWords = queryWords.filter(
+          w => titleLower.includes(w) || descLower.includes(w)
+        );
+        const matchedTitleWords = queryWords.filter(w => titleLower.includes(w));
+        score += Math.round((matchedTitleWords.length / queryWords.length) * 500);
+        score += Math.round((matchedWords.length / queryWords.length) * 100);
+        if (matchedTitleWords.length === queryWords.length) {
+          score += 200;
+        }
+      }
+
+      // Slight tie-breaker favoring active companies over leads
+      if (item.type === 'company') {
+        score += 25;
+      }
+
+      return score;
+    };
+
+    const results = Array.from(resultsMap.values())
+      .map(item => ({ item, score: scoreResult(item) }))
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return String(a.item.title || '').localeCompare(String(b.item.title || ''));
+      })
+      .slice(0, 20)
+      .map(entry => entry.item);
 
     return NextResponse.json({ results });
   } catch (error: any) {

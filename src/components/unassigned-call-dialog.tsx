@@ -132,7 +132,7 @@ export function UnassignedCallDialog() {
   
   // Custom Search State
   const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<Array<{ id: string; type: "leads" | "companies"; name: string; status: string }>>([]);
+  const [searchResults, setSearchResults] = useState<Array<{ id: string; type: "leads" | "companies"; name: string; status: string; matchedInvoiceNumber?: string }>>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [isLinking, setIsLinking] = useState(false);
 
@@ -186,14 +186,20 @@ export function UnassignedCallDialog() {
     const delayDebounce = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(searchQuery.trim())}`);
+        const headers: Record<string, string> = {};
+        if (user && typeof (user as any).getIdToken === "function") {
+          const token = await (user as any).getIdToken().catch(() => null);
+          if (token) headers["Authorization"] = `Bearer ${token}`;
+        }
+        const res = await fetch(`/api/search?q=${encodeURIComponent(searchQuery.trim())}`, { headers });
         if (!res.ok) throw new Error("Search request failed");
         const data = await res.json();
         const results = (data.results || []).map((item: any) => ({
           id: item.id,
           type: item.type === 'lead' ? 'leads' : 'companies',
           name: item.title,
-          status: item.description
+          status: item.description,
+          matchedInvoiceNumber: item.matchedInvoiceNumber,
         }));
         setSearchResults(results);
       } catch (err) {
@@ -204,7 +210,7 @@ export function UnassignedCallDialog() {
     }, 400);
 
     return () => clearTimeout(delayDebounce);
-  }, [searchQuery]);
+  }, [searchQuery, user]);
 
   const handleLink = async (targetId: string, targetType: "leads" | "companies", targetName: string) => {
     if (!currentCall) return;
@@ -308,13 +314,13 @@ export function UnassignedCallDialog() {
             isLinking={isLinking}
           />
 
-          {/* Search other leads option */}
+          {/* Search other leads, companies, or invoices option */}
           <div className="space-y-2.5 pt-2 border-t border-slate-100">
-            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Or Search Other Leads/Companies</span>
+            <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Or Search Leads, Companies & Invoices</span>
             <div className="relative">
               <Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
               <Input
-                placeholder="Search by company name..."
+                placeholder="Search by company, lead, or invoice #..."
                 className="pl-9 pr-4 py-5 border-slate-200 focus-visible:ring-[#095c7b]"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -323,34 +329,43 @@ export function UnassignedCallDialog() {
 
             {/* Custom Search Results */}
             {searchQuery && (
-              <div className="max-h-[160px] overflow-y-auto border border-slate-100 rounded-lg divide-y divide-slate-50 shadow-inner bg-slate-50/50">
+              <div className="max-h-[200px] overflow-y-auto border border-slate-100 rounded-lg divide-y divide-slate-50 shadow-inner bg-slate-50/50">
                 {isSearching ? (
                   <div className="flex items-center justify-center py-6 text-sm text-slate-400 gap-2">
                     <Loader2 className="h-4 w-4 animate-spin text-[#095c7b]" />
                     Searching...
                   </div>
                 ) : searchResults.length === 0 ? (
-                  <div className="text-center py-6 text-sm text-slate-400">No leads found matching "{searchQuery}"</div>
+                  <div className="text-center py-6 text-sm text-slate-400">No companies, leads, or invoices found matching "{searchQuery}"</div>
                 ) : (
                   searchResults.map((result) => (
                     <div
-                      key={result.id}
-                      className="flex items-center justify-between p-3 hover:bg-slate-100/50 transition-colors"
+                      key={`${result.type}-${result.id}`}
+                      className="flex items-center justify-between gap-2 p-3 hover:bg-slate-100/50 transition-colors"
                     >
-                      <div className="flex items-center gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         {result.type === "companies" ? (
-                          <Building2 className="h-4.5 w-4.5 text-slate-400" />
+                          <Building2 className="h-4.5 w-4.5 text-[#095c7b] shrink-0" />
                         ) : (
-                          <User className="h-4.5 w-4.5 text-slate-400" />
+                          <User className="h-4.5 w-4.5 text-amber-600 shrink-0" />
                         )}
-                        <div>
-                          <p className="font-medium text-xs text-slate-800">{result.name}</p>
-                          <p className="text-[10px] text-slate-500 capitalize">{result.type.slice(0, -1)}</p>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="font-medium text-xs text-slate-800 truncate">{result.name}</p>
+                            {result.matchedInvoiceNumber && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-50 text-[#095c7b] border border-sky-200 shrink-0">
+                                Inv {result.matchedInvoiceNumber}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[10px] text-slate-500 truncate" title={result.status}>
+                            {result.status || result.type.slice(0, -1)}
+                          </p>
                         </div>
                       </div>
                       <Button
                         size="sm"
-                        className="bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] h-7 px-2"
+                        className="bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] h-7 px-2 shrink-0"
                         onClick={() => handleLink(result.id, result.type, result.name)}
                         disabled={isLinking}
                       >

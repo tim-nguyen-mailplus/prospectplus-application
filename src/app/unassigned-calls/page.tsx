@@ -193,16 +193,22 @@ export default function UnassignedCallsPage() {
 
     setSearchingIds(prev => ({ ...prev, [callId]: true }));
     try {
-      const res = await fetch(`/api/search?q=${encodeURIComponent(queryText.trim())}`);
+      const headers: Record<string, string> = {};
+      if (user && typeof (user as any).getIdToken === "function") {
+        const token = await (user as any).getIdToken().catch(() => null);
+        if (token) headers["Authorization"] = `Bearer ${token}`;
+      }
+      const res = await fetch(`/api/search?q=${encodeURIComponent(queryText.trim())}`, { headers });
       if (!res.ok) throw new Error("Search request failed");
       const data = await res.json();
       const results = (data.results || []).map((item: any) => ({
         id: item.id,
         type: item.type === 'lead' ? 'leads' : 'companies',
         name: item.title,
-        status: item.description
+        status: item.description,
+        matchedInvoiceNumber: item.matchedInvoiceNumber,
       }));
-      setSearchResults(prev => ({ ...prev, [callId]: results.slice(0, 5) }));
+      setSearchResults(prev => ({ ...prev, [callId]: results.slice(0, 10) }));
     } catch (err) {
       console.error("Search failed:", err);
     } finally {
@@ -351,7 +357,7 @@ export default function UnassignedCallsPage() {
                           <div className="relative">
                             <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
                             <Input
-                              placeholder="Search lead/company..."
+                              placeholder="Search company, lead, or invoice #..."
                               className="pl-8 h-8 text-xs"
                               value={searchQueries[call.callId] || ""}
                               onChange={(e) => handleSearch(call.callId, e.target.value)}
@@ -359,7 +365,7 @@ export default function UnassignedCallsPage() {
                           </div>
 
                           {searchQueries[call.callId] && (
-                            <div className="border border-slate-150 rounded-lg bg-white divide-y divide-slate-100 shadow-sm max-h-[120px] overflow-y-auto">
+                            <div className="border border-slate-150 rounded-lg bg-white divide-y divide-slate-100 shadow-sm max-h-[160px] overflow-y-auto">
                               {searchingIds[call.callId] ? (
                                 <div className="flex items-center justify-center p-3 text-xs text-slate-400 gap-1.5">
                                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[#095c7b]" />
@@ -369,12 +375,24 @@ export default function UnassignedCallsPage() {
                                 <div className="p-3 text-center text-xs text-slate-400">No results found</div>
                               ) : (
                                 searchResults[call.callId].map(res => (
-                                  <div key={res.id} className="flex items-center justify-between p-2 text-[11px] hover:bg-slate-50 transition-colors">
-                                    <span className="font-medium text-slate-700 truncate max-w-[150px]">{res.name}</span>
+                                  <div key={`${res.type}-${res.id}`} className="flex items-center justify-between gap-2 p-2 text-[11px] hover:bg-slate-50 transition-colors">
+                                    <div className="min-w-0">
+                                      <div className="flex items-center gap-1">
+                                        <span className="font-medium text-slate-700 truncate max-w-[140px]" title={res.name}>{res.name}</span>
+                                        {(res as any).matchedInvoiceNumber && (
+                                          <span className="px-1 py-0.5 rounded bg-sky-50 text-[#095c7b] border border-sky-200 text-[9px] font-semibold shrink-0">
+                                            Inv {(res as any).matchedInvoiceNumber}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <p className="text-[10px] text-slate-400 truncate max-w-[180px]" title={res.status}>
+                                        {res.status}
+                                      </p>
+                                    </div>
                                     <Button
                                       size="sm"
                                       variant="ghost"
-                                      className="h-6 px-1.5 text-[#095c7b] hover:text-[#074b64] font-semibold"
+                                      className="h-6 px-1.5 text-[#095c7b] hover:text-[#074b64] font-semibold shrink-0"
                                       onClick={() => handleLink(call, res.id, res.type, res.name)}
                                       disabled={linkingCallId !== null}
                                     >
