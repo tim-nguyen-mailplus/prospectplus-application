@@ -416,6 +416,7 @@ export async function POST(req: NextRequest) {
         amountExGst,
         gstAmount,
         amountIncGst,
+        lines: cmLines,
       });
       batch.set(db.collection('gl_journal_entries').doc(je.id), je, { merge: true });
     }

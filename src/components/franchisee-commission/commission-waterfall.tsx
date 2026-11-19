@@ -15,21 +15,18 @@ export function CommissionWaterfall({
   isFranchiseeView,
   gstMode = 'ex',
 }: CommissionWaterfallProps) {
-  const totalInvoiced = summary.customerInvoicedExGst;
-  const paidCommission =
-    gstMode === 'inc' ? summary.paidCommissionIncGst : summary.totalCommissionExGst * (summary.billsCount > 0 ? (summary.paidBillsCount / summary.billsCount) : 0);
-  const awaitingCommission =
-    gstMode === 'inc' ? summary.awaitingCommissionIncGst : summary.totalCommissionExGst * (summary.billsCount > 0 ? (summary.awaitingBillsCount / summary.billsCount) : 0);
-  const retainedMargin = summary.franchisorRetainedExGst;
+  const netCommEx =
+    summary.netCommissionPayableExGst ??
+    Math.max(0, summary.totalCommissionExGst - Number(summary.totalBillCreditsExGst || 0));
+  const netCommInc =
+    summary.netCommissionPayableIncGst ??
+    Math.max(0, summary.totalCommissionIncGst - Number(summary.totalBillCreditsIncGst || 0));
 
   const paidPct =
-    summary.totalCommissionIncGst > 0
-      ? Math.round((summary.paidCommissionIncGst / summary.totalCommissionIncGst) * 100)
+    netCommInc > 0
+      ? Math.round((summary.paidCommissionIncGst / netCommInc) * 100)
       : 0;
   const awaitingPct = 100 - paidPct;
-
-  const totalCommDisplay =
-    gstMode === 'inc' ? summary.totalCommissionIncGst : summary.totalCommissionExGst;
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-4 sm:p-5 space-y-4">
@@ -93,7 +90,7 @@ export function CommissionWaterfall({
               <span>Cleared &amp; Disbursed</span>
             </div>
             <div className="text-lg font-bold font-mono tabular-nums text-emerald-700 mt-1">
-              {formatCurrency(gstMode === 'inc' ? summary.paidCommissionIncGst : (summary.totalCommissionExGst * (paidPct / 100)))}
+              {formatCurrency(gstMode === 'inc' ? summary.paidCommissionIncGst : (netCommEx * (paidPct / 100)))}
             </div>
             <div className="text-[11px] text-emerald-800/80 mt-0.5">
               {summary.paidBillsCount} customer invoices settled
@@ -112,7 +109,7 @@ export function CommissionWaterfall({
               <span>Awaiting Customer Pay</span>
             </div>
             <div className="text-lg font-bold font-mono tabular-nums text-amber-700 mt-1">
-              {formatCurrency(gstMode === 'inc' ? summary.awaitingCommissionIncGst : (summary.totalCommissionExGst * (awaitingPct / 100)))}
+              {formatCurrency(gstMode === 'inc' ? summary.awaitingCommissionIncGst : (netCommEx * (awaitingPct / 100)))}
             </div>
             <div className="text-[11px] text-amber-800/80 mt-0.5">
               {summary.awaitingBillsCount} invoices pending collection

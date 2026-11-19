@@ -63,16 +63,22 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
     const fetchServices = async () => {
       setLoading(true);
       try {
+        const { isSurchargeOrFeeLineItem } = await import('@/lib/surcharges-fees-types');
         const q = query(collection(firestore, 'services'), where('isActive', '==', true));
         const snap = await getDocs(q);
-        const list: any[] = snap.docs.map(doc => {
-          const data = doc.data();
-          const rawName = data.code || data.name || doc.id;
-          const name = (isLpo && String(rawName).trim().toLowerCase() === 'additional mail bag')
-            ? 'Additional LPO Bag'
-            : rawName;
-          return { id: doc.id, name, ...data };
-        });
+        const list: any[] = snap.docs
+          .filter(doc => {
+            const d = doc.data();
+            return d?.isLegacy !== true && !isSurchargeOrFeeLineItem({ id: doc.id, ...d });
+          })
+          .map(doc => {
+            const data = doc.data();
+            const rawName = data.code || data.name || doc.id;
+            const name = (isLpo && String(rawName).trim().toLowerCase() === 'additional mail bag')
+              ? 'Additional LPO Bag'
+              : rawName;
+            return { id: doc.id, name, ...data };
+          });
         if (isLpo && !list.some(s => s.name === 'Additional LPO Bag')) {
           list.push({
             id: '10910',

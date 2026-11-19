@@ -75,6 +75,7 @@ export interface ServiceLineItemDoc {
   commissionAccountCode?: string; // GL Account Code for Franchisee Commission (e.g. "5100")
   description?: string;
   isActive: boolean; // Active vs Inactive
+  isLegacy?: boolean; // Legacy services imported without Internal ID — hidden from quote/invoice dropdowns, used for reconciliation
   createdAt?: any;
   updatedAt?: any;
   createdBy?: string;

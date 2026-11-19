@@ -38,6 +38,8 @@ export interface TopCustomerAccount {
   customerInvoicedExGst: number;
   franchiseeCommissionExGst: number;
   franchiseeCommissionIncGst: number;
+  billCreditsExGst?: number;
+  billCreditsIncGst?: number;
   shareOfTotalPercent: number;
   paidBillsCount: number;
   awaitingBillsCount: number;
@@ -52,9 +54,14 @@ export interface FranchiseeLeagueRow {
   billsCount: number;
   paidBillsCount: number;
   awaitingBillsCount: number;
+  creditedBillsCount?: number;
   customerInvoicedExGst: number;
   totalCommissionExGst: number;
   totalCommissionIncGst: number;
+  totalBillCreditsExGst?: number;
+  totalBillCreditsIncGst?: number;
+  netCommissionPayableExGst?: number;
+  netCommissionPayableIncGst?: number;
   paidCommissionIncGst: number;
   awaitingCommissionIncGst: number;
   franchisorRetainedExGst: number;
@@ -314,6 +321,8 @@ export function extractTopCustomerAccounts(
       customerInvoicedExGst: number;
       franchiseeCommissionExGst: number;
       franchiseeCommissionIncGst: number;
+      billCreditsExGst: number;
+      billCreditsIncGst: number;
       paidBillsCount: number;
       awaitingBillsCount: number;
     }
@@ -326,9 +335,12 @@ export function extractTopCustomerAccounts(
     const custId = String(b.customerId || b.customerName || 'UNKNOWN_CUSTOMER').trim();
     const custName = String(b.customerName || 'Direct Customer').trim();
     const custSub = Number(b.customerInvoiceSubtotalExGst || 0);
-    const commSub = Number(b.billSubtotalExGst || 0);
-    const commTot = Number(b.billTotalIncGst || 0);
-    const isPaid = isBillPaid(b);
+    const commSub = getEffectiveBillPayableExGst(b);
+    const commTot = getEffectiveBillPayableIncGst(b);
+    const bcEx = Number(b.billCreditTotalExGst || 0);
+    const bcInc = Number(b.billCreditTotalIncGst || 0);
+    const isCredited = isBillCredited(b);
+    const isPaid = !isCredited && isBillPaid(b);
 
     totalInvoiced += custSub;
 
@@ -340,6 +352,8 @@ export function extractTopCustomerAccounts(
         customerInvoicedExGst: 0,
         franchiseeCommissionExGst: 0,
         franchiseeCommissionIncGst: 0,
+        billCreditsExGst: 0,
+        billCreditsIncGst: 0,
         paidBillsCount: 0,
         awaitingBillsCount: 0,
       });
@@ -350,9 +364,11 @@ export function extractTopCustomerAccounts(
     entry.customerInvoicedExGst += custSub;
     entry.franchiseeCommissionExGst += commSub;
     entry.franchiseeCommissionIncGst += commTot;
+    entry.billCreditsExGst += bcEx;
+    entry.billCreditsIncGst += bcInc;
     if (isPaid) {
       entry.paidBillsCount += 1;
-    } else {
+    } else if (!isCredited) {
       entry.awaitingBillsCount += 1;
     }
   }
@@ -365,6 +381,8 @@ export function extractTopCustomerAccounts(
       paymentStatus = 'Paid';
     } else if (entry.awaitingBillsCount > 0 && entry.paidBillsCount === 0) {
       paymentStatus = 'Awaiting';
+    } else if (entry.paidBillsCount === 0 && entry.awaitingBillsCount === 0) {
+      paymentStatus = 'Paid';
     }
 
     const share = totalInvoiced > 0
@@ -378,6 +396,8 @@ export function extractTopCustomerAccounts(
       customerInvoicedExGst: Number(entry.customerInvoicedExGst.toFixed(2)),
       franchiseeCommissionExGst: Number(entry.franchiseeCommissionExGst.toFixed(2)),
       franchiseeCommissionIncGst: Number(entry.franchiseeCommissionIncGst.toFixed(2)),
+      billCreditsExGst: Number(entry.billCreditsExGst.toFixed(2)),
+      billCreditsIncGst: Number(entry.billCreditsIncGst.toFixed(2)),
       shareOfTotalPercent: share,
       paidBillsCount: entry.paidBillsCount,
       awaitingBillsCount: entry.awaitingBillsCount,
@@ -599,6 +619,10 @@ export function buildHistoricalMoMSeries(
     let billsCount = 0;
     let paidCount = 0;
     let awaitingCount = 0;
+    let creditedCount = 0;
+    let billCreditsEx = 0;
+    let billCreditsInc = 0;
+    let pendingClawbackInc = 0;
     let sumRate = 0;
 
     let priorCommEx = 0;
@@ -619,32 +643,45 @@ export function buildHistoricalMoMSeries(
       const custSub = Number(b.customerInvoiceSubtotalExGst || 0);
       const commSub = Number(b.billSubtotalExGst || 0);
       const commTot = Number(b.billTotalIncGst || 0);
+      const bcEx = Number(b.billCreditTotalExGst || 0);
+      const bcInc = Number(b.billCreditTotalIncGst || 0);
+      const netPayableInc = getEffectiveBillPayableIncGst(b);
+      const netPayableEx = getEffectiveBillPayableExGst(b);
+      const clawbackInc = Number(b.postTransferClawbackIncGst || 0);
       const margin = Number(b.franchisorRetainedExGst || 0);
       const rate = Number(b.commissionRatePercent || 0);
-      const isPaid = isBillPaid(b);
+      const isCredited = isBillCredited(b);
+      const isPaid = !isCredited && isBillPaid(b);
 
       if (bMonth === m) {
         invoiced += custSub;
         commEx += commSub;
         commInc += commTot;
+        billCreditsEx += bcEx;
+        billCreditsInc += bcInc;
+        pendingClawbackInc += clawbackInc;
         retained += margin;
         billsCount += 1;
         sumRate += rate;
-        if (isPaid) {
+        if (isCredited) {
+          creditedCount += 1;
+        } else if (isPaid) {
           paidCount += 1;
-          paidInc += commTot;
+          paidInc += netPayableInc;
         } else {
           awaitingCount += 1;
-          awaitingInc += commTot;
+          awaitingInc += netPayableInc;
         }
       } else if (priorM && bMonth === priorM) {
-        priorCommEx += commSub;
+        priorCommEx += netPayableEx;
         priorInvoiced += custSub;
       }
     }
 
     const marginPct = invoiced > 0 ? Number(((retained / invoiced) * 100).toFixed(1)) : 0;
     const avgRate = billsCount > 0 ? Number((sumRate / billsCount).toFixed(1)) : 0;
+    const netCommEx = Number(Math.max(0, commEx - billCreditsEx).toFixed(2));
+    const netCommInc = Number(Math.max(0, commInc - billCreditsInc).toFixed(2));
 
     series.push({
       month: m,
@@ -659,8 +696,14 @@ export function buildHistoricalMoMSeries(
       billsCount,
       paidBillsCount: paidCount,
       awaitingBillsCount: awaitingCount,
+      creditedBillsCount: creditedCount,
+      totalBillCreditsExGst: Number(billCreditsEx.toFixed(2)),
+      totalBillCreditsIncGst: Number(billCreditsInc.toFixed(2)),
+      netCommissionPayableExGst: netCommEx,
+      netCommissionPayableIncGst: netCommInc,
+      pendingClawbackIncGst: Number(pendingClawbackInc.toFixed(2)),
       averageCommissionRate: avgRate,
-      momDeltaCommissionExGst: computeMoMDelta(commEx, priorCommEx),
+      momDeltaCommissionExGst: computeMoMDelta(netCommEx, priorCommEx),
       momDeltaRevenueExGst: computeMoMDelta(invoiced, priorInvoiced),
     });
   }
@@ -687,9 +730,12 @@ export function buildFranchiseeLeagueRows(
       billsCount: number;
       paidBillsCount: number;
       awaitingBillsCount: number;
+      creditedBillsCount: number;
       customerInvoicedExGst: number;
       totalCommissionExGst: number;
       totalCommissionIncGst: number;
+      totalBillCreditsExGst: number;
+      totalBillCreditsIncGst: number;
       paidCommissionIncGst: number;
       awaitingCommissionIncGst: number;
       franchisorRetainedExGst: number;
@@ -711,9 +757,12 @@ export function buildFranchiseeLeagueRows(
         billsCount: 0,
         paidBillsCount: 0,
         awaitingBillsCount: 0,
+        creditedBillsCount: 0,
         customerInvoicedExGst: 0,
         totalCommissionExGst: 0,
         totalCommissionIncGst: 0,
+        totalBillCreditsExGst: 0,
+        totalBillCreditsIncGst: 0,
         paidCommissionIncGst: 0,
         awaitingCommissionIncGst: 0,
         franchisorRetainedExGst: 0,
@@ -726,27 +775,36 @@ export function buildFranchiseeLeagueRows(
     const custSub = Number(b.customerInvoiceSubtotalExGst || 0);
     const commSub = Number(b.billSubtotalExGst || 0);
     const commTot = Number(b.billTotalIncGst || 0);
+    const bcEx = Number(b.billCreditTotalExGst || 0);
+    const bcInc = Number(b.billCreditTotalIncGst || 0);
+    const netPayableInc = getEffectiveBillPayableIncGst(b);
+    const netPayableEx = getEffectiveBillPayableExGst(b);
     const margin = Number(b.franchisorRetainedExGst || 0);
     const rate = Number(b.commissionRatePercent || 0);
-    const isPaid = isBillPaid(b);
+    const isCredited = isBillCredited(b);
+    const isPaid = !isCredited && isBillPaid(b);
 
     if (isAllMonths || bMonth === targetMonth) {
       row.billsCount += 1;
       row.customerInvoicedExGst += custSub;
       row.totalCommissionExGst += commSub;
       row.totalCommissionIncGst += commTot;
+      row.totalBillCreditsExGst += bcEx;
+      row.totalBillCreditsIncGst += bcInc;
       row.franchisorRetainedExGst += margin;
       if (rate > 0) row.rates.push(rate);
 
-      if (isPaid) {
+      if (isCredited) {
+        row.creditedBillsCount += 1;
+      } else if (isPaid) {
         row.paidBillsCount += 1;
-        row.paidCommissionIncGst += commTot;
+        row.paidCommissionIncGst += netPayableInc;
       } else {
         row.awaitingBillsCount += 1;
-        row.awaitingCommissionIncGst += commTot;
+        row.awaitingCommissionIncGst += netPayableInc;
       }
     } else if (priorMonth && bMonth === priorMonth) {
-      row.priorCommissionExGst += commSub;
+      row.priorCommissionExGst += netPayableEx;
     }
   }
 
@@ -766,6 +824,9 @@ export function buildFranchiseeLeagueRows(
         ? Number(((entry.franchisorRetainedExGst / entry.customerInvoicedExGst) * 100).toFixed(1))
         : 0;
 
+    const netCommEx = Number(Math.max(0, entry.totalCommissionExGst - entry.totalBillCreditsExGst).toFixed(2));
+    const netCommInc = Number(Math.max(0, entry.totalCommissionIncGst - entry.totalBillCreditsIncGst).toFixed(2));
+
     leagueRows.push({
       franchiseeId: entry.franchiseeId,
       franchiseeName: entry.franchiseeName,
@@ -774,19 +835,28 @@ export function buildFranchiseeLeagueRows(
       billsCount: entry.billsCount,
       paidBillsCount: entry.paidBillsCount,
       awaitingBillsCount: entry.awaitingBillsCount,
+      creditedBillsCount: entry.creditedBillsCount,
       customerInvoicedExGst: Number(entry.customerInvoicedExGst.toFixed(2)),
       totalCommissionExGst: Number(entry.totalCommissionExGst.toFixed(2)),
       totalCommissionIncGst: Number(entry.totalCommissionIncGst.toFixed(2)),
+      totalBillCreditsExGst: Number(entry.totalBillCreditsExGst.toFixed(2)),
+      totalBillCreditsIncGst: Number(entry.totalBillCreditsIncGst.toFixed(2)),
+      netCommissionPayableExGst: netCommEx,
+      netCommissionPayableIncGst: netCommInc,
       paidCommissionIncGst: Number(entry.paidCommissionIncGst.toFixed(2)),
       awaitingCommissionIncGst: Number(entry.awaitingCommissionIncGst.toFixed(2)),
       franchisorRetainedExGst: Number(entry.franchisorRetainedExGst.toFixed(2)),
       retainedMarginPercent: marginPct,
-      momCommissionDelta: computeMoMDelta(entry.totalCommissionExGst, entry.priorCommissionExGst),
+      momCommissionDelta: computeMoMDelta(netCommEx, entry.priorCommissionExGst),
     });
   });
 
-  // Sort descending by total commission earned
-  return leagueRows.sort((a, b) => b.totalCommissionExGst - a.totalCommissionExGst);
+  // Sort descending by net commission earned (after bill credits)
+  return leagueRows.sort(
+    (a, b) =>
+      (b.netCommissionPayableExGst ?? b.totalCommissionExGst) -
+      (a.netCommissionPayableExGst ?? a.totalCommissionExGst)
+  );
 }
 
 /**
@@ -817,6 +887,10 @@ export function aggregateAllHistoricalSummaries(
   let billsCount = 0;
   let paidBillsCount = 0;
   let awaitingBillsCount = 0;
+  let creditedBillsCount = 0;
+  let billCreditsEx = 0;
+  let billCreditsInc = 0;
+  let pendingClawbackInc = 0;
 
   for (const s of series) {
     custInvoiced += s.customerInvoicedExGst || 0;
@@ -828,6 +902,10 @@ export function aggregateAllHistoricalSummaries(
     billsCount += s.billsCount || 0;
     paidBillsCount += s.paidBillsCount || 0;
     awaitingBillsCount += s.awaitingBillsCount || 0;
+    creditedBillsCount += s.creditedBillsCount || 0;
+    billCreditsEx += s.totalBillCreditsExGst || 0;
+    billCreditsInc += s.totalBillCreditsIncGst || 0;
+    pendingClawbackInc += s.pendingClawbackIncGst || 0;
   }
 
   const marginPct = custInvoiced > 0 ? Number(((retainedEx / custInvoiced) * 100).toFixed(1)) : 0;
@@ -846,6 +924,12 @@ export function aggregateAllHistoricalSummaries(
     billsCount,
     paidBillsCount,
     awaitingBillsCount,
+    creditedBillsCount,
+    totalBillCreditsExGst: Number(billCreditsEx.toFixed(2)),
+    totalBillCreditsIncGst: Number(billCreditsInc.toFixed(2)),
+    netCommissionPayableExGst: Number(Math.max(0, commEx - billCreditsEx).toFixed(2)),
+    netCommissionPayableIncGst: Number(Math.max(0, commInc - billCreditsInc).toFixed(2)),
+    pendingClawbackIncGst: Number(pendingClawbackInc.toFixed(2)),
     averageCommissionRate: avgRate,
   };
 }

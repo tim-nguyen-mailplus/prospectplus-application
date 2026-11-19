@@ -222,6 +222,7 @@ export function ServiceLineItemsManager() {
             partnerCommissionRate: docData.partnerCommissionRate ?? '',
             description: docData.description || '',
             isActive: docData.isActive !== false,
+            isLegacy: Boolean(docData.isLegacy),
             franchiseeCommissions: docData.franchiseeCommissions || {},
           };
         });
@@ -1145,6 +1146,11 @@ export function ServiceLineItemsManager() {
                                 <span className="text-[10px] font-mono font-medium text-slate-500 bg-slate-100 border border-slate-200/70 px-1.5 py-0.5 rounded">
                                   NS #{service.netsuiteItemId}
                                 </span>
+                              )}
+                              {service.isLegacy && (
+                                <Badge variant="outline" className="text-[10px] py-0 px-1.5 bg-amber-50/80 text-amber-700 border-amber-200">
+                                  Legacy
+                                </Badge>
                               )}
                               {service.gstApplicable === 'No' && (
                                 <Badge variant="outline" className="text-[10px] py-0 px-1.5 border-slate-200 text-slate-500">

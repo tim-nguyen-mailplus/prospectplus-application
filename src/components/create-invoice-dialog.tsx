@@ -1437,27 +1437,32 @@ export function CreateInvoiceWorkbench({
 
     const fetchFirestoreServices = async () => {
       try {
-        const snap = await getDocs(collection(firestore, 'services'));
+        const [{ isSurchargeOrFeeLineItem }, snap] = await Promise.all([
+          import('@/lib/surcharges-fees-types'),
+          getDocs(collection(firestore, 'services')),
+        ]);
 
         if (!snap.empty && isMounted) {
           const loaded: ServiceCatalogItem[] = snap.docs
             .map(doc => {
               const data = doc.data();
-              if (data.isActive === false) return null;
+              if (data.isActive === false || data.isLegacy === true) return null;
               const rawCat = String(data.category || '').trim();
               const isExtra = data.itemType === 'extra' || rawCat.toLowerCase().includes('extra');
               const code = String(data.code || doc.id).trim();
               const netsuiteItemId = String(data.netsuiteItemId || data.id || doc.id).trim();
               const netsuiteItemName = String(data.netsuiteItemName || data.name || code).trim();
 
-              // Fuel Surcharge and Account Administration Fee are invoice-level settings, never catalog line items
+              // Auto-calculated Surcharges & Fees are never user-selectable catalog line items
               if (
-                netsuiteItemName.toLowerCase().includes('fuel surcharge') ||
-                code.toLowerCase().includes('fuel surcharge') ||
-                netsuiteItemId === 'fuel_surcharge' ||
-                netsuiteItemId === '10909' ||
-                netsuiteItemName.toLowerCase().includes('administration fee') ||
-                code.toLowerCase() === 'admin fee'
+                isSurchargeOrFeeLineItem({
+                  id: doc.id,
+                  code,
+                  name: data.name,
+                  netsuiteItemName,
+                  netsuiteItemId,
+                  isAutoCalculated: data.isAutoCalculated,
+                })
               ) {
                 return null;
               }

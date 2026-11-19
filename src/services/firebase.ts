@@ -5632,12 +5632,15 @@ export {
     generateProspectPlusIdClient,
 };
 export async function getServices() {
+    const { isSurchargeOrFeeLineItem } = await import('@/lib/surcharges-fees-types');
     const q = query(collection(firestore, 'services'), where('isActive', '==', true));
     const snapshot = await getDocs(q);
-    return snapshot.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-    })) as any[];
+    return snapshot.docs
+        .map(doc => ({
+            id: doc.id,
+            ...doc.data()
+        }))
+        .filter((s: any) => s.isLegacy !== true && !isSurchargeOrFeeLineItem(s)) as any[];
 }
 
 async function addCompanyInsight(leadId: string, insight: Omit<CompanyInsight, 'id'>): Promise<string> {

@@ -1,5 +1,6 @@
 import { CommissionModelType, FranchiseeServiceCommissionOverride } from './services-types';
 import { getInvoiceLineItems } from './utils';
+import { isNonCustomerLineItem, matchNonCustomerItem } from './non-customer-items-types';
 
 export type GLAccountType = 'Asset' | 'Liability' | 'Equity' | 'Revenue' | 'Expense';
 
@@ -129,6 +130,16 @@ export const DEFAULT_CHART_OF_ACCOUNTS: ChartOfAccountDoc[] = [
     isActive: true,
   },
   {
+    code: '4600',
+    name: 'Franchise Territory Income – On Charges',
+    type: 'Revenue',
+    normalBalance: 'Credit',
+    category: 'Franchise Territory Income',
+    description: 'Non-customer franchise territory on-charges (NetSuite 42110), including Resource line items. No franchisee commission.',
+    isSystemDefault: true,
+    isActive: true,
+  },
+  {
     code: '4900',
     name: 'Ancillary & Extra Services Revenue',
     type: 'Revenue',
@@ -155,6 +166,16 @@ export const DEFAULT_CHART_OF_ACCOUNTS: ChartOfAccountDoc[] = [
     normalBalance: 'Debit',
     category: 'Direct Cost (COGS)',
     description: 'Franchisee share of fuel surcharge where applicable.',
+    isSystemDefault: true,
+    isActive: true,
+  },
+  {
+    code: '5200',
+    name: 'Approved Credits for Customer Goods (COGS)',
+    type: 'Expense',
+    normalBalance: 'Debit',
+    category: 'Direct Cost (COGS)',
+    description: 'Non-customer COGS credit memo adjustments (NetSuite 31133 COGs). Excluded from Financial Management and carries no franchisee commission.',
     isSystemDefault: true,
     isActive: true,
   },
@@ -495,7 +516,10 @@ export function resolveServiceAccountingCodes(params: {
   let revCode = String(serviceDoc?.revenueAccountCode || '').trim();
 
   if (!revCode) {
-    if (
+    const matchedNonCustomer = matchNonCustomerItem(itemName || itemCode || itemId);
+    if (matchedNonCustomer) {
+      revCode = matchedNonCustomer.glAccountCode;
+    } else if (
       itemId === '10909' ||
       lowerName.includes('administration fee') ||
       lowerName.includes('admin fee')
@@ -1053,7 +1077,10 @@ export function calculateFranchiseeBillFromInvoice(params: {
 
     let effectiveModel: CommissionModelType = 'Percentage of Sales - Franchisee Defined';
 
-    if (isAdminFee) {
+    if (isNonCustomerLineItem(itemName) || isNonCustomerLineItem(itemCode)) {
+      // Non-customer items (e.g. Resource, Approved Credits for Customer Goods) carry 0% franchisee commission
+      effectiveModel = 'No Franchisee Commission';
+    } else if (isAdminFee) {
       // Account Administration Fee defaults to No Franchisee Commission (100% Franchisor retained)
       effectiveModel =
         (matchedService?.partnerCommissionModel as CommissionModelType) || 'No Franchisee Commission';

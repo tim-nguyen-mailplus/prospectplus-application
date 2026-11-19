@@ -124,6 +124,7 @@ export async function GET(req: NextRequest) {
         description: data.description || data.details || '',
         details: data.details || data.description || '',
         isActive: data.isActive !== false, // default true
+        isLegacy: Boolean(data.isLegacy),
         createdAt: data.createdAt?.toDate?.()?.toISOString?.() || data.createdAt || null,
         updatedAt: data.updatedAt?.toDate?.()?.toISOString?.() || data.updatedAt || null,
         franchiseeCommissions: data.franchiseeCommissions || {},

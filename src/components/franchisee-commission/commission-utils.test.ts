@@ -299,6 +299,72 @@ async function runTests() {
   assert.equal(isBillPaid({ status: 'Paid in Full', customerInvoiceStatus: 'Voided' }), false);
   passed++;
 
+  // 15. Bill Credits deduction across MoM series, League Rows, Top Customers, and All-History Rollup
+  const creditedBills: any[] = [
+    {
+      id: 'BILL-CR-1',
+      franchiseeId: 'FRAN-CR',
+      franchiseeName: 'Test Territory NSW',
+      customerId: 'CUST-CR-1',
+      customerName: 'Credited Corp',
+      billingMonth: '2026-10',
+      customerInvoiceSubtotalExGst: 1000,
+      billSubtotalExGst: 700,
+      billTotalIncGst: 770,
+      billCreditTotalExGst: 200,
+      billCreditTotalIncGst: 220,
+      netBillPayableExGst: 500,
+      netBillPayableIncGst: 550,
+      commissionRatePercent: 70,
+      franchisorRetainedExGst: 300,
+      status: 'Awaiting Customer Payment',
+    },
+    {
+      id: 'BILL-CR-2',
+      franchiseeId: 'FRAN-CR',
+      franchiseeName: 'Test Territory NSW',
+      customerId: 'CUST-CR-2',
+      customerName: 'Full Credit Corp',
+      billingMonth: '2026-10',
+      customerInvoiceSubtotalExGst: 500,
+      billSubtotalExGst: 350,
+      billTotalIncGst: 385,
+      billCreditTotalExGst: 350,
+      billCreditTotalIncGst: 385,
+      netBillPayableExGst: 0,
+      netBillPayableIncGst: 0,
+      commissionRatePercent: 70,
+      franchisorRetainedExGst: 150,
+      status: 'Credited',
+    },
+  ];
+  const crSeries = buildHistoricalMoMSeries(creditedBills as FranchiseeBill[], 'FRAN-CR');
+  assert.equal(crSeries.length, 1);
+  assert.equal(crSeries[0].totalCommissionExGst, 1050);
+  assert.equal(crSeries[0].totalBillCreditsExGst, 550);
+  assert.equal(crSeries[0].totalBillCreditsIncGst, 605);
+  assert.equal(crSeries[0].netCommissionPayableExGst, 500);
+  assert.equal(crSeries[0].netCommissionPayableIncGst, 550);
+  assert.equal(crSeries[0].awaitingCommissionIncGst, 550);
+  assert.equal(crSeries[0].creditedBillsCount, 1);
+  assert.equal(crSeries[0].awaitingBillsCount, 1);
+
+  const crAll = aggregateAllHistoricalSummaries(crSeries);
+  assert.equal(crAll.totalBillCreditsExGst, 550);
+  assert.equal(crAll.netCommissionPayableExGst, 500);
+  assert.equal(crAll.creditedBillsCount, 1);
+
+  const crLeague = buildFranchiseeLeagueRows(creditedBills as FranchiseeBill[], '2026-10');
+  assert.equal(crLeague.length, 1);
+  assert.equal(crLeague[0].totalBillCreditsExGst, 550);
+  assert.equal(crLeague[0].netCommissionPayableExGst, 500);
+  assert.equal(crLeague[0].awaitingCommissionIncGst, 550);
+
+  const crTop = extractTopCustomerAccounts(creditedBills as FranchiseeBill[]);
+  assert.equal(crTop[0].franchiseeCommissionExGst, 500);
+  assert.equal(crTop[1].franchiseeCommissionExGst, 0);
+  passed++;
+
   console.log(`[PASS] All ${passed} Commission Utils unit tests passed successfully.`);
 }
 

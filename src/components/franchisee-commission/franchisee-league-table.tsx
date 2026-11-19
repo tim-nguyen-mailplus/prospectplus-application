@@ -84,8 +84,13 @@ export function FranchiseeLeagueTable({
       let valB: any = b[sortField as keyof FranchiseeLeagueRow];
 
       if (sortField === 'clearanceRate') {
-        valA = a.totalCommissionIncGst > 0 ? a.paidCommissionIncGst / a.totalCommissionIncGst : 0;
-        valB = b.totalCommissionIncGst > 0 ? b.paidCommissionIncGst / b.totalCommissionIncGst : 0;
+        const netA = a.netCommissionPayableIncGst ?? a.totalCommissionIncGst;
+        const netB = b.netCommissionPayableIncGst ?? b.totalCommissionIncGst;
+        valA = netA > 0 ? a.paidCommissionIncGst / netA : 0;
+        valB = netB > 0 ? b.paidCommissionIncGst / netB : 0;
+      } else if (sortField === 'totalCommissionExGst') {
+        valA = a.netCommissionPayableExGst ?? a.totalCommissionExGst;
+        valB = b.netCommissionPayableExGst ?? b.totalCommissionExGst;
       } else if (sortField === 'franchiseeName') {
         valA = a.franchiseeName.toLowerCase();
         valB = b.franchiseeName.toLowerCase();
@@ -122,8 +127,8 @@ export function FranchiseeLeagueTable({
 
     for (const r of filteredRows) {
       sales += r.customerInvoicedExGst;
-      commEx += r.totalCommissionExGst;
-      commInc += r.totalCommissionIncGst;
+      commEx += r.netCommissionPayableExGst ?? r.totalCommissionExGst;
+      commInc += r.netCommissionPayableIncGst ?? r.totalCommissionIncGst;
       paidInc += r.paidCommissionIncGst;
       awaitingInc += r.awaitingCommissionIncGst;
       margin += r.franchisorRetainedExGst;
@@ -254,11 +259,16 @@ export function FranchiseeLeagueTable({
                 </tr>
               ) : (
                 sortedRows.map((row, index) => {
-                  const commVal =
-                    gstMode === 'inc' ? row.totalCommissionIncGst : row.totalCommissionExGst;
+                  const netEx = row.netCommissionPayableExGst ?? row.totalCommissionExGst;
+                  const netInc = row.netCommissionPayableIncGst ?? row.totalCommissionIncGst;
+                  const commVal = gstMode === 'inc' ? netInc : netEx;
+                  const billCredits =
+                    gstMode === 'inc'
+                      ? Number(row.totalBillCreditsIncGst || 0)
+                      : Number(row.totalBillCreditsExGst || 0);
                   const clearancePct =
-                    row.totalCommissionIncGst > 0
-                      ? Math.round((row.paidCommissionIncGst / row.totalCommissionIncGst) * 100)
+                    netInc > 0
+                      ? Math.round((row.paidCommissionIncGst / netInc) * 100)
                       : 0;
 
                   return (
@@ -313,7 +323,12 @@ export function FranchiseeLeagueTable({
                       </td>
 
                       <td className="py-3 px-3 text-right font-mono tabular-nums font-bold text-[#095c7b] bg-[#095c7b]/5">
-                        {formatCurrency(commVal)}
+                        <div>{formatCurrency(commVal)}</div>
+                        {billCredits > 0 && (
+                          <div className="text-[10px] font-medium text-rose-600">
+                            −{formatCurrency(billCredits)} credits
+                          </div>
+                        )}
                       </td>
 
                       <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-700">

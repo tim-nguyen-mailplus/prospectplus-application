@@ -2,6 +2,7 @@ import { Firestore } from 'firebase-admin/firestore';
 import {
   calculateFranchiseeBillFromInvoice,
   ChartOfAccountDoc,
+  CustomerCreditMemoLine,
   DEFAULT_CHART_OF_ACCOUNTS,
   FranchiseeBill,
   FranchiseeBillSource,
@@ -10,6 +11,7 @@ import {
   hasValidLinkedFranchiseeBill,
   isCompanyOwnedFranchisee,
   isValidApplicationInvoiceForBill,
+  resolveServiceAccountingCodes,
 } from './accounting-types';
 
 /**
@@ -138,8 +140,14 @@ export async function syncFranchiseeBillAndLedgerForInvoice(
   let servicesCatalog = firestoreServices;
   if (!servicesCatalog) {
     try {
-      const sSnap = await db.collection('services').get();
-      servicesCatalog = sSnap.docs.map((d) => ({ docId: d.id, ...d.data() }));
+      const [sSnap, sfSnap] = await Promise.all([
+        db.collection('services').get(),
+        db.collection('surcharges_and_fees').get(),
+      ]);
+      servicesCatalog = [
+        ...sSnap.docs.map((d) => ({ docId: d.id, ...d.data() })),
+        ...sfSnap.docs.map((d) => ({ docId: d.id, ...d.data() })),
+      ];
     } catch {
       servicesCatalog = [];
     }
@@ -1710,10 +1718,48 @@ export function buildCreditMemoJournalEntry(params: {
   amountExGst: number;
   gstAmount: number;
   amountIncGst: number;
+  lines?: CustomerCreditMemoLine[];
 }): GLJournalEntry {
   const now = new Date().toISOString();
-  const lines: GLJournalLine[] = [
-    {
+  const lines: GLJournalLine[] = [];
+
+  if (Array.isArray(params.lines) && params.lines.length > 0) {
+    const groupedDebits = new Map<string, { accountCode: string; accountName: string; accountType: 'Asset' | 'Liability' | 'Equity' | 'Revenue' | 'Expense'; amount: number }>();
+    for (const line of params.lines) {
+      const lineAmt = Number(line.amountExGst || 0);
+      if (Math.abs(lineAmt) < 0.001) continue;
+      const resolved = resolveServiceAccountingCodes({ itemName: line.itemName });
+      const code = line.revenueAccountCode || resolved.revenueAccountCode || '4100';
+      const coa = DEFAULT_CHART_OF_ACCOUNTS.find((a) => a.code === code);
+      const accountName = coa?.name || line.revenueAccountName || resolved.revenueAccountName || 'Postal Services Revenue';
+      const accountType = coa?.type || 'Revenue';
+      const existing = groupedDebits.get(code);
+      if (existing) {
+        existing.amount = Number((existing.amount + lineAmt).toFixed(2));
+      } else {
+        groupedDebits.set(code, { accountCode: code, accountName, accountType, amount: Number(lineAmt.toFixed(2)) });
+      }
+    }
+
+    for (const grp of groupedDebits.values()) {
+      lines.push({
+        lineNumber: lines.length + 1,
+        accountCode: grp.accountCode,
+        accountName: grp.accountName,
+        accountType: grp.accountType,
+        debit: grp.amount,
+        credit: 0,
+        memo: `Credit Memo ${params.creditMemoNumber} (${grp.accountName}) (Inv #${params.linkedInvoiceId})`,
+        companyId: params.companyId,
+        customerName: params.customerName,
+        franchiseeId: params.franchiseeId,
+        franchiseeName: params.franchiseeName,
+      });
+    }
+  }
+
+  if (lines.length === 0) {
+    lines.push({
       lineNumber: 1,
       accountCode: '4100',
       accountName: 'Postal Services Revenue',
@@ -1725,11 +1771,12 @@ export function buildCreditMemoJournalEntry(params: {
       customerName: params.customerName,
       franchiseeId: params.franchiseeId,
       franchiseeName: params.franchiseeName,
-    },
-  ];
+    });
+  }
+
   if (params.gstAmount > 0.005) {
     lines.push({
-      lineNumber: 2,
+      lineNumber: lines.length + 1,
       accountCode: '2200',
       accountName: 'GST Collected',
       accountType: 'Liability',

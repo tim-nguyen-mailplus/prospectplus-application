@@ -5,6 +5,7 @@
  */
 import { getAustralianPublicHolidays, type HolidayDetail, type AustralianState } from '@/lib/australian-state-holidays';
 import type { ManualJournalEntry } from '@/lib/accounting-types';
+import { isNonCustomerLineItem } from '@/lib/non-customer-items-types';
 
 const fastNumericCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
@@ -1370,7 +1371,7 @@ function matchesPaymentStatusSet(isPaid: boolean, selectedStatusesSet: Set<strin
  * Computes period movement and variance analysis (MoM, QoQ, YoY).
  */
 export function computePeriodComparison(
-  invoices: RawInvoiceData[],
+  rawInvoices: RawInvoiceData[],
   bills: RawFranchiseeBillData[],
   franchiseeStateMap: Map<string, string>,
   activeMonth: string,
@@ -1378,6 +1379,7 @@ export function computePeriodComparison(
   mode: 'mom' | 'qoq' | 'yoy' = 'mom',
   options: FilterOptions = {}
 ): PeriodComparisonReport | null {
+  const invoices = filterCustomerInvoices(rawInvoices);
   if (invoices.length === 0) return null;
 
   const billLookup = buildBillLookup(bills);
@@ -2171,12 +2173,127 @@ export function computeDailyRevenue(
  * Core calculation function that aggregates raw invoices and franchisee bills into
  * the complete management reporting payload.
  */
+/**
+ * Strips non-customer line items (e.g. "Resource", "Approved Credits for Customer Goods")
+ * from invoices and embedded credit memos for Financial Management reporting.
+ * Drops an invoice entirely if all of its line items are non-customer.
+ */
+export function filterCustomerInvoices(invoices: RawInvoiceData[]): RawInvoiceData[] {
+  const result: RawInvoiceData[] = [];
+  for (const inv of invoices) {
+    let nextInv = inv;
+
+    if (Array.isArray(inv.items) && inv.items.length > 0) {
+      const keptItems: any[] = [];
+      let removedCount = 0;
+      for (const it of inv.items as any[]) {
+        const name = it?.service || it?.itemName || it?.item || it?.description || it?.name || '';
+        if (isNonCustomerLineItem(name)) {
+          removedCount++;
+        } else {
+          keptItems.push(it);
+        }
+      }
+
+      if (removedCount > 0) {
+        if (keptItems.length === 0) {
+          continue; // Entire invoice is non-customer
+        }
+        const keptSubEx = Number(
+          keptItems
+            .reduce((s: number, it: any) => {
+              const amt = Number(it?.totalAmount ?? it?.amount ?? 0);
+              return s + (Number.isFinite(amt) ? amt : 0);
+            }, 0)
+            .toFixed(2)
+        );
+        const keptGst = Number((keptSubEx * 0.1).toFixed(2));
+        const keptInc = Number((keptSubEx + keptGst).toFixed(2));
+        nextInv = {
+          ...nextInv,
+          items: keptItems,
+          subtotalExGst: keptSubEx,
+          subtotal: keptSubEx,
+          gstTotal: keptGst,
+          gst: keptGst,
+          totalIncGst: keptInc,
+          invoiceTotal: keptInc,
+        };
+      }
+    }
+
+    const rawCMs = (nextInv as any).creditMemos;
+    if (Array.isArray(rawCMs) && rawCMs.length > 0) {
+      const keptCMs: any[] = [];
+      let cmChanged = false;
+      for (const cm of rawCMs) {
+        if (Array.isArray(cm?.lines) && cm.lines.length > 0) {
+          const keptLines = cm.lines.filter((l: any) => !isNonCustomerLineItem(l?.itemName || l?.item || l?.service));
+          if (keptLines.length !== cm.lines.length) {
+            cmChanged = true;
+            if (keptLines.length === 0) continue;
+            const exGst = keptLines.reduce((s: number, l: any) => s + Number(l?.amountExGst || 0), 0);
+            const gstAmt = keptLines.reduce((s: number, l: any) => s + Number(l?.gstAmount || 0), 0);
+            const incGst = keptLines.reduce((s: number, l: any) => s + Number(l?.amountIncGst || 0), 0);
+            keptCMs.push({ ...cm, lines: keptLines, amountExGst: exGst, gstAmount: gstAmt, amountIncGst: incGst });
+            continue;
+          }
+        }
+        keptCMs.push(cm);
+      }
+      if (cmChanged) {
+        nextInv = { ...nextInv, creditMemos: keptCMs } as RawInvoiceData;
+      }
+    }
+
+    result.push(nextInv);
+  }
+  return result;
+}
+
+/**
+ * Strips non-customer line items (e.g. "Approved Credits for Customer Goods")
+ * from customer_credit_memos for Financial Management reporting.
+ * Drops a credit memo entirely if all of its lines are non-customer.
+ */
+export function filterCustomerCreditMemos(creditMemos: RawCreditMemoData[]): RawCreditMemoData[] {
+  const result: RawCreditMemoData[] = [];
+  for (const cm of creditMemos) {
+    if (!Array.isArray(cm.lines) || cm.lines.length === 0) {
+      result.push(cm);
+      continue;
+    }
+    const keptLines = cm.lines.filter(
+      (l: any) => !isNonCustomerLineItem(l?.itemName || l?.item || l?.service)
+    );
+    if (keptLines.length === cm.lines.length) {
+      result.push(cm);
+      continue;
+    }
+    if (keptLines.length === 0) {
+      continue; // Entire credit memo is non-customer
+    }
+    const amountExGst = Number(keptLines.reduce((s: number, l: any) => s + Number(l?.amountExGst || 0), 0).toFixed(2));
+    const gstAmount = Number(keptLines.reduce((s: number, l: any) => s + Number(l?.gstAmount || 0), 0).toFixed(2));
+    const amountIncGst = Number(keptLines.reduce((s: number, l: any) => s + Number(l?.amountIncGst || 0), 0).toFixed(2));
+    result.push({
+      ...cm,
+      lines: keptLines,
+      amountExGst,
+      gstAmount,
+      amountIncGst,
+    });
+  }
+  return result;
+}
+
 export function computeFinancialReport(
-  invoices: RawInvoiceData[],
+  rawInvoices: RawInvoiceData[],
   bills: RawFranchiseeBillData[],
   franchiseeStateMap: Map<string, string>,
   options: FilterOptions = {}
 ): FinancialReportPayload {
+  const invoices = filterCustomerInvoices(rawInvoices);
   const selectedMonth = options.month && options.month !== 'all' ? options.month : 'all';
   const selectedStatesSet = parseMultiSelectSet(options.state);
   const selectedFransSet = parseMultiSelectSet(options.franchiseeId);
@@ -3486,9 +3603,9 @@ export function computeFinancialReport(
  * Credit Memos (-) as distinct chronological entries with zero double-counting.
  */
 export function buildPnLLedger(
-  invoices: RawInvoiceData[],
+  rawInvoices: RawInvoiceData[],
   bills: RawFranchiseeBillData[],
-  creditMemos: RawCreditMemoData[],
+  rawCreditMemos: RawCreditMemoData[],
   franchiseeStateMap: Map<string, string>,
   options: FilterOptions & {
     entryType?: 'all' | 'invoice' | 'credit_memo' | 'journal';
@@ -3496,6 +3613,8 @@ export function buildPnLLedger(
     includeJournals?: boolean;
   } = {}
 ): PnLLedgerResult {
+  const invoices = filterCustomerInvoices(rawInvoices);
+  const creditMemos = filterCustomerCreditMemos(rawCreditMemos);
   const round2 = (n: number) => Math.round(n * 100) / 100;
   const fuelSurchargeMode = options.fuelSurchargeMode === 'without_fuel' ? 'without_fuel' : 'with_fuel';
   const entryTypeFilter = options.entryType || 'all';

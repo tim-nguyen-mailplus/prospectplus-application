@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/sidebar"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneCall, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ShieldCheck, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Box, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu, Barcode, Receipt, BookOpen } from "lucide-react"
+import { Briefcase, LogOut, Archive, FileText, BarChart2, User, UserCheck, ChevronsUpDown, ChevronsDownUp, Phone, PhoneCall, PhoneMissed, PhoneIncoming, ListTodo, Calendar, CalendarOff, CalendarCheck, PlusCircle, Map, Star, Route, History, BarChart3, LayoutDashboard, Settings, Database, CheckSquare, Save, CheckCircle2, ClipboardCheck, LayoutGrid, Clock, MapPin, AlertCircle, Inbox, Mail, ShieldAlert, ShieldCheck, Percent, ChevronRight, ChevronDown, Building, ListFilter, ScanLine, Package, Box, Users, Ticket, HelpCircle, Activity, DollarSign, Sparkles, Laptop, Search, PanelLeft, Layers, UserX, ArrowUpRight, ArrowUp, XCircle, Tag, Plus, X, Globe, Network, TrendingUp, TrendingDown, Store, Home, KeyRound, ListTree, Eye, Menu, Barcode, Receipt, BookOpen } from "lucide-react"
 import { useAuth } from "@/hooks/use-auth"
 import { useToast } from "@/hooks/use-toast"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -232,7 +232,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (path.startsWith('/admin/franchisee-commission')) {
       return 'finance-accounting';
     }
-    if (path.startsWith('/admin/chart-of-accounts') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/admin/products') || path.startsWith('/financial-reporting') || path.startsWith('/admin/debt-reporting') || path.startsWith('/admin/customer-invoicing')) {
+    if (path.startsWith('/admin/chart-of-accounts') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/admin/products') || path.startsWith('/admin/surcharges-fees') || path.startsWith('/admin/non-customer-items') || path.startsWith('/financial-reporting') || path.startsWith('/admin/debt-reporting') || path.startsWith('/admin/customer-invoicing')) {
       return 'finance-accounting';
     }
     if (path.startsWith('/admin/dashboard') || path.startsWith('/admin/mailbox')) {
@@ -655,6 +655,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/franchisees/suburb-mapping': { label: 'Suburb & Lodgement Mapping', category: 'Network', icon: MapPin, href: '/admin/franchisees/suburb-mapping' },
     '/admin/services': { label: 'Invoicing Services', category: 'Settings', icon: Package, href: '/admin/services' },
     '/admin/products': { label: 'Invoicing Products', category: 'Settings', icon: Box, href: '/admin/products' },
+    '/admin/surcharges-fees': { label: 'Surcharges & Fees', category: 'Settings', icon: Percent, href: '/admin/surcharges-fees' },
+    '/admin/non-customer-items': { label: 'Non-Customer Items', category: 'Settings', icon: ShieldAlert, href: '/admin/non-customer-items' },
     '/admin/settings/cancellation-reasons': { label: 'Cancellation Hierarchy', category: 'Settings', icon: ListTree, href: '/admin/settings/cancellation-reasons' },
   };
 
@@ -1195,6 +1197,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canAccessAccounting) {
           financeItems.push({ href: '/admin/services', label: 'Invoicing Services', icon: Package });
           financeItems.push({ href: '/admin/products', label: 'Invoicing Products', icon: Box });
+          financeItems.push({ href: '/admin/surcharges-fees', label: 'Surcharges & Fees', icon: Percent });
+          financeItems.push({ href: '/admin/non-customer-items', label: 'Non-Customer Items', icon: ShieldAlert });
         }
         if (canAccessAccounting || canViewCustomerInvoicing) {
           financeItems.push({ href: '/admin/customer-invoicing', label: 'Customer Invoicing', icon: FileText, badge: hasPendingMonthlyInvoicing ? 'Pending' : undefined });
@@ -2311,6 +2315,22 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton asChild isActive={isActive('/admin/surcharges-fees')}>
+                            <Link href="/admin/surcharges-fees" title="Auto-Calculated Surcharges & Fees">
+                              <Percent className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Surcharges &amp; Fees</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                        <SidebarMenuSubItem>
+                          <SidebarMenuSubButton asChild isActive={isActive('/admin/non-customer-items')}>
+                            <Link href="/admin/non-customer-items" title="Non-Customer & Internal GL Items">
+                              <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Non-Customer Items</span>
+                            </Link>
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
                       </div>
                     )}
 
@@ -2947,7 +2967,11 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     path === '/admin/services' ||
     path.startsWith('/admin/services/') ||
     path === '/admin/products' ||
-    path.startsWith('/admin/products/')
+    path.startsWith('/admin/products/') ||
+    path === '/admin/surcharges-fees' ||
+    path.startsWith('/admin/surcharges-fees/') ||
+    path === '/admin/non-customer-items' ||
+    path.startsWith('/admin/non-customer-items/')
   ) {
     if (canViewFeature) {
       return !canViewFeature('accountingAndFinance');
@@ -3130,6 +3154,8 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/admin/accounts-enquiries') return 'Accounts Enquiries';
   if (path === '/admin/services') return 'Invoicing Services Catalog';
   if (path === '/admin/products') return 'Invoicing Products Catalog';
+  if (path === '/admin/surcharges-fees') return 'Surcharges & Fees Catalog';
+  if (path === '/admin/non-customer-items') return 'Non-Customer Items Catalog';
   if (path === '/leads/archive') return 'Archived Leads';
   if (path === '/leads/map') return 'Territory Map';
   if (path.startsWith('/leads/')) return 'Lead Profile';

@@ -98,6 +98,10 @@ export const bulkImportServices = functions
     }
 
     const services = data.services;
+    const importMode: "upsert_match" | "create_only" | "replace_all" =
+      data.importMode === "create_only" || data.importMode === "replace_all"
+        ? data.importMode
+        : "upsert_match";
     if (!services || !Array.isArray(services)) {
       throw new functions.https.HttpsError(
         "invalid-argument",
@@ -112,19 +116,79 @@ export const bulkImportServices = functions
     let currentBatchCount = 0;
     const errors: any[] = [];
 
-    // Track the IDs we are importing to figure out which ones to soft-delete
     const importedIds = new Set<string>();
 
+    const existingAllSnap = await db.collection("services").get();
+    const existingById = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+    const existingByNsName = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+    const existingByCode = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+
+    for (const existingDoc of existingAllSnap.docs) {
+      existingById.set(existingDoc.id, existingDoc);
+      const ed = existingDoc.data();
+      const nsNameKey = String(ed.netsuiteItemName || "").trim().toLowerCase();
+      const codeKey = String(ed.code || "").trim().toLowerCase();
+      if (nsNameKey && !existingByNsName.has(nsNameKey)) existingByNsName.set(nsNameKey, existingDoc);
+      if (codeKey && !existingByCode.has(codeKey)) existingByCode.set(codeKey, existingDoc);
+    }
+
+    if (importMode === "replace_all" && !existingAllSnap.empty) {
+      const deleteBatches = [];
+      let deleteBatch = db.batch();
+      let deleteBatchCount = 0;
+
+      for (const existingDoc of existingAllSnap.docs) {
+        deleteBatch.delete(existingDoc.ref);
+        deleteBatchCount++;
+        if (deleteBatchCount === batchSize) {
+          deleteBatches.push(deleteBatch);
+          deleteBatch = db.batch();
+          deleteBatchCount = 0;
+        }
+      }
+      if (deleteBatchCount > 0) {
+        deleteBatches.push(deleteBatch);
+      }
+      for (const batch of deleteBatches) {
+        await batch.commit();
+      }
+      existingById.clear();
+      existingByNsName.clear();
+      existingByCode.clear();
+    }
+
     for (const service of services) {
-      if (!service.id || !service.code || !service.netsuiteItemName) {
-        errors.push({ service, error: "Missing required fields (id, code, or netsuiteItemName)" });
+      const code = String(service.code || service.netsuiteItemName || "").trim();
+      const netsuiteItemName = String(service.netsuiteItemName || service.code || "").trim();
+      if (!code && !netsuiteItemName) {
+        errors.push({ service, error: "Missing required fields (code or netsuiteItemName)" });
         continue;
       }
 
-      importedIds.add(String(service.id));
+      const providedId = service.id !== undefined && service.id !== null ? String(service.id).trim() : "";
+      const isLegacy = providedId ? Boolean(service.isLegacy) : true;
 
-      const docRef = db.collection("services").doc(String(service.id));
-      const category = service.category || categorizeService(service.code, service.netsuiteItemName);
+      let idStr = "";
+      if (importMode === "create_only") {
+        idStr =
+          providedId && !existingById.has(providedId) && !importedIds.has(providedId)
+            ? providedId
+            : db.collection("services").doc().id;
+      } else if (importMode === "replace_all") {
+        idStr = providedId && !importedIds.has(providedId) ? providedId : db.collection("services").doc().id;
+      } else {
+        const matchedDoc =
+          (providedId ? existingById.get(providedId) : undefined) ||
+          existingByNsName.get(netsuiteItemName.toLowerCase()) ||
+          (!providedId ? existingByCode.get(code.toLowerCase()) : undefined);
+
+        idStr = matchedDoc ? matchedDoc.id : providedId || db.collection("services").doc().id;
+      }
+
+      importedIds.add(idStr);
+
+      const docRef = db.collection("services").doc(idStr);
+      const category = service.category || categorizeService(code, netsuiteItemName);
 
       const partnerCommissionAccount = service.partnerCommissionAccount ?? null;
       const partnerCommissionModel = service.partnerCommissionModel ?? null;
@@ -133,9 +197,9 @@ export const bulkImportServices = functions
       const gstApplicable = service.gstApplicable ?? null;
 
       currentBatch.set(docRef, {
-        id: String(service.id),
-        code: service.code,
-        netsuiteItemName: service.netsuiteItemName,
+        id: idStr,
+        code,
+        netsuiteItemName,
         netsuiteItemId: service.netsuiteItemId ? String(service.netsuiteItemId) : null,
         category,
         partnerCommissionAccount,
@@ -143,9 +207,10 @@ export const bulkImportServices = functions
         partnerCommissionRate,
         basePrice,
         gstApplicable,
+        isLegacy,
         isActive: true,
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      }, { merge: true });
+      }, { merge: importMode === "upsert_match" });
 
       currentBatchCount++;
 
@@ -167,42 +232,6 @@ export const bulkImportServices = functions
     } catch (error: any) {
       functions.logger.error("Error committing import batches", error);
       return { success: false, message: "Error committing batches", errors: [error.message] };
-    }
-
-    // Now soft delete any existing services not in the imported list
-    try {
-      const existingServicesSnapshot = await db.collection("services").where("isActive", "==", true).get();
-      let deleteBatch = db.batch();
-      let deleteBatchCount = 0;
-      const deleteBatches = [];
-
-      for (const doc of existingServicesSnapshot.docs) {
-        if (!importedIds.has(doc.id)) {
-          deleteBatch.update(doc.ref, { 
-            isActive: false, 
-            updatedAt: admin.firestore.FieldValue.serverTimestamp() 
-          });
-          deleteBatchCount++;
-
-          if (deleteBatchCount === batchSize) {
-            deleteBatches.push(deleteBatch);
-            deleteBatch = db.batch();
-            deleteBatchCount = 0;
-          }
-        }
-      }
-
-      if (deleteBatchCount > 0) {
-        deleteBatches.push(deleteBatch);
-      }
-
-      for (const batch of deleteBatches) {
-        await batch.commit();
-      }
-
-    } catch (error: any) {
-      functions.logger.error("Error soft-deleting missing services", error);
-      // Not a fatal error for the import, but good to log
     }
 
     return {

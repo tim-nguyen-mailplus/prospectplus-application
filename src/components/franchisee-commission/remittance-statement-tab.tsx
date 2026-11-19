@@ -45,9 +45,12 @@ export function RemittanceStatementTab({
     year: 'numeric',
   });
 
-  const commExGst = summary.totalCommissionExGst;
-  const commGst = summary.totalCommissionIncGst - summary.totalCommissionExGst;
-  const commIncGst = summary.totalCommissionIncGst;
+  const grossCommExGst = summary.totalCommissionExGst;
+  const billCreditsExGst = Number(summary.totalBillCreditsExGst || 0);
+  const billCreditsIncGst = Number(summary.totalBillCreditsIncGst || 0);
+  const commExGst = summary.netCommissionPayableExGst ?? Math.max(0, grossCommExGst - billCreditsExGst);
+  const commIncGst = summary.netCommissionPayableIncGst ?? Math.max(0, summary.totalCommissionIncGst - billCreditsIncGst);
+  const commGst = Number(Math.max(0, commIncGst - commExGst).toFixed(2));
 
   const paidIncGst = summary.paidCommissionIncGst;
   const awaitingIncGst = summary.awaitingCommissionIncGst;
@@ -208,9 +211,24 @@ export function RemittanceStatementTab({
                     {summary.averageCommissionRate}% Avg Split
                   </td>
                   <td className="py-3 px-4 text-right tabular-nums text-[#095c7b] font-bold">
-                    {formatCurrency(commExGst)}
+                    {formatCurrency(grossCommExGst)}
                   </td>
                 </tr>
+
+                {billCreditsExGst > 0 && (
+                  <tr className="bg-rose-50/40">
+                    <td className="py-3 px-4 font-sans text-rose-700">
+                      Less: Franchisee Bill Credits Applied (Ex GST)
+                    </td>
+                    <td className="py-3 px-3 text-center text-rose-600">
+                      {summary.creditedBillsCount || '—'}
+                    </td>
+                    <td className="py-3 px-3 text-right text-rose-600">Credit Adjustment</td>
+                    <td className="py-3 px-4 text-right tabular-nums text-rose-700 font-bold">
+                      −{formatCurrency(billCreditsExGst)}
+                    </td>
+                  </tr>
+                )}
 
                 <tr>
                   <td className="py-3 px-4 font-sans text-slate-800">

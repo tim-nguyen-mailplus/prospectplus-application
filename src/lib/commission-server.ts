@@ -11,6 +11,9 @@ import {
   computeMonthlyCommissionSummary,
   isBillPaid,
   isBillVoided,
+  isBillCredited,
+  getEffectiveBillPayableIncGst,
+  getEffectiveBillPayableExGst,
 } from '@/components/franchisee-commission/commission-utils';
 
 export interface AllTimeOutstandingSummary {
@@ -266,6 +269,10 @@ function buildHistoricalSeriesFromSummaries(
     let billsCount = 0;
     let paidBillsCount = 0;
     let awaitingBillsCount = 0;
+    let creditedBillsCount = 0;
+    let billCreditsEx = 0;
+    let billCreditsInc = 0;
+    let pendingClawbackInc = 0;
     let avgRate = 0;
 
     let priorCommEx = 0;
@@ -281,10 +288,17 @@ function buildHistoricalSeriesFromSummaries(
       billsCount = Number(currentDoc.billsCount || 0);
       paidBillsCount = Number(currentDoc.paidBillsCount || 0);
       awaitingBillsCount = Number(currentDoc.awaitingBillsCount || 0);
+      creditedBillsCount = Number(currentDoc.creditedBillsCount || 0);
+      billCreditsEx = Number(currentDoc.totalBillCreditsExGst || 0);
+      billCreditsInc = Number(currentDoc.totalBillCreditsIncGst || 0);
+      pendingClawbackInc = Number(currentDoc.pendingClawbackIncGst || 0);
       avgRate = Number(currentDoc.averageCommissionRate || 0);
 
       if (priorDoc) {
-        priorCommEx = Number(priorDoc.totalCommissionExGst || 0);
+        priorCommEx = Number(
+          priorDoc.netCommissionPayableExGst ??
+            Math.max(0, Number(priorDoc.totalCommissionExGst || 0) - Number(priorDoc.totalBillCreditsExGst || 0))
+        );
         priorInvoiced = Number(priorDoc.customerInvoicedExGst || 0);
       }
     } else {
@@ -299,16 +313,25 @@ function buildHistoricalSeriesFromSummaries(
       billsCount = Number(curFran.billsCount || 0);
       paidBillsCount = Number(curFran.paidBillsCount || 0);
       awaitingBillsCount = Number(curFran.awaitingBillsCount || 0);
+      creditedBillsCount = Number(curFran.creditedBillsCount || 0);
+      billCreditsEx = Number(curFran.totalBillCreditsExGst || 0);
+      billCreditsInc = Number(curFran.totalBillCreditsIncGst || 0);
+      pendingClawbackInc = Number(curFran.pendingClawbackIncGst || 0);
       avgRate = 70; // Default standard split
 
       if (priorDoc) {
         const priorFran = priorDoc.franchiseeSummaries?.[franchiseeIdFilter] || {};
-        priorCommEx = Number(priorFran.totalCommissionExGst || 0);
+        priorCommEx = Number(
+          priorFran.netCommissionPayableExGst ??
+            Math.max(0, Number(priorFran.totalCommissionExGst || 0) - Number(priorFran.totalBillCreditsExGst || 0))
+        );
         priorInvoiced = Number(priorFran.customerInvoicedExGst || 0);
       }
     }
 
     const marginPct = custInvoiced > 0 ? Number(((retainedEx / custInvoiced) * 100).toFixed(1)) : 0;
+    const netCommEx = Number(Math.max(0, commEx - billCreditsEx).toFixed(2));
+    const netCommInc = Number(Math.max(0, commInc - billCreditsInc).toFixed(2));
 
     series.push({
       month: m,
@@ -323,8 +346,14 @@ function buildHistoricalSeriesFromSummaries(
       billsCount,
       paidBillsCount,
       awaitingBillsCount,
+      creditedBillsCount,
+      totalBillCreditsExGst: Number(billCreditsEx.toFixed(2)),
+      totalBillCreditsIncGst: Number(billCreditsInc.toFixed(2)),
+      netCommissionPayableExGst: netCommEx,
+      netCommissionPayableIncGst: netCommInc,
+      pendingClawbackIncGst: Number(pendingClawbackInc.toFixed(2)),
       averageCommissionRate: avgRate,
-      momDeltaCommissionExGst: priorM ? computeMoMDelta(commEx, priorCommEx) : undefined,
+      momDeltaCommissionExGst: priorM ? computeMoMDelta(netCommEx, priorCommEx) : undefined,
       momDeltaRevenueExGst: priorM ? computeMoMDelta(custInvoiced, priorInvoiced) : undefined,
     });
   }
@@ -390,9 +419,12 @@ export async function getCommissionOverview(
         monthSet.add(m);
       }
 
-      const incGst = Number(bill.billTotalIncGst || 0);
-      const exGst = Number(bill.billSubtotalExGst || 0);
-      if (isBillPaid(bill)) {
+      const isCredited = isBillCredited(bill);
+      const incGst = getEffectiveBillPayableIncGst(bill);
+      const exGst = getEffectiveBillPayableExGst(bill);
+      if (isCredited) {
+        // Fully credited bills have 0 remaining payable
+      } else if (isBillPaid(bill)) {
         totalPaidIncGst += incGst;
         totalPaidExGst += exGst;
         paidBillsCount += 1;
@@ -493,6 +525,144 @@ export async function getCommissionOverview(
     effectiveFranFilter
   );
 
+  // 2. Build League Rows for resolvedMonth
+  const targetDoc = summaries.get(resolvedMonth) || summaries.get(availableMonths[0]);
+  let leagueRows: FranchiseeLeagueRow[] = [];
+  if (targetDoc && Array.isArray(targetDoc.leagueRows)) {
+    leagueRows = targetDoc.leagueRows.map((r: any) => ({ ...r }));
+  }
+
+  // Fallback: If pre-aggregated summaries haven't been re-synced with bill credit fields yet,
+  // query only bills that have billCreditTotalIncGst > 0 and patch series + leagueRows in memory.
+  const summariesHaveBillCredits = Array.from(summaries.values()).some(
+    (d) => typeof d?.totalBillCreditsIncGst === 'number'
+  );
+  if (!summariesHaveBillCredits) {
+    const creditedSnap = await db
+      .collection('franchisee_bills')
+      .where('billCreditTotalIncGst', '>', 0)
+      .get()
+      .catch(() => null);
+
+    if (creditedSnap && !creditedSnap.empty) {
+      const monthCreditMap = new Map<
+        string,
+        {
+          bcEx: number;
+          bcInc: number;
+          creditedCount: number;
+          paidReductionInc: number;
+          awaitingReductionInc: number;
+          paidCountReduction: number;
+          awaitingCountReduction: number;
+        }
+      >();
+      const franCreditMap = new Map<
+        string,
+        {
+          bcEx: number;
+          bcInc: number;
+          creditedCount: number;
+          paidReductionInc: number;
+          awaitingReductionInc: number;
+          paidCountReduction: number;
+          awaitingCountReduction: number;
+        }
+      >();
+
+      creditedSnap.docs.forEach((doc) => {
+        const raw = doc.data();
+        if (isBillVoided(raw)) return;
+        const m = String(raw.billingMonth || '').trim();
+        const franId = String(raw.franchiseeId || raw.franchiseeName || 'UNKNOWN').trim();
+        const bcEx = Number(raw.billCreditTotalExGst || 0);
+        const bcInc = Number(raw.billCreditTotalIncGst || 0);
+        const grossInc = Number(raw.billTotalIncGst || 0);
+        const netInc = getEffectiveBillPayableIncGst(raw);
+        const reductionInc = Math.max(0, grossInc - netInc);
+        const fullyCredited = isBillCredited(raw);
+        const wasPaid = isBillPaid(raw);
+
+        if (m) {
+          const curM = monthCreditMap.get(m) || {
+            bcEx: 0,
+            bcInc: 0,
+            creditedCount: 0,
+            paidReductionInc: 0,
+            awaitingReductionInc: 0,
+            paidCountReduction: 0,
+            awaitingCountReduction: 0,
+          };
+          curM.bcEx += bcEx;
+          curM.bcInc += bcInc;
+          if (fullyCredited) {
+            curM.creditedCount += 1;
+            if (wasPaid) curM.paidCountReduction += 1;
+            else curM.awaitingCountReduction += 1;
+          }
+          if (wasPaid) curM.paidReductionInc += reductionInc;
+          else curM.awaitingReductionInc += reductionInc;
+          monthCreditMap.set(m, curM);
+        }
+
+        if (resolvedMonth === 'all' || m === resolvedMonth) {
+          const curF = franCreditMap.get(franId) || {
+            bcEx: 0,
+            bcInc: 0,
+            creditedCount: 0,
+            paidReductionInc: 0,
+            awaitingReductionInc: 0,
+            paidCountReduction: 0,
+            awaitingCountReduction: 0,
+          };
+          curF.bcEx += bcEx;
+          curF.bcInc += bcInc;
+          if (fullyCredited) {
+            curF.creditedCount += 1;
+            if (wasPaid) curF.paidCountReduction += 1;
+            else curF.awaitingCountReduction += 1;
+          }
+          if (wasPaid) curF.paidReductionInc += reductionInc;
+          else curF.awaitingReductionInc += reductionInc;
+          franCreditMap.set(franId, curF);
+        }
+      });
+
+      for (const s of historicalSeries) {
+        const mc = monthCreditMap.get(s.month);
+        if (!mc) continue;
+        s.totalBillCreditsExGst = Number(mc.bcEx.toFixed(2));
+        s.totalBillCreditsIncGst = Number(mc.bcInc.toFixed(2));
+        s.creditedBillsCount = mc.creditedCount;
+        s.netCommissionPayableExGst = Number(Math.max(0, s.totalCommissionExGst - mc.bcEx).toFixed(2));
+        s.netCommissionPayableIncGst = Number(Math.max(0, s.totalCommissionIncGst - mc.bcInc).toFixed(2));
+        s.paidCommissionIncGst = Number(Math.max(0, s.paidCommissionIncGst - mc.paidReductionInc).toFixed(2));
+        s.awaitingCommissionIncGst = Number(Math.max(0, s.awaitingCommissionIncGst - mc.awaitingReductionInc).toFixed(2));
+        s.paidBillsCount = Math.max(0, s.paidBillsCount - mc.paidCountReduction);
+        s.awaitingBillsCount = Math.max(0, s.awaitingBillsCount - mc.awaitingCountReduction);
+      }
+
+      for (const row of leagueRows) {
+        const fc = franCreditMap.get(row.franchiseeId);
+        if (!fc) continue;
+        row.totalBillCreditsExGst = Number(fc.bcEx.toFixed(2));
+        row.totalBillCreditsIncGst = Number(fc.bcInc.toFixed(2));
+        row.creditedBillsCount = fc.creditedCount;
+        row.netCommissionPayableExGst = Number(Math.max(0, row.totalCommissionExGst - fc.bcEx).toFixed(2));
+        row.netCommissionPayableIncGst = Number(Math.max(0, row.totalCommissionIncGst - fc.bcInc).toFixed(2));
+        row.paidCommissionIncGst = Number(Math.max(0, row.paidCommissionIncGst - fc.paidReductionInc).toFixed(2));
+        row.awaitingCommissionIncGst = Number(Math.max(0, row.awaitingCommissionIncGst - fc.awaitingReductionInc).toFixed(2));
+        row.paidBillsCount = Math.max(0, row.paidBillsCount - fc.paidCountReduction);
+        row.awaitingBillsCount = Math.max(0, row.awaitingBillsCount - fc.awaitingCountReduction);
+      }
+      leagueRows.sort(
+        (a, b) =>
+          (b.netCommissionPayableExGst ?? b.totalCommissionExGst) -
+          (a.netCommissionPayableExGst ?? a.totalCommissionExGst)
+      );
+    }
+  }
+
   // 1b. Compute All-Time Outstanding across all months in summaries
   let netRemainingInc = 0;
   let netRemainingEx = 0;
@@ -506,8 +676,8 @@ export async function getCommissionOverview(
   for (const s of historicalSeries) {
     const awaitingInc = Number(s.awaitingCommissionIncGst || 0);
     const paidInc = Number(s.paidCommissionIncGst || 0);
-    const totalInc = Number(s.totalCommissionIncGst || 0);
-    const totalEx = Number(s.totalCommissionExGst || 0);
+    const totalInc = Number(s.netCommissionPayableIncGst ?? s.totalCommissionIncGst ?? 0);
+    const totalEx = Number(s.netCommissionPayableExGst ?? s.totalCommissionExGst ?? 0);
     const exRatio = totalInc > 0 ? totalEx / totalInc : 1 / 1.1;
 
     netRemainingInc += awaitingInc;
@@ -536,13 +706,6 @@ export async function getCommissionOverview(
     latestUnpaidMonth: netUnpaidMonths[netUnpaidMonths.length - 1] || null,
     isLiveFromBills: false,
   };
-
-  // 2. Build League Rows for resolvedMonth
-  const targetDoc = summaries.get(resolvedMonth) || summaries.get(availableMonths[0]);
-  let leagueRows: FranchiseeLeagueRow[] = [];
-  if (targetDoc && Array.isArray(targetDoc.leagueRows)) {
-    leagueRows = targetDoc.leagueRows;
-  }
 
   // 3. Current Summary
   const currentSummary =

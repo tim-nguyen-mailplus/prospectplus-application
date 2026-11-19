@@ -7,7 +7,7 @@ import { usePermissions } from '@/hooks/use-permissions';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { ServiceLineItemsManager } from '@/components/admin/service-line-items-manager';
 import { ProductsCatalogManager } from '@/components/admin/products-catalog-manager';
-import { Package, Box } from 'lucide-react';
+import { Package, Box, ShieldAlert, Percent } from 'lucide-react';
 import { isExcludedAccountingUser } from '@/lib/lead-permissions';
 
 function AdminCatalogContent() {
@@ -72,6 +72,22 @@ function AdminCatalogContent() {
             >
               <Box className="h-4 w-4" />
               Invoicing Products
+            </button>
+            <button
+              type="button"
+              onClick={() => router.replace('/admin/surcharges-fees')}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all text-slate-600 hover:text-slate-900"
+            >
+              <Percent className="h-4 w-4" />
+              Surcharges &amp; Fees
+            </button>
+            <button
+              type="button"
+              onClick={() => router.replace('/admin/non-customer-items')}
+              className="flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition-all text-slate-600 hover:text-slate-900"
+            >
+              <ShieldAlert className="h-4 w-4" />
+              Non-Customer Items
             </button>
           </div>
 
