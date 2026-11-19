@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { Franchisee, Operator, UserProfile } from '@/lib/types';
-import { getAllFranchisees, getAllUsers, getOperatorsForFranchisee, updateFranchiseeCampaigns } from '@/services/firebase';
+import { getAllFranchisees, getAllUsers, getOperatorsForFranchisee, updateFranchiseeCampaigns, logFranchiseeActivity, getFranchiseeCallActivities } from '@/services/firebase';
+import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 import { doc, getDoc } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import {
@@ -30,7 +31,7 @@ import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filte
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import {
   Search, MapPin, Download, RefreshCw, Tag, Upload, FileText, ExternalLink,
-  Users, CreditCard, Building2, Calendar, Phone, Mail, ShieldCheck, UserCheck,
+  Users, CreditCard, Building2, Calendar, Phone, PhoneCall, Mail, ShieldCheck, UserCheck,
   CheckCircle2, Info, UserX, AlertCircle, HeartHandshake, FileCheck, Landmark, Percent, X
 } from 'lucide-react';
 import { SmsDialog } from '@/components/sms-dialog';
@@ -288,6 +289,9 @@ export default function FranchiseeDirectoryClient() {
   // Dialog states
   const [emailDialogTarget, setEmailDialogTarget] = useState<{ email: string, name: string } | null>(null);
   const [smsDialogTarget, setSmsDialogTarget] = useState<{ phone: string, name: string } | null>(null);
+  const [callHistoryTarget, setCallHistoryTarget] = useState<Franchisee | null>(null);
+  const [callHistoryItems, setCallHistoryItems] = useState<any[]>([]);
+  const [loadingCallHistory, setLoadingCallHistory] = useState(false);
   const [campaignsDialogTarget, setCampaignsDialogTarget] = useState<Franchisee | null>(null);
   const [editingCampaigns, setEditingCampaigns] = useState<{ campaign: string; priority: 'High' | 'Medium' | 'Low' }[]>([]);
   const [savingCampaigns, setSavingCampaigns] = useState(false);
@@ -297,6 +301,45 @@ export default function FranchiseeDirectoryClient() {
   const [syncing, setSyncing] = useState(false);
 
   const { user, userProfile, isSuperAdmin } = useAuth();
+
+  const handleCallFranchisee = async (franchisee: Franchisee, phoneNumber: string) => {
+    if (!phoneNumber) return;
+    initiateOutboundCall(phoneNumber, userProfile);
+    const franId = String(franchisee.id || franchisee.internalId || '').trim();
+    if (!franId) return;
+    try {
+      await logFranchiseeActivity(
+        franId,
+        buildInitiatedCallActivity(phoneNumber, userProfile, {
+          author: user?.displayName || userProfile?.displayName || user?.email || 'Unknown',
+          email: user?.email || undefined,
+          callTargetType: 'franchisee',
+          franchiseeId: franId,
+          franchiseeName: franchisee.name || franchisee.mainContact || franId,
+          sourceLabel: 'Franchisee Directory',
+        })
+      );
+      toast({
+        title: 'Call Initiated',
+        description: `Logged call to ${franchisee.name || franchisee.mainContact} (${phoneNumber}).`,
+      });
+    } catch (err) {
+      console.error('Failed to log franchisee call activity:', err);
+    }
+  };
+
+  const openFranchiseeCallHistory = async (franchisee: Franchisee) => {
+    const franId = String(franchisee.id || franchisee.internalId || '').trim();
+    if (!franId) return;
+    setCallHistoryTarget(franchisee);
+    setLoadingCallHistory(true);
+    try {
+      const items = await getFranchiseeCallActivities(franId);
+      setCallHistoryItems(items);
+    } finally {
+      setLoadingCallHistory(false);
+    }
+  };
   const isUserRole = userProfile?.activeRole === 'user' || userProfile?.activeRole?.toLowerCase() === 'user' || userProfile?.role === 'user';
   const { toast } = useToast();
   const router = useRouter();
@@ -1128,20 +1171,39 @@ export default function FranchiseeDirectoryClient() {
                     </TableCell>
                     <TableCell>
                       {franchisee.mobile ? (
-                        !isUserRole ? (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSmsDialogTarget({ phone: franchisee.mobile!, name: franchisee.mainContact || franchisee.name || 'Franchisee' });
-                            }}
-                            className="text-[#095c7b] hover:underline text-left bg-transparent border-none p-0 cursor-pointer text-xs font-medium"
-                            title="Send SMS via App"
+                        <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                          {!isUserRole ? (
+                            <button
+                              onClick={() => setSmsDialogTarget({ phone: franchisee.mobile!, name: franchisee.mainContact || franchisee.name || 'Franchisee' })}
+                              className="text-[#095c7b] hover:underline text-left bg-transparent border-none p-0 cursor-pointer text-xs font-medium"
+                              title="Send SMS via App"
+                            >
+                              {franchisee.mobile}
+                            </button>
+                          ) : (
+                            <span className="text-xs">{franchisee.mobile}</span>
+                          )}
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6 rounded-md text-[#095c7b] hover:bg-[#095c7b]/10"
+                            title={`Call ${franchisee.name || 'Franchisee'} (${franchisee.mobile})`}
+                            onClick={() => handleCallFranchisee(franchisee, franchisee.mobile!)}
                           >
-                            {franchisee.mobile}
-                          </button>
-                        ) : (
-                          <span className="text-xs">{franchisee.mobile}</span>
-                        )
+                            <PhoneCall className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100"
+                            title="View Franchisee Call History"
+                            onClick={() => openFranchiseeCallHistory(franchisee)}
+                          >
+                            <Phone className="h-3 w-3" />
+                          </Button>
+                        </div>
                       ) : (
                         <span className="text-muted-foreground text-xs">N/A</span>
                       )}
@@ -1501,6 +1563,16 @@ export default function FranchiseeDirectoryClient() {
                                   className="h-8 text-xs gap-1.5 text-[#095c7b] border-[#095c7b] hover:bg-[#095c7b]/10 font-semibold"
                                 >
                                   <Phone className="w-3.5 h-3.5" /> Send SMS ({usr.mobile})
+                                </Button>
+                              )}
+                              {usr.mobile && selectedFranchisee && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleCallFranchisee(selectedFranchisee, usr.mobile)}
+                                  className="h-8 text-xs gap-1.5 text-[#095c7b] border-[#095c7b] hover:bg-[#095c7b]/10 font-semibold"
+                                >
+                                  <PhoneCall className="w-3.5 h-3.5" /> Call ({usr.mobile})
                                 </Button>
                               )}
                             </div>
@@ -2147,6 +2219,49 @@ export default function FranchiseeDirectoryClient() {
           franchiseeName={uploadDialogFranchisee.name}
           onSuccess={reloadFranchisees}
         />
+      )}
+
+      {callHistoryTarget && (
+        <Dialog open={!!callHistoryTarget} onOpenChange={(open) => !open && setCallHistoryTarget(null)}>
+          <DialogContent className="bg-white sm:max-w-2xl">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Phone className="h-4 w-4 text-[#095c7b]" />
+                Call History — {callHistoryTarget.name || callHistoryTarget.mainContact}
+              </DialogTitle>
+              <DialogDescription>
+                Includes direct franchisee calls and customer-related calls to this franchisee&apos;s mobile.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="max-h-[60vh] overflow-y-auto space-y-2 py-2">
+              {loadingCallHistory ? (
+                <div className="flex items-center justify-center py-8 text-sm text-muted-foreground">
+                  Loading call history...
+                </div>
+              ) : callHistoryItems.length === 0 ? (
+                <div className="text-center py-8 text-sm text-muted-foreground">
+                  No logged calls found for this franchisee yet.
+                </div>
+              ) : (
+                callHistoryItems.map((item) => (
+                  <div key={`${item.parentCollection}-${item.parentId}-${item.id}`} className="rounded-lg border border-slate-200 p-3 text-xs space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Badge variant="outline" className={item.parentCollection === 'franchisees' ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20' : 'bg-amber-50 text-amber-800 border-amber-200'}>
+                          {item.parentCollection === 'franchisees' ? 'Franchisee Only' : `Customer: ${item.relatedRecordName || item.parentId}`}
+                        </Badge>
+                        <span className="font-semibold text-slate-800">{item.author || 'System'}</span>
+                        {item.duration && <span className="text-slate-500">({item.duration})</span>}
+                      </div>
+                      <span className="text-slate-400">{item.date ? new Date(item.date).toLocaleString() : ''}</span>
+                    </div>
+                    <p className="text-slate-600">{item.notes}</p>
+                  </div>
+                ))
+              )}
+            </div>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

@@ -16,17 +16,18 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import type { Activity, LeadStatus, Transcript, Review, ReviewCategory, UserProfile } from '@/lib/types'
+import type { Activity, LeadStatus, Transcript, Review, ReviewCategory, UserProfile, Franchisee } from '@/lib/types'
 import { useEffect, useState, useMemo, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/use-auth'
 import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Button } from '@/components/ui/button'
-import { Phone, Calendar, Clock, Filter, SlidersHorizontal, User, Hash, X, Voicemail, Download, FileText, MessageSquare, Edit, Users, ArrowUpDown, MoreVertical, Layers, Loader2 } from 'lucide-react'
+import { Phone, Calendar, Clock, Filter, SlidersHorizontal, User, Hash, X, Voicemail, Download, FileText, MessageSquare, Edit, Users, ArrowUpDown, MoreVertical, Layers, Loader2, Building2 } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { ToastAction } from '@/components/ui/toast'
 import { buildTranscriptsCsv, buildTranscriptsTxt, triggerFileDownload, type ExportableTranscriptItem } from '@/lib/transcript-export'
-import { getAllCallActivities, getAllTranscripts, addCallReview, getAllUsers } from '@/services/firebase'
+import { getAllCallActivities, getAllTranscripts, addCallReview, getAllUsers, getAllFranchisees } from '@/services/firebase'
+import { SearchableSelect } from '@/components/ui/searchable-select'
 import { getCallTranscriptByCallId } from '@/ai/flows/get-call-transcript-flow'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -64,7 +65,21 @@ import {
 } from '@/components/ui/dropdown-menu'
 
 
-type CallActivity = Activity & { leadId: string; isCompany?: boolean; leadName: string, leadStatus: LeadStatus, dialerAssigned?: string; accountManagerAssigned?: string; leadBucket?: string; movedFromBucket?: string; movedToBucket?: string; movedFromStatus?: LeadStatus; movedToStatus?: LeadStatus };
+type CallActivity = Activity & {
+  leadId: string;
+  entityType?: 'lead' | 'company' | 'franchisee';
+  isCompany?: boolean;
+  isFranchiseeCall?: boolean;
+  leadName: string;
+  leadStatus: LeadStatus | 'Franchisee';
+  dialerAssigned?: string;
+  accountManagerAssigned?: string;
+  leadBucket?: string;
+  movedFromBucket?: string;
+  movedToBucket?: string;
+  movedFromStatus?: LeadStatus;
+  movedToStatus?: LeadStatus;
+};
 const reviewCategories: ReviewCategory[] = ['Good Example', 'Coaching Opportunity', 'Needs Improvement'];
 
 type SortableCallKeys = 'leadName' | 'dialerAssigned' | 'accountManagerAssigned' | 'leadStatus' | 'leadBucket' | 'date' | 'duration';
@@ -80,6 +95,7 @@ const bucketNames: Record<string, string> = {
   customer_success: 'Customer Success',
   nurture: 'Nurture',
   marketing: 'Marketing',
+  franchisee: 'Franchisee',
 };
 
 function cleanCallNotes(notes: string): string {
@@ -94,6 +110,7 @@ export default function CallsClientPage() {
   const [allCalls, setAllCalls] = useState<CallActivity[]>([]);
   const [allTranscripts, setAllTranscripts] = useState<Transcript[]>([]);
   const [allAircallUsers, setAllAircallUsers] = useState<UserProfile[]>([]);
+  const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedTranscript, setSelectedTranscript] = useState<Transcript | null>(null);
   const [isViewerOpen, setIsViewerOpen] = useState(false);
@@ -121,6 +138,8 @@ export default function CallsClientPage() {
     reviewedBy: [] as string[],
     reviewCategory: [] as string[],
     bucket: [] as string[],
+    callTarget: 'all' as 'all' | 'customer' | 'franchisee_all' | 'franchisee_customer' | 'franchisee_only',
+    franchisee: [] as string[],
   });
 
   const [appliedFilters, setAppliedFilters] = useState(pendingFilters);
@@ -131,11 +150,13 @@ export default function CallsClientPage() {
 
   const fetchInitialData = async () => {
     try {
-      const [fetchedTranscripts, fetchedUsers] = await Promise.all([
+      const [fetchedTranscripts, fetchedUsers, fetchedFranchisees] = await Promise.all([
         getAllTranscripts(),
         getAllUsers(),
+        getAllFranchisees().catch(() => [] as Franchisee[]),
       ]);
       setAllTranscripts(fetchedTranscripts);
+      setAllFranchisees(fetchedFranchisees);
       const aircallUsers = fetchedUsers
         .filter(u => !u.disabled && Boolean(u.aircallPhoneNumber && String(u.aircallPhoneNumber).trim()))
         .map(u => ({
@@ -199,7 +220,9 @@ export default function CallsClientPage() {
       reviewed: 'all' as 'all' | 'reviewed' | 'not_reviewed',
       reviewedBy: [],
       reviewCategory: [],
-      bucket: []
+      bucket: [],
+      callTarget: 'all' as 'all' | 'customer' | 'franchisee_all' | 'franchisee_customer' | 'franchisee_only',
+      franchisee: [],
     };
     setPendingFilters(cleared);
     setAppliedFilters(cleared);
@@ -282,9 +305,26 @@ export default function CallsClientPage() {
         const reviewedByMatch = appliedFilters.reviewedBy.length === 0 || (call.review?.reviewer && appliedFilters.reviewedBy.includes(call.review.reviewer));
         const reviewCategoryMatch = appliedFilters.reviewCategory.length === 0 || (call.review?.category && appliedFilters.reviewCategory.includes(call.review.category));
 
+        const isFranchiseeOnly = call.entityType === 'franchisee' || Boolean(call.isFranchiseeCall);
+        const isFranchiseeTarget = call.callTargetType === 'franchisee' || isFranchiseeOnly;
+        const callTargetMatch = (() => {
+            switch (appliedFilters.callTarget) {
+                case 'customer': return !isFranchiseeTarget;
+                case 'franchisee_all': return isFranchiseeTarget;
+                case 'franchisee_customer': return isFranchiseeTarget && !isFranchiseeOnly;
+                case 'franchisee_only': return isFranchiseeOnly;
+                default: return true;
+            }
+        })();
+
+        const franchiseeMatch =
+            appliedFilters.franchisee.length === 0 ||
+            (call.franchiseeId && appliedFilters.franchisee.includes(call.franchiseeId)) ||
+            (call.franchiseeName && appliedFilters.franchisee.includes(call.franchiseeName));
+
         const finalUserMatch = isAdminRole ? userMatch : true;
 
-        return finalUserMatch && dateMatch && durationMatch() && leadNameMatch && statusMatch && bucketMatch && reviewedMatch && reviewedByMatch && reviewCategoryMatch;
+        return finalUserMatch && dateMatch && durationMatch() && leadNameMatch && statusMatch && bucketMatch && reviewedMatch && reviewedByMatch && reviewCategoryMatch && callTargetMatch && franchiseeMatch;
     });
   }, [allCalls, appliedFilters, userProfile]);
   
@@ -532,6 +572,29 @@ export default function CallsClientPage() {
   const leadStatusOptions: Option[] = leadStatuses.map(s => ({ value: s, label: s === 'Won' ? 'Signed' : s })).sort((a,b) => a.label.localeCompare(b.label));
   const reviewCategoryOptions: Option[] = reviewCategories.map(c => ({ value: c, label: c })).sort((a,b) => a.label.localeCompare(b.label));
   const bucketOptions: Option[] = Object.entries(bucketNames).map(([value, label]) => ({ value, label })).sort((a,b) => a.label.localeCompare(b.label));
+  const franchiseeOptions: Option[] = useMemo(() => {
+    const map = new Map<string, string>();
+    allFranchisees.forEach((f) => {
+      const id = String(f.id || f.internalId || '').trim();
+      const label = f.name || f.mainContact || id;
+      if (id && label) map.set(id, label);
+    });
+    (allCalls || []).forEach((c) => {
+      if (c.franchiseeId && c.franchiseeName && !map.has(c.franchiseeId)) {
+        map.set(c.franchiseeId, c.franchiseeName);
+      }
+    });
+    return Array.from(map.entries())
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+  }, [allFranchisees, allCalls]);
+  const callTargetOptions = [
+    { value: 'all', label: 'All Call Targets' },
+    { value: 'customer', label: 'Customer / Lead Calls' },
+    { value: 'franchisee_all', label: 'All Franchisee Calls' },
+    { value: 'franchisee_customer', label: 'Customer-Related Franchisee Calls' },
+    { value: 'franchisee_only', label: 'Franchisee-Only Calls' },
+  ];
 
   const transcriptsByCallId = useMemo(() => {
     return allTranscripts.reduce((acc, transcript) => {
@@ -929,21 +992,37 @@ export default function CallsClientPage() {
                     </DropdownMenuContent>
                 </DropdownMenu>
             </TableCell>
-            <TableCell className="max-w-[12rem] whitespace-normal break-words">
-                <Button
-                    variant="link"
-                    className="p-0 h-auto whitespace-normal text-left break-words"
-                    onClick={() => {
-                        const isCompRoute =
-                            call.isCompany ||
-                            call.leadStatus === 'Won' ||
-                            (call.leadStatus as string) === 'Signed' ||
-                            call.leadStatus === 'Lost Customer';
-                        window.open(isCompRoute ? `/companies/${call.leadId}` : `/leads/${call.leadId}`, '_blank');
-                    }}
-                >
-                {call.leadName}
-                </Button>
+            <TableCell className="max-w-[14rem] whitespace-normal break-words">
+                <div className="flex flex-col gap-1">
+                  <Button
+                      variant="link"
+                      className="p-0 h-auto whitespace-normal text-left break-words justify-start"
+                      onClick={() => {
+                          if (call.entityType === 'franchisee' || call.isFranchiseeCall) {
+                              window.open(`/admin/franchisees/directory`, '_blank');
+                              return;
+                          }
+                          const isCompRoute =
+                              call.isCompany ||
+                              call.leadStatus === 'Won' ||
+                              (call.leadStatus as string) === 'Signed' ||
+                              call.leadStatus === 'Lost Customer';
+                          window.open(isCompRoute ? `/companies/${call.leadId}` : `/leads/${call.leadId}`, '_blank');
+                      }}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      {(call.entityType === 'franchisee' || call.isFranchiseeCall) && (
+                        <Building2 className="h-3.5 w-3.5 text-[#095c7b] shrink-0" />
+                      )}
+                      <span>{call.leadName}</span>
+                    </span>
+                  </Button>
+                  {call.callTargetType === 'franchisee' && !(call.entityType === 'franchisee' || call.isFranchiseeCall) && (
+                    <Badge variant="outline" className="w-fit text-[10px] bg-amber-50 text-amber-800 border-amber-200 font-medium">
+                      → Franchisee: {call.franchiseeName || call.franchiseeId || 'Mobile'}
+                    </Badge>
+                  )}
+                </div>
             </TableCell>
             <TableCell>
                 <div className="flex items-center gap-2">
@@ -960,7 +1039,13 @@ export default function CallsClientPage() {
             <TableCell>
                 <div className="flex flex-col gap-1">
                     <div className="w-fit">
-                        <LeadStatusBadge status={call.leadStatus} />
+                        {call.leadStatus === 'Franchisee' ? (
+                          <Badge variant="outline" className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20">
+                            Franchisee
+                          </Badge>
+                        ) : (
+                          <LeadStatusBadge status={call.leadStatus} />
+                        )}
                     </div>
                     {call.movedFromStatus && call.movedToStatus && (
                         <div className="flex items-center gap-1 text-[10px] text-muted-foreground whitespace-nowrap bg-indigo-50/50 border border-indigo-100 rounded px-1.5 py-0.5 w-fit">
@@ -1194,6 +1279,26 @@ export default function CallsClientPage() {
                                 <SelectItem value="none">No Duration</SelectItem>
                             </SelectContent>
                         </Select>
+                    </div>
+                    <div className="space-y-2">
+                        <Label>Call Target</Label>
+                        <SearchableSelect
+                            options={callTargetOptions}
+                            value={pendingFilters.callTarget}
+                            onValueChange={(value) => handlePendingFilterChange('callTarget', (value || 'all') as any)}
+                            placeholder="All Call Targets"
+                            searchPlaceholder="Search call target..."
+                        />
+                    </div>
+                    <div className="space-y-2">
+                        <Label>Franchisee</Label>
+                        <MultiSelectCombobox
+                            options={franchiseeOptions}
+                            selected={pendingFilters.franchisee}
+                            onSelectedChange={(selected) => handlePendingFilterChange('franchisee', selected)}
+                            placeholder="All Franchisees"
+                            searchPlaceholder="Search franchisees..."
+                        />
                     </div>
                     <div className="col-span-full flex flex-wrap gap-2 pt-2 justify-end border-t border-slate-100 mt-2">
                         {hasActiveFilters && (

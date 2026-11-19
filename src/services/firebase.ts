@@ -163,6 +163,89 @@ async function logActivity(
     }
 }
 
+async function logFranchiseeActivity(
+    franchiseeId: string,
+    activity: Partial<Omit<Activity, 'id' | 'date'>> & { date?: string }
+): Promise<string> {
+    return logActivity(
+        franchiseeId,
+        {
+            callTargetType: 'franchisee',
+            franchiseeId,
+            ...activity,
+        },
+        'franchisees'
+    );
+}
+
+async function getFranchiseeCallActivities(franchiseeId: string): Promise<Array<Activity & { parentCollection: string; parentId: string; relatedRecordName?: string }>> {
+    try {
+        const directRef = collection(firestore, 'franchisees', franchiseeId, 'activity');
+        const [directSnap, groupSnap] = await Promise.all([
+            getDocs(query(directRef, where('type', '==', 'Call'))),
+            getDocs(query(collectionGroup(firestore, 'activity'), where('franchiseeId', '==', franchiseeId))).catch(() => ({ docs: [] as any[] })),
+        ]);
+
+        const seenPaths = new Set<string>();
+        const mergedDocs: any[] = [];
+        for (const d of [...directSnap.docs, ...groupSnap.docs]) {
+            if (!seenPaths.has(d.ref.path)) {
+                seenPaths.add(d.ref.path);
+                const data = d.data() as Activity;
+                if (data.type === 'Call') {
+                    mergedDocs.push(d);
+                }
+            }
+        }
+
+        const parentNameCache: Record<string, string> = {};
+        const companyOrLeadRefs: Array<{ col: string; id: string }> = [];
+        mergedDocs.forEach((d) => {
+            const pCol = d.ref.parent.parent?.parent?.id || '';
+            const pId = d.ref.parent.parent?.id || '';
+            if ((pCol === 'companies' || pCol === 'leads') && pId) {
+                companyOrLeadRefs.push({ col: pCol, id: pId });
+            }
+        });
+
+        const uniqueCompanyIds = [...new Set(companyOrLeadRefs.filter(r => r.col === 'companies').map(r => r.id))];
+        const uniqueLeadIds = [...new Set(companyOrLeadRefs.filter(r => r.col === 'leads').map(r => r.id))];
+
+        for (let i = 0; i < uniqueCompanyIds.length; i += 30) {
+            const chunk = uniqueCompanyIds.slice(i, i + 30);
+            const snap = await getDocs(query(collection(firestore, 'companies'), where(documentId(), 'in', chunk)));
+            snap.forEach(docSnap => {
+                parentNameCache[`companies/${docSnap.id}`] = docSnap.data()?.companyName || 'Company';
+            });
+        }
+        for (let i = 0; i < uniqueLeadIds.length; i += 30) {
+            const chunk = uniqueLeadIds.slice(i, i + 30);
+            const snap = await getDocs(query(collection(firestore, 'leads'), where(documentId(), 'in', chunk)));
+            snap.forEach(docSnap => {
+                parentNameCache[`leads/${docSnap.id}`] = docSnap.data()?.companyName || 'Lead';
+            });
+        }
+
+        return mergedDocs
+            .map((d) => {
+                const data = sanitizeData(d.data()) as Activity;
+                const pCol = d.ref.parent.parent?.parent?.id || 'franchisees';
+                const pId = d.ref.parent.parent?.id || franchiseeId;
+                return {
+                    ...data,
+                    id: d.id,
+                    parentCollection: pCol,
+                    parentId: pId,
+                    relatedRecordName: data.relatedCompanyName || parentNameCache[`${pCol}/${pId}`],
+                };
+            })
+            .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
+    } catch (error) {
+        console.error(`Error fetching franchisee call activities for ${franchiseeId}:`, error);
+        return [];
+    }
+}
+
 async function findActivityByCallId(leadId: string, callId: string): Promise<{ id: string; data: Activity } | null> {
     try {
         const activityRef = collection(firestore, 'leads', leadId, 'activity');
@@ -1578,13 +1661,32 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
         });
         if (callActivityDocs.length === 0) return [];
 
-        const leadIds = [...new Set(callActivityDocs.map(doc => doc.ref.parent.parent!.id))];
+        const franchiseeIdSet = new Set(
+            callActivityDocs
+                .filter(doc => doc.ref.parent.parent?.parent?.id === 'franchisees')
+                .map(doc => doc.ref.parent.parent!.id)
+        );
+        const leadIds = [...new Set(callActivityDocs.filter(doc => doc.ref.parent.parent?.parent?.id !== 'franchisees').map(doc => doc.ref.parent.parent!.id))];
+        const franchiseeIds = [...franchiseeIdSet];
         const companyIdSet = new Set(
             callActivityDocs
                 .filter(doc => doc.ref.parent.parent?.parent?.id === 'companies')
                 .map(doc => doc.ref.parent.parent!.id)
         );
         const leadsData: Record<string, Lead> = {};
+        const franchiseesData: Record<string, any> = {};
+
+        // Fetch from franchisees collection for franchisee-only calls
+        if (franchiseeIds.length > 0) {
+            for (let i = 0; i < franchiseeIds.length; i += 30) {
+                const chunk = franchiseeIds.slice(i, i + 30);
+                const franQuery = query(collection(firestore, 'franchisees'), where(documentId(), 'in', chunk));
+                const franSnapshot = await getDocs(franQuery);
+                franSnapshot.forEach(docSnap => {
+                    franchiseesData[docSnap.id] = sanitizeData(docSnap.data());
+                });
+            }
+        }
 
         // Fetch from companies collection first for known company IDs
         const knownCompanyIds = leadIds.filter(id => companyIdSet.has(id));
@@ -1671,8 +1773,34 @@ async function getAllCallActivities(startDate?: string, endDate?: string): Promi
 
         const rawCalls = callActivityDocs.map(activityDoc => {
             const activityData = sanitizeData(activityDoc.data()) as Activity;
-            const leadId = activityDoc.ref.parent.parent?.id;
-            if (!leadId || !leadsData[leadId]) return null;
+            const parentCol = activityDoc.ref.parent.parent?.parent?.id;
+            const parentId = activityDoc.ref.parent.parent?.id;
+            if (!parentId) return null;
+
+            if (parentCol === 'franchisees') {
+                const fran = franchiseesData[parentId];
+                const franName = activityData.franchiseeName || fran?.name || fran?.mainContact || `Franchisee ${parentId}`;
+                return {
+                    ...activityData,
+                    id: activityDoc.id,
+                    leadId: parentId,
+                    entityType: 'franchisee' as const,
+                    isCompany: false,
+                    isFranchiseeCall: true,
+                    callTargetType: activityData.callTargetType || 'franchisee',
+                    franchiseeId: activityData.franchiseeId || parentId,
+                    franchiseeName: franName,
+                    prospectPlusId: fran?.internalId || parentId,
+                    leadName: franName,
+                    leadStatus: 'Franchisee' as LeadStatus,
+                    dialerAssigned: activityData.author || fran?.salesRepAssigned || 'Unassigned',
+                    accountManagerAssigned: fran?.salesRepAssigned || 'Unassigned',
+                    leadBucket: 'franchisee',
+                };
+            }
+
+            const leadId = parentId;
+            if (!leadsData[leadId]) return null;
 
             const isComp = companyIdSet.has(leadId) || Boolean(leadsData[leadId]?.isCompany);
             const rawDocStatus = String(leadsData[leadId].customerStatus || leadsData[leadId].status || '').trim();
@@ -5413,6 +5541,8 @@ export {
     updateTranscriptAnalysis,
     getAllTranscripts,
     getAllCallActivities,
+    logFranchiseeActivity,
+    getFranchiseeCallActivities,
     findLeadByPhoneNumber,
     getLeadTasks,
     getAllUserTasks,

@@ -56,6 +56,7 @@ import {
   Copy,
   Eye,
   Phone,
+  PhoneCall,
   Pencil,
   Trash2,
   Search,
@@ -64,6 +65,8 @@ import {
   Folder
 } from "lucide-react";
 import { replaceTemplatePlaceholders } from "@/lib/template-replacer";
+import { initiateOutboundCall, buildInitiatedCallActivity } from "@/lib/telephony";
+import { logActivity, logFranchiseeActivity } from "@/services/firebase";
 import Link from "next/link";
 import {
   doc,
@@ -109,14 +112,14 @@ const formatToDDMMYYYY = (dateVal: string | number | Date | null | undefined) =>
     const day = String(date.getDate()).padStart(2, '0');
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const year = date.getFullYear();
-    
+
     let hours = date.getHours();
     const minutes = String(date.getMinutes()).padStart(2, '0');
     const seconds = String(date.getSeconds()).padStart(2, '0');
     const ampm = hours >= 12 ? 'PM' : 'AM';
     hours = hours % 12;
     hours = hours ? hours : 12; // 0 should be 12
-    
+
     return `${day}/${month}/${year}, ${hours}:${minutes}:${seconds} ${ampm}`;
   } catch (e) {
     return String(dateVal);
@@ -130,22 +133,22 @@ const parseLocationFromAddress = (address?: string, state?: string) => {
 const getLocalTimeDetails = (zone: string) => {
   try {
     const now = new Date();
-    
+
     const timeOptions: Intl.DateTimeFormatOptions = {
       timeZone: zone,
       hour: 'numeric',
       minute: '2-digit',
       hour12: true
     };
-    
+
     const dayOptions: Intl.DateTimeFormatOptions = {
       timeZone: zone,
       weekday: 'short'
     };
-    
+
     const timeStr = now.toLocaleTimeString('en-AU', timeOptions).toLowerCase();
     const dayStr = now.toLocaleDateString('en-AU', dayOptions);
-    
+
     const formatter = new Intl.DateTimeFormat('en-AU', {
       timeZone: zone,
       timeZoneName: 'short'
@@ -257,7 +260,7 @@ export default function TicketDetailsPage() {
 
     setLoadingChildren(true);
     const childQuery = query(collection(db, "tickets"));
-    
+
     const unsubChildren = onSnapshot(childQuery, (snap) => {
       const list: any[] = [];
       snap.forEach((d) => {
@@ -358,15 +361,15 @@ export default function TicketDetailsPage() {
   const addContactToField = (email: string, field: "to" | "cc" | "bcc") => {
     const setter = field === "to" ? setEmailRecipient : (field === "cc" ? setEmailCc : setEmailBcc);
     const currentValue = field === "to" ? emailRecipient : (field === "cc" ? emailCc : emailBcc);
-    
+
     const emails = currentValue
       ? currentValue.split(",").map(e => e.trim()).filter(Boolean)
       : [];
-      
+
     if (!emails.includes(email)) {
       emails.push(email);
     }
-    
+
     setter(emails.join(", "));
   };
 
@@ -377,7 +380,7 @@ export default function TicketDetailsPage() {
 
   useEffect(() => {
     const companyId = ticket?.companyId || packageDetails?.customerDetails?.companyId;
-    
+
     // Find operator ID from scans
     let opId = packageDetails?.operator_ns_id;
     if (!opId && packageDetails?.scans && packageDetails.scans.length > 0) {
@@ -451,7 +454,7 @@ export default function TicketDetailsPage() {
         if (opId) {
           const q = query(collection(db, "operators"), where("internalId", "==", String(opId)));
           const snap = await getDocs(q);
-          
+
           if (!snap.empty) {
             setOperatorInfo({ id: snap.docs[0].id, ...snap.docs[0].data() });
           } else {
@@ -525,13 +528,13 @@ export default function TicketDetailsPage() {
         enquirySource: editEnquirerSource,
         updatedAt: new Date().toISOString()
       };
-      
+
       await updateDoc(ticketRef, updateData);
       setTicket((prev: any) => ({
         ...prev,
         ...updateData
       }));
-      
+
       setIsEnquirerModalOpen(false);
       toast.success("Enquirer details updated successfully!");
 
@@ -573,13 +576,13 @@ export default function TicketDetailsPage() {
         newReceiverPhone: editNewReceiverPhone,
         updatedAt: new Date().toISOString()
       };
-      
+
       await updateDoc(ticketRef, updateData);
       setTicket((prev: any) => ({
         ...prev,
         ...updateData
       }));
-      
+
       setIsReceiverModalOpen(false);
       toast.success("Receiver details updated successfully!");
 
@@ -589,7 +592,7 @@ export default function TicketDetailsPage() {
         user: userProfile?.displayName || userProfile?.email || "System",
         date: new Date().toISOString(),
         status: "Complete",
-        notes: editHasNewReceiverDetails 
+        notes: editHasNewReceiverDetails
           ? `Flagged as incorrect. Corrected details: ${editNewReceiverName}, ${editNewReceiverAddress}`
           : "Unflagged incorrect receiver details."
       });
@@ -712,19 +715,19 @@ export default function TicketDetailsPage() {
   const activeUsersGroupedByRole = useMemo(() => {
     const activeUsers = csUsers.filter((u: any) => {
       if (u.disabled) return false;
-      
+
       const role = (u.defaultRole || u.role || '').toLowerCase().trim();
       if (role === 'field sales' || role === 'field sales admin' || role === 'dashback') {
         return false;
       }
-      
+
       if (userSearchQuery.trim()) {
         const query = userSearchQuery.toLowerCase();
         const name = (u.displayName || '').toLowerCase();
         const email = (u.email || '').toLowerCase();
         return name.includes(query) || email.includes(query);
       }
-      
+
       return true;
     });
 
@@ -850,29 +853,29 @@ export default function TicketDetailsPage() {
     const contactName = ticket?.customerContactName || "Customer";
     const companyName = ticket?.customerCompany || "";
     const representativeName = userProfile?.displayName || userProfile?.firstName || 'Customer Service Rep';
-    
+
     const receiverName = ticket?.newReceiverName || packageDetails?.receiverFullDetails?.name || packageDetails?.receiverDetails?.name || "";
     const receiverCompanyName = ticket?.newReceiverCompanyName || packageDetails?.receiverFullDetails?.companyName || packageDetails?.receiverDetails?.companyName || packageDetails?.receiverFullDetails?.company || packageDetails?.receiverDetails?.company || ticket?.receiverCompanyName || "";
     const receiverAddress = ticket?.newReceiverAddress || packageDetails?.receiverFullDetails?.address || packageDetails?.receiverDetails?.address || "";
     const ticketNumber = ticket?.ticketNumber || ticketId || "";
     const trackingId = ticket?.trackingIdentifier || packageDetails?.packageInfo?.code || "";
-    const connoteNumber = 
-      ticket?.connoteNumber || 
-      packageDetails?.packageInfo?.connoteNumber || 
-      packageDetails?.connote_number || 
-      packageDetails?.connoteNumber || 
+    const connoteNumber =
+      ticket?.connoteNumber ||
+      packageDetails?.packageInfo?.connoteNumber ||
+      packageDetails?.connote_number ||
+      packageDetails?.connoteNumber ||
       (Array.isArray(packageDetails?.connote_numbers) && packageDetails.connote_numbers[0]) ||
       (Array.isArray(packageDetails?.scans) && packageDetails.scans.find((s: any) => s.connote_number)?.connote_number) ||
-      ticket?.trackingIdentifier || 
-      packageDetails?.packageInfo?.code || 
+      ticket?.trackingIdentifier ||
+      packageDetails?.packageInfo?.code ||
       "";
-    const packageCode = 
-      ticket?.packageCode || 
-      packageDetails?.packageInfo?.code || 
-      packageDetails?.code || 
-      packageDetails?.barcode || 
-      ticket?.trackingIdentifier || 
-      connoteNumber || 
+    const packageCode =
+      ticket?.packageCode ||
+      packageDetails?.packageInfo?.code ||
+      packageDetails?.code ||
+      packageDetails?.barcode ||
+      ticket?.trackingIdentifier ||
+      connoteNumber ||
       "";
     const prospectPlusIdVal = ticket?.prospectPlusId || prospectPlusId || "";
     const franName = franchiseeInfo?.name || ticket?.franchisee || "";
@@ -970,7 +973,7 @@ export default function TicketDetailsPage() {
   // Group templates strictly by Customer Service bucket and apply search query filter
   const groupedTemplates = useMemo(() => {
     const query = templateSearchQuery.trim().toLowerCase();
-    
+
     // Identify and filter templates that belong to the Customer Service bucket
     const isCsTemplate = (t: any) => {
       const tName = (t.name || '').toLowerCase().trim();
@@ -1013,7 +1016,7 @@ export default function TicketDetailsPage() {
       if (!isCsCamp && csTemplates.length > 0) return;
 
       const campTemplates = targetTemplates.filter(t => {
-        const isLinked = camp.templateId === t.id || 
+        const isLinked = camp.templateId === t.id ||
           camp.emailTemplateIds?.includes(t.id) ||
           (t.campaign && (t.campaign.toLowerCase() === (camp.name || '').toLowerCase() || t.campaign === camp.id)) ||
           (t.campaignName && (t.campaignName.toLowerCase() === (camp.name || '').toLowerCase()));
@@ -1045,7 +1048,7 @@ export default function TicketDetailsPage() {
       return groups
         .map(group => ({
           ...group,
-          templates: group.templates.filter(t => 
+          templates: group.templates.filter(t =>
             (t.name || '').toLowerCase().includes(query) ||
             (t.subject || '').toLowerCase().includes(query) ||
             (group.campaignName || '').toLowerCase().includes(query)
@@ -1229,7 +1232,7 @@ export default function TicketDetailsPage() {
           };
 
           await updateDoc(ticketRef, updates);
-          
+
           setTicket((prev: any) => {
             if (!prev) return prev;
             return {
@@ -1252,16 +1255,16 @@ export default function TicketDetailsPage() {
     try {
       const ticketRef = doc(db, "tickets", ticketId);
       const isCloseStatus = newStatus === "Closed" || newStatus === "Lost in Transit" || newStatus === "Damaged";
-      
+
       const nowIso = new Date().toISOString();
-      const updateData: any = { 
+      const updateData: any = {
         status: newStatus,
         updatedAt: nowIso
       };
       if (isCloseStatus) {
         updateData.freightSafeEligible = isFreightSafeEligible;
       }
-      
+
       await updateDoc(ticketRef, updateData);
       setTicket((prev: any) => {
         const updated = { ...prev, status: newStatus, updatedAt: nowIso };
@@ -1291,7 +1294,7 @@ export default function TicketDetailsPage() {
               let personalizedBody = formattedHtml;
               const contactObj = availableResolutionRecipients.find(c => c.email && c.email.toLowerCase() === recipient.toLowerCase());
               const recipientName = contactObj?.name || (recipient === ticket?.customerEmail ? (ticket?.customerContactName || ticket?.enquirerName) : (recipient === ticket?.enquirerEmail ? ticket?.enquirerName : ''));
-              
+
               if (recipientName) {
                 const name = recipientName.trim().split(' ')[0];
                 if (name) {
@@ -1403,7 +1406,7 @@ export default function TicketDetailsPage() {
       const barcode = ticket?.trackingIdentifier || 'N/A';
       setStatusEmailSubject(`Your enquiry is resolved — ${displayId}`);
       setStatusEmailBody(
-`Hi Customer,
+        `Hi Customer,
 
 Good news — your enquiry about consignment ${barcode} has been resolved.
 
@@ -1882,11 +1885,11 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
   // Calculate ticket age & SLA
   const createdDate = ticket.createdAt ? (ticket.createdAt.toDate ? ticket.createdAt.toDate() : new Date(ticket.createdAt)) : new Date();
   const ticketAgeHours = Math.max(0, Math.round((Date.now() - createdDate.getTime()) / (1000 * 60 * 60)));
-  
+
   const lastUpdate = ticket.updatedAt || ticket.createdAt;
   const lastUpdateDate = lastUpdate ? (lastUpdate.toDate ? lastUpdate.toDate() : new Date(lastUpdate)) : new Date();
   const hoursSinceLastUpdate = Math.max(0, (Date.now() - lastUpdateDate.getTime()) / (1000 * 60 * 60));
-  
+
   const isSlaPaused = ticket.status === "Awaiting Operations" || ticket.status === "Awaiting IT" || ticket.status === "Closed" || ticket.status === "Resolved" || ticket.status === "Lost in Transit" || ticket.status === "Damaged";
 
   let slaColorClass = "bg-emerald-50 text-emerald-700 border-emerald-200";
@@ -1920,7 +1923,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
   return (
     <div className="min-h-screen bg-transparent text-slate-800 font-sans p-4 md:p-6 pb-20">
       <div className="max-w-7xl mx-auto space-y-6 animate-fadeIn">
-        
+
         {ticket.parentTicketId && (
           <div className="bg-[#EAF1E7] border border-[#C3D2C2] text-[#0E3D3B] p-4 rounded-2xl flex items-center justify-between shadow-sm">
             <div className="flex items-center gap-2.5">
@@ -1938,7 +1941,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
             </Link>
           </div>
         )}
-        
+
         {/* Modern Header Panel */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 py-2">
           <div className="flex items-start gap-4">
@@ -1949,25 +1952,23 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
             </Link>
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <Badge className={`px-2.5 py-0.5 text-xs font-bold rounded-full border shadow-sm ${
-                  ticket.status === "Closed" || ticket.status === "Resolved"
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                    : ticket.status === "Lost in Transit"
+                <Badge className={`px-2.5 py-0.5 text-xs font-bold rounded-full border shadow-sm ${ticket.status === "Closed" || ticket.status === "Resolved"
+                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                  : ticket.status === "Lost in Transit"
                     ? "bg-red-50 text-red-700 border-red-200"
                     : ticket.status === "Damaged"
-                    ? "bg-orange-50 text-orange-700 border-orange-200"
-                    : "bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20"
-                }`}>
+                      ? "bg-orange-50 text-orange-700 border-orange-200"
+                      : "bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20"
+                  }`}>
                   {ticket.status}
                 </Badge>
                 {ticket.priority && (
-                  <Badge className={`px-2.5 py-0.5 text-xs font-bold rounded-full border shadow-sm ${
-                    ticket.priority.toLowerCase() === "urgent"
-                      ? "bg-red-500 text-white border-none shadow-sm shadow-red-200"
-                      : ticket.priority.toLowerCase() === "high"
+                  <Badge className={`px-2.5 py-0.5 text-xs font-bold rounded-full border shadow-sm ${ticket.priority.toLowerCase() === "urgent"
+                    ? "bg-red-500 text-white border-none shadow-sm shadow-red-200"
+                    : ticket.priority.toLowerCase() === "high"
                       ? "bg-orange-50 text-orange-700 border-orange-200"
                       : "bg-slate-50 text-slate-700 border-slate-200"
-                  }`}>
+                    }`}>
                     {ticket.priority.toUpperCase()}
                   </Badge>
                 )}
@@ -2027,24 +2028,24 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
             );
             const senderTime = getLocalTimeDetails(senderLoc.zone);
             const senderDiffHoursAbs = Math.abs(senderTime.diffHours);
-            const senderDiffText = senderTime.diffHours === 0 
-              ? "same timezone as you" 
+            const senderDiffText = senderTime.diffHours === 0
+              ? "same timezone as you"
               : `${senderDiffHoursAbs}h ${senderTime.diffHours > 0 ? "ahead of" : "behind"} you`;
 
             const recLoc = parseLocationFromAddress(
-              ticket.newReceiverAddress || 
-              ticket.receiverAddress || 
-              packageDetails?.receiverFullDetails?.address || 
+              ticket.newReceiverAddress ||
+              ticket.receiverAddress ||
+              packageDetails?.receiverFullDetails?.address ||
               packageDetails?.receiverDetails?.address,
-              ticket.newReceiverState || 
-              ticket.receiverState || 
-              packageDetails?.receiverFullDetails?.state || 
+              ticket.newReceiverState ||
+              ticket.receiverState ||
+              packageDetails?.receiverFullDetails?.state ||
               packageDetails?.receiverDetails?.state
             );
             const recTime = getLocalTimeDetails(recLoc.zone);
             const recDiffHoursAbs = Math.abs(recTime.diffHours);
-            const recDiffText = recTime.diffHours === 0 
-              ? "same timezone as you" 
+            const recDiffText = recTime.diffHours === 0
+              ? "same timezone as you"
               : `${recDiffHoursAbs}h ${recTime.diffHours > 0 ? "ahead of" : "behind"} you`;
 
             return (
@@ -2111,7 +2112,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                 </div>
               </div>
               <div className="mt-2.5 flex justify-end">
-                <button 
+                <button
                   onClick={() => setIsEditingEnquiryTypes(true)}
                   className="text-xs text-[#095c7b] hover:underline font-bold p-1 hover:bg-[#095c7b]/10 rounded-lg flex items-center gap-1"
                 >
@@ -2213,234 +2214,234 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
           )}
         </div>
 
-      {/* Quick Reference Identifiers Card (Code, Connote Number, Order Number with Copy Buttons) - Placed Above Buttons Toolbar */}
-      <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm space-y-2">
-        <span className="text-[11px] font-bold text-[#095c7b] uppercase tracking-wider block">Reference Identifiers</span>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {/* Code */}
-          <div className="bg-slate-50/80 border border-slate-200/80 p-3 rounded-xl flex items-center justify-between gap-2 shadow-xs hover:border-slate-300 transition-colors">
-            <div className="space-y-0.5 min-w-0 flex-1">
-              <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Code / Barcode</span>
-              <span className="font-mono text-xs sm:text-sm font-bold text-slate-800 block truncate" title={ticket.trackingIdentifier || packageDetails?.packageInfo?.code || "N/A"}>
-                {ticket.trackingIdentifier || packageDetails?.packageInfo?.code || "N/A"}
-              </span>
+        {/* Quick Reference Identifiers Card (Code, Connote Number, Order Number with Copy Buttons) - Placed Above Buttons Toolbar */}
+        <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm space-y-2">
+          <span className="text-[11px] font-bold text-[#095c7b] uppercase tracking-wider block">Reference Identifiers</span>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* Code */}
+            <div className="bg-slate-50/80 border border-slate-200/80 p-3 rounded-xl flex items-center justify-between gap-2 shadow-xs hover:border-slate-300 transition-colors">
+              <div className="space-y-0.5 min-w-0 flex-1">
+                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Code / Barcode</span>
+                <span className="font-mono text-xs sm:text-sm font-bold text-slate-800 block truncate" title={ticket.trackingIdentifier || packageDetails?.packageInfo?.code || "N/A"}>
+                  {ticket.trackingIdentifier || packageDetails?.packageInfo?.code || "N/A"}
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  const val = ticket.trackingIdentifier || packageDetails?.packageInfo?.code;
+                  if (val && val !== "N/A") {
+                    navigator.clipboard.writeText(val);
+                    toast.success("Copied Code to clipboard!");
+                  } else {
+                    toast.error("No Code available to copy");
+                  }
+                }}
+                disabled={!(ticket.trackingIdentifier || packageDetails?.packageInfo?.code)}
+                className="h-8 px-2 text-slate-500 hover:text-[#095c7b] hover:bg-[#095c7b]/10 shrink-0 rounded-lg"
+                title="Copy Code"
+              >
+                <Copy className="h-3.5 w-3.5" />
+              </Button>
             </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                const val = ticket.trackingIdentifier || packageDetails?.packageInfo?.code;
-                if (val && val !== "N/A") {
-                  navigator.clipboard.writeText(val);
-                  toast.success("Copied Code to clipboard!");
-                } else {
-                  toast.error("No Code available to copy");
-                }
-              }}
-              disabled={!(ticket.trackingIdentifier || packageDetails?.packageInfo?.code)}
-              className="h-8 px-2 text-slate-500 hover:text-[#095c7b] hover:bg-[#095c7b]/10 shrink-0 rounded-lg"
-              title="Copy Code"
-            >
-              <Copy className="h-3.5 w-3.5" />
-            </Button>
+
+            {/* Connote Number */}
+            <div className="bg-slate-50/80 border border-slate-200/80 p-3 rounded-xl flex items-center justify-between gap-2 shadow-xs hover:border-slate-300 transition-colors">
+              <div className="space-y-0.5 min-w-0 flex-1">
+                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Connote Number</span>
+                <span className="font-mono text-xs sm:text-sm font-bold text-slate-800 block truncate" title={ticket.connoteNumber || packageDetails?.packageInfo?.connoteNumber || packageDetails?.connote_number || "N/A"}>
+                  {ticket.connoteNumber || packageDetails?.packageInfo?.connoteNumber || packageDetails?.connote_number || "N/A"}
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  const val = ticket.connoteNumber || packageDetails?.packageInfo?.connoteNumber || packageDetails?.connote_number;
+                  if (val && val !== "N/A") {
+                    navigator.clipboard.writeText(val);
+                    toast.success("Copied Connote Number to clipboard!");
+                  } else {
+                    toast.error("No Connote Number available to copy");
+                  }
+                }}
+                disabled={!(ticket.connoteNumber || packageDetails?.packageInfo?.connoteNumber || packageDetails?.connote_number)}
+                className="h-8 px-2 text-slate-500 hover:text-[#095c7b] hover:bg-[#095c7b]/10 shrink-0 rounded-lg"
+                title="Copy Connote Number"
+              >
+                <Copy className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+
+            {/* Order Number */}
+            <div className="bg-slate-50/80 border border-slate-200/80 p-3 rounded-xl flex items-center justify-between gap-2 shadow-xs hover:border-slate-300 transition-colors">
+              <div className="space-y-0.5 min-w-0 flex-1">
+                <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Order Number</span>
+                <span className="font-mono text-xs sm:text-sm font-bold text-slate-800 block truncate" title={ticket.orderNumber || packageDetails?.packageInfo?.orderNumber || packageDetails?.order_number || "N/A"}>
+                  {ticket.orderNumber || packageDetails?.packageInfo?.orderNumber || packageDetails?.order_number || "N/A"}
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  const val = ticket.orderNumber || packageDetails?.packageInfo?.orderNumber || packageDetails?.order_number;
+                  if (val && val !== "N/A") {
+                    navigator.clipboard.writeText(val);
+                    toast.success("Copied Order Number to clipboard!");
+                  } else {
+                    toast.error("No Order Number available to copy");
+                  }
+                }}
+                disabled={!(ticket.orderNumber || packageDetails?.packageInfo?.orderNumber || packageDetails?.order_number)}
+                className="h-8 px-2 text-slate-500 hover:text-[#095c7b] hover:bg-[#095c7b]/10 shrink-0 rounded-lg"
+                title="Copy Order Number"
+              >
+                <Copy className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        {/* Quick Actions Integrated Toolbar (Option 1) */}
+        <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-6">
+
+            {/* Status Section */}
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Status:</span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => promptStatusChange("Open")}
+                  className="bg-slate-50 border-slate-200 text-slate-700 text-xs px-2.5 h-8 rounded-lg font-medium hover:bg-slate-100"
+                >
+                  🟢 Open
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => promptStatusChange("Closed")}
+                  className="bg-slate-50 border-slate-200 text-slate-700 text-xs px-2.5 h-8 rounded-lg font-medium hover:bg-slate-100"
+                >
+                  ✅ Closed
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => promptStatusChange("Lost in Transit")}
+                  className="bg-slate-50 border-slate-200 text-slate-700 text-xs px-2.5 h-8 rounded-lg font-medium hover:bg-slate-100"
+                >
+                  🔴 Lost
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => promptStatusChange("Damaged")}
+                  className="bg-slate-50 border-slate-200 text-slate-700 text-xs px-2.5 h-8 rounded-lg font-medium hover:bg-slate-100"
+                >
+                  🟡 Damaged
+                </Button>
+              </div>
+            </div>
+
+            <div className="w-px h-6 bg-slate-100 hidden md:block" />
+
+            {/* Actions Section */}
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Tasks:</span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setEmailRecipient(ticket.customerEmail || packageDetails?.customerDetails?.email || "");
+                    setIsEmailModalOpen(true);
+                  }}
+                  className="bg-slate-50 border-slate-250 text-slate-700 text-xs px-3 h-8 rounded-lg hover:bg-slate-100 gap-1.5"
+                >
+                  <Mail className="h-3.5 w-3.5 text-slate-400" /> Email
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const noteInput = document.getElementById("staff-note-input");
+                    noteInput?.focus();
+                    noteInput?.scrollIntoView({ behavior: "smooth" });
+                  }}
+                  className="bg-slate-50 border-slate-250 text-slate-700 text-xs px-3 h-8 rounded-lg hover:bg-slate-100 gap-1.5"
+                >
+                  <FileText className="h-3.5 w-3.5 text-slate-400" /> Note
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setAssignStaffSelectedUser("");
+                    setAssignStaffEscalationOption("None");
+                    setIsAssignStaffModalOpen(true);
+                  }}
+                  className="bg-slate-50 border-slate-250 text-slate-700 text-xs px-3 h-8 rounded-lg hover:bg-slate-100 gap-1.5"
+                >
+                  <UserPlus className="h-3.5 w-3.5 text-slate-400" /> Assign
+                </Button>
+              </div>
+            </div>
+
+            <div className="w-px h-6 bg-slate-100 hidden md:block" />
+
+            {/* Escalations Section */}
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Escalate:</span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setEscalateType("Operations");
+                    setIsEscalateModalOpen(true);
+                  }}
+                  className="text-xs border-amber-250 text-amber-700 hover:bg-amber-50 h-8 font-bold rounded-lg px-3"
+                >
+                  ⚙️ Ops
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setEscalateType("IT");
+                    setIsEscalateModalOpen(true);
+                  }}
+                  className="text-xs border-slate-305 text-slate-800 hover:bg-slate-50 h-8 font-bold rounded-lg px-3"
+                >
+                  💻 IT
+                </Button>
+              </div>
+            </div>
+
           </div>
 
-          {/* Connote Number */}
-          <div className="bg-slate-50/80 border border-slate-200/80 p-3 rounded-xl flex items-center justify-between gap-2 shadow-xs hover:border-slate-300 transition-colors">
-            <div className="space-y-0.5 min-w-0 flex-1">
-              <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Connote Number</span>
-              <span className="font-mono text-xs sm:text-sm font-bold text-slate-800 block truncate" title={ticket.connoteNumber || packageDetails?.packageInfo?.connoteNumber || packageDetails?.connote_number || "N/A"}>
-                {ticket.connoteNumber || packageDetails?.packageInfo?.connoteNumber || packageDetails?.connote_number || "N/A"}
-              </span>
-            </div>
+          <div className="flex items-center gap-2">
             <Button
-              type="button"
+              variant="outline"
               size="sm"
-              variant="ghost"
-              onClick={() => {
-                const val = ticket.connoteNumber || packageDetails?.packageInfo?.connoteNumber || packageDetails?.connote_number;
-                if (val && val !== "N/A") {
-                  navigator.clipboard.writeText(val);
-                  toast.success("Copied Connote Number to clipboard!");
-                } else {
-                  toast.error("No Connote Number available to copy");
-                }
-              }}
-              disabled={!(ticket.connoteNumber || packageDetails?.packageInfo?.connoteNumber || packageDetails?.connote_number)}
-              className="h-8 px-2 text-slate-500 hover:text-[#095c7b] hover:bg-[#095c7b]/10 shrink-0 rounded-lg"
-              title="Copy Connote Number"
+              onClick={() => setIsMissedSweepModalOpen(true)}
+              className="bg-[#D0DFCD] hover:bg-[#C2D4BE] text-[#0E3D3B] text-xs font-bold rounded-full h-8 px-4 border-none gap-1.5 shadow-sm transition-all"
             >
-              <Copy className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-
-          {/* Order Number */}
-          <div className="bg-slate-50/80 border border-slate-200/80 p-3 rounded-xl flex items-center justify-between gap-2 shadow-xs hover:border-slate-300 transition-colors">
-            <div className="space-y-0.5 min-w-0 flex-1">
-              <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Order Number</span>
-              <span className="font-mono text-xs sm:text-sm font-bold text-slate-800 block truncate" title={ticket.orderNumber || packageDetails?.packageInfo?.orderNumber || packageDetails?.order_number || "N/A"}>
-                {ticket.orderNumber || packageDetails?.packageInfo?.orderNumber || packageDetails?.order_number || "N/A"}
-              </span>
-            </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                const val = ticket.orderNumber || packageDetails?.packageInfo?.orderNumber || packageDetails?.order_number;
-                if (val && val !== "N/A") {
-                  navigator.clipboard.writeText(val);
-                  toast.success("Copied Order Number to clipboard!");
-                } else {
-                  toast.error("No Order Number available to copy");
-                }
-              }}
-              disabled={!(ticket.orderNumber || packageDetails?.packageInfo?.orderNumber || packageDetails?.order_number)}
-              className="h-8 px-2 text-slate-500 hover:text-[#095c7b] hover:bg-[#095c7b]/10 shrink-0 rounded-lg"
-              title="Copy Order Number"
-            >
-              <Copy className="h-3.5 w-3.5" />
+              <AlertCircle className="h-3.5 w-3.5 text-[#0E3D3B]" /> Missed sweep
             </Button>
           </div>
         </div>
-      </div>
-
-      {/* Quick Actions Integrated Toolbar (Option 1) */}
-      <div className="bg-white rounded-2xl border border-slate-100 p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-6">
-          
-          {/* Status Section */}
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Status:</span>
-            <div className="flex items-center gap-1.5">
-              <Button 
-                variant="outline" 
-                size="sm"
-                onClick={() => promptStatusChange("Open")}
-                className="bg-slate-50 border-slate-200 text-slate-700 text-xs px-2.5 h-8 rounded-lg font-medium hover:bg-slate-100"
-              >
-                🟢 Open
-              </Button>
-              <Button 
-                variant="outline" 
-                size="sm"
-                onClick={() => promptStatusChange("Closed")}
-                className="bg-slate-50 border-slate-200 text-slate-700 text-xs px-2.5 h-8 rounded-lg font-medium hover:bg-slate-100"
-              >
-                ✅ Closed
-              </Button>
-              <Button 
-                variant="outline" 
-                size="sm"
-                onClick={() => promptStatusChange("Lost in Transit")}
-                className="bg-slate-50 border-slate-200 text-slate-700 text-xs px-2.5 h-8 rounded-lg font-medium hover:bg-slate-100"
-              >
-                🔴 Lost
-              </Button>
-              <Button 
-                variant="outline" 
-                size="sm"
-                onClick={() => promptStatusChange("Damaged")}
-                className="bg-slate-50 border-slate-200 text-slate-700 text-xs px-2.5 h-8 rounded-lg font-medium hover:bg-slate-100"
-              >
-                🟡 Damaged
-              </Button>
-            </div>
-          </div>
-
-          <div className="w-px h-6 bg-slate-100 hidden md:block" />
-
-          {/* Actions Section */}
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Tasks:</span>
-            <div className="flex items-center gap-1.5">
-              <Button 
-                variant="outline" 
-                size="sm"
-                onClick={() => {
-                  setEmailRecipient(ticket.customerEmail || packageDetails?.customerDetails?.email || "");
-                  setIsEmailModalOpen(true);
-                }}
-                className="bg-slate-50 border-slate-250 text-slate-700 text-xs px-3 h-8 rounded-lg hover:bg-slate-100 gap-1.5"
-              >
-                <Mail className="h-3.5 w-3.5 text-slate-400" /> Email
-              </Button>
-              <Button 
-                variant="outline" 
-                size="sm"
-                onClick={() => {
-                  const noteInput = document.getElementById("staff-note-input");
-                  noteInput?.focus();
-                  noteInput?.scrollIntoView({ behavior: "smooth" });
-                }}
-                className="bg-slate-50 border-slate-250 text-slate-700 text-xs px-3 h-8 rounded-lg hover:bg-slate-100 gap-1.5"
-              >
-                <FileText className="h-3.5 w-3.5 text-slate-400" /> Note
-              </Button>
-              <Button 
-                variant="outline" 
-                size="sm"
-                onClick={() => {
-                  setAssignStaffSelectedUser("");
-                  setAssignStaffEscalationOption("None");
-                  setIsAssignStaffModalOpen(true);
-                }}
-                className="bg-slate-50 border-slate-250 text-slate-700 text-xs px-3 h-8 rounded-lg hover:bg-slate-100 gap-1.5"
-              >
-                <UserPlus className="h-3.5 w-3.5 text-slate-400" /> Assign
-              </Button>
-            </div>
-          </div>
-
-          <div className="w-px h-6 bg-slate-100 hidden md:block" />
-
-          {/* Escalations Section */}
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Escalate:</span>
-            <div className="flex items-center gap-1.5">
-              <Button 
-                variant="outline" 
-                size="sm"
-                onClick={() => {
-                  setEscalateType("Operations");
-                  setIsEscalateModalOpen(true);
-                }}
-                className="text-xs border-amber-250 text-amber-700 hover:bg-amber-50 h-8 font-bold rounded-lg px-3"
-              >
-                ⚙️ Ops
-              </Button>
-              <Button 
-                variant="outline" 
-                size="sm"
-                onClick={() => {
-                  setEscalateType("IT");
-                  setIsEscalateModalOpen(true);
-                }}
-                className="text-xs border-slate-305 text-slate-800 hover:bg-slate-50 h-8 font-bold rounded-lg px-3"
-              >
-                💻 IT
-              </Button>
-            </div>
-          </div>
-
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button 
-            variant="outline" 
-            size="sm"
-            onClick={() => setIsMissedSweepModalOpen(true)}
-            className="bg-[#D0DFCD] hover:bg-[#C2D4BE] text-[#0E3D3B] text-xs font-bold rounded-full h-8 px-4 border-none gap-1.5 shadow-sm transition-all"
-          >
-            <AlertCircle className="h-3.5 w-3.5 text-[#0E3D3B]" /> Missed sweep
-          </Button>
-        </div>
-      </div>
 
         {/* Layout Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-          
+
           {/* LEFT 2 COLUMNS: Tracking Status, Customer Details, Issue Summary, Timeline, Communications */}
           <div className="lg:col-span-2 space-y-6">
 
@@ -2485,9 +2486,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                     {packageDetails?.enrichedScans?.map((scan: any, i: number) => (
                       <div key={i} className="relative">
                         {/* Timeline Bullet */}
-                        <div className={`absolute -left-[31px] top-1 w-4.5 h-4.5 rounded-full border-2 bg-white flex items-center justify-center ${
-                          !packageDetails?.realTimeStatus && i === 0 ? "border-emerald-500 text-emerald-500 shadow-sm shadow-emerald-100" : "border-slate-350 text-slate-350"
-                        }`}>
+                        <div className={`absolute -left-[31px] top-1 w-4.5 h-4.5 rounded-full border-2 bg-white flex items-center justify-center ${!packageDetails?.realTimeStatus && i === 0 ? "border-emerald-500 text-emerald-500 shadow-sm shadow-emerald-100" : "border-slate-350 text-slate-350"
+                          }`}>
                           <div className={`w-1.5 h-1.5 rounded-full ${!packageDetails?.realTimeStatus && i === 0 ? "bg-emerald-500" : "bg-slate-300"}`} />
                         </div>
                         <div>
@@ -2520,7 +2520,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                 <CardTitle className="text-base font-bold text-slate-800 flex items-center gap-2">
                   <Mail className="h-5 w-5 text-[#095c7b]" /> Customer Update Hub
                 </CardTitle>
-                <Button 
+                <Button
                   onClick={() => {
                     setEmailRecipient(ticket.customerEmail || packageDetails?.customerDetails?.email || "");
                     setIsEmailModalOpen(true);
@@ -2551,11 +2551,10 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                     {communications.map((comm) => (
                       <div key={comm.id} className="p-4 bg-slate-50/70 rounded-2xl border border-slate-100 hover:border-slate-200 transition-colors">
                         <div className="flex flex-wrap justify-between items-center gap-2 mb-2">
-                          <Badge className={`rounded-full text-[10px] font-bold px-2 py-0.5 border ${
-                            comm.type === "SENT" 
-                              ? "bg-slate-100 text-slate-700 border-slate-200" 
-                              : "bg-emerald-50 text-emerald-800 border-emerald-250"
-                          }`}>
+                          <Badge className={`rounded-full text-[10px] font-bold px-2 py-0.5 border ${comm.type === "SENT"
+                            ? "bg-slate-100 text-slate-700 border-slate-200"
+                            : "bg-emerald-50 text-emerald-800 border-emerald-250"
+                            }`}>
                             {comm.type === "SENT" ? "OUTBOUND EMAIL" : "INCOMING MESSAGE"}
                           </Badge>
                           <span className="text-[10px] text-slate-400 font-semibold">
@@ -2630,7 +2629,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                 <div className="col-span-2 md:col-span-1">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Company Name</span>
                   {(ticket.companyId || packageDetails?.customerDetails?.companyId) ? (
-                    <Link 
+                    <Link
                       href={`/companies/${ticket.companyId || packageDetails.customerDetails.companyId}`}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -2654,7 +2653,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                 </div>
                 <div className="col-span-2 md:col-span-1">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Email (Send Update)</span>
-                  <button 
+                  <button
                     onClick={() => {
                       setEmailRecipient(ticket.customerEmail || packageDetails?.customerDetails?.email || "");
                       setIsEmailModalOpen(true);
@@ -2748,7 +2747,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                     <div className="col-span-2 md:col-span-1">
                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Enquirer Email</span>
                       {ticket.enquirerEmail ? (
-                        <button 
+                        <button
                           onClick={() => {
                             setEmailRecipient(ticket.enquirerEmail || "");
                             setIsEmailModalOpen(true);
@@ -2828,12 +2827,12 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                               </span>
                             )}
                           </div>
-                          
+
                           <div className="space-y-1 text-xs text-slate-600">
                             {contact.email && (
                               <div className="flex items-center gap-1.5">
                                 <Mail className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                                <button 
+                                <button
                                   onClick={() => {
                                     setEmailRecipient(contact.email);
                                     setIsEmailModalOpen(true);
@@ -2916,8 +2915,40 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                           {franchiseeInfo.mobile && (
                             <div>
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Phone Number</span>
-                              <span className="font-semibold text-slate-700">{franchiseeInfo.mobile}</span>
-
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-semibold text-slate-700">{franchiseeInfo.mobile}</span>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-6 w-6 rounded-md text-[#095c7b] hover:bg-[#095c7b]/10"
+                                  title={`Call Franchisee (${franchiseeInfo.mobile})`}
+                                  onClick={() => {
+                                    const phone = franchiseeInfo.mobile;
+                                    if (!phone) return;
+                                    initiateOutboundCall(phone, userProfile);
+                                    const franId = String(franchiseeInfo.id || franchiseeInfo.internalId || "").trim();
+                                    const franName = franchiseeInfo.name || franchiseeInfo.mainContact || "Franchisee";
+                                    const payload = buildInitiatedCallActivity(phone, userProfile, {
+                                      author: userProfile?.displayName || userProfile?.email || "Unknown",
+                                      email: userProfile?.email || undefined,
+                                      callTargetType: "franchisee",
+                                      franchiseeId: franId || undefined,
+                                      franchiseeName: franName,
+                                      relatedCompanyId: ticket?.leadId ? String(ticket.leadId) : undefined,
+                                      relatedCompanyName: ticket?.customerName || undefined,
+                                      sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber}` : "Ticket",
+                                    });
+                                    if (ticket?.leadId) {
+                                      logActivity(String(ticket.leadId), payload, "companies").catch(console.error);
+                                    } else if (franId) {
+                                      logFranchiseeActivity(franId, payload).catch(console.error);
+                                    }
+                                  }}
+                                >
+                                  <PhoneCall className="h-3.5 w-3.5" />
+                                </Button>
+                              </div>
                             </div>
                           )}
                           {franchiseeInfo.email && (
@@ -3031,7 +3062,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                     </div>
                   </div>
                 )}
-                
+
                 <div className={`grid grid-cols-1 ${ticket.hasNewReceiverDetails ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-6 text-sm`}>
                   {/* Form Submission Details */}
                   <div className="space-y-4 border-b md:border-b-0 md:border-r border-slate-100 pb-4 md:pb-0 md:pr-4">
@@ -3054,7 +3085,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                       <div>
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Email</span>
                         {ticket.receiverEmail ? (
-                          <button 
+                          <button
                             onClick={() => {
                               setEmailRecipient(ticket.receiverEmail || "");
                               setIsEmailModalOpen(true);
@@ -3110,7 +3141,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                       <div>
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Email</span>
                         {packageDetails?.receiverFullDetails?.email || packageDetails?.receiverDetails?.email ? (
-                          <button 
+                          <button
                             onClick={() => {
                               setEmailRecipient(packageDetails?.receiverFullDetails?.email || packageDetails?.receiverDetails?.email || "");
                               setIsEmailModalOpen(true);
@@ -3132,8 +3163,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                         {(packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone) && (
                           (() => {
                             const recLoc = parseLocationFromAddress(
-                               packageDetails?.receiverFullDetails?.address || packageDetails?.receiverDetails?.address,
-                               packageDetails?.receiverFullDetails?.state || packageDetails?.receiverDetails?.state
+                              packageDetails?.receiverFullDetails?.address || packageDetails?.receiverDetails?.address,
+                              packageDetails?.receiverFullDetails?.state || packageDetails?.receiverDetails?.state
                             );
                             const recTime = getLocalTimeDetails(recLoc.zone);
                             return (
@@ -3170,7 +3201,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                         <div>
                           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Email</span>
                           {ticket.newReceiverEmail ? (
-                            <button 
+                            <button
                               onClick={() => {
                                 setEmailRecipient(ticket.newReceiverEmail || "");
                                 setIsEmailModalOpen(true);
@@ -3236,14 +3267,14 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                 </Button>
               </CardHeader>
               <CardContent className="p-6 space-y-6">
-                
+
                 {/* Barcode details block */}
                 <div className="bg-[#edf9f0] border border-[#bcf0c2] rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <span className="text-[10px] font-bold text-[#2f855a] uppercase tracking-wider block">Barcode / Consignment ID</span>
                     <span className="font-mono text-base sm:text-lg font-bold text-[#1a4a2b]">{ticket.trackingIdentifier || "N/A"}</span>
                   </div>
-                  
+
                   {packageDetails?.packageInfo ? (
                     <div className="flex flex-wrap gap-2">
                       {packageDetails.packageInfo.serviceType && (
@@ -3472,15 +3503,14 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                 {child.description}
                               </td>
                               <td className="py-3.5 px-6">
-                                <Badge className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                                  child.status === "Resolved" || child.status === "Closed"
-                                    ? "bg-emerald-50 text-emerald-700"
-                                    : child.status === "Lost in Transit"
+                                <Badge className={`rounded-full px-2 py-0.5 text-xs font-semibold ${child.status === "Resolved" || child.status === "Closed"
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : child.status === "Lost in Transit"
                                     ? "bg-red-50 text-red-700 border border-red-200"
                                     : child.status === "Damaged"
-                                    ? "bg-orange-50 text-orange-700 border border-orange-200"
-                                    : "bg-amber-50 text-amber-700"
-                                }`}>
+                                      ? "bg-orange-50 text-orange-700 border border-orange-200"
+                                      : "bg-amber-50 text-amber-700"
+                                  }`}>
                                   {child.status}
                                 </Badge>
                               </td>
@@ -3521,7 +3551,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                     Private Log
                   </Badge>
                 </div>
-                <Button 
+                <Button
                   onClick={() => setIsActionModalOpen(true)}
                   className="bg-[#095c7b] hover:bg-[#053647] text-white text-[11px] h-7 px-2.5 flex items-center gap-1 rounded-lg font-semibold shadow-sm"
                 >
@@ -3549,13 +3579,12 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                     <div className="max-h-[320px] overflow-y-auto p-4 space-y-2.5">
                       {combinedLogs.length > 0 ? (
                         combinedLogs.map((item) => (
-                          <div 
-                            key={item.id} 
-                            className={`p-3.5 rounded-xl border text-xs space-y-1.5 transition-all ${
-                              item.type === "action"
-                                ? "bg-slate-50/80 border-slate-200/80 border-l-4 border-l-[#095c7b]"
-                                : "bg-amber-50/40 border-amber-200/60 border-l-4 border-l-amber-500"
-                            }`}
+                          <div
+                            key={item.id}
+                            className={`p-3.5 rounded-xl border text-xs space-y-1.5 transition-all ${item.type === "action"
+                              ? "bg-slate-50/80 border-slate-200/80 border-l-4 border-l-[#095c7b]"
+                              : "bg-amber-50/40 border-amber-200/60 border-l-4 border-l-amber-500"
+                              }`}
                           >
                             <div className="flex justify-between items-start gap-2">
                               <div className="flex items-center gap-1.5 flex-wrap">
@@ -3584,11 +3613,10 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                       toast.error("Failed to update status");
                                     }
                                   }}
-                                  className={`text-[9px] font-bold rounded-full border-0 p-1 cursor-pointer outline-none focus:ring-1 focus:ring-[#095c7b] ${
-                                    item.status === "Complete" 
-                                      ? "text-emerald-700 bg-emerald-50 hover:bg-emerald-100" 
-                                      : "text-amber-700 bg-amber-50 hover:bg-amber-100"
-                                  }`}
+                                  className={`text-[9px] font-bold rounded-full border-0 p-1 cursor-pointer outline-none focus:ring-1 focus:ring-[#095c7b] ${item.status === "Complete"
+                                    ? "text-emerald-700 bg-emerald-50 hover:bg-emerald-100"
+                                    : "text-amber-700 bg-amber-50 hover:bg-amber-100"
+                                    }`}
                                 >
                                   <option value="Pending">Pending</option>
                                   <option value="Complete">Complete</option>
@@ -3666,14 +3694,14 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                 )}
                               </div>
                               <span>
-                                {item.date 
-                                  ? new Date(item.date).toLocaleString("en-AU", { 
-                                      month: 'short', 
-                                      day: 'numeric', 
-                                      hour: '2-digit', 
-                                      minute: '2-digit', 
-                                      timeZone: 'Australia/Sydney' 
-                                    }) 
+                                {item.date
+                                  ? new Date(item.date).toLocaleString("en-AU", {
+                                    month: 'short',
+                                    day: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    timeZone: 'Australia/Sydney'
+                                  })
                                   : ""}
                               </span>
                             </div>
@@ -3708,9 +3736,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                     toast.error("Failed to update status");
                                   }
                                 }}
-                                className={`text-[9px] font-bold rounded-full border-0 p-1 cursor-pointer outline-none focus:ring-1 focus:ring-[#095c7b] ${
-                                  act.status === "Complete" ? "text-emerald-700 bg-emerald-50 hover:bg-emerald-100" : "text-amber-700 bg-amber-50 hover:bg-amber-100"
-                                }`}
+                                className={`text-[9px] font-bold rounded-full border-0 p-1 cursor-pointer outline-none focus:ring-1 focus:ring-[#095c7b] ${act.status === "Complete" ? "text-emerald-700 bg-emerald-50 hover:bg-emerald-100" : "text-amber-700 bg-amber-50 hover:bg-amber-100"
+                                  }`}
                               >
                                 <option value="Pending">Pending</option>
                                 <option value="Complete">Complete</option>
@@ -3824,9 +3851,9 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
 
                 {/* Footer Input: Append Internal Staff Note */}
                 <div className="p-4 border-t border-slate-100 bg-slate-50/50 flex gap-2">
-                  <Input 
+                  <Input
                     id="staff-note-input"
-                    placeholder="Append staff details / note..." 
+                    placeholder="Append staff details / note..."
                     value={newStaffNote}
                     onChange={(e) => setNewStaffNote(e.target.value)}
                     onKeyDown={(e) => {
@@ -3837,8 +3864,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                     }}
                     className="text-xs h-9 bg-white border-slate-200 rounded-lg shadow-sm focus:border-[#095c7b]"
                   />
-                  <Button 
-                    onClick={handleAddStaffNote} 
+                  <Button
+                    onClick={handleAddStaffNote}
                     className="bg-[#095c7b] hover:bg-[#053647] text-white text-xs h-9 rounded-lg px-3 shrink-0 font-semibold"
                   >
                     Post Note
@@ -3852,16 +3879,16 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
               <CardHeader className="border-b border-slate-50 bg-slate-50/50 py-3.5 px-6 flex justify-between items-center">
                 <CardTitle className="text-sm font-bold text-slate-800">Linked Documentation</CardTitle>
                 <div className="relative">
-                  <input 
-                    type="file" 
-                    id="attachment-upload" 
-                    className="hidden" 
+                  <input
+                    type="file"
+                    id="attachment-upload"
+                    className="hidden"
                     accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx"
                     onChange={handleAttachmentUpload}
                     disabled={isUploadingAttachment}
                   />
-                  <label 
-                    htmlFor="attachment-upload" 
+                  <label
+                    htmlFor="attachment-upload"
                     className="inline-flex items-center justify-center bg-[#095c7b] hover:bg-[#053647] text-white text-xs h-7 px-3 rounded-lg font-semibold cursor-pointer shadow-sm gap-1 transition-all"
                   >
                     {isUploadingAttachment ? (
@@ -3893,9 +3920,9 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                           )}
                         </div>
                       </div>
-                      <a 
-                        href={file.url} 
-                        target="_blank" 
+                      <a
+                        href={file.url}
+                        target="_blank"
                         rel="noreferrer"
                         className="text-xs text-[#095c7b] font-bold hover:underline ml-2 flex items-center gap-1 shrink-0"
                       >
@@ -3919,8 +3946,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                   Add third-party carrier reference inquiry identifiers.
                 </span>
                 <div className="flex gap-2">
-                  <Input 
-                    placeholder="e.g. ST-ENQ-44821" 
+                  <Input
+                    placeholder="e.g. ST-ENQ-44821"
                     value={newEnquiryNumber}
                     onChange={(e) => setNewEnquiryNumber(e.target.value)}
                     className="text-xs h-9 bg-slate-50 border-slate-200 rounded-lg"
@@ -3960,8 +3987,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
           <div className="space-y-4 py-3">
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Action Type</label>
-              <select 
-                value={newActionType} 
+              <select
+                value={newActionType}
                 onChange={(e) => setNewActionType(e.target.value)}
                 className="w-full text-sm bg-slate-50 border border-slate-200 focus:border-[#095c7b] outline-none rounded-xl p-2.5 transition-all text-slate-700 font-medium"
               >
@@ -3974,8 +4001,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
             </div>
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Status</label>
-              <select 
-                value={newActionStatus} 
+              <select
+                value={newActionStatus}
                 onChange={(e) => setNewActionStatus(e.target.value)}
                 className="w-full text-sm bg-slate-50 border border-slate-200 focus:border-[#095c7b] outline-none rounded-xl p-2.5 transition-all text-slate-700 font-medium"
               >
@@ -3985,8 +4012,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
             </div>
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Notes / Summary</label>
-              <Textarea 
-                placeholder="Write specific outcomes or details here..." 
+              <Textarea
+                placeholder="Write specific outcomes or details here..."
                 value={newActionNotes}
                 onChange={(e) => setNewActionNotes(e.target.value)}
                 className="text-xs bg-slate-50 border-slate-200 focus:border-[#095c7b] outline-none rounded-xl min-h-[100px] leading-relaxed"
@@ -4012,8 +4039,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
           <div className="space-y-4 py-3">
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Select Department Assignee</label>
-              <select 
-                value={escalateAssignee} 
+              <select
+                value={escalateAssignee}
                 onChange={(e) => setEscalateAssignee(e.target.value)}
                 className="w-full text-sm bg-slate-50 border border-slate-200 focus:border-[#095c7b] outline-none rounded-xl p-2.5 transition-all text-slate-700 font-medium"
               >
@@ -4047,8 +4074,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
           <div className="space-y-4 py-3">
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Select Staff Member</label>
-              <select 
-                value={assignStaffSelectedUser} 
+              <select
+                value={assignStaffSelectedUser}
                 onChange={(e) => setAssignStaffSelectedUser(e.target.value)}
                 className="w-full text-sm bg-slate-50 border border-slate-200 focus:border-[#095c7b] outline-none rounded-xl p-2.5 transition-all text-slate-700 font-medium"
               >
@@ -4073,11 +4100,11 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                 ))}
               </select>
             </div>
-            
+
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-400 uppercase tracking-wider">Escalate Ticket? (Optional)</label>
-              <select 
-                value={assignStaffEscalationOption} 
+              <select
+                value={assignStaffEscalationOption}
                 onChange={(e: any) => setAssignStaffEscalationOption(e.target.value)}
                 className="w-full text-sm bg-slate-50 border border-slate-200 focus:border-[#095c7b] outline-none rounded-xl p-2.5 transition-all text-slate-700 font-medium"
               >
@@ -4107,7 +4134,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
               Draft messages to send to customer contact emails. Sent history is logged under communication hub.
             </DialogDescription>
           </DialogHeader>
-          
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 py-4 overflow-y-auto max-h-[70vh]">
             {/* LEFT COLUMN: Composer Form */}
             <div className="space-y-4">
@@ -4120,15 +4147,15 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                       className="w-full flex items-center justify-between text-left text-sm bg-slate-50 hover:bg-slate-100/80 border border-slate-200 focus:border-[#095c7b] outline-none rounded-xl p-2.5 transition-all text-slate-700 font-medium shadow-sm"
                     >
                       <span className="truncate">
-                        {selectedTemplate === 'custom' 
-                          ? 'Custom Email' 
+                        {selectedTemplate === 'custom'
+                          ? 'Custom Email'
                           : (selectedTemplateObj?.name || 'Select a template...')}
                       </span>
                       <ChevronDown className="h-4 w-4 text-slate-400 shrink-0 ml-2" />
                     </button>
                   </PopoverTrigger>
-                  <PopoverContent 
-                    className="w-[380px] p-0 bg-white shadow-2xl border border-slate-200 rounded-2xl overflow-hidden z-[100]" 
+                  <PopoverContent
+                    className="w-[380px] p-0 bg-white shadow-2xl border border-slate-200 rounded-2xl overflow-hidden z-[100]"
                     align="start"
                   >
                     {/* Search Input Header */}
@@ -4163,11 +4190,10 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                           applyTemplate('custom');
                           setIsTemplatePopoverOpen(false);
                         }}
-                        className={`w-full text-left px-3 py-2 text-xs rounded-xl flex items-center justify-between transition-colors ${
-                          selectedTemplate === 'custom'
-                            ? 'bg-[#095c7b]/10 text-[#095c7b] font-bold'
-                            : 'hover:bg-slate-100 text-slate-700 font-medium'
-                        }`}
+                        className={`w-full text-left px-3 py-2 text-xs rounded-xl flex items-center justify-between transition-colors ${selectedTemplate === 'custom'
+                          ? 'bg-[#095c7b]/10 text-[#095c7b] font-bold'
+                          : 'hover:bg-slate-100 text-slate-700 font-medium'
+                          }`}
                       >
                         <span>Custom Email</span>
                         {selectedTemplate === 'custom' && <Check className="h-3.5 w-3.5 text-[#095c7b]" />}
@@ -4193,11 +4219,10 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                       applyTemplate(t.id);
                                       setIsTemplatePopoverOpen(false);
                                     }}
-                                    className={`w-full text-left px-2.5 py-2 text-xs rounded-xl flex items-center justify-between transition-colors ${
-                                      isSelected
-                                        ? 'bg-[#095c7b] text-white font-bold shadow-sm'
-                                        : 'hover:bg-slate-100 text-slate-700 font-medium'
-                                    }`}
+                                    className={`w-full text-left px-2.5 py-2 text-xs rounded-xl flex items-center justify-between transition-colors ${isSelected
+                                      ? 'bg-[#095c7b] text-white font-bold shadow-sm'
+                                      : 'hover:bg-slate-100 text-slate-700 font-medium'
+                                      }`}
                                   >
                                     <div className="truncate pr-2">
                                       <div className="truncate">{t.name}</div>
@@ -4226,8 +4251,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
 
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">From Address</label>
-                <select 
-                  value={emailFrom} 
+                <select
+                  value={emailFrom}
                   onChange={(e) => setEmailFrom(e.target.value)}
                   className="w-full text-xs bg-slate-50 border border-slate-200 focus:border-[#095c7b] outline-none rounded-xl p-2.5 transition-all text-slate-700 font-medium"
                 >
@@ -4246,8 +4271,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
 
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">CC Address (comma-separated)</label>
-                <Input 
-                  value={emailCc} 
+                <Input
+                  value={emailCc}
                   onChange={(e) => setEmailCc(e.target.value)}
                   placeholder="manager@domain.com, assistant@domain.com"
                   className="text-xs bg-slate-50 border-slate-200 rounded-xl"
@@ -4256,8 +4281,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
 
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">BCC Address (comma-separated)</label>
-                <Input 
-                  value={emailBcc} 
+                <Input
+                  value={emailBcc}
                   onChange={(e) => setEmailBcc(e.target.value)}
                   placeholder="bcc@domain.com"
                   className="text-xs bg-slate-50 border-slate-200 rounded-xl"
@@ -4266,8 +4291,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
 
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Recipient Address</label>
-                <Input 
-                  value={emailRecipient} 
+                <Input
+                  value={emailRecipient}
                   onChange={(e) => setEmailRecipient(e.target.value)}
                   placeholder="customer@domain.com"
                   className="text-xs bg-slate-50 border-slate-200 rounded-xl"
@@ -4277,7 +4302,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
               {(() => {
                 const ticketContactEmail = ticket.customerEmail || packageDetails?.customerDetails?.email;
                 const ticketContactName = ticket.customerContactName || "Ticket Primary Contact";
-                
+
                 const mergedContacts = [
                   ...(ticketContactEmail ? [{
                     id: 'ticket-primary',
@@ -4295,22 +4320,20 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                       <button
                         type="button"
                         onClick={() => setQuickAddTab("contacts")}
-                        className={`pb-1.5 text-xs font-bold uppercase tracking-wider transition-all border-b-2 mr-4 ${
-                          quickAddTab === "contacts"
-                            ? "border-[#095c7b] text-[#095c7b]"
-                            : "border-transparent text-slate-400 hover:text-slate-600"
-                        }`}
+                        className={`pb-1.5 text-xs font-bold uppercase tracking-wider transition-all border-b-2 mr-4 ${quickAddTab === "contacts"
+                          ? "border-[#095c7b] text-[#095c7b]"
+                          : "border-transparent text-slate-400 hover:text-slate-600"
+                          }`}
                       >
                         Company Contacts
                       </button>
                       <button
                         type="button"
                         onClick={() => setQuickAddTab("users")}
-                        className={`pb-1.5 text-xs font-bold uppercase tracking-wider transition-all border-b-2 ${
-                          quickAddTab === "users"
-                            ? "border-[#095c7b] text-[#095c7b]"
-                            : "border-transparent text-slate-400 hover:text-slate-600"
-                        }`}
+                        className={`pb-1.5 text-xs font-bold uppercase tracking-wider transition-all border-b-2 ${quickAddTab === "users"
+                          ? "border-[#095c7b] text-[#095c7b]"
+                          : "border-transparent text-slate-400 hover:text-slate-600"
+                          }`}
                       >
                         Active Users
                       </button>
@@ -4421,8 +4444,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
 
               <div className="space-y-1">
                 <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Subject Line</label>
-                <Input 
-                  value={emailSubject} 
+                <Input
+                  value={emailSubject}
                   onChange={(e) => setEmailSubject(e.target.value)}
                   placeholder="MailPlus Delivery Investigation Update"
                   className="text-xs bg-slate-50 border-slate-200 rounded-xl"
@@ -4471,15 +4494,15 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                   <label className="text-[11px] font-bold text-[#095c7b] hover:text-[#053647] cursor-pointer flex items-center gap-1">
                     <Paperclip className="h-3.5 w-3.5" />
                     <span>Upload New</span>
-                    <input 
-                      type="file" 
+                    <input
+                      type="file"
                       onChange={async (e) => {
                         const newAtt = await handleAttachmentUpload(e);
                         if (newAtt) {
                           setSelectedAttachments(prev => [...prev, newAtt]);
                         }
-                      }} 
-                      className="hidden" 
+                      }}
+                      className="hidden"
                       disabled={isUploadingAttachment}
                     />
                   </label>
@@ -4490,8 +4513,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                       const isChecked = selectedAttachments.some(a => a.url === file.url);
                       return (
                         <label key={idx} className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer hover:text-[#095c7b] transition-colors">
-                          <input 
-                            type="checkbox" 
+                          <input
+                            type="checkbox"
                             checked={isChecked}
                             onChange={(e) => {
                               if (e.target.checked) {
@@ -4517,7 +4540,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
             <div className="flex flex-col h-full min-h-[300px]">
               <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">Email Editor (Edit directly below)</label>
               <div className="border border-slate-200 rounded-xl bg-white flex-1 flex flex-col relative overflow-hidden min-h-[350px]">
-                <VisualIframeEditor 
+                <VisualIframeEditor
                   body={emailBody || ""}
                   setBody={setEmailBody}
                   primaryColor={brandProfile?.designTokens?.primaryColor || "#095c7b"}
@@ -4530,8 +4553,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
 
           <DialogFooter className="gap-2 border-t pt-4">
             <Button variant="ghost" onClick={() => setIsEmailModalOpen(false)} className="text-xs font-semibold rounded-lg">Cancel</Button>
-            <Button 
-              onClick={handleSendEmail} 
+            <Button
+              onClick={handleSendEmail}
               disabled={isSendingEmail}
               className="bg-[#095c7b] hover:bg-[#053647] text-white text-xs font-bold rounded-lg px-4 shadow-sm min-w-[100px]"
             >
@@ -4559,9 +4582,9 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
           </DialogHeader>
           <div className="flex-1 overflow-hidden my-4 border rounded-xl bg-slate-50 flex flex-col min-h-[400px]">
             {selectedCommToPreview ? (
-              <VisualIframeEditor 
+              <VisualIframeEditor
                 body={parseCommContent(selectedCommToPreview.content).body}
-                setBody={() => {}}
+                setBody={() => { }}
                 primaryColor="#095c7b"
                 fontFamily="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
                 readOnly={true}
@@ -4573,8 +4596,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
             )}
           </div>
           <DialogFooter>
-            <Button 
-              variant="outline" 
+            <Button
+              variant="outline"
               onClick={() => setIsCommPreviewOpen(false)}
               className="text-xs border-slate-200 text-slate-700 hover:bg-slate-50 h-9 px-4 rounded-lg font-semibold"
             >
@@ -4599,7 +4622,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
           <div className="space-y-4 py-2 text-xs">
             <div className="space-y-1">
               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Enquirer Name</label>
-              <Input 
+              <Input
                 value={editEnquirerName}
                 onChange={(e) => setEditEnquirerName(e.target.value)}
                 placeholder="e.g. John Smith"
@@ -4609,7 +4632,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
 
             <div className="space-y-1">
               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Enquirer Email</label>
-              <Input 
+              <Input
                 type="email"
                 value={editEnquirerEmail}
                 onChange={(e) => setEditEnquirerEmail(e.target.value)}
@@ -4620,7 +4643,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
 
             <div className="space-y-1">
               <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Enquirer Phone</label>
-              <Input 
+              <Input
                 value={editEnquirerPhone}
                 onChange={(e) => setEditEnquirerPhone(e.target.value)}
                 placeholder="e.g. 0412 345 678"
@@ -4660,14 +4683,14 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
           </div>
 
           <DialogFooter className="gap-2 pt-2">
-            <Button 
-              variant="outline" 
+            <Button
+              variant="outline"
               onClick={() => setIsEnquirerModalOpen(false)}
               className="text-xs border-slate-200 text-slate-700 hover:bg-slate-50 h-9 px-4 rounded-lg font-semibold"
             >
               Cancel
             </Button>
-            <Button 
+            <Button
               onClick={handleSaveEnquirerDetails}
               disabled={isSavingEnquirerDetails}
               className="bg-[#095c7b] hover:bg-[#053647] text-white text-xs h-9 px-5 rounded-lg font-bold"
@@ -4690,15 +4713,15 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
             </div>
           </div>
           <DialogFooter className="gap-2">
-            <Button 
-              variant="outline" 
-              onClick={() => setIsMissedSweepModalOpen(false)} 
+            <Button
+              variant="outline"
+              onClick={() => setIsMissedSweepModalOpen(false)}
               className="text-xs border-slate-200 text-slate-700 hover:bg-slate-50 h-9 px-4 rounded-lg font-semibold"
             >
               Cancel
             </Button>
-            <Button 
-              onClick={handleSendMissedSweep} 
+            <Button
+              onClick={handleSendMissedSweep}
               disabled={isSendingMissedSweep}
               className="bg-[#eaf143] hover:bg-[#d8e03e] text-[#095c7b] text-xs h-9 px-5 rounded-lg font-bold transition-all border border-[#d8e03e]"
             >
@@ -4720,8 +4743,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
           <div className="space-y-4 py-4">
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Notes / Reason (Optional)</label>
-              <Textarea 
-                value={statusConfirmNotes} 
+              <Textarea
+                value={statusConfirmNotes}
                 onChange={(e) => setStatusConfirmNotes(e.target.value)}
                 placeholder="Enter any notes or context for this status change..."
                 className="text-xs bg-slate-50 border-slate-200 focus:border-[#095c7b] outline-none rounded-xl min-h-[80px] leading-relaxed"
@@ -4734,17 +4757,17 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                   <label className="text-xs font-bold text-[#095c7b] uppercase tracking-wider block">Send Notification Email</label>
                   {availableResolutionRecipients.length > 0 && (
                     <div className="flex gap-2 text-[11px] font-semibold text-[#095c7b]">
-                      <button 
-                        type="button" 
-                        onClick={() => setSelectedResolutionRecipients(availableResolutionRecipients.map(r => r.email))} 
+                      <button
+                        type="button"
+                        onClick={() => setSelectedResolutionRecipients(availableResolutionRecipients.map(r => r.email))}
                         className="hover:underline"
                       >
                         Select All
                       </button>
                       <span>•</span>
-                      <button 
-                        type="button" 
-                        onClick={() => setSelectedResolutionRecipients([])} 
+                      <button
+                        type="button"
+                        onClick={() => setSelectedResolutionRecipients([])}
                         className="hover:underline text-slate-500"
                       >
                         Deselect All
@@ -4752,30 +4775,29 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                     </div>
                   )}
                 </div>
-                
+
                 <div className="space-y-2 bg-slate-50 p-3 rounded-xl border border-slate-200/80 max-h-48 overflow-y-auto">
                   <div className="text-[11px] text-slate-500 font-medium mb-1">Select recipient(s) to send a resolution email:</div>
-                  
+
                   {availableResolutionRecipients.length === 0 ? (
                     <div className="text-xs text-slate-400 italic py-1">No contact email addresses found for this company or ticket.</div>
                   ) : (
                     availableResolutionRecipients.map((rec) => {
                       const isSelected = selectedResolutionRecipients.includes(rec.email);
                       return (
-                        <label 
-                          key={rec.id} 
-                          className={`flex items-center justify-between text-xs font-medium cursor-pointer p-2 rounded-lg transition-colors border ${
-                            isSelected ? 'bg-white border-[#095c7b]/30 shadow-2xs text-[#095c7b]' : 'bg-transparent border-transparent hover:bg-white text-slate-700'
-                          }`}
+                        <label
+                          key={rec.id}
+                          className={`flex items-center justify-between text-xs font-medium cursor-pointer p-2 rounded-lg transition-colors border ${isSelected ? 'bg-white border-[#095c7b]/30 shadow-2xs text-[#095c7b]' : 'bg-transparent border-transparent hover:bg-white text-slate-700'
+                            }`}
                         >
                           <div className="flex items-center gap-2.5 overflow-hidden">
-                            <input 
+                            <input
                               type="checkbox"
                               checked={isSelected}
                               onChange={() => {
-                                setSelectedResolutionRecipients(prev => 
-                                  prev.includes(rec.email) 
-                                    ? prev.filter(e => e !== rec.email) 
+                                setSelectedResolutionRecipients(prev =>
+                                  prev.includes(rec.email)
+                                    ? prev.filter(e => e !== rec.email)
                                     : [...prev, rec.email]
                                 );
                               }}
@@ -4804,8 +4826,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                       <span className="text-[11px] font-bold text-[#095c7b] uppercase tracking-wider">
                         Email Preview & Edit ({selectedResolutionRecipients.length} recipient{selectedResolutionRecipients.length > 1 ? 's' : ''})
                       </span>
-                      <button 
-                        type="button" 
+                      <button
+                        type="button"
                         onClick={() => setIsEditingStatusEmailPreview(!isEditingStatusEmailPreview)}
                         className="text-[11px] font-semibold text-[#095c7b] hover:underline"
                       >
@@ -4815,7 +4837,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
 
                     <div className="space-y-1.5">
                       <label className="text-[10px] font-bold text-slate-500 uppercase">Subject</label>
-                      <Input 
+                      <Input
                         value={statusEmailSubject}
                         onChange={(e) => setStatusEmailSubject(e.target.value)}
                         readOnly={!isEditingStatusEmailPreview}
@@ -4825,7 +4847,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
 
                     <div className="space-y-1.5">
                       <label className="text-[10px] font-bold text-slate-500 uppercase">Email Body</label>
-                      <Textarea 
+                      <Textarea
                         value={statusEmailBody}
                         onChange={(e) => setStatusEmailBody(e.target.value)}
                         readOnly={!isEditingStatusEmailPreview}
@@ -4843,20 +4865,20 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                 <label className="text-xs font-bold text-slate-400 uppercase tracking-wider block">Freight Safe Eligible</label>
                 <div className="flex gap-4">
                   <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                    <input 
-                      type="radio" 
-                      name="freightSafe" 
-                      checked={isFreightSafeEligible === true} 
+                    <input
+                      type="radio"
+                      name="freightSafe"
+                      checked={isFreightSafeEligible === true}
                       onChange={() => setIsFreightSafeEligible(true)}
                       className="text-[#095c7b] focus:ring-[#095c7b]"
                     />
                     Yes
                   </label>
                   <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                    <input 
-                      type="radio" 
-                      name="freightSafe" 
-                      checked={isFreightSafeEligible === false} 
+                    <input
+                      type="radio"
+                      name="freightSafe"
+                      checked={isFreightSafeEligible === false}
                       onChange={() => setIsFreightSafeEligible(false)}
                       className="text-[#095c7b] focus:ring-[#095c7b]"
                     />
@@ -4867,18 +4889,18 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
             )}
           </div>
           <DialogFooter className="gap-2">
-            <Button 
-              variant="outline" 
-              onClick={() => setIsStatusConfirmOpen(false)} 
+            <Button
+              variant="outline"
+              onClick={() => setIsStatusConfirmOpen(false)}
               className="text-xs border-slate-200 text-slate-700 hover:bg-slate-50 h-9 px-4 rounded-lg font-semibold"
             >
               Cancel
             </Button>
-            <Button 
+            <Button
               onClick={async () => {
                 await updateTicketStatus(pendingStatus, statusConfirmNotes);
                 setIsStatusConfirmOpen(false);
-              }} 
+              }}
               disabled={isSubmittingStatus}
               className="bg-[#095c7b] hover:bg-[#053647] text-white text-xs h-9 px-5 rounded-lg font-bold shadow-sm"
             >
@@ -4899,7 +4921,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
           </DialogHeader>
           <div className="space-y-4 py-4">
             <label className="flex items-start gap-2.5 p-3 rounded-xl border border-slate-100 bg-slate-50/50 cursor-pointer">
-              <input 
+              <input
                 type="checkbox"
                 checked={editHasNewReceiverDetails}
                 onChange={(e) => setEditHasNewReceiverDetails(e.target.checked)}
@@ -4915,8 +4937,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
               <div className="space-y-3 bg-amber-50/20 p-4 rounded-xl border border-amber-100/50">
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Corrected Receiver Name</label>
-                  <Input 
-                    value={editNewReceiverName} 
+                  <Input
+                    value={editNewReceiverName}
                     onChange={(e) => setEditNewReceiverName(e.target.value)}
                     placeholder="Receiver name"
                     className="text-xs bg-white border-slate-200 focus:border-[#095c7b] h-8 rounded-lg"
@@ -4924,8 +4946,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                 </div>
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Corrected Delivery Address</label>
-                  <Input 
-                    value={editNewReceiverAddress} 
+                  <Input
+                    value={editNewReceiverAddress}
                     onChange={(e) => setEditNewReceiverAddress(e.target.value)}
                     placeholder="Delivery address"
                     className="text-xs bg-white border-slate-200 focus:border-[#095c7b] h-8 rounded-lg"
@@ -4933,8 +4955,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                 </div>
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Corrected Email</label>
-                  <Input 
-                    value={editNewReceiverEmail} 
+                  <Input
+                    value={editNewReceiverEmail}
                     onChange={(e) => setEditNewReceiverEmail(e.target.value)}
                     placeholder="Email address"
                     className="text-xs bg-white border-slate-200 focus:border-[#095c7b] h-8 rounded-lg"
@@ -4942,8 +4964,8 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                 </div>
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Corrected Phone</label>
-                  <Input 
-                    value={editNewReceiverPhone} 
+                  <Input
+                    value={editNewReceiverPhone}
                     onChange={(e) => setEditNewReceiverPhone(e.target.value)}
                     placeholder="Phone number"
                     className="text-xs bg-white border-slate-200 focus:border-[#095c7b] h-8 rounded-lg"
@@ -4953,15 +4975,15 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
             )}
           </div>
           <DialogFooter className="gap-2">
-            <Button 
-              variant="outline" 
-              onClick={() => setIsReceiverModalOpen(false)} 
+            <Button
+              variant="outline"
+              onClick={() => setIsReceiverModalOpen(false)}
               className="text-xs border-slate-200 text-slate-700 hover:bg-slate-50 h-9 px-4 rounded-lg font-semibold"
             >
               Cancel
             </Button>
-            <Button 
-              onClick={handleSaveReceiverDetails} 
+            <Button
+              onClick={handleSaveReceiverDetails}
               disabled={isSavingReceiverDetails}
               className="bg-[#095c7b] hover:bg-[#053647] text-white text-xs h-9 px-5 rounded-lg font-bold shadow-sm"
             >
@@ -4970,7 +4992,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
           </DialogFooter>
         </DialogContent>
       </Dialog>
- 
+
       {/* Enquiry Types Editing Modal */}
       <Dialog open={isEditingEnquiryTypes} onOpenChange={setIsEditingEnquiryTypes}>
         <DialogContent className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-md p-6">
@@ -5094,7 +5116,7 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
           </DialogFooter>
         </DialogContent>
       </Dialog>
- 
+
     </div>
   );
 }

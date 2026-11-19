@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
-import { findLeadByPhoneNumberServer, findAllLeadsByPhoneNumberServer } from '@/services/firebase-server';
+import { findLeadByPhoneNumberServer, findAllLeadsByPhoneNumberServer, findFranchiseesByPhoneNumberServer } from '@/services/firebase-server';
 import { getCallTranscriptByCallId } from '@/ai/flows/get-call-transcript-flow';
 
 const db = getFirestore(adminApp);
@@ -69,7 +69,7 @@ export async function POST(
         return docSnap.exists ? m : null;
       }))).filter((m): m is typeof rawMatches[0] => m !== null);
 
-      let selectedMatch = matches.length === 1 ? matches[0] : null;
+      let selectedMatch: { id: string; type: 'leads' | 'companies' | 'franchisees'; name?: string } | null = matches.length === 1 ? matches[0] : null;
       let matchedInitiatedDocId: string | null = null;
       const callTimeMs = timestampSeconds * 1000;
       const maxTimeDiffMs = 15 * 60 * 1000; // 15 minutes
@@ -106,7 +106,7 @@ export async function POST(
           if (matchedInitiatedDocId) break;
         }
       } else {
-        // Fallback: If no lead matched by phone fields, check if an agent clicked-to-call from a lead/company within the last 15 minutes
+        // Fallback: If no lead matched by phone fields, check if an agent clicked-to-call from a lead/company/franchisee within the last 15 minutes
         try {
           const windowStartIso = new Date(callTimeMs - maxTimeDiffMs).toISOString();
           const windowEndIso = new Date(callTimeMs + maxTimeDiffMs).toISOString();
@@ -124,7 +124,7 @@ export async function POST(
 
             const parentRef = doc.ref.parent.parent;
             const collectionType = parentRef?.parent?.id;
-            if (!parentRef || (collectionType !== 'leads' && collectionType !== 'companies')) continue;
+            if (!parentRef || (collectionType !== 'leads' && collectionType !== 'companies' && collectionType !== 'franchisees')) continue;
 
             const authorMatch =
               !author || !actData.author || actData.author === 'Unknown' ||
@@ -136,13 +136,22 @@ export async function POST(
 
             if (authorMatch && phoneDigitsMatch) {
               console.log(`[Aircall Webhook] Correlated unmatched phone via recent click-to-call activity on ${collectionType}/${parentRef.id} (Activity ID: ${doc.id})`);
-              selectedMatch = { id: parentRef.id, type: collectionType };
+              selectedMatch = { id: parentRef.id, type: collectionType as 'leads' | 'companies' | 'franchisees' };
               matchedInitiatedDocId = doc.id;
               break;
             }
           }
         } catch (corrErr) {
           console.error('[Aircall Webhook] Fallback click-to-call correlation error:', corrErr);
+        }
+
+        // If still unmatched, check if the phone number belongs to a franchisee mobile
+        if (!selectedMatch) {
+          const franMatches = await findFranchiseesByPhoneNumberServer(phoneNumber);
+          if (franMatches.length === 1) {
+            selectedMatch = franMatches[0];
+            console.log(`[Aircall Webhook] Matched franchisee by mobile: franchisees/${selectedMatch.id}`);
+          }
         }
       }
 
@@ -259,7 +268,16 @@ export async function POST(
         await activityRef.doc(matchedInitiatedDocId).update(activityData);
         console.log(`[Aircall Webhook] Correlated and updated initiated activity ${matchedInitiatedDocId} for ${collectionType} ID: ${leadId}`);
       } else {
-        const docRef = await activityRef.add(activityData);
+        const payload = collectionType === 'franchisees'
+          ? {
+              ...activityData,
+              callTargetType: 'franchisee',
+              franchiseeId: leadId,
+              ...(selectedMatch.name ? { franchiseeName: selectedMatch.name } : {}),
+              phoneNumber,
+            }
+          : activityData;
+        const docRef = await activityRef.add(payload);
         console.log(`[Aircall Webhook] Logged call activity ${docRef.id} for ${collectionType} ID: ${leadId}`);
       }
 

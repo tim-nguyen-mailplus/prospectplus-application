@@ -190,6 +190,45 @@ export async function findAllLeadsByPhoneNumberServer(phoneNumber: string): Prom
 }
 
 /**
+ * Finds franchisees matching a phone number on `mobile` (or normalized digits).
+ */
+export async function findFranchiseesByPhoneNumberServer(
+    phoneNumber: string
+): Promise<{ id: string; type: 'franchisees'; name?: string }[]> {
+    const variations = getPhoneVariations(phoneNumber);
+    const results: { id: string; type: 'franchisees'; name?: string }[] = [];
+    const seen = new Set<string>();
+
+    for (const num of variations) {
+        const snap = await db.collection('franchisees').where('mobile', '==', num).get();
+        snap.forEach(doc => {
+            if (!seen.has(doc.id)) {
+                seen.add(doc.id);
+                const data = doc.data();
+                results.push({ id: doc.id, type: 'franchisees', name: data?.name || data?.mainContact });
+            }
+        });
+    }
+
+    if (results.length === 0) {
+        const targetDigits = phoneNumber.replace(/\D/g, '').slice(-8);
+        if (targetDigits.length >= 6) {
+            const allFranSnap = await db.collection('franchisees').get();
+            allFranSnap.forEach(doc => {
+                const data = doc.data();
+                const franDigits = String(data?.mobile || '').replace(/\D/g, '');
+                if (franDigits.endsWith(targetDigits) && !seen.has(doc.id)) {
+                    seen.add(doc.id);
+                    results.push({ id: doc.id, type: 'franchisees', name: data?.name || data?.mainContact });
+                }
+            });
+        }
+    }
+
+    return results;
+}
+
+/**
  * Checks if a call activity already exists by callId.
  */
 export async function findActivityByCallIdServer(leadId: string, collectionType: 'leads' | 'companies', callId: string) {

@@ -130,6 +130,11 @@ export interface Activity {
   durationLabel?: string;
   event?: string;
   isCustomerSuccess?: boolean;
+  callTargetType?: 'customer' | 'franchisee' | 'operator' | string;
+  franchiseeId?: string;
+  franchiseeName?: string;
+  relatedCompanyId?: string;
+  relatedCompanyName?: string;
 }
 
 export interface Note {

@@ -101,6 +101,11 @@ export function buildInitiatedCallActivity(
     sourceLabel?: string;
     contextLabel?: string;
     globalDefault?: TelephonyProviderType;
+    callTargetType?: 'customer' | 'franchisee' | 'operator' | string;
+    franchiseeId?: string;
+    franchiseeName?: string;
+    relatedCompanyId?: string;
+    relatedCompanyName?: string;
   }
 ) {
   const provider = resolveUserTelephonyProvider(
@@ -119,18 +124,27 @@ export function buildInitiatedCallActivity(
   const email = options?.email || user?.email || undefined;
   const label = options?.sourceLabel || options?.contextLabel;
   const suffix = label ? ` (${label})` : '';
+  const targetPrefix =
+    options?.callTargetType === 'franchisee' && options?.franchiseeName
+      ? `Franchisee ${options.franchiseeName} (${phoneNumber})`
+      : phoneNumber;
 
   return {
     type: 'Call' as const,
     date: new Date().toISOString(),
     direction: 'outbound' as const,
-    notes: `Initiated call to ${phoneNumber} via ${providerLabel} app.${suffix}`,
+    notes: `Initiated call to ${targetPrefix} via ${providerLabel} app.${suffix}`,
     author,
     ...(email ? { email } : {}),
     telephonyProvider: provider,
     telephonyStatus: 'initiated' as const,
     ...(provider === 'aircall' ? { aircallStatus: 'initiated' as const } : {}),
     phoneNumber,
+    ...(options?.callTargetType ? { callTargetType: options.callTargetType } : {}),
+    ...(options?.franchiseeId ? { franchiseeId: options.franchiseeId } : {}),
+    ...(options?.franchiseeName ? { franchiseeName: options.franchiseeName } : {}),
+    ...(options?.relatedCompanyId ? { relatedCompanyId: options.relatedCompanyId } : {}),
+    ...(options?.relatedCompanyName ? { relatedCompanyName: options.relatedCompanyName } : {}),
   };
 }
 

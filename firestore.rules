@@ -101,6 +101,10 @@ service cloud.firestore {
         request.resource.data.ausPostSuburbsRaw is string &&
         request.resource.data.ausPostSuburbsJson is list
       );
+
+      match /activity/{activityId} {
+        allow read, write: if isAuthenticated();
+      }
     }
 
     // Leads and their subcollections

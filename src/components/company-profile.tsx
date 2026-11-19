@@ -103,7 +103,7 @@ import { NotifyUpsellDialog } from '@/components/notify-upsell-dialog'
 import { Badge } from './ui/badge'
 import { DiscoveryRadarChart } from './discovery-radar-chart'
 import { logActivity, getAllUsers, getCompanyFromFirebase, deleteAdditionalAddress, getOperatorsForFranchisee, getAllFranchisees, isLostLeadStatus } from '@/services/firebase'
-import { initiateOutboundCall, resolveUserTelephonyProvider } from '@/lib/telephony'
+import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity } from '@/lib/telephony'
 import { formatInTimezone, parseDateString, safeFormatDate, getLeadDisplayDateValue, getLeadDisplayDateLabel, getInvoiceLineItems } from '@/lib/utils'
 import { getMergedCancellationHierarchy, autoMapLostOutcome, getCancellationTypeInfo } from '@/lib/cancellation-reasons-mapper'
 import { extractCancellationAttachments, getScheduledCancellationFinishInfo, isScheduledCancellationActive } from '@/lib/scheduled-cancellation-helper'
@@ -2237,6 +2237,27 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     }, 'companies');
   };
 
+  const handleInitiateFranchiseeCall = (phoneNumber: string) => {
+    if (!phoneNumber || phoneNumber === '-') return;
+    initiateOutboundCall(phoneNumber, userProfile);
+    const franId = String(franchiseeDetails?.id || franchiseeDetails?.internalId || company.franchisee_id || '').trim();
+    const franName = franchiseeDetails?.name || company.franchisee || 'Franchisee';
+    logActivity(
+      company.id,
+      buildInitiatedCallActivity(phoneNumber, userProfile, {
+        author: user?.displayName || 'Unknown',
+        email: user?.email || undefined,
+        callTargetType: 'franchisee',
+        franchiseeId: franId || undefined,
+        franchiseeName: franName,
+        relatedCompanyId: company.id,
+        relatedCompanyName: company.companyName,
+        sourceLabel: company.companyName ? `re: ${company.companyName}` : undefined,
+      }),
+      'companies'
+    );
+  };
+
   const handleInitiateCall = (phoneNumber: string) => {
     if (!phoneNumber) return;
 
@@ -2273,7 +2294,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     return date && isValid(date) ? format(date, 'MMM d, yyyy') : '-';
   };
 
-  const DetailItem = ({ icon: Icon, label, value, copyable, isLink, linkUrl, isWebsite, callable, leadId, emailClickable, actionIcon: ActionIcon, onActionClick, isActionLoading, actionClassName }: any) => {
+  const DetailItem = ({ icon: Icon, label, value, copyable, isLink, linkUrl, isWebsite, callable, onCallClick, leadId, emailClickable, actionIcon: ActionIcon, onActionClick, isActionLoading, actionClassName }: any) => {
     return (
       <div className="rounded-xl border border-slate-200/80 bg-white p-3.5 sm:p-4 shadow-2xs flex flex-col justify-between gap-2 min-w-0">
         <div className="flex items-start justify-between gap-1.5 text-muted-foreground min-w-0">
@@ -2304,7 +2325,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
             )}
 
             {callable && value && (
-              <Button variant="ghost" size="icon" className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground" onClick={() => handleInitiateCall(value)}>
+              <Button variant="ghost" size="icon" className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground" onClick={() => (onCallClick ? onCallClick(value) : handleInitiateCall(value))}>
                 <PhoneCall className="h-3 w-3" />
               </Button>
             )}
@@ -3202,7 +3223,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                       </div>
                       <div className="space-y-8">
                         <DetailItem icon={Mail} label="Email" value={franchiseeDetails?.email || '-'} copyable emailClickable />
-                        <DetailItem icon={Phone} label="Mobile" value={franchiseeDetails?.mobile || '-'} copyable callable leadId={company.id} />
+                        <DetailItem icon={Phone} label="Mobile" value={franchiseeDetails?.mobile || '-'} copyable={Boolean(franchiseeDetails?.mobile)} callable={Boolean(franchiseeDetails?.mobile)} onCallClick={handleInitiateFranchiseeCall} leadId={company.id} />
                       </div>
                     </div>
                     {(company.franchisee_id || company.franchisee) && (company.franchisee !== 'Unassigned') && (
