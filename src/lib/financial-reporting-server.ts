@@ -113,8 +113,6 @@ const BILL_FIELDS = [
   'billCreditTotalExGst',
   'billCreditTotalIncGst',
   'billCredits',
-  'lines',
-  'lineItems',
 ] as const;
 
 const INVOICE_FIELDS = [
@@ -352,19 +350,19 @@ function mapInvoiceDoc(
 
   const rawFranId = String(
     comp.franchiseeId ||
-      comp.franchisee_id ||
-      comp.franchiseeInternalId ||
-      comp.franchisee ||
-      data.franchiseeId ||
-      ''
+    comp.franchisee_id ||
+    comp.franchiseeInternalId ||
+    comp.franchisee ||
+    data.franchiseeId ||
+    ''
   ).trim();
 
   const rawFranName = String(
     comp.franchiseeName ||
-      (typeof comp.franchisee === 'string' && isNaN(Number(comp.franchisee)) ? comp.franchisee : '') ||
-      comp.assignedFranchisee ||
-      data.franchiseeName ||
-      ''
+    (typeof comp.franchisee === 'string' && isNaN(Number(comp.franchisee)) ? comp.franchisee : '') ||
+    comp.assignedFranchisee ||
+    data.franchiseeName ||
+    ''
   ).trim();
 
   let matchedFran: any = null;
@@ -442,15 +440,15 @@ function mapInvoiceDoc(
     !isAlreadyLost &&
     Boolean(
       comp.cancellationRequested === true ||
-        rawCompStatus === 'Cancellation Requested' ||
-        rawCompStatus === 'Cancellation Pending'
+      rawCompStatus === 'Cancellation Requested' ||
+      rawCompStatus === 'Cancellation Pending'
     );
   const rawCancellationDate =
     String(
       comp.trueServiceCancellationDate ||
-        comp.cancellationDate ||
-        comp.cancellationdate ||
-        ''
+      comp.cancellationDate ||
+      comp.cancellationdate ||
+      ''
     ).trim() || undefined;
   const scheduledCancellationDate = hasScheduledCancellation
     ? rawCancellationDate
@@ -798,8 +796,8 @@ export async function loadCreditMemosForMonths(
           'MailPlus';
         const finalState = normalizeState(
           comp.state ||
-            (finalFranId ? lookups.franchiseeStateMap.get(finalFranId) : undefined) ||
-            (finalFranName ? lookups.franchiseeStateMap.get(finalFranName.toLowerCase()) : undefined)
+          (finalFranId ? lookups.franchiseeStateMap.get(finalFranId) : undefined) ||
+          (finalFranName ? lookups.franchiseeStateMap.get(finalFranName.toLowerCase()) : undefined)
         );
         const rawCompStatus = String(comp.status || comp.customerStatus || '').trim();
         const isAlreadyLost =
@@ -809,8 +807,8 @@ export async function loadCreditMemosForMonths(
           !isAlreadyLost &&
           Boolean(
             comp.cancellationRequested === true ||
-              rawCompStatus === 'Cancellation Requested' ||
-              rawCompStatus === 'Cancellation Pending'
+            rawCompStatus === 'Cancellation Requested' ||
+            rawCompStatus === 'Cancellation Pending'
           );
 
         const mapped: RawCreditMemoData = {
