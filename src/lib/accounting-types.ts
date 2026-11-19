@@ -317,6 +317,7 @@ export interface CustomerCreditMemo {
   creditMemoNumber: string; // e.g. "CM20104"
   creditDate: string; // YYYY-MM-DD
   creditMonth: string; // YYYY-MM
+  memo?: string;
   invoiceInternalId: string;
   invoiceDocumentNumber: string; // e.g. "INV1321256"
   linkedInvoiceId: string;

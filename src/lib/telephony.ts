@@ -148,3 +148,78 @@ export function buildInitiatedCallActivity(
   };
 }
 
+/**
+ * Returns true if the current user is allowed to unlink or reassign a call:
+ * - Admins / SuperAdmins can unlink or reassign any call.
+ * - Non-admin users can only unlink or reassign calls made by them.
+ */
+export function canManageCallLink(
+  userProfile: Partial<UserProfile> | Record<string, any> | null | undefined,
+  call: {
+    email?: string | null;
+    userEmail?: string | null;
+    author?: string | null;
+    createdBy?: string | null;
+    userId?: string | null;
+  } | null | undefined,
+  options?: {
+    isSuperAdmin?: boolean;
+    authEmail?: string | null;
+    authUid?: string | null;
+    activeRoleOverride?: string | null;
+  }
+): boolean {
+  if (!call) return false;
+
+  const roleRaw = String(
+    options?.activeRoleOverride ||
+      (userProfile as any)?.activeRole ||
+      (userProfile as any)?.role ||
+      ''
+  )
+    .trim()
+    .toLowerCase();
+
+  const isAdmin =
+    Boolean(options?.isSuperAdmin) ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin) ||
+    roleRaw === 'admin' ||
+    roleRaw === 'superadmin' ||
+    roleRaw === 'super admin';
+
+  if (isAdmin) return true;
+
+  const callerIdentities = new Set<string>();
+  const addId = (val: unknown) => {
+    if (typeof val === 'string' && val.trim()) {
+      callerIdentities.add(val.trim().toLowerCase());
+    }
+  };
+
+  addId(options?.authEmail);
+  addId(options?.authUid);
+  addId((userProfile as any)?.email);
+  addId((userProfile as any)?.uid);
+  addId((userProfile as any)?.displayName);
+  const fullName = [(userProfile as any)?.firstName, (userProfile as any)?.lastName]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+  addId(fullName);
+
+  if (callerIdentities.size === 0) return false;
+
+  const callOwners = [
+    call.email,
+    call.userEmail,
+    call.author,
+    call.createdBy,
+    call.userId,
+  ]
+    .map((v) => (typeof v === 'string' ? v.trim().toLowerCase() : ''))
+    .filter(Boolean);
+
+  return callOwners.some((owner) => callerIdentities.has(owner));
+}
+

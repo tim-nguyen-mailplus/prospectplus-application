@@ -33,10 +33,12 @@ import {
   AlertCircle,
   CheckCircle2,
   Store,
+  ReceiptText,
 } from 'lucide-react';
 import type { Invoice } from '@/lib/types';
 import type { FranchiseeBill } from '@/lib/accounting-types';
 import { FranchiseeBillDialog } from '@/components/admin/franchisee-bill-dialog';
+import { RaiseCreditMemoDialog } from '@/components/raise-credit-memo-dialog';
 import {
   safeFormatDate,
   getInvoiceLineItems,
@@ -122,6 +124,7 @@ export function InvoiceDetailsDialog({
   const [fetchedMaapBankAcctNo, setFetchedMaapBankAcctNo] = useState<string>('');
   const [linkedBill, setLinkedBill] = useState<FranchiseeBill | null>(null);
   const [isBillDialogOpen, setIsBillDialogOpen] = useState(false);
+  const [isCreditMemoDialogOpen, setIsCreditMemoDialogOpen] = useState(false);
   const [isMarkingPaid, setIsMarkingPaid] = useState(false);
 
   // Edit mode state
@@ -1623,6 +1626,32 @@ export function InvoiceDetailsDialog({
               </Button>
             )}
 
+            {canViewAccounting &&
+              !isEditing &&
+              Boolean(
+                (activeInvoice as any)?.invoiceInternalId ||
+                  (activeInvoice as any)?.invoiceInternalID ||
+                  (activeInvoice as any)?.internalId
+              ) &&
+              !['Voided', 'Credited'].includes(
+                String(
+                  (activeInvoice as any)?.invoiceStatus ||
+                    (activeInvoice as any)?.status ||
+                    ''
+                )
+              ) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsCreditMemoDialogOpen(true)}
+                  className="gap-1.5 text-xs font-semibold text-teal-700 border-teal-200 hover:bg-teal-50 hover:text-teal-800"
+                >
+                  <ReceiptText className="h-3.5 w-3.5" />
+                  Raise Credit Memo
+                </Button>
+              )}
+
             {canDelete &&
               !isEditing &&
               (confirmDelete ? (
@@ -1732,6 +1761,22 @@ export function InvoiceDetailsDialog({
               status: newStatus,
               linkedBillStatus: updatedBill.status,
             };
+            setLocalInvoice(updatedInv);
+            onInvoiceUpdated?.(updatedInv);
+          }}
+        />
+
+        <RaiseCreditMemoDialog
+          isOpen={isCreditMemoDialogOpen}
+          onOpenChange={setIsCreditMemoDialogOpen}
+          invoice={activeInvoice}
+          companyId={companyId || (activeInvoice as any)?.companyId}
+          catalogItems={catalogItems}
+          onSuccess={({ invoicePatch }) => {
+            const updatedInv = {
+              ...activeInvoice,
+              ...invoicePatch,
+            } as Invoice;
             setLocalInvoice(updatedInv);
             onInvoiceUpdated?.(updatedInv);
           }}

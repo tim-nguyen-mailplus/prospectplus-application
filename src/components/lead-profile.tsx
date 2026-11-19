@@ -3,6 +3,8 @@
 import React from 'react'
 import { CopyButton } from '@/components/ui/copy-button'
 import { DialerInsightsDialog, DialerInsightsData } from '@/components/dialer-insights-dialog'
+import { ReassignCallDialog, type ReassignCallTarget } from '@/components/reassign-call-dialog'
+import { canManageCallLink } from '@/lib/telephony'
 import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer'
 import { getAustralianTimezoneFromAddress } from '@/lib/australian-timezones'
 
@@ -433,6 +435,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [fetchingTranscriptId, setFetchingTranscriptId] = useState<string | null>(null);
   const [selectedTranscript, setSelectedTranscript] = useState<Transcript | null>(null);
   const [isViewerOpen, setIsViewerOpen] = useState(false);
+  const [reassignCallTarget, setReassignCallTarget] = useState<ReassignCallTarget | null>(null);
   const [localMileJobs, setLocalMileJobs] = useState<any[]>([]);
   const [shipMateJobs, setShipMateJobs] = useState<any[]>([]);
   const [loadingShipMateJobs, setLoadingShipMateJobs] = useState<boolean>(true);
@@ -11499,6 +11502,32 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                   </>
                                 );
                               })()}
+                              {canManageCallLink(userProfile, call, {
+                                isSuperAdmin,
+                                authEmail: user?.email,
+                                authUid: user?.uid,
+                              }) && (
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-8 px-3 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold"
+                                  onClick={() =>
+                                    setReassignCallTarget({
+                                      activityId: call.id,
+                                      callId: call.callId,
+                                      sourceCollection: isSignedOrWonCompany(lead) ? 'companies' : 'leads',
+                                      sourceId: lead.id,
+                                      currentName: lead.companyName || 'Unknown',
+                                      duration: call.duration,
+                                      date: call.date,
+                                      notes: call.notes,
+                                    })
+                                  }
+                                >
+                                  <Move className="mr-1.5 h-3.5 w-3.5" />
+                                  Unlink / Reassign
+                                </Button>
+                              )}
                             </div>
                           </div>
                         );
@@ -13968,6 +13997,20 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         </DialogContent>
       </Dialog>
       <DiscoveryQuestionsDialog lead={lead} onSave={handleDiscoverySave} isOpen={isDiscoveryQuestionsOpen} onOpenChange={setIsDiscoveryQuestionsOpen} />
+      <ReassignCallDialog
+        open={!!reassignCallTarget}
+        onOpenChange={(open) => !open && setReassignCallTarget(null)}
+        target={reassignCallTarget}
+        onCompleted={() => {
+          if (!reassignCallTarget) return;
+          const removedId = reassignCallTarget.activityId;
+          setLead((prev) => ({
+            ...prev,
+            activity: (prev.activity || []).filter((a) => a.id !== removedId),
+          }));
+          setReassignCallTarget(null);
+        }}
+      />
 
       <Dialog open={isOperatorsModalOpen} onOpenChange={setIsOperatorsModalOpen}>
         <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col p-6">
