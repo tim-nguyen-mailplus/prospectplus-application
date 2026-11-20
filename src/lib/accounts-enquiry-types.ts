@@ -160,6 +160,16 @@ export interface AccountsEnquiryTimelineEntry {
   details?: string;
 }
 
+export interface AccountsEnquiryProofAttachment {
+  id: string;
+  name: string;
+  url: string;
+  size?: number;
+  type?: string;
+  uploadedAt: string;
+  uploadedBy?: string;
+}
+
 export interface AccountsEnquiry {
   id: string;
   leadId?: string;
@@ -266,6 +276,7 @@ export interface AccountsEnquiry {
   threeDayReminderSentAt?: string;
   createdAt: string;
   updatedAt: string;
+  proofAttachments?: AccountsEnquiryProofAttachment[];
   emailsSent?: AccountsEnquiryEmailLog[];
   timeline: AccountsEnquiryTimelineEntry[];
 }

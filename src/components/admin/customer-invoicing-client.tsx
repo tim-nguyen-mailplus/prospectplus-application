@@ -47,7 +47,8 @@ import {
   Sparkles,
   ArrowRight,
   LifeBuoy,
-  PhoneForwarded
+  PhoneForwarded,
+  Package,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -69,6 +70,8 @@ import {
   getAllCompanyInvoicesFromFirebase,
   getCompanyInvoicesByIdsFromFirebase,
   resolveInvoicesForMonthFromGrouped,
+  resolveMpProductsInvoicesForMonthFromGrouped,
+  type MpProductsMonthSummary,
   extractInvoiceYearMonth,
   hasExcludedCustomerInvoicingLineItems,
   deleteCompanyInvoiceFromFirebase,
@@ -1037,15 +1040,25 @@ export function CustomerInvoicingClient() {
   }, [companies, filters.franchisee, franchiseeLookup, isFranchisee, userFranchisee, resolvedFranchiseeName, userFranchiseeId]);
 
   // Synchronously derive monthly invoice status & last invoice maps from in-memory `groupedInvoices`
-  const { monthInvoicesMap, lastInvoicesMap } = useMemo(() => {
+  const { monthInvoicesMap, lastInvoicesMap, mpProductsMonthMap } = useMemo(() => {
     if (franchiseeScopedCompanies.length === 0) {
       return {
         monthInvoicesMap: {} as Record<string, Invoice | null>,
         lastInvoicesMap: {} as Record<string, Invoice | null>,
+        mpProductsMonthMap: {} as Record<string, MpProductsMonthSummary>,
       };
     }
     const targetIds = franchiseeScopedCompanies.map((c) => c.id);
-    return resolveInvoicesForMonthFromGrouped(groupedInvoices, targetIds, selectedMonth);
+    const resolved = resolveInvoicesForMonthFromGrouped(groupedInvoices, targetIds, selectedMonth);
+    const mpProducts = resolveMpProductsInvoicesForMonthFromGrouped(
+      groupedInvoices,
+      targetIds,
+      selectedMonth
+    );
+    return {
+      ...resolved,
+      mpProductsMonthMap: mpProducts,
+    };
   }, [franchiseeScopedCompanies, groupedInvoices, selectedMonth]);
 
   // Cap customer dropdown items so rendering 7,900+ SelectItems doesn't freeze the UI when unfiltered
@@ -3709,10 +3722,34 @@ export function CustomerInvoicingClient() {
                               No Services ({selectedMonthLabel})
                             </Badge>
                           ) : (
-                            <Badge className="bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100 text-[11px] font-medium gap-1">
-                              <Clock className="h-3 w-3 text-amber-600" />
-                              Needs Invoicing
-                            </Badge>
+                            <div className="flex flex-col items-start gap-1">
+                              <Badge className="bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100 text-[11px] font-medium gap-1">
+                                <Clock className="h-3 w-3 text-amber-600" />
+                                Needs Invoicing
+                              </Badge>
+                              {mpProductsMonthMap[company.id] && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const firstMpInv = mpProductsMonthMap[company.id]?.invoices?.[0];
+                                    if (firstMpInv) {
+                                      setSelectedInvoice(firstMpInv);
+                                      setSelectedInvoiceCompany(company);
+                                    }
+                                  }}
+                                  title="An MP Products invoice already exists for this month. You only need to Create Invoice if they also had courier/postal services."
+                                  className="inline-flex items-center rounded-md bg-indigo-50 text-indigo-800 hover:bg-indigo-100 border border-indigo-200 px-2 py-0.5 text-[10.5px] font-semibold gap-1 transition-colors cursor-pointer tabular-nums"
+                                >
+                                  <Package className="h-3 w-3 text-indigo-600 shrink-0" />
+                                  <span>
+                                    MP Products: ${mpProductsMonthMap[company.id].totalAmount.toFixed(2)}
+                                    {mpProductsMonthMap[company.id].invoiceDocIds[0]
+                                      ? ` (${mpProductsMonthMap[company.id].invoiceDocIds[0]})`
+                                      : ''}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
                           )}
                         </TableCell>
 
@@ -3969,6 +4006,7 @@ export function CustomerInvoicingClient() {
           invoicedCustomersCount={monthlyStats.invoicedCount}
           totalInvoicedAmount={monthlyStats.totalInvoicedAmount}
           uninvoicedCustomers={monthlyStats.uninvoicedList}
+          mpProductsByCompanyId={mpProductsMonthMap}
           existingCompletion={monthCompletion}
           onCompleted={(comp) => {
             setMonthCompletion(comp);

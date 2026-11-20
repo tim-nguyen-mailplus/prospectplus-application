@@ -34,27 +34,22 @@ import {
   MailCheck,
   Info,
   Sparkles,
-  LifeBuoy,
-  PhoneForwarded,
+  UserPlus,
   Plus,
   Trash2,
   MapPin,
   Check,
+  Package,
 } from 'lucide-react';
+import type { MpProductsMonthSummary } from '@/services/firebase';
 import { Loader } from '@/components/ui/loader';
 import { endOfMonth, format, parse } from 'date-fns';
 
-export type UninvoicedDisposition =
-  | 'no_services'
-  | 'cancel'
-  | 'accounts_assistance'
-  | 'sales_followup'
-  | '';
+export type UninvoicedDisposition = 'no_services' | 'cancel' | '';
 
 export interface CustomerReconciliationState {
   action: UninvoicedDisposition;
   notes: string;
-  issueReason: string;
   cancellationReason: string;
   cancellationDate: string;
 }
@@ -62,7 +57,6 @@ export interface CustomerReconciliationState {
 export interface MissingCustomerAssistanceItem {
   id: string;
   companyName: string;
-  issueReason: string;
   notes: string;
 }
 
@@ -80,6 +74,7 @@ interface CompleteMonthlyInvoicingDialogProps {
   invoicedCustomersCount: number;
   totalInvoicedAmount: number;
   uninvoicedCustomers: Lead[];
+  mpProductsByCompanyId?: Record<string, MpProductsMonthSummary>;
   existingCompletion?: any | null;
   onCompleted: (completionData: any) => void;
   onInvoiceCustomer?: (company: Lead) => void;
@@ -93,22 +88,6 @@ const CANCELLATION_REASON_PRESETS = [
   'Pricing / budget constraints',
   'Seasonal / temporary pause',
   'Other reason',
-];
-
-const ACCOUNTS_ASSISTANCE_REASON_PRESETS = [
-  'Unable to raise an invoice because of a bug / error',
-  'Customer not listed or missing from Invoicing Portal',
-  'Incorrect rates or services configured on account',
-  'Parent / Special billing account issue',
-  'Other Accounts assistance required',
-];
-
-const SALES_FOLLOWUP_REASON_PRESETS = [
-  'Service has not yet started — needs Sales follow-up',
-  'Customer delaying service commencement date',
-  'Awaiting customer onboarding / setup completion',
-  'Unable to contact customer to start service',
-  'Other Sales follow-up required',
 ];
 
 export function CompleteMonthlyInvoicingDialog({
@@ -125,6 +104,7 @@ export function CompleteMonthlyInvoicingDialog({
   invoicedCustomersCount,
   totalInvoicedAmount,
   uninvoicedCustomers,
+  mpProductsByCompanyId,
   existingCompletion,
   onCompleted,
   onInvoiceCustomer,
@@ -137,6 +117,8 @@ export function CompleteMonthlyInvoicingDialog({
   const [missingCustomerItems, setMissingCustomerItems] = useState<MissingCustomerAssistanceItem[]>(
     []
   );
+  const [newMissingCompanyName, setNewMissingCompanyName] = useState('');
+  const [newMissingCompanyNotes, setNewMissingCompanyNotes] = useState('');
 
   const defaultEndOfMonthDate = useMemo(() => {
     try {
@@ -152,6 +134,8 @@ export function CompleteMonthlyInvoicingDialog({
     if (!open) return;
     setSearchTerm('');
     setVisibleLimit(50);
+    setNewMissingCompanyName('');
+    setNewMissingCompanyNotes('');
 
     const initialMap: Record<string, CustomerReconciliationState> = {};
     const prevReconciliations: any[] = existingCompletion?.reconciliations || [];
@@ -162,19 +146,13 @@ export function CompleteMonthlyInvoicingDialog({
         (c as any).cancellationRequested === true ||
         c.customerStatus === 'Cancellation Requested';
 
+      const prevAction = prev?.action === 'no_services' || prev?.action === 'cancel' ? prev.action : '';
       const initialAction: UninvoicedDisposition =
-        prev?.action || (alreadyRequestedCancel ? 'cancel' : '');
+        prevAction || (alreadyRequestedCancel ? 'cancel' : '');
 
       initialMap[c.id] = {
         action: initialAction,
         notes: prev?.notes || '',
-        issueReason:
-          prev?.issueReason ||
-          (initialAction === 'accounts_assistance'
-            ? ACCOUNTS_ASSISTANCE_REASON_PRESETS[0]
-            : initialAction === 'sales_followup'
-            ? SALES_FOLLOWUP_REASON_PRESETS[0]
-            : ''),
         cancellationReason:
           prev?.cancellationReason ||
           (c as any).cancellationReason ||
@@ -185,11 +163,10 @@ export function CompleteMonthlyInvoicingDialog({
     setDispositions(initialMap);
 
     const prevMissing = prevReconciliations
-      .filter((r) => r.isMissingCustomer && r.action === 'accounts_assistance')
+      .filter((r) => r.isMissingCustomer)
       .map((r, idx) => ({
         id: r.companyId || `missing_${idx}_${Date.now()}`,
         companyName: r.companyName || '',
-        issueReason: r.issueReason || 'Customer not listed or missing from Invoicing Portal',
         notes: r.notes || '',
       }));
     setMissingCustomerItems(prevMissing);
@@ -208,8 +185,6 @@ export function CompleteMonthlyInvoicingDialog({
   const counts = useMemo(() => {
     let noServices = 0;
     let cancel = 0;
-    let accountsAssistance = missingCustomerItems.length;
-    let salesFollowup = 0;
     let unselected = 0;
 
     for (const c of uninvoicedCustomers) {
@@ -220,53 +195,45 @@ export function CompleteMonthlyInvoicingDialog({
         noServices++;
       } else if (st.action === 'cancel') {
         cancel++;
-      } else if (st.action === 'accounts_assistance') {
-        accountsAssistance++;
-      } else if (st.action === 'sales_followup') {
-        salesFollowup++;
       }
     }
 
     const reconciledCount = uninvoicedCustomers.length - unselected;
 
+    let unselectedMpProductsCount = 0;
+    if (mpProductsByCompanyId) {
+      for (const c of uninvoicedCustomers) {
+        if (mpProductsByCompanyId[c.id] && !dispositions[c.id]?.action) {
+          unselectedMpProductsCount++;
+        }
+      }
+    }
+
     return {
       noServices,
       cancel,
-      accountsAssistance,
-      salesFollowup,
+      missingCount: missingCustomerItems.length,
       unselected,
       reconciledCount,
+      unselectedMpProductsCount,
       total: uninvoicedCustomers.length,
     };
-  }, [uninvoicedCustomers, dispositions, missingCustomerItems.length]);
+  }, [uninvoicedCustomers, dispositions, missingCustomerItems.length, mpProductsByCompanyId]);
 
   const handleSetAction = (companyId: string, action: UninvoicedDisposition) => {
     setDispositions((prev) => {
       const current = prev[companyId] || {
         action: '',
         notes: '',
-        issueReason: '',
         cancellationReason: 'Customer no longer requires services',
         cancellationDate: defaultEndOfMonthDate,
       };
-
-      let nextIssueReason = current.issueReason;
-      if (action === 'accounts_assistance') {
-        if (!ACCOUNTS_ASSISTANCE_REASON_PRESETS.includes(nextIssueReason)) {
-          nextIssueReason = ACCOUNTS_ASSISTANCE_REASON_PRESETS[0];
-        }
-      } else if (action === 'sales_followup') {
-        if (!SALES_FOLLOWUP_REASON_PRESETS.includes(nextIssueReason)) {
-          nextIssueReason = SALES_FOLLOWUP_REASON_PRESETS[0];
-        }
-      }
 
       return {
         ...prev,
         [companyId]: {
           ...current,
           action,
-          issueReason: nextIssueReason,
         },
       };
     });
@@ -283,7 +250,6 @@ export function CompleteMonthlyInvoicingDialog({
         ...(prev[companyId] || {
           action: '',
           notes: '',
-          issueReason: '',
           cancellationReason: 'Customer no longer requires services',
           cancellationDate: defaultEndOfMonthDate,
         }),
@@ -292,16 +258,26 @@ export function CompleteMonthlyInvoicingDialog({
     }));
   };
 
-  const handleAddMissingCustomerAssistance = () => {
+  const handleAddMissingCompany = () => {
+    const trimmedName = newMissingCompanyName.trim();
+    if (!trimmedName) {
+      toast({
+        variant: 'destructive',
+        title: 'Company Name Required',
+        description: 'Please enter the company name before adding it to your list.',
+      });
+      return;
+    }
     setMissingCustomerItems((prev) => [
       ...prev,
       {
         id: `missing_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        companyName: '',
-        issueReason: 'Customer not listed or missing from Invoicing Portal',
-        notes: '',
+        companyName: trimmedName,
+        notes: newMissingCompanyNotes.trim(),
       },
     ]);
+    setNewMissingCompanyName('');
+    setNewMissingCompanyNotes('');
   };
 
   const handleUpdateMissingCustomer = (
@@ -318,6 +294,28 @@ export function CompleteMonthlyInvoicingDialog({
     setMissingCustomerItems((prev) => prev.filter((item) => item.id !== id));
   };
 
+  const handleMarkMpProductsAsNoServices = () => {
+    if (!mpProductsByCompanyId) return;
+    setDispositions((prev) => {
+      const next = { ...prev };
+      for (const c of uninvoicedCustomers) {
+        if (mpProductsByCompanyId[c.id] && !next[c.id]?.action) {
+          next[c.id] = {
+            ...(next[c.id] || {
+              cancellationReason: 'Customer no longer requires services',
+              cancellationDate: defaultEndOfMonthDate,
+            }),
+            action: 'no_services',
+            notes: next[c.id]?.notes?.trim()
+              ? next[c.id].notes
+              : `MP Products invoice only — no courier services for ${billingMonthLabel}`,
+          };
+        }
+      }
+      return next;
+    });
+  };
+
   const handleMarkRemainingAsNoServices = () => {
     setDispositions((prev) => {
       const next = { ...prev };
@@ -326,7 +324,6 @@ export function CompleteMonthlyInvoicingDialog({
           next[c.id] = {
             ...(next[c.id] || {
               notes: '',
-              issueReason: '',
               cancellationReason: 'Customer no longer requires services',
               cancellationDate: defaultEndOfMonthDate,
             }),
@@ -345,7 +342,6 @@ export function CompleteMonthlyInvoicingDialog({
         next[c.id] = {
           ...(next[c.id] || {
             notes: '',
-            issueReason: '',
             cancellationReason: 'Customer no longer requires services',
             cancellationDate: defaultEndOfMonthDate,
           }),
@@ -363,7 +359,7 @@ export function CompleteMonthlyInvoicingDialog({
       toast({
         variant: 'destructive',
         title: 'Action Required',
-        description: `Please select a status ("No Services", "Assistance from Accounts", "Follow-up from Sales", or "Need to Cancel") for all ${counts.unselected} remaining uninvoiced customer(s).`,
+        description: `Please select either "No Services" or "Need to Cancel" for all ${counts.unselected} remaining uninvoiced customer(s).`,
       });
       return;
     }
@@ -373,9 +369,9 @@ export function CompleteMonthlyInvoicingDialog({
       if (!item.companyName.trim()) {
         toast({
           variant: 'destructive',
-          title: 'Missing Customer Name',
+          title: 'Missing Company Name',
           description:
-            'Please enter the customer/company name for your Assistance from Accounts request, or remove the empty row.',
+            'Please enter the company name for each missing company entry, or remove the empty row.',
         });
         return;
       }
@@ -398,30 +394,14 @@ export function CompleteMonthlyInvoicingDialog({
     try {
       const customerReconciliations = uninvoicedCustomers.map((c) => {
         const st = dispositions[c.id];
-        const assignedSalesRep =
-          c.salesRepAssigned ||
-          c.fieldRepAssigned ||
-          c.dialerAssigned ||
-          c.accountManagerAssigned ||
-          undefined;
-
         return {
           companyId: c.id,
           companyName: c.companyName || 'Unknown Company',
           entityId: String(c.entityId || (c as any).netsuiteId || c.id || ''),
           netsuiteId: String((c as any).netsuiteId || c.entityId || c.id || ''),
           prospectPlusId: String((c as any).prospectPlusId || c.entityId || c.id || ''),
-          action: st.action as
-            | 'no_services'
-            | 'cancel'
-            | 'accounts_assistance'
-            | 'sales_followup',
+          action: st.action as 'no_services' | 'cancel',
           notes: st.notes?.trim() || '',
-          issueReason:
-            st.action === 'accounts_assistance' || st.action === 'sales_followup'
-              ? st.issueReason
-              : undefined,
-          salesRepAssigned: st.action === 'sales_followup' ? assignedSalesRep : undefined,
           cancellationReason: st.action === 'cancel' ? st.cancellationReason : undefined,
           cancellationDate: st.action === 'cancel' ? st.cancellationDate : undefined,
           cancellationTheme:
@@ -441,8 +421,7 @@ export function CompleteMonthlyInvoicingDialog({
         prospectPlusId: '',
         action: 'accounts_assistance' as const,
         isMissingCustomer: true,
-        issueReason:
-          m.issueReason || 'Customer not listed or missing from Invoicing Portal',
+        issueReason: 'Customer not listed or missing from Invoicing Portal',
         notes: m.notes?.trim() || '',
       }));
 
@@ -472,14 +451,9 @@ export function CompleteMonthlyInvoicingDialog({
       }
 
       const extraMessages: string[] = [];
-      if (data.accountsAssistanceCount > 0) {
+      if (missingReconciliations.length > 0) {
         extraMessages.push(
-          `${data.accountsAssistanceCount} Accounts assistance request(s) flagged.`
-        );
-      }
-      if (data.salesFollowupCount > 0) {
-        extraMessages.push(
-          `${data.salesFollowupCount} Sales follow-up request(s) sent.`
+          `${missingReconciliations.length} missing company/companies reported to Accounts.`
         );
       }
       if (data.cancelledCount > 0) {
@@ -553,140 +527,152 @@ export function CompleteMonthlyInvoicingDialog({
 
           {/* Live Disposition Tally Pills */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-3 mt-3 border-t border-white/15 text-xs">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sky-100/90 font-medium">Selection Summary:</span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-white/10 px-2 py-0.5 text-white font-medium">
+            <div className="flex flex-wrap items-center gap-2 tabular-nums">
+              <span className="text-sky-100/90 font-medium">Summary:</span>
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-white/10 px-2.5 py-0.5 text-white font-medium">
                 <CalendarOff className="h-3 w-3 text-sky-200" aria-hidden="true" />
                 No Services: <strong>{counts.noServices}</strong>
               </span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-amber-400/20 px-2 py-0.5 text-amber-100 font-medium">
-                <LifeBuoy className="h-3 w-3 text-amber-300" aria-hidden="true" />
-                Accounts Help: <strong>{counts.accountsAssistance}</strong>
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-purple-400/20 px-2 py-0.5 text-purple-100 font-medium">
-                <PhoneForwarded className="h-3 w-3 text-purple-200" aria-hidden="true" />
-                Sales Follow-up: <strong>{counts.salesFollowup}</strong>
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-md bg-rose-400/20 px-2 py-0.5 text-rose-100 font-medium">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-rose-400/20 px-2.5 py-0.5 text-rose-100 font-medium">
                 <Ban className="h-3 w-3 text-rose-200" aria-hidden="true" />
                 Cancel: <strong>{counts.cancel}</strong>
               </span>
+              {counts.missingCount > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-md bg-amber-400/20 px-2.5 py-0.5 text-amber-100 font-medium">
+                  <UserPlus className="h-3 w-3 text-[#eaf143]" aria-hidden="true" />
+                  Missing Companies: <strong>{counts.missingCount}</strong>
+                </span>
+              )}
             </div>
-
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={handleAddMissingCustomerAssistance}
-              className="h-7 px-2.5 text-[11px] bg-amber-400/15 hover:bg-amber-400/25 text-amber-100 border-amber-300/40 font-semibold"
-            >
-              <Plus className="h-3 w-3 mr-1 text-[#eaf143]" aria-hidden="true" />
-              Customer Not Listed? Ask Accounts
-            </Button>
           </div>
         </DialogHeader>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3.5">
-          {/* Unlisted / Missing Customer Requests (Expanded when user adds one) */}
-          {missingCustomerItems.length > 0 && (
-            <div className="rounded-xl border border-amber-300 bg-white p-3.5 space-y-2.5 shadow-xs">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <LifeBuoy className="h-4 w-4 text-amber-600 shrink-0" aria-hidden="true" />
-                  <span className="text-xs font-bold text-slate-900">
-                    Unlisted / Missing Customers Requiring Assistance from Accounts (
-                    {missingCustomerItems.length})
-                  </span>
+        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+          {/* Missing / Unlisted Company Section */}
+          <section
+            aria-label="Report a missing company"
+            className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-start gap-2.5">
+                <div className="h-8 w-8 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center shrink-0 mt-0.5">
+                  <Building2 className="h-4 w-4" aria-hidden="true" />
                 </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Can&apos;t find a company in your list?
+                  </h3>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Enter any customer you serviced in {billingMonthLabel} that isn&apos;t listed below so Accounts can add them for you.
+                  </p>
+                </div>
+              </div>
+              {missingCustomerItems.length > 0 && (
+                <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 border border-amber-200 text-[11px] font-semibold shrink-0 self-start sm:self-center tabular-nums">
+                  {missingCustomerItems.length} Missing {missingCustomerItems.length === 1 ? 'Company' : 'Companies'} Added
+                </Badge>
+              )}
+            </div>
+
+            {/* Inline Quick-Add Bar */}
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+              <div className="sm:col-span-5 space-y-1">
+                <Label htmlFor="missing-company-name" className="text-[11px] font-semibold text-slate-700">
+                  Company Name
+                </Label>
+                <Input
+                  id="missing-company-name"
+                  value={newMissingCompanyName}
+                  onChange={(e) => setNewMissingCompanyName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddMissingCompany();
+                    }
+                  }}
+                  placeholder="Type missing company name..."
+                  className="h-9 text-xs bg-slate-50/60 focus:bg-white border-slate-300"
+                />
+              </div>
+              <div className="sm:col-span-5 space-y-1">
+                <Label htmlFor="missing-company-notes" className="text-[11px] font-semibold text-slate-700">
+                  Optional Details for Accounts
+                </Label>
+                <Input
+                  id="missing-company-notes"
+                  value={newMissingCompanyNotes}
+                  onChange={(e) => setNewMissingCompanyNotes(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddMissingCompany();
+                    }
+                  }}
+                  placeholder="e.g. Suburb, ABN, or services provided..."
+                  className="h-9 text-xs bg-slate-50/60 focus:bg-white border-slate-300"
+                />
+              </div>
+              <div className="sm:col-span-2">
                 <Button
                   type="button"
                   size="sm"
-                  variant="outline"
-                  onClick={handleAddMissingCustomerAssistance}
-                  className="h-7 px-2.5 text-[11px] border-amber-300 text-amber-900 hover:bg-amber-50"
+                  onClick={handleAddMissingCompany}
+                  className="w-full h-9 text-xs bg-[#095c7b] hover:bg-[#074861] text-white font-semibold"
                 >
-                  <Plus className="h-3 w-3 mr-1" aria-hidden="true" />
-                  Add Another
+                  <Plus className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                  Add Company
                 </Button>
               </div>
+            </div>
 
-              <div className="space-y-2">
+            {/* Added Missing Companies List */}
+            {missingCustomerItems.length > 0 && (
+              <div className="pt-2 border-t border-slate-100 divide-y divide-slate-100">
                 {missingCustomerItems.map((item, idx) => (
                   <div
                     key={item.id}
-                    className="rounded-lg border border-amber-200 bg-amber-50/40 p-3 space-y-2"
+                    className="py-2.5 first:pt-1 last:pb-0 flex flex-col sm:flex-row sm:items-center gap-2"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <Badge className="bg-amber-100 text-amber-900 hover:bg-amber-100 border-amber-300 text-[10px] font-bold">
-                        Missing Customer / Accounts Issue #{idx + 1}
-                      </Badge>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleRemoveMissingCustomer(item.id)}
-                        className="h-6 px-2 text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-                        Remove
-                      </Button>
+                    <div className="flex items-center gap-2 sm:w-5/12 min-w-0">
+                      <span className="h-5 w-5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold flex items-center justify-center shrink-0 tabular-nums">
+                        {idx + 1}
+                      </span>
+                      <Input
+                        value={item.companyName}
+                        onChange={(e) =>
+                          handleUpdateMissingCustomer(item.id, 'companyName', e.target.value)
+                        }
+                        aria-label={`Missing company ${idx + 1} name`}
+                        className="h-8 text-xs font-semibold text-slate-900 bg-white border-slate-200"
+                      />
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                      <div className="space-y-1">
-                        <Label className="text-[11px] font-semibold text-slate-700">
-                          Customer / Company Name *
-                        </Label>
-                        <Input
-                          value={item.companyName}
-                          onChange={(e) =>
-                            handleUpdateMissingCustomer(item.id, 'companyName', e.target.value)
-                          }
-                          placeholder="Enter missing customer name..."
-                          className="h-8 text-xs bg-white border-amber-300"
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-[11px] font-semibold text-slate-700">
-                          Issue Type
-                        </Label>
-                        <Select
-                          value={item.issueReason}
-                          onValueChange={(val) =>
-                            handleUpdateMissingCustomer(item.id, 'issueReason', val)
-                          }
-                        >
-                          <SelectTrigger className="h-8 text-xs bg-white border-amber-300">
-                            <SelectValue placeholder="Select issue..." />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {ACCOUNTS_ASSISTANCE_REASON_PRESETS.map((reason) => (
-                              <SelectItem key={reason} value={reason} className="text-xs">
-                                {reason}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-[11px] font-semibold text-slate-700">
-                          Details for Accounts
-                        </Label>
-                        <Input
-                          value={item.notes}
-                          onChange={(e) =>
-                            handleUpdateMissingCustomer(item.id, 'notes', e.target.value)
-                          }
-                          placeholder="Describe missing customer or invoice bug..."
-                          className="h-8 text-xs bg-white border-amber-300"
-                        />
-                      </div>
+                    <div className="sm:flex-1">
+                      <Input
+                        value={item.notes}
+                        onChange={(e) =>
+                          handleUpdateMissingCustomer(item.id, 'notes', e.target.value)
+                        }
+                        placeholder="Add details for Accounts (optional)..."
+                        aria-label={`Missing company ${idx + 1} notes`}
+                        className="h-8 text-xs text-slate-700 bg-white border-slate-200"
+                      />
                     </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handleRemoveMissingCustomer(item.id)}
+                      className="h-8 px-2.5 text-xs text-rose-700 hover:text-rose-800 hover:bg-rose-50 shrink-0 self-end sm:self-center"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                      Remove
+                    </Button>
                   </div>
                 ))}
               </div>
-            </div>
-          )}
+            )}
+          </section>
 
           {uninvoicedCustomers.length === 0 ? (
             <div className="rounded-xl border border-emerald-200 bg-white p-6 text-center space-y-2 shadow-xs">
@@ -726,6 +712,18 @@ export function CompleteMonthlyInvoicingDialog({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {counts.unselectedMpProductsCount > 0 && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleMarkMpProductsAsNoServices}
+                      className="h-8 text-xs border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 font-semibold tabular-nums"
+                    >
+                      <Package className="h-3.5 w-3.5 mr-1.5 text-indigo-600" aria-hidden="true" />
+                      Mark {counts.unselectedMpProductsCount} MP Products as &ldquo;No Services&rdquo;
+                    </Button>
+                  )}
                   {counts.unselected > 0 && (
                     <Button
                       type="button"
@@ -756,22 +754,13 @@ export function CompleteMonthlyInvoicingDialog({
                   const st = dispositions[company.id] || {
                     action: '',
                     notes: '',
-                    issueReason: '',
                     cancellationReason: 'Customer no longer requires services',
                     cancellationDate: defaultEndOfMonthDate,
                   };
                   const isNoServices = st.action === 'no_services';
                   const isCancel = st.action === 'cancel';
-                  const isAccountsAssistance = st.action === 'accounts_assistance';
-                  const isSalesFollowup = st.action === 'sales_followup';
                   const displayId =
                     company.entityId || (company as any).netsuiteId || company.id;
-                  const assignedSalesRep =
-                    company.salesRepAssigned ||
-                    company.fieldRepAssigned ||
-                    company.dialerAssigned ||
-                    company.accountManagerAssigned ||
-                    null;
 
                   const addressFormatted = company.address
                     ? [
@@ -790,10 +779,6 @@ export function CompleteMonthlyInvoicingDialog({
                       className={`rounded-xl border p-4 transition-all shadow-2xs ${
                         isCancel
                           ? 'border-rose-300 bg-white ring-1 ring-rose-200'
-                          : isAccountsAssistance
-                          ? 'border-amber-400 bg-white ring-1 ring-amber-200'
-                          : isSalesFollowup
-                          ? 'border-purple-300 bg-white ring-1 ring-purple-200'
                           : isNoServices
                           ? 'border-sky-300 bg-white ring-1 ring-sky-100'
                           : 'border-slate-200 bg-white hover:border-slate-300'
@@ -824,12 +809,26 @@ export function CompleteMonthlyInvoicingDialog({
                                   Cancellation Previously Requested
                                 </Badge>
                               )}
+                              {mpProductsByCompanyId?.[company.id] && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[11px] px-2 py-0 bg-indigo-50 text-indigo-800 border-indigo-200 font-semibold shrink-0 gap-1 tabular-nums"
+                                >
+                                  <Package className="h-3 w-3 text-indigo-600" aria-hidden="true" />
+                                  MP Products Invoiced (${mpProductsByCompanyId[company.id].totalAmount.toFixed(2)})
+                                </Badge>
+                              )}
                             </div>
 
                             {addressFormatted && (
                               <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1">
                                 <MapPin className="h-3 w-3 text-slate-400 shrink-0" aria-hidden="true" />
                                 <span className="truncate">{addressFormatted}</span>
+                              </p>
+                            )}
+                            {mpProductsByCompanyId?.[company.id] && (
+                              <p className="text-[11px] text-indigo-800 mt-1">
+                                An MP Products invoice already exists for {billingMonthLabel}. Mark &ldquo;No Services for Month&rdquo; if no courier services were provided, or click &ldquo;Invoice Now&rdquo; to add a Service invoice.
                               </p>
                             )}
                           </div>
@@ -853,15 +852,15 @@ export function CompleteMonthlyInvoicingDialog({
                         )}
                       </div>
 
-                      {/* Row 2: 4-Column Equal-Width Disposition Button Grid */}
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 mt-3 pt-3 border-t border-slate-100">
+                      {/* Row 2: 2-Column Equal-Width Disposition Button Grid */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3 pt-3 border-t border-slate-100">
                         <Button
                           type="button"
                           size="sm"
                           variant={isNoServices ? 'default' : 'outline'}
                           onClick={() => handleSetAction(company.id, 'no_services')}
                           aria-pressed={isNoServices}
-                          className={`h-9 text-xs justify-start px-3 font-semibold transition-all ${
+                          className={`h-9 text-xs justify-start px-3.5 font-semibold transition-all ${
                             isNoServices
                               ? 'bg-[#095c7b] hover:bg-[#074861] text-white shadow-xs'
                               : 'border-slate-200 bg-slate-50/60 text-slate-700 hover:bg-slate-100 hover:text-slate-900'
@@ -877,50 +876,10 @@ export function CompleteMonthlyInvoicingDialog({
                         <Button
                           type="button"
                           size="sm"
-                          variant={isAccountsAssistance ? 'default' : 'outline'}
-                          onClick={() => handleSetAction(company.id, 'accounts_assistance')}
-                          aria-pressed={isAccountsAssistance}
-                          title="Either can't see customer listed properly or unable to raise an invoice because of a bug"
-                          className={`h-9 text-xs justify-start px-3 font-semibold transition-all ${
-                            isAccountsAssistance
-                              ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-xs'
-                              : 'border-amber-200 bg-amber-50/40 text-amber-900 hover:bg-amber-100/70'
-                          }`}
-                        >
-                          <LifeBuoy className="h-3.5 w-3.5 mr-2 shrink-0" aria-hidden="true" />
-                          <span className="truncate">Assistance from Accounts</span>
-                          {isAccountsAssistance && (
-                            <Check className="h-3.5 w-3.5 ml-auto shrink-0" aria-hidden="true" />
-                          )}
-                        </Button>
-
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={isSalesFollowup ? 'default' : 'outline'}
-                          onClick={() => handleSetAction(company.id, 'sales_followup')}
-                          aria-pressed={isSalesFollowup}
-                          title="Service has not yet started and needs help from Sales to follow up"
-                          className={`h-9 text-xs justify-start px-3 font-semibold transition-all ${
-                            isSalesFollowup
-                              ? 'bg-purple-600 hover:bg-purple-700 text-white shadow-xs'
-                              : 'border-purple-200 bg-purple-50/40 text-purple-900 hover:bg-purple-100/70'
-                          }`}
-                        >
-                          <PhoneForwarded className="h-3.5 w-3.5 mr-2 shrink-0" aria-hidden="true" />
-                          <span className="truncate">Follow-up from Sales</span>
-                          {isSalesFollowup && (
-                            <Check className="h-3.5 w-3.5 ml-auto shrink-0" aria-hidden="true" />
-                          )}
-                        </Button>
-
-                        <Button
-                          type="button"
-                          size="sm"
                           variant={isCancel ? 'destructive' : 'outline'}
                           onClick={() => handleSetAction(company.id, 'cancel')}
                           aria-pressed={isCancel}
-                          className={`h-9 text-xs justify-start px-3 font-semibold transition-all ${
+                          className={`h-9 text-xs justify-start px-3.5 font-semibold transition-all ${
                             isCancel
                               ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs'
                               : 'border-rose-200 bg-rose-50/40 text-rose-800 hover:bg-rose-100/70'
@@ -948,119 +907,6 @@ export function CompleteMonthlyInvoicingDialog({
                             placeholder={`Why were there no services in ${billingMonthLabel}? (Optional, e.g. Adhoc only, holiday closure)`}
                             className="h-8 text-xs bg-white border-sky-200"
                           />
-                        </div>
-                      )}
-
-                      {/* Expanded Details for "Assistance from Accounts" */}
-                      {isAccountsAssistance && (
-                        <div className="mt-3 pt-3 border-t border-amber-200 bg-amber-50/50 -mx-4 -mb-4 px-4 py-3 rounded-b-xl space-y-2.5">
-                          <div className="flex items-center gap-1.5 text-[11px] font-medium text-amber-900">
-                            <Info className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
-                            <span>
-                              Flags <strong>{company.companyName}</strong> for{' '}
-                              <strong>accounts@mailplus.com.au</strong> to assist (e.g. unable to
-                              raise an invoice because of a bug or listing issue).
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div className="space-y-1">
-                              <Label className="text-[11px] font-semibold text-amber-950">
-                                Issue / Reason for Accounts Assistance *
-                              </Label>
-                              <Select
-                                value={
-                                  st.issueReason || ACCOUNTS_ASSISTANCE_REASON_PRESETS[0]
-                                }
-                                onValueChange={(val) =>
-                                  handleUpdateField(company.id, 'issueReason', val)
-                                }
-                              >
-                                <SelectTrigger className="h-8 text-xs bg-white border-amber-300">
-                                  <SelectValue placeholder="Select issue reason..." />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {ACCOUNTS_ASSISTANCE_REASON_PRESETS.map((reason) => (
-                                    <SelectItem key={reason} value={reason} className="text-xs">
-                                      {reason}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                            <div className="space-y-1">
-                              <Label className="text-[11px] font-semibold text-amber-950">
-                                Bug / Issue Details for Accounts
-                              </Label>
-                              <Input
-                                value={st.notes}
-                                onChange={(e) =>
-                                  handleUpdateField(company.id, 'notes', e.target.value)
-                                }
-                                placeholder="Describe the bug or what needs to be invoiced..."
-                                className="h-8 text-xs bg-white border-amber-300"
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Expanded Details for "Follow-up from Sales" */}
-                      {isSalesFollowup && (
-                        <div className="mt-3 pt-3 border-t border-purple-200 bg-purple-50/50 -mx-4 -mb-4 px-4 py-3 rounded-b-xl space-y-2.5">
-                          <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] font-medium text-purple-900">
-                            <div className="flex items-center gap-1.5">
-                              <Info className="h-3.5 w-3.5 shrink-0 text-purple-700" aria-hidden="true" />
-                              <span>
-                                Service has not yet started — notifies <strong>Sales</strong> (and
-                                Accounts) to follow up with <strong>{company.companyName}</strong>.
-                              </span>
-                            </div>
-                            {assignedSalesRep && (
-                              <Badge
-                                variant="outline"
-                                className="text-[10px] border-purple-300 text-purple-900 bg-white"
-                              >
-                                Assigned Sales Rep: {assignedSalesRep}
-                              </Badge>
-                            )}
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div className="space-y-1">
-                              <Label className="text-[11px] font-semibold text-purple-950">
-                                Sales Follow-up Reason *
-                              </Label>
-                              <Select
-                                value={st.issueReason || SALES_FOLLOWUP_REASON_PRESETS[0]}
-                                onValueChange={(val) =>
-                                  handleUpdateField(company.id, 'issueReason', val)
-                                }
-                              >
-                                <SelectTrigger className="h-8 text-xs bg-white border-purple-300">
-                                  <SelectValue placeholder="Select reason..." />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {SALES_FOLLOWUP_REASON_PRESETS.map((reason) => (
-                                    <SelectItem key={reason} value={reason} className="text-xs">
-                                      {reason}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                            <div className="space-y-1">
-                              <Label className="text-[11px] font-semibold text-purple-950">
-                                Notes for Sales Follow-up
-                              </Label>
-                              <Input
-                                value={st.notes}
-                                onChange={(e) =>
-                                  handleUpdateField(company.id, 'notes', e.target.value)
-                                }
-                                placeholder="Any context for Sales (e.g. customer requested later start date)..."
-                                className="h-8 text-xs bg-white border-purple-300"
-                              />
-                            </div>
-                          </div>
                         </div>
                       )}
 
@@ -1163,12 +1009,12 @@ export function CompleteMonthlyInvoicingDialog({
                 {counts.unselected === 1 ? '' : 's'} to continue.
               </span>
             ) : (
-              <span className="text-emerald-800 font-semibold flex items-center gap-1.5 flex-wrap">
+              <span className="text-emerald-800 font-semibold flex items-center gap-1.5 flex-wrap tabular-nums">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
                 <span>
                   Ready to notify accounts@mailplus.com.au ({counts.noServices} No Services,{' '}
-                  {counts.accountsAssistance} Accounts Assistance, {counts.salesFollowup} Sales
-                  Follow-up, {counts.cancel} Cancel)
+                  {counts.cancel} Cancel
+                  {counts.missingCount > 0 ? `, ${counts.missingCount} Missing` : ''})
                 </span>
               </span>
             )}

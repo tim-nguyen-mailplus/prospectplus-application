@@ -400,12 +400,6 @@ const HTML_STEP_1 = `
         </div>
 
         <div class="controls-row">
-          <div class="month-switcher">
-            <span>‹</span>
-            <span>📅 September 2026 (Default) ▾</span>
-            <span>›</span>
-            <span class="callout">2</span>
-          </div>
           <div class="btn-white">
             <span>▶ Continue Invoicing Queue</span>
             <span class="callout">3</span>
@@ -413,6 +407,39 @@ const HTML_STEP_1 = `
           <div class="btn-yellow">
             <span>✉️ Complete Invoicing for September 2026</span>
             <span class="callout">4</span>
+          </div>
+          <div style="background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.22); color: #ffffff; padding: 7px 12px; border-radius: 9px; font-size: 11.5px; font-weight: 600;">
+            ⬇ Export CSV
+          </div>
+          <div style="background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.22); color: #ffffff; padding: 7px 12px; border-radius: 9px; font-size: 11.5px; font-weight: 600;">
+            ↻ Refresh
+          </div>
+        </div>
+      </div>
+
+      <!-- Mandatory Monthly Completion 3-Step Banner -->
+      <div style="background: #ffffff; border: 1px solid #fcd34d; border-left: 5px solid #f59e0b; border-radius: 14px; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; gap: 16px; box-shadow: 0 2px 6px rgba(0,0,0,0.03);">
+        <div style="display: flex; align-items: center; gap: 12px; flex: 1;">
+          <div style="width: 36px; height: 36px; border-radius: 10px; background: #fef3c7; color: #b45309; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;">⚠️</div>
+          <div style="flex: 1;">
+            <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
+              <span style="background: #f59e0b; color: #ffffff; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 5px; text-transform: uppercase;">Monthly Process In Progress</span>
+              <span style="font-size: 11.5px; color: #64748b;">Territory: <strong style="color: #0f172a;">Waterloo Alexandria</strong></span>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;">
+              <div style="background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; padding: 6px 10px; display: flex; align-items: center; gap: 8px; font-size: 11px;">
+                <span style="width: 20px; height: 20px; border-radius: 99px; background: #095c7b; color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 10px;">1</span>
+                <div><strong style="color: #0c4a6e;">Invoice Customers</strong><div style="color: #0369a1; font-size: 10px;">14 / 28 invoiced</div></div>
+              </div>
+              <div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 8px; padding: 6px 10px; display: flex; align-items: center; gap: 8px; font-size: 11px;">
+                <span style="width: 20px; height: 20px; border-radius: 99px; background: #f59e0b; color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 10px;">2</span>
+                <div><strong style="color: #78350f;">Reconcile Uninvoiced</strong><div style="color: #b45309; font-size: 10px;">14 remaining to review</div></div>
+              </div>
+              <div style="background: #fff1f2; border: 1px solid #fecdd3; border-radius: 8px; padding: 6px 10px; display: flex; align-items: center; gap: 8px; font-size: 11px;">
+                <span style="width: 20px; height: 20px; border-radius: 99px; background: #e11d48; color: #fff; font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 10px;">3</span>
+                <div><strong style="color: #881337;">Mark Month Completed</strong><div style="color: #be123c; font-size: 10px;">Required for Accounts</div></div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -476,13 +503,20 @@ const HTML_STEP_1 = `
           <div style="font-size: 13px; font-weight: 700; color: #1e293b; display: flex; align-items: center; gap: 8px;">
             <span>⚙️ Filter Signed Customers & Billing Status</span>
           </div>
-          <div style="display: flex; gap: 6px; font-size: 11px; background: #ffffff; border: 1px solid #e2e8f0; padding: 3px; border-radius: 8px;">
-            <span style="background: #095c7b; color: white; padding: 3px 9px; border-radius: 5px; font-weight: 600;">All (28)</span>
-            <span style="color: #475569; padding: 3px 9px; font-weight: 600;">Needs Invoicing (14)</span>
-            <span style="color: #475569; padding: 3px 9px; font-weight: 600;">Invoiced (14)</span>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <div style="display: flex; gap: 6px; font-size: 11px; background: #ffffff; border: 1px solid #e2e8f0; padding: 3px; border-radius: 8px;">
+              <span style="background: #095c7b; color: white; padding: 3px 9px; border-radius: 5px; font-weight: 600;">All (28)</span>
+              <span style="color: #475569; padding: 3px 9px; font-weight: 600;">Needs Invoicing (14)</span>
+              <span style="color: #475569; padding: 3px 9px; font-weight: 600;">Invoiced (14)</span>
+            </div>
+            <span style="background: #095c7b; color: #ffffff; padding: 5px 11px; border-radius: 7px; font-size: 11px; font-weight: 700;">✓ Apply Filters</span>
           </div>
         </div>
-        <div class="filter-grid">
+        <div class="filter-grid" style="grid-template-columns: repeat(7, 1fr);">
+          <div>
+            <span class="field-label" style="display:flex; align-items:center; gap:5px;">📅 Billing Month <span class="callout" style="width:18px; height:18px; font-size:10px;">2</span></span>
+            <div class="fake-input" style="padding: 0 6px;"><span>‹</span><span style="font-weight:700; color:#095c7b;">Sep 2026</span><span>›</span></div>
+          </div>
           <div>
             <span class="field-label">Franchisee</span>
             <div class="fake-input locked"><span>Waterloo Alexandria (28)</span><span>🔒</span></div>
@@ -497,15 +531,15 @@ const HTML_STEP_1 = `
           </div>
           <div>
             <span class="field-label">Company ID / NetSuite ID</span>
-            <div class="fake-input"><span style="color:#94a3b8;">🔍 e.g. 711892...</span></div>
+            <div class="fake-input"><span style="color:#94a3b8;">🔍 e.g. 10425...</span></div>
           </div>
           <div>
             <span class="field-label">September 2026 Status</span>
-            <div class="fake-input"><span>All Signed Customers (28)</span><span>▾</span></div>
+            <div class="fake-input"><span>All Signed (28)</span><span>▾</span></div>
           </div>
           <div>
             <span class="field-label">Invoice Type</span>
-            <div class="fake-input"><span>All Invoice Types ($6,842.50)</span><span>▾</span></div>
+            <div class="fake-input"><span>All Types ($6,842.50)</span><span>▾</span></div>
           </div>
         </div>
       </div>
@@ -547,7 +581,12 @@ const HTML_STEP_1 = `
                 <span style="background:#f1f5f9; color:#334155; font-size:11px; padding:2px 6px; border-radius:4px; font-weight:500;">AMPO ($16.50)</span>
                 <span style="background:#f1f5f9; color:#334155; font-size:11px; padding:2px 6px; border-radius:4px; font-weight:500;">PMPO ($16.50)</span>
               </td>
-              <td><span class="status-pending">🕒 Needs Invoicing</span></td>
+              <td>
+                <div style="display:flex; flex-direction:column; align-items:flex-start; gap:4px;">
+                  <span class="status-pending">🕒 Needs Invoicing</span>
+                  <span style="background:#eef2ff; color:#3730a3; border:1px solid #c7d2fe; font-size:10px; font-weight:700; padding:2px 7px; border-radius:5px;">📦 MP Products: $145.00 (INV-409112)</span>
+                </div>
+              </td>
               <td>
                 <div class="mono" style="font-size:11px; font-weight:700; color:#095c7b;">🧾 INV-398104</div>
                 <div style="font-size:10.5px; color:#64748b;">31/08/2026 • <strong>$785.40</strong></div>
@@ -1569,40 +1608,81 @@ const HTML_STEP_6 = `
         </div>
       </div>
 
+      <!-- Missing Company Quick-Add Card -->
+      <div style="background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 12px; padding: 12px 14px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <div style="width: 30px; height: 30px; border-radius: 8px; background: #e0f2fe; color: #095c7b; display: flex; align-items: center; justify-content: center; font-size: 15px;">🏢</div>
+            <div>
+              <div style="font-size: 13px; font-weight: 800; color: #0f172a;">Can't find a company in your list?</div>
+              <div style="font-size: 11px; color: #64748b;">Enter any customer you serviced in September 2026 that isn't listed below so Accounts can add them for you.</div>
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <span class="callout">1</span>
+            <span style="background: #fef3c7; color: #92400e; border: 1px solid #fde68a; font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 99px;">1 Missing Company Added</span>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1.1fr 1.1fr 0.55fr; gap: 8px; align-items: end; margin-bottom: 8px;">
+          <div>
+            <div style="font-size: 10.5px; font-weight: 700; color: #334155; margin-bottom: 3px;">Company Name</div>
+            <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 7px; padding: 6px 10px; font-size: 11px; color: #94a3b8;">Type missing company name...</div>
+          </div>
+          <div>
+            <div style="font-size: 10.5px; font-weight: 700; color: #334155; margin-bottom: 3px;">Optional Details for Accounts</div>
+            <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 7px; padding: 6px 10px; font-size: 11px; color: #94a3b8;">e.g. Suburb, ABN, or services provided...</div>
+          </div>
+          <div style="background: #095c7b; color: #ffffff; border-radius: 7px; padding: 7px 10px; font-size: 11px; font-weight: 700; text-align: center;">➕ Add Company</div>
+        </div>
+        <div style="border-top: 1px solid #f1f5f9; padding-top: 8px; display: grid; grid-template-columns: 1.1fr 1.1fr auto; gap: 8px; align-items: center;">
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <span style="width: 18px; height: 18px; border-radius: 99px; background: #fef3c7; color: #92400e; font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center;">1</span>
+            <div style="flex: 1; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 9px; font-size: 11px; font-weight: 700; color: #0f172a;">Sydney Harbour Couriers Pty Ltd</div>
+          </div>
+          <div style="background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 9px; font-size: 11px; color: #334155;">Daily AMPO in Alexandria, missing from list</div>
+          <div style="color: #be123c; font-size: 11px; font-weight: 600; padding: 4px 8px;">🗑 Remove</div>
+        </div>
+      </div>
+
       <!-- Bulk Toolbar -->
       <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center;">
-        <div style="border: 1px solid #cbd5e1; background: #ffffff; border-radius: 7px; padding: 6px 12px; font-size: 11.5px; color: #94a3b8; width: 250px;">
-          🔍 Filter uninvoiced customers...
+        <div style="border: 1px solid #cbd5e1; background: #ffffff; border-radius: 7px; padding: 6px 12px; font-size: 11.5px; color: #94a3b8; width: 220px;">
+          🔍 Search uninvoiced customers...
         </div>
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="callout">1</span>
-          <div style="background: #f0f9ff; border: 1px solid #bae6fd; color: #075985; font-size: 11.5px; font-weight: 700; padding: 6px 12px; border-radius: 7px;">
+        <div style="display: flex; align-items: center; gap: 6px;">
+          <span class="callout">2</span>
+          <div style="background: #eef2ff; border: 1px solid #c7d2fe; color: #3730a3; font-size: 10.5px; font-weight: 700; padding: 6px 10px; border-radius: 7px;">
+            📦 Mark 1 MP Products as "No Services"
+          </div>
+          <div style="background: #f0f9ff; border: 1px solid #bae6fd; color: #075985; font-size: 10.5px; font-weight: 700; padding: 6px 10px; border-radius: 7px;">
             ✨ Mark Unselected as "No Services"
           </div>
-          <div style="color: #475569; font-size: 11.5px; font-weight: 600; padding: 6px 8px;">All No Services</div>
+          <div style="color: #475569; font-size: 10.5px; font-weight: 600; padding: 6px 6px;">All No Services</div>
         </div>
       </div>
 
       <!-- Customer 1: No Services -->
       <div class="rec-row" style="background: rgba(240, 249, 255, 0.45); border-color: #bae6fd;">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
           <div>
-            <div style="display: flex; align-items: center; gap: 8px;">
-              <span style="font-size: 13.5px; font-weight: 700; color: #0f172a;">🏢 GreenSquare Design Studio</span>
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+              <span style="font-size: 13px; font-weight: 700; color: #0f172a;">🏢 GreenSquare Design Studio</span>
               <span class="mono" style="font-size: 10px; color: #64748b; border: 1px solid #cbd5e1; padding: 1px 6px; border-radius: 4px;">#71190441</span>
+              <span style="background: #eef2ff; color: #3730a3; border: 1px solid #c7d2fe; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 5px;">📦 MP Products Invoiced ($145.00)</span>
             </div>
             <div style="font-size: 11px; color: #64748b; margin-top: 2px; padding-left: 22px;">14 Bourke Rd, Alexandria, NSW, 2015</div>
+            <div style="font-size: 10.5px; color: #3730a3; margin-top: 2px; padding-left: 22px;">An MP Products invoice already exists for September 2026. Mark "No Services for Month" if no courier services were provided, or click "Invoice Now" to add a Service invoice.</div>
           </div>
           <div style="display: flex; align-items: center; gap: 6px;">
             <div class="btn-act" style="color: #095c7b;">➕ Invoice Now</div>
-            <span class="callout">2</span>
-            <div class="btn-act" style="background: #095c7b; color: #ffffff;">📅 No Services for Month</div>
+            <span class="callout">3</span>
+            <div class="btn-act" style="background: #095c7b; color: #ffffff;">📅 No Services for Month ✓</div>
             <div class="btn-act" style="border: 1px solid #fecdd3; color: #be123c; background: #ffffff;">🚫 Need to Cancel</div>
           </div>
         </div>
-        <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #bae6fd; display: flex; align-items: center; gap: 10px; font-size: 11.5px;">
-          <span style="color: #475569; font-weight: 600; width: 110px;">Optional Note:</span>
-          <div style="flex: 1; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 10px; color: #1e293b;">
+        <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid #bae6fd; display: flex; align-items: center; gap: 10px; font-size: 11px;">
+          <span style="color: #475569; font-weight: 600; width: 95px;">Optional Note:</span>
+          <div style="flex: 1; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 4px 10px; color: #1e293b;">
             Ad-hoc parcel client — no pickups requested during September 2026
           </div>
         </div>
@@ -1610,10 +1690,10 @@ const HTML_STEP_6 = `
 
       <!-- Customer 2: Need to Cancel -->
       <div class="rec-row" style="background: rgba(255, 241, 242, 0.5); border-color: #fda4af;">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
           <div>
             <div style="display: flex; align-items: center; gap: 8px;">
-              <span style="font-size: 13.5px; font-weight: 700; color: #0f172a;">🏢 Redfern Auto Parts Pty Ltd</span>
+              <span style="font-size: 13px; font-weight: 700; color: #0f172a;">🏢 Redfern Auto Parts Pty Ltd</span>
               <span class="mono" style="font-size: 10px; color: #64748b; border: 1px solid #cbd5e1; padding: 1px 6px; border-radius: 4px;">#71186009</span>
             </div>
             <div style="font-size: 11px; color: #64748b; margin-top: 2px; padding-left: 22px;">88 Regent St, Redfern, NSW, 2016</div>
@@ -1621,30 +1701,27 @@ const HTML_STEP_6 = `
           <div style="display: flex; align-items: center; gap: 6px;">
             <div class="btn-act" style="color: #095c7b;">➕ Invoice Now</div>
             <div class="btn-act" style="border: 1px solid #cbd5e1; color: #334155; background: #ffffff;">📅 No Services for Month</div>
-            <span class="callout">3</span>
-            <div class="btn-act" style="background: #e11d48; color: #ffffff;">🚫 Need to Cancel</div>
+            <span class="callout">4</span>
+            <div class="btn-act" style="background: #e11d48; color: #ffffff;">🚫 Need to Cancel ✓</div>
           </div>
         </div>
-        <div style="margin-top: 10px; padding-top: 10px; border-top: 1px solid #fecdd3;">
-          <div style="font-size: 11px; font-weight: 600; color: #be123c; margin-bottom: 8px;">
-            ℹ️ This will automatically raise a formal Cancellation Request in the <strong>CS Requests</strong> page for Customer Success to process.
-          </div>
+        <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid #fecdd3;">
           <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; font-size: 11px;">
             <div>
-              <div style="font-weight: 700; color: #881337; margin-bottom: 3px;">Cancellation Reason *</div>
-              <div style="background: #ffffff; border: 1px solid #fecdd3; border-radius: 6px; padding: 5px 10px; color: #0f172a; display: flex; justify-content: space-between;">
+              <div style="font-weight: 700; color: #881337; margin-bottom: 3px;">Cancellation Reason * (→ CS Requests)</div>
+              <div style="background: #ffffff; border: 1px solid #fecdd3; border-radius: 6px; padding: 4px 10px; color: #0f172a; display: flex; justify-content: space-between;">
                 <span>Business closed or relocated</span><span>▾</span>
               </div>
             </div>
             <div>
               <div style="font-weight: 700; color: #881337; margin-bottom: 3px;">Effective Last Service Date</div>
-              <div style="background: #ffffff; border: 1px solid #fecdd3; border-radius: 6px; padding: 5px 10px; color: #0f172a;">
+              <div style="background: #ffffff; border: 1px solid #fecdd3; border-radius: 6px; padding: 4px 10px; color: #0f172a;">
                 30/09/2026
               </div>
             </div>
             <div>
               <div style="font-weight: 700; color: #881337; margin-bottom: 3px;">Additional Notes for CS Team</div>
-              <div style="background: #ffffff; border: 1px solid #fecdd3; border-radius: 6px; padding: 5px 10px; color: #334155;">
+              <div style="background: #ffffff; border: 1px solid #fecdd3; border-radius: 6px; padding: 4px 10px; color: #334155;">
                 Warehouse closed end of Aug
               </div>
             </div>
@@ -1655,14 +1732,215 @@ const HTML_STEP_6 = `
 
     <div class="modal-footer">
       <div style="font-size: 12px; font-weight: 600; color: #047857; display: flex; align-items: center; gap: 6px;">
-        <span>✅ Ready to notify accounts@mailplus.com.au (1 No Services, 1 Cancellation Request)</span>
+        <span>✅ Ready to notify accounts@mailplus.com.au (1 No Services, 1 Cancel, 1 Missing)</span>
       </div>
       <div style="display: flex; align-items: center; gap: 8px;">
         <div style="border: 1px solid #cbd5e1; background: #ffffff; color: #334155; font-size: 12px; font-weight: 600; padding: 8px 14px; border-radius: 8px;">Cancel</div>
         <div style="background: #095c7b; color: #ffffff; font-size: 12px; font-weight: 700; padding: 8px 16px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px;">
           <span>📨 Confirm & Notify Accounts</span>
-          <span class="callout">4</span>
+          <span class="callout">5</span>
         </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
+`;
+
+// 7. Visual Infographic: 6-Step Monthly Invoicing Journey
+const HTML_OVERVIEW_FLOW = `
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  ${COMMON_STYLES}
+  body { background: #ffffff; padding: 20px; }
+  .flow-wrap {
+    background: linear-gradient(135deg, #f0f9ff 0%, #f8fafc 50%, #ecfdf5 100%);
+    border: 1.5px solid #cbd5e1;
+    border-radius: 18px;
+    padding: 22px 24px;
+  }
+  .flow-title {
+    text-align: center;
+    font-size: 16px;
+    font-weight: 800;
+    color: #095c7b;
+    margin-bottom: 4px;
+  }
+  .flow-sub {
+    text-align: center;
+    font-size: 12px;
+    color: #64748b;
+    margin-bottom: 18px;
+  }
+  .steps-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 10px;
+    align-items: stretch;
+  }
+  .step-card {
+    background: #ffffff;
+    border: 1.5px solid #e2e8f0;
+    border-radius: 14px;
+    padding: 14px 10px;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+    box-shadow: 0 3px 8px rgba(15,23,42,0.04);
+  }
+  .step-num {
+    width: 28px;
+    height: 28px;
+    border-radius: 99px;
+    background: #095c7b;
+    color: #eaf143;
+    font-weight: 800;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 8px;
+  }
+  .step-icon {
+    font-size: 24px;
+    margin-bottom: 6px;
+  }
+  .step-name {
+    font-size: 12px;
+    font-weight: 800;
+    color: #0f172a;
+    margin-bottom: 4px;
+    line-height: 1.25;
+  }
+  .step-desc {
+    font-size: 10.5px;
+    color: #475569;
+    line-height: 1.35;
+  }
+</style>
+</head>
+<body>
+  <div class="flow-wrap">
+    <div class="flow-title">Your Monthly Invoicing Journey — At a Glance</div>
+    <div class="flow-sub">Follow these 6 simple steps each month to invoice your customers and close off with Accounts</div>
+    <div class="steps-grid">
+      <div class="step-card" style="border-top: 4px solid #095c7b;">
+        <div class="step-num">1</div>
+        <div class="step-icon">🏠</div>
+        <div class="step-name">Open Hub</div>
+        <div class="step-desc">Check the billing month &amp; see who needs invoicing.</div>
+      </div>
+      <div class="step-card" style="border-top: 4px solid #0284c7;">
+        <div class="step-num">2</div>
+        <div class="step-icon">⚡</div>
+        <div class="step-name">Start Queue</div>
+        <div class="step-desc">Turn on <strong>Auto-Next</strong> to glide through customers.</div>
+      </div>
+      <div class="step-card" style="border-top: 4px solid #0d9488;">
+        <div class="step-num">3</div>
+        <div class="step-icon">📋</div>
+        <div class="step-name">Check Details</div>
+        <div class="step-desc">Confirm PO#, billing address &amp; payment terms.</div>
+      </div>
+      <div class="step-card" style="border-top: 4px solid #d97706;">
+        <div class="step-num">4</div>
+        <div class="step-icon">📅</div>
+        <div class="step-name">Set Services</div>
+        <div class="step-desc">Load template or pick M–F days (holidays auto-deduct!).</div>
+      </div>
+      <div class="step-card" style="border-top: 4px solid #059669;">
+        <div class="step-num">5</div>
+        <div class="step-icon">🧾</div>
+        <div class="step-name">Preview &amp; Submit</div>
+        <div class="step-desc">Check the live Tax Invoice &amp; click <strong>Submit</strong>.</div>
+      </div>
+      <div class="step-card" style="border-top: 4px solid #e11d48;">
+        <div class="step-num">6</div>
+        <div class="step-icon">✅</div>
+        <div class="step-name">Complete Month</div>
+        <div class="step-desc">Reconcile any left-over accounts &amp; notify Accounts.</div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
+`;
+
+// 8. Visual Infographic: Completing Your Month (3 Simple Options)
+const HTML_RECONCILIATION_GUIDE = `
+<!DOCTYPE html>
+<html>
+<head>
+<style>
+  ${COMMON_STYLES}
+  body { background: #ffffff; padding: 18px; }
+  .rec-wrap {
+    border: 1.5px solid #e2e8f0;
+    border-radius: 16px;
+    padding: 18px 20px;
+    background: #f8fafc;
+  }
+  .rec-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
+  .rec-card {
+    background: #ffffff;
+    border-radius: 12px;
+    padding: 14px 16px;
+    border: 1.5px solid #e2e8f0;
+  }
+  .rec-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 800;
+    margin-bottom: 6px;
+  }
+  .rec-body {
+    font-size: 11.5px;
+    color: #334155;
+    line-height: 1.4;
+    margin-bottom: 8px;
+  }
+  .rec-ex {
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 4px 8px;
+    border-radius: 6px;
+    display: inline-block;
+  }
+</style>
+</head>
+<body>
+  <div class="rec-wrap">
+    <div style="text-align:center; font-size:15px; font-weight:800; color:#095c7b; margin-bottom:4px;">
+      Wrapping Up Your Month: 3 Quick Things You Can Do
+    </div>
+    <div style="text-align:center; font-size:11.5px; color:#64748b; margin-bottom:14px;">
+      Mark any uninvoiced customers, add anyone missing from your list, and click <strong>Confirm &amp; Notify Accounts</strong>.
+    </div>
+    <div class="rec-grid">
+      <div class="rec-card" style="border-top: 4px solid #095c7b;">
+        <div class="rec-head" style="color: #095c7b;">📅 1. No Services for Month</div>
+        <div class="rec-body">The customer is still active, they just didn't have any pickups or billable jobs this month.</div>
+        <div class="rec-ex" style="background: #f0f9ff; color: #075985;">e.g. Ad-hoc client or holiday pause</div>
+      </div>
+      <div class="rec-card" style="border-top: 4px solid #e11d48;">
+        <div class="rec-head" style="color: #be123c;">🚫 2. Need to Cancel</div>
+        <div class="rec-body">The customer has permanently stopped using MailPlus or closed their business.</div>
+        <div class="rec-ex" style="background: #fff1f2; color: #9f1239;">Raises a CS Cancellation Request</div>
+      </div>
+      <div class="rec-card" style="border-top: 4px solid #d97706;">
+        <div class="rec-head" style="color: #b45309;">🏢 3. Can't Find a Company?</div>
+        <div class="rec-body">Serviced a customer this month who isn't in your list? Type their name at the top and click <strong>Add Company</strong>.</div>
+        <div class="rec-ex" style="background: #fffbeb; color: #92400e;">Accounts will add them to your list</div>
       </div>
     </div>
   </div>
@@ -1678,12 +1956,14 @@ const HTML_STEP_6 = `
   });
 
   const shots = [
-    { name: 'franchisee_invoicing_step1_hub.png', html: HTML_STEP_1, width: 1460, height: 740 },
+    { name: 'franchisee_invoicing_overview_flow.png', html: HTML_OVERVIEW_FLOW, width: 1120, height: 290 },
+    { name: 'franchisee_invoicing_step1_hub.png', html: HTML_STEP_1, width: 1460, height: 840 },
     { name: 'franchisee_invoicing_step2_queue.png', html: HTML_STEP_2, width: 1440, height: 470 },
     { name: 'franchisee_invoicing_step3_customer_details.png', html: HTML_STEP_3, width: 1080, height: 520 },
     { name: 'franchisee_invoicing_step4_line_items.png', html: HTML_STEP_4, width: 1080, height: 525 },
     { name: 'franchisee_invoicing_step5_preview_submit.png', html: HTML_STEP_5, width: 1240, height: 590 },
-    { name: 'franchisee_invoicing_step6_complete_month.png', html: HTML_STEP_6, width: 980, height: 640 },
+    { name: 'franchisee_invoicing_step6_complete_month.png', html: HTML_STEP_6, width: 1020, height: 780 },
+    { name: 'franchisee_invoicing_reconciliation_guide.png', html: HTML_RECONCILIATION_GUIDE, width: 1020, height: 240 },
   ];
 
   for (const s of shots) {

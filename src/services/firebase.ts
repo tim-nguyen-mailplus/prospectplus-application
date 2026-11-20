@@ -5271,6 +5271,45 @@ function resolveInvoicesForMonthFromGrouped(
     return { monthInvoicesMap, lastInvoicesMap };
 }
 
+export interface MpProductsMonthSummary {
+    count: number;
+    totalAmount: number;
+    invoiceDocIds: string[];
+    invoices: Invoice[];
+}
+
+function resolveMpProductsInvoicesForMonthFromGrouped(
+    groupedInvoices: Record<string, Invoice[]>,
+    companyIds: string[],
+    yearMonth: string
+): Record<string, MpProductsMonthSummary> {
+    const result: Record<string, MpProductsMonthSummary> = {};
+    for (const companyId of companyIds) {
+        const mpInvoices = (groupedInvoices[companyId] || []).filter((inv) => {
+            if (!isMpProductsInvoice(inv)) return false;
+            const yms = extractInvoiceYearMonth(inv);
+            return yms.includes(yearMonth);
+        });
+        if (mpInvoices.length > 0) {
+            let totalAmount = 0;
+            const invoiceDocIds: string[] = [];
+            for (const inv of mpInvoices) {
+                const amt = Number(inv.invoiceTotal ?? (inv as any).totalAmount ?? 0);
+                if (!isNaN(amt)) totalAmount += amt;
+                const docId = String(inv.invoiceDocumentID || inv.id || '').trim();
+                if (docId) invoiceDocIds.push(docId);
+            }
+            result[companyId] = {
+                count: mpInvoices.length,
+                totalAmount,
+                invoiceDocIds,
+                invoices: mpInvoices,
+            };
+        }
+    }
+    return result;
+}
+
 async function getInvoiceForCompanyByMonth(companyId: string, yearMonth: string): Promise<{ monthInvoice: Invoice | null; lastInvoice: Invoice | null }> {
     if (!companyId) return { monthInvoice: null, lastInvoice: null };
     try {
@@ -5484,6 +5523,7 @@ export {
     getAllCompanyInvoicesFromFirebase,
     getCompanyInvoicesByIdsFromFirebase,
     resolveInvoicesForMonthFromGrouped,
+    resolveMpProductsInvoicesForMonthFromGrouped,
     getInvoiceForCompanyByMonth,
     getInvoicesForCompaniesByMonth,
     getLastInvoiceForCompany,

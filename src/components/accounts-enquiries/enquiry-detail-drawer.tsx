@@ -22,6 +22,7 @@ import {
   EmailAttachmentsInput,
   EmailAttachmentItem,
 } from './email-attachments-input';
+import { ProofAttachmentsInput } from './proof-attachments-input';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import {
@@ -1052,6 +1053,26 @@ export function EnquiryDetailPanel({
               {enquiry.summary}
             </div>
           )}
+
+          <div className="px-4 py-2.5 border-t border-slate-100 bg-slate-50/40">
+            <ProofAttachmentsInput
+              attachments={enquiry.proofAttachments || []}
+              customerKey={enquiry.leadId || enquiry.netsuiteId || enquiry.id}
+              uploadedBy={actor}
+              label="Customer Enquiry Proof"
+              compact
+              disabled={busy}
+              onChange={(next) => {
+                void callEndpoint(
+                  `/api/accounts-enquiries/${enquiry.id}`,
+                  { proofAttachments: next },
+                  next.length > (enquiry.proofAttachments?.length || 0)
+                    ? 'Customer enquiry proof attached'
+                    : 'Proof attachment removed'
+                );
+              }}
+            />
+          </div>
         </div>
 
         {/* Contextual Alerts */}

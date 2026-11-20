@@ -115,7 +115,8 @@ export async function GET(req: NextRequest) {
     // 2. Search Companies & Leads by name prefix + NetSuite ID
     const titleCaseQ =
       qRaw.charAt(0).toUpperCase() + qRaw.slice(1);
-    const companyNamePrefixes = Array.from(new Set([qRaw, titleCaseQ, qUpper]));
+    const wordTitleCaseQ = qRaw.replace(/\b\w/g, (c) => c.toUpperCase());
+    const companyNamePrefixes = Array.from(new Set([qRaw, titleCaseQ, wordTitleCaseQ, qUpper]));
 
     const entityQueries: Promise<{
       collection: 'companies' | 'leads';
@@ -225,6 +226,64 @@ export async function GET(req: NextRequest) {
             key,
             mapDocToResult(docSnap.id, collection, docSnap.data() || {})
           );
+        }
+      }
+    }
+
+    // 3. Case-insensitive substring fallback on companies (and leads) if indexed queries found < 8 matches
+    if (resultsMap.size < 8) {
+      const normalizedQ = qLower.replace(/[-_\s]+/g, ' ').trim();
+      const selectFields = [
+        'companyName',
+        'name',
+        'franchisee',
+        'franchiseeName',
+        'customerEntityId',
+        'entityId',
+        'netsuiteId',
+        'accountNumber',
+        'contactName',
+        'customerServiceEmail',
+        'billingEmail',
+        'email',
+        'customerPhone',
+        'phone',
+        'monthlySpend',
+        'mrr',
+        'avgMonthlySpend',
+        'serviceFuelSurchargeValue',
+      ];
+
+      for (const col of ['companies', 'leads'] as const) {
+        if (resultsMap.size >= 12) break;
+        const fallbackSnap = await adminDb
+          .collection(col)
+          .select(...selectFields)
+          .get()
+          .catch(() => null);
+
+        if (!fallbackSnap || fallbackSnap.empty) continue;
+
+        for (const docSnap of fallbackSnap.docs) {
+          if (resultsMap.size >= 12) break;
+          const key = `${col}:${docSnap.id}`;
+          if (resultsMap.has(key)) continue;
+
+          const d = docSnap.data() || {};
+          const rawName = String(d.companyName || d.name || '');
+          const nameLower = rawName.toLowerCase();
+          const nameNorm = nameLower.replace(/[-_\s]+/g, ' ').trim();
+          const nsId = String(
+            d.customerEntityId || d.entityId || d.netsuiteId || d.accountNumber || ''
+          ).toLowerCase();
+
+          if (
+            nameLower.includes(qLower) ||
+            (normalizedQ.length >= 2 && nameNorm.includes(normalizedQ)) ||
+            (nsId && nsId.includes(qLower))
+          ) {
+            resultsMap.set(key, mapDocToResult(docSnap.id, col, d));
+          }
         }
       }
     }

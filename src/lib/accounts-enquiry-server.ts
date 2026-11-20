@@ -6,11 +6,13 @@ import { sendCSRequestNotificationEmail } from '@/lib/cancellation-email';
 import { sendCompanyCustomerUpdateToNetSuite } from '@/services/netsuite';
 import { recordCustomerFuelSurchargeChange } from '@/lib/fuel-surcharge-history-server';
 import { getFranchiseeInfoForLead } from '@/lib/cancellation-franchisee-email';
+import { evaluateInvoiceUnpaid } from '@/lib/debt-management-server';
 import {
   AccountsEnquiry,
   AccountsEnquiryCallLog,
   AccountsEnquiryChannel,
   AccountsEnquiryEmailLog,
+  AccountsEnquiryProofAttachment,
   AccountsEnquiryStatus,
   AccountsEnquiryTimelineEntry,
   AccountsEnquiryType,
@@ -204,9 +206,13 @@ export async function getAccountsEnquiryById(id: string): Promise<AccountsEnquir
 }
 
 export interface CustomerContactOption {
+  id?: string;
   email: string;
   name?: string;
+  phone?: string;
   role?: string;
+  isPrimary?: boolean;
+  source?: 'subcollection' | 'company_field';
 }
 
 export async function getCustomerContactsForEnquiry(input: {
@@ -218,31 +224,262 @@ export async function getCustomerContactsForEnquiry(input: {
   const data = resolved.data;
   if (!data) return [];
 
-  const byEmail = new Map<string, CustomerContactOption>();
-  const addContact = (rawEmail: unknown, name?: unknown, role?: unknown) => {
-    const email = typeof rawEmail === 'string' ? rawEmail.trim() : '';
-    if (!email || !email.includes('@')) return;
-    const key = email.toLowerCase();
-    if (!byEmail.has(key)) {
-      byEmail.set(key, {
+  const byKey = new Map<string, CustomerContactOption>();
+  const addContact = (opts: {
+    id?: string;
+    email?: unknown;
+    name?: unknown;
+    phone?: unknown;
+    role?: unknown;
+    isPrimary?: boolean;
+    source?: 'subcollection' | 'company_field';
+  }) => {
+    const email = typeof opts.email === 'string' ? opts.email.trim() : '';
+    const name = typeof opts.name === 'string' && opts.name.trim() ? opts.name.trim() : undefined;
+    const phone = typeof opts.phone === 'string' && opts.phone.trim() ? opts.phone.trim() : undefined;
+    const role = typeof opts.role === 'string' && opts.role.trim() ? opts.role.trim() : undefined;
+
+    if (!email && !name) return;
+    const dedupeKey = email && email.includes('@')
+      ? `email:${email.toLowerCase()}`
+      : `name:${(name || '').toLowerCase()}:${(phone || '').toLowerCase()}`;
+
+    const existing = byKey.get(dedupeKey);
+    if (!existing) {
+      byKey.set(dedupeKey, {
+        ...(opts.id ? { id: opts.id } : {}),
         email,
-        name: typeof name === 'string' && name.trim() ? name.trim() : undefined,
-        role: typeof role === 'string' && role.trim() ? role.trim() : undefined,
+        ...(name ? { name } : {}),
+        ...(phone ? { phone } : {}),
+        ...(role ? { role } : {}),
+        ...(opts.isPrimary ? { isPrimary: true } : {}),
+        ...(opts.source ? { source: opts.source } : {}),
+      });
+    } else {
+      // Enrich missing fields if subcollection or another source has more detail
+      byKey.set(dedupeKey, {
+        ...existing,
+        id: existing.id || opts.id,
+        name: existing.name || name,
+        phone: existing.phone || phone,
+        role: existing.role || role,
+        isPrimary: existing.isPrimary || opts.isPrimary,
       });
     }
   };
 
-  addContact(data.customerServiceEmail, data.contactName, 'Customer Service / Accounts');
-  addContact(data.billingEmail, undefined, 'Billing');
-  addContact(data.email, undefined, 'Primary');
-
-  if (Array.isArray(data.contacts)) {
-    for (const c of data.contacts) {
-      addContact(c?.email, c?.name, c?.title || c?.role || 'Contact');
+  // 1. Subcollection contacts (companies/{id}/contacts or leads/{id}/contacts)
+  if (resolved.leadId && resolved.targetCollection) {
+    try {
+      const subSnap = await adminDb
+        .collection(resolved.targetCollection)
+        .doc(resolved.leadId)
+        .collection('contacts')
+        .get();
+      for (const docSnap of subSnap.docs) {
+        const c = docSnap.data();
+        addContact({
+          id: docSnap.id,
+          email: c?.email,
+          name: c?.name || [c?.firstName, c?.lastName].filter(Boolean).join(' '),
+          phone: c?.phone,
+          role: c?.title || c?.role || (c?.isPrimary ? 'Primary' : 'Contact'),
+          isPrimary: Boolean(c?.isPrimary),
+          source: 'subcollection',
+        });
+      }
+    } catch {
+      // ignore subcollection read errors
     }
   }
 
-  return Array.from(byEmail.values());
+  // 2. Parent document contact fields
+  addContact({
+    email: data.customerServiceEmail,
+    name: data.contactName,
+    phone: data.customerPhone || data.phone,
+    role: 'Customer Service / Accounts',
+    source: 'company_field',
+  });
+  addContact({
+    email: data.billingEmail,
+    role: 'Billing',
+    source: 'company_field',
+  });
+  addContact({
+    email: data.email,
+    role: 'Primary',
+    source: 'company_field',
+  });
+
+  if (Array.isArray(data.contacts)) {
+    for (const c of data.contacts) {
+      addContact({
+        id: c?.id,
+        email: c?.email,
+        name: c?.name,
+        phone: c?.phone,
+        role: c?.title || c?.role || 'Contact',
+        isPrimary: Boolean(c?.isPrimary),
+        source: 'company_field',
+      });
+    }
+  }
+
+  return Array.from(byKey.values()).sort((a, b) => {
+    if (a.isPrimary && !b.isPrimary) return -1;
+    if (!a.isPrimary && b.isPrimary) return 1;
+    return (a.name || a.email).localeCompare(b.name || b.email);
+  });
+}
+
+export async function addCustomerContactForEnquiry(input: {
+  leadId?: string;
+  netsuiteId?: string;
+  companyName?: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  title?: string;
+  actor?: string;
+}): Promise<CustomerContactOption> {
+  const resolved = await resolveCustomerRecord({
+    leadId: input.leadId,
+    netsuiteId: input.netsuiteId,
+    companyName: input.companyName,
+  });
+
+  if (!resolved.leadId || !resolved.targetCollection) {
+    throw new Error('Could not locate the selected company profile to save this contact.');
+  }
+
+  const trimmedName = input.name.trim();
+  if (!trimmedName) {
+    throw new Error('Contact name is required.');
+  }
+
+  const nameParts = trimmedName.split(/\s+/);
+  const firstName = nameParts[0] || trimmedName;
+  const lastName = nameParts.length > 1 ? nameParts.slice(1).join(' ') : '';
+  const trimmedEmail = (input.email || '').trim();
+  const trimmedPhone = (input.phone || '').trim();
+  const trimmedTitle = (input.title || '').trim() || 'Accounts Contact';
+  const nowIso = new Date().toISOString();
+
+  const parentRef = adminDb.collection(resolved.targetCollection).doc(resolved.leadId);
+  const contactDocRef = await parentRef.collection('contacts').add({
+    name: trimmedName,
+    firstName,
+    lastName,
+    title: trimmedTitle,
+    email: trimmedEmail,
+    phone: trimmedPhone,
+    isPrimary: false,
+    syncedWithNetSuite: false,
+    createdAt: nowIso,
+    createdBy: input.actor || 'accounts@mailplus.com.au',
+  });
+
+  await parentRef
+    .update({
+      contactCount: FieldValue.increment(1),
+    })
+    .catch(() => {});
+
+  await parentRef
+    .collection('activity')
+    .add({
+      type: 'Update',
+      notes: `New contact added: ${trimmedName}${trimmedTitle ? ` (${trimmedTitle})` : ''} via Accounts Enquiry`,
+      author: input.actor || 'accounts@mailplus.com.au',
+      timestamp: nowIso,
+    })
+    .catch(() => {});
+
+  return {
+    id: contactDocRef.id,
+    name: trimmedName,
+    email: trimmedEmail,
+    ...(trimmedPhone ? { phone: trimmedPhone } : {}),
+    role: trimmedTitle,
+    isPrimary: false,
+    source: 'subcollection',
+  };
+}
+
+export interface CustomerOpenInvoiceOption {
+  id: string;
+  invoiceNumber: string;
+  total: number;
+  balance: number;
+  status: string;
+  invoiceDate?: string;
+  dueDate?: string;
+}
+
+export async function getCustomerOpenInvoicesForEnquiry(input: {
+  leadId?: string;
+  netsuiteId?: string;
+  companyName?: string;
+}): Promise<CustomerOpenInvoiceOption[]> {
+  const resolved = await resolveCustomerRecord(input);
+  if (!resolved.leadId || !resolved.targetCollection) return [];
+
+  const invSnap = await adminDb
+    .collection(resolved.targetCollection)
+    .doc(resolved.leadId)
+    .collection('invoices')
+    .get()
+    .catch(() => null);
+
+  if (!invSnap || invSnap.empty) return [];
+
+  const openInvoices: CustomerOpenInvoiceOption[] = [];
+  for (const docSnap of invSnap.docs) {
+    const inv = docSnap.data() || {};
+    const evalRes = evaluateInvoiceUnpaid(inv);
+    if (!evalRes.unpaid) continue;
+
+    const invoiceNumber = String(
+      inv.invoiceDocumentID ||
+        inv.documentId ||
+        inv.tranId ||
+        inv.invoiceNum ||
+        docSnap.id
+    )
+      .trim()
+      .replace(/^#/, '');
+
+    if (!invoiceNumber) continue;
+
+    const invoiceDate =
+      typeof inv.tranDate === 'string'
+        ? inv.tranDate
+        : typeof inv.invoiceDate === 'string'
+          ? inv.invoiceDate
+          : typeof inv.date === 'string'
+            ? inv.date
+            : undefined;
+    const dueDate = typeof inv.dueDate === 'string' ? inv.dueDate : undefined;
+
+    openInvoices.push({
+      id: docSnap.id,
+      invoiceNumber,
+      total: Number(evalRes.total.toFixed(2)),
+      balance: Number(evalRes.balance.toFixed(2)),
+      status: evalRes.status || 'Open',
+      ...(invoiceDate ? { invoiceDate } : {}),
+      ...(dueDate ? { dueDate } : {}),
+    });
+  }
+
+  return openInvoices
+    .sort((a, b) => {
+      const da = Date.parse(a.invoiceDate || a.dueDate || '') || 0;
+      const db = Date.parse(b.invoiceDate || b.dueDate || '') || 0;
+      return db - da;
+    })
+    .slice(0, 25);
 }
 
 export interface CreateAccountsEnquiryInput {
@@ -277,6 +514,7 @@ export interface CreateAccountsEnquiryInput {
   ppPic?: string;
   nextStepComments?: string;
   emailThreadUrl?: string;
+  proofAttachments?: AccountsEnquiryProofAttachment[];
   immediateAction?:
   | 'log_only'
   | 'send_standard'
@@ -487,6 +725,9 @@ export async function createAccountsEnquiry(
     loggedBy: input.loggedBy,
     ...(input.loggedByUid ? { loggedByUid: input.loggedByUid } : {}),
     ...(input.loggedByEmail ? { loggedByEmail: input.loggedByEmail } : {}),
+    ...(Array.isArray(input.proofAttachments) && input.proofAttachments.length > 0
+      ? { proofAttachments: input.proofAttachments }
+      : {}),
     createdAt: nowIso,
     updatedAt: nowIso,
     timeline,
@@ -1122,6 +1363,14 @@ export async function escalateEnquiryToSarah(
     }
   }
 
+  const mappedProofAttachments = (enquiry.proofAttachments || []).map((att) => ({
+    name: att.name,
+    url: att.url,
+    ...(att.size !== undefined ? { size: att.size } : {}),
+    ...(att.type ? { type: att.type } : {}),
+    uploadedAt: att.uploadedAt,
+  }));
+
   // Feed directly into `cs_requests` collection (so it appears on the CS Requests page)
   let csRequestDocId = enquiry.csRequestDocId || '';
   if (!csRequestDocId) {
@@ -1152,7 +1401,7 @@ export async function escalateEnquiryToSarah(
           cancellationDate,
           trueServiceCancellationDate: cancellationDate,
         }),
-      attachments: [],
+      attachments: mappedProofAttachments,
       notes: input.notes || enquiry.summary,
       status: 'Pending',
       originalServices,
@@ -1164,6 +1413,14 @@ export async function escalateEnquiryToSarah(
       createdAt: FieldValue.serverTimestamp(),
     });
     csRequestDocId = csReqDoc.id;
+  } else if (mappedProofAttachments.length > 0) {
+    try {
+      await adminDb.collection('cs_requests').doc(csRequestDocId).update({
+        attachments: mappedProofAttachments,
+      });
+    } catch {
+      // ignore if cs_request doc was deleted
+    }
   }
 
   // Mirror into `cancellations` collection if requestType === 'cancellation'
@@ -1200,6 +1457,7 @@ export async function escalateEnquiryToSarah(
         cancellationWhy: mergedReasons.join(', ') || 'Declined surcharge offer',
         cancellationReason: 'Fuel Surcharge / Invoicing Dispute',
         cancellationNotes: input.notes || enquiry.summary,
+        attachments: mappedProofAttachments,
         processedBy: input.actor,
         status: 'Pending',
         sourceEnquiryId: enquiryId,
@@ -1688,6 +1946,7 @@ export async function updateAccountsEnquiryDetails(
     emailThreadUrl?: string;
     ppPic?: string;
     nextStepComments?: string;
+    proofAttachments?: AccountsEnquiryProofAttachment[];
     actor: string;
   }
 ): Promise<AccountsEnquiry> {
@@ -1755,6 +2014,9 @@ export async function updateAccountsEnquiryDetails(
   ) {
     changedFields.push('enquiry types');
   }
+  if (Array.isArray(input.proofAttachments)) {
+    changedFields.push('proof attachments');
+  }
   if (changedFields.length > 0) {
     newTimelineEntries.push(
       createTimelineEntry(
@@ -1802,6 +2064,9 @@ export async function updateAccountsEnquiryDetails(
     ...(input.nextStepComments !== undefined
       ? { nextStepComments: input.nextStepComments.trim() }
       : {}),
+    ...(Array.isArray(input.proofAttachments)
+      ? { proofAttachments: input.proofAttachments }
+      : {}),
     enquiryType: nextPrimaryType,
     enquiryTypes: nextTypes,
     ...(nextFinanceTrack ? { financeFranchiseeTrack: nextFinanceTrack } : {}),
@@ -1813,6 +2078,31 @@ export async function updateAccountsEnquiryDetails(
   };
 
   await adminDb.collection(COLLECTION).doc(enquiryId).update(updates);
+
+  if (Array.isArray(input.proofAttachments)) {
+    const syncedAttachments = input.proofAttachments.map((att) => ({
+      name: att.name,
+      url: att.url,
+      ...(att.size !== undefined ? { size: att.size } : {}),
+      ...(att.type ? { type: att.type } : {}),
+      uploadedAt: att.uploadedAt,
+    }));
+    if (enquiry.csRequestDocId) {
+      await adminDb
+        .collection('cs_requests')
+        .doc(enquiry.csRequestDocId)
+        .update({ attachments: syncedAttachments })
+        .catch(() => {});
+    }
+    if (enquiry.cancellationDocId) {
+      await adminDb
+        .collection('cancellations')
+        .doc(enquiry.cancellationDocId)
+        .update({ attachments: syncedAttachments })
+        .catch(() => {});
+    }
+  }
+
   if (input.note?.trim()) {
     await appendLeadActivity(
       enquiry.leadId,

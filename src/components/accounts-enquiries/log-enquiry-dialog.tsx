@@ -23,6 +23,7 @@ import {
   EmailAttachmentsInput,
   EmailAttachmentItem,
 } from './email-attachments-input';
+import { ProofAttachmentsInput } from './proof-attachments-input';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,6 +37,7 @@ import { getAllFranchisees } from '@/services/firebase';
 import {
   AccountsEnquiry,
   AccountsEnquiryChannel,
+  AccountsEnquiryProofAttachment,
   AccountsEnquiryType,
   AccountsEnquiryTypeConfig,
   StraightToSarahReason,
@@ -68,6 +70,7 @@ import {
   Send,
   ShieldAlert,
   UserCheck,
+  UserPlus,
   Users,
   X,
 } from 'lucide-react';
@@ -112,9 +115,22 @@ interface CampaignEmailTemplate {
 type ComposeMode = 'send_email' | 'apply_offer';
 
 interface CompanyContactOption {
+  id?: string;
   email: string;
   name?: string;
+  phone?: string;
   role?: string;
+  isPrimary?: boolean;
+}
+
+interface OpenInvoiceOption {
+  id: string;
+  invoiceNumber: string;
+  total: number;
+  balance: number;
+  status: string;
+  invoiceDate?: string;
+  dueDate?: string;
 }
 
 interface FieldErrors {
@@ -163,6 +179,7 @@ export function LogEnquiryDialog({
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [searching, setSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
 
   const [leadId, setLeadId] = useState<string | undefined>();
   const [netsuiteId, setNetsuiteId] = useState('');
@@ -193,6 +210,8 @@ export function LogEnquiryDialog({
   );
   const [nextStepComments, setNextStepComments] = useState('');
   const [summary, setSummary] = useState('');
+  const [proofAttachments, setProofAttachments] = useState<AccountsEnquiryProofAttachment[]>([]);
+  const [uploadingProof, setUploadingProof] = useState(false);
   const [explicitReasons, setExplicitReasons] = useState<StraightToSarahReason[]>([]);
   const [csUsers, setCsUsers] = useState<Array<{ uid: string; displayName: string; email: string }>>([
     { uid: 'sarah-hart', displayName: 'Sarah Hart', email: 'sarah.hart@mailplus.com.au' },
@@ -212,6 +231,15 @@ export function LogEnquiryDialog({
   // Step 2: Email template & multi-recipient composer state
   const [companyContacts, setCompanyContacts] = useState<CompanyContactOption[]>([]);
   const [loadingContacts, setLoadingContacts] = useState(false);
+  const [showNewContactForm, setShowNewContactForm] = useState(false);
+  const [newContactName, setNewContactName] = useState('');
+  const [newContactTitle, setNewContactTitle] = useState('');
+  const [newContactEmail, setNewContactEmail] = useState('');
+  const [newContactPhone, setNewContactPhone] = useState('');
+  const [savingNewContact, setSavingNewContact] = useState(false);
+  const [newContactError, setNewContactError] = useState<string | null>(null);
+  const [openInvoices, setOpenInvoices] = useState<OpenInvoiceOption[]>([]);
+  const [loadingOpenInvoices, setLoadingOpenInvoices] = useState(false);
   const [campaignTemplates, setCampaignTemplates] = useState<CampaignEmailTemplate[]>([]);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<EmailTemplateOption>('standard_explanation');
@@ -309,6 +337,7 @@ export function LogEnquiryDialog({
     setSearchQuery('');
     setSearchResults([]);
     setHasSearched(false);
+    setSearchError(null);
     setActiveSearchIndex(-1);
     setConfirmDiscardOpen(false);
     setChannel('phone');
@@ -318,12 +347,22 @@ export function LogEnquiryDialog({
     setFirstContactDate(new Date().toISOString().slice(0, 10));
     setNextStepComments('');
     setSummary('');
+    setProofAttachments([]);
+    setUploadingProof(false);
     setExplicitReasons([]);
     setErrors({});
     setSubmittingAction(null);
     setSpendAvgMeta(null);
     setIsSpendManuallyEdited(false);
     setCompanyContacts([]);
+    setShowNewContactForm(false);
+    setNewContactName('');
+    setNewContactTitle('');
+    setNewContactEmail('');
+    setNewContactPhone('');
+    setNewContactError(null);
+    setOpenInvoices([]);
+    setLoadingOpenInvoices(false);
     setSelectedTemplate('standard_explanation');
     setToRecipients([]);
     setCcRecipients([]);
@@ -423,6 +462,39 @@ export function LogEnquiryDialog({
     };
   }, [open, leadId, netsuiteId, companyName]);
 
+  // Fetch open invoices for the selected customer
+  useEffect(() => {
+    if (!open) return;
+    if (!leadId && !netsuiteId) {
+      setOpenInvoices([]);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingOpenInvoices(true);
+    const params = new URLSearchParams();
+    if (leadId) params.set('leadId', leadId);
+    if (netsuiteId) params.set('netsuiteId', netsuiteId);
+    if (companyName) params.set('companyName', companyName);
+
+    fetch(`/api/accounts-enquiries/customer-invoices?${params.toString()}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.success) return;
+        setOpenInvoices(Array.isArray(data.invoices) ? data.invoices : []);
+      })
+      .catch(() => {
+        // Ignore transient invoice fetch errors
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingOpenInvoices(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, leadId, netsuiteId]);
+
   // Keep default subject synced with template unless user edited subject manually
   useEffect(() => {
     if (step !== 'compose_email' || isSubjectManuallyEdited) return;
@@ -451,26 +523,41 @@ export function LogEnquiryDialog({
     if (q.length < 2) {
       setSearchResults([]);
       setHasSearched(false);
+      setSearchError(null);
+      setSearching(false);
       return;
     }
+
+    const controller = new AbortController();
+    setSearching(true);
+    setSearchError(null);
     const timer = setTimeout(async () => {
-      setSearching(true);
       try {
         const res = await fetch(
-          `/api/accounts-enquiries/customer-search?q=${encodeURIComponent(q)}`
+          `/api/accounts-enquiries/customer-search?q=${encodeURIComponent(q)}`,
+          { signal: controller.signal }
         );
-        if (res.ok) {
-          const data = await res.json();
-          setSearchResults((data.results || []).slice(0, 8));
-          setHasSearched(true);
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(data?.error || 'Customer search failed.');
         }
-      } catch {
-        // Ignore transient search errors
+        setSearchResults((data?.results || []).slice(0, 8));
+        setHasSearched(true);
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+        setSearchResults([]);
+        setSearchError(err?.message || 'Unable to search customers right now.');
+        setHasSearched(true);
       } finally {
-        setSearching(false);
+        if (!controller.signal.aborted) {
+          setSearching(false);
+        }
       }
-    }, 300);
-    return () => clearTimeout(timer);
+    }, 250);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, [searchQuery]);
 
   const primaryEnquiryType = (enquiryTypes[0] || 'fuel_surcharge') as AccountsEnquiryType;
@@ -569,6 +656,7 @@ export function LogEnquiryDialog({
   const mergedContactOptions = useMemo(() => {
     const map = new Map<string, CompanyContactOption>();
     for (const c of companyContacts) {
+      if (!c.email || !EMAIL_REGEX.test(c.email)) continue;
       map.set(c.email.toLowerCase(), c);
     }
     const trimmed = contactEmail.trim();
@@ -602,8 +690,75 @@ export function LogEnquiryDialog({
     setSearchQuery('');
     setSearchResults([]);
     setHasSearched(false);
+    setSearchError(null);
     setActiveSearchIndex(-1);
     setConfirmDiscardOpen(false);
+    setShowNewContactForm(false);
+    setNewContactError(null);
+  };
+
+  const handleSelectCompanyContact = (c: CompanyContactOption) => {
+    setContactName(c.name || '');
+    setContactEmail(c.email || '');
+    setContactPhone(c.phone || '');
+    setErrors((prev) => ({ ...prev, contactEmail: undefined }));
+  };
+
+  const handleSaveNewContact = async () => {
+    const trimmedName = newContactName.trim();
+    const trimmedEmail = newContactEmail.trim();
+    const trimmedPhone = newContactPhone.trim();
+    const trimmedTitle = newContactTitle.trim();
+
+    if (!trimmedName) {
+      setNewContactError('Enter the contact’s full name.');
+      return;
+    }
+    if (trimmedEmail && !EMAIL_REGEX.test(trimmedEmail)) {
+      setNewContactError('Enter a valid email address or leave email blank.');
+      return;
+    }
+
+    setNewContactError(null);
+    setSavingNewContact(true);
+    try {
+      const actor = userProfile?.displayName || user?.email || 'accounts@mailplus.com.au';
+      const res = await fetch('/api/accounts-enquiries/customer-contacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          leadId,
+          netsuiteId: netsuiteId || undefined,
+          companyName: companyName.trim() || undefined,
+          name: trimmedName,
+          email: trimmedEmail || undefined,
+          phone: trimmedPhone || undefined,
+          title: trimmedTitle || undefined,
+          actor,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success || !data.contact) {
+        throw new Error(data?.error || 'Could not save contact to company profile.');
+      }
+
+      const saved: CompanyContactOption = data.contact;
+      setCompanyContacts((prev) => [saved, ...prev]);
+      handleSelectCompanyContact(saved);
+      setShowNewContactForm(false);
+      setNewContactName('');
+      setNewContactTitle('');
+      setNewContactEmail('');
+      setNewContactPhone('');
+      toast({
+        title: 'Contact added to company profile',
+        description: `${saved.name || saved.email} is now saved and selected for this enquiry.`,
+      });
+    } catch (err: any) {
+      setNewContactError(err?.message || 'Failed to save contact.');
+    } finally {
+      setSavingNewContact(false);
+    }
   };
 
   const toggleReason = (reason: StraightToSarahReason) => {
@@ -793,6 +948,13 @@ export function LogEnquiryDialog({
     immediateAction: ImmediateAction,
     withEmailComposer = false
   ) => {
+    if (uploadingProof) {
+      toast({
+        title: 'Proof upload in progress',
+        description: 'Please wait for the customer enquiry proof to finish uploading.',
+      });
+      return;
+    }
     if (!validateStepOne()) return;
 
     let finalTo = contactEmail.trim();
@@ -891,6 +1053,7 @@ export function LogEnquiryDialog({
           ppPic: actor,
           nextStepComments: nextStepComments.trim() || undefined,
           summary: summary.trim(),
+          ...(proofAttachments.length > 0 ? { proofAttachments } : {}),
           monthlySpend: Number(monthlySpend || 0),
           currentFuelSurchargeRate: Number(
             currentRate || DEFAULT_CURRENT_FUEL_SURCHARGE_RATE
@@ -981,6 +1144,7 @@ export function LogEnquiryDialog({
       const hasUnsaved =
         Boolean(summary.trim()) ||
         Boolean(invoiceNumber.trim()) ||
+        proofAttachments.length > 0 ||
         (!preselectedCustomer && Boolean(companyName.trim()));
       if (hasUnsaved && !confirmDiscardOpen) {
         setConfirmDiscardOpen(true);
@@ -1135,7 +1299,11 @@ export function LogEnquiryDialog({
                       }
                     }}
                     role="combobox"
-                    aria-expanded={searchResults.length > 0}
+                    aria-expanded={
+                      searchResults.length > 0 ||
+                      (searchQuery.trim().length >= 2 && (searching || hasSearched))
+                    }
+                    aria-busy={searching}
                     aria-controls="customer-search-listbox"
                     aria-activedescendant={
                       activeSearchIndex >= 0 && searchResults[activeSearchIndex]
@@ -1168,47 +1336,91 @@ export function LogEnquiryDialog({
                 </div>
 
                 {(searchResults.length > 0 ||
-                  (hasSearched && searchQuery.trim().length >= 2 && !searching)) && (
+                  (searchQuery.trim().length >= 2 && (searching || hasSearched))) && (
                     <div
                       id="customer-search-listbox"
                       role="listbox"
                       aria-label="Matching customers"
-                      className="absolute z-50 mt-1.5 w-full rounded-xl border border-slate-200 bg-white shadow-lg max-h-56 overflow-y-auto divide-y divide-slate-100"
+                      aria-busy={searching}
+                      className="absolute z-50 mt-1.5 w-full rounded-xl border border-slate-200 bg-white shadow-lg max-h-64 overflow-y-auto divide-y divide-slate-100"
                     >
-                      {searchResults.length > 0 ? (
-                        searchResults.map((item, idx) => (
-                          <button
-                            key={item.id}
-                            id={`customer-search-option-${item.id}`}
-                            role="option"
-                            aria-selected={idx === activeSearchIndex}
-                            type="button"
-                            onClick={() => handleSelectSearchResult(item)}
-                            className={cn(
-                              'w-full px-3.5 py-2.5 text-left text-sm hover:bg-slate-50 focus:bg-slate-50 focus:outline-none flex items-center justify-between gap-3 transition-colors',
-                              idx === activeSearchIndex && 'bg-slate-100'
-                            )}
-                          >
-                            <div className="min-w-0">
-                              <div className="font-semibold text-slate-900 truncate">
-                                {item.companyName}
+                      {searching && searchResults.length === 0 ? (
+                        <div className="p-2 space-y-1" role="status" aria-live="polite">
+                          <div className="flex items-center gap-2 px-2 py-1.5 text-xs font-medium text-[#095c7b]">
+                            <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" aria-hidden="true" />
+                            <span>
+                              Searching customers &amp; invoices for &ldquo;{searchQuery.trim()}&rdquo;...
+                            </span>
+                          </div>
+                          {[0, 1, 2].map((skeletonIdx) => (
+                            <div
+                              key={skeletonIdx}
+                              className="flex items-center justify-between gap-3 px-2.5 py-2 rounded-lg bg-slate-50/70 animate-pulse"
+                            >
+                              <div className="space-y-1.5 flex-1 min-w-0">
+                                <div className="h-3.5 w-44 rounded bg-slate-200/80" />
+                                <div className="h-2.5 w-28 rounded bg-slate-200/60" />
                               </div>
-                              <div className="text-xs text-slate-500 truncate">
-                                {item.franchisee || 'Unassigned'}
-                                {item.netsuiteId ? ` · NS: ${item.netsuiteId}` : ''}
-                                {item.matchedInvoiceNumber ? ` · Inv: ${item.matchedInvoiceNumber}` : ''}
-                              </div>
+                              <div className="h-5 w-14 rounded-full bg-slate-200/70 shrink-0" />
                             </div>
-                            {item.monthlySpend ? (
-                              <Badge variant="outline" className="shrink-0 tabular-nums text-xs">
-                                ${Number(item.monthlySpend).toFixed(0)}/mo
-                              </Badge>
-                            ) : null}
-                          </button>
-                        ))
+                          ))}
+                        </div>
+                      ) : searchResults.length > 0 ? (
+                        <>
+                          {searching && (
+                            <div
+                              className="flex items-center gap-2 px-3.5 py-1.5 text-[11px] font-medium text-[#095c7b] bg-sky-50/60"
+                              role="status"
+                              aria-live="polite"
+                            >
+                              <Loader2 className="h-3 w-3 animate-spin shrink-0" aria-hidden="true" />
+                              <span>Updating results for &ldquo;{searchQuery.trim()}&rdquo;...</span>
+                            </div>
+                          )}
+                          {searchResults.map((item, idx) => (
+                            <button
+                              key={item.id}
+                              id={`customer-search-option-${item.id}`}
+                              role="option"
+                              aria-selected={idx === activeSearchIndex}
+                              type="button"
+                              onClick={() => handleSelectSearchResult(item)}
+                              className={cn(
+                                'w-full px-3.5 py-2.5 text-left text-sm hover:bg-slate-50 focus:bg-slate-50 focus:outline-none flex items-center justify-between gap-3 transition-colors',
+                                idx === activeSearchIndex && 'bg-slate-100',
+                                searching && 'opacity-70'
+                              )}
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold text-slate-900 truncate">
+                                  {item.companyName}
+                                </div>
+                                <div className="text-xs text-slate-500 truncate">
+                                  {item.franchisee || 'Unassigned'}
+                                  {item.netsuiteId ? ` · NS: ${item.netsuiteId}` : ''}
+                                  {item.matchedInvoiceNumber ? ` · Inv: ${item.matchedInvoiceNumber}` : ''}
+                                </div>
+                              </div>
+                              {item.monthlySpend ? (
+                                <Badge variant="outline" className="shrink-0 tabular-nums text-xs">
+                                  ${Number(item.monthlySpend).toFixed(0)}/mo
+                                </Badge>
+                              ) : null}
+                            </button>
+                          ))}
+                        </>
+                      ) : searchError ? (
+                        <div className="px-3.5 py-3 text-xs text-rose-600" role="alert">
+                          {searchError}
+                        </div>
                       ) : (
-                        <div className="px-3.5 py-3 text-xs text-slate-500">
-                          No matching customers found. You can still enter the details manually below.
+                        <div className="px-3.5 py-3 space-y-1">
+                          <p className="text-xs font-medium text-slate-700">
+                            No customers or invoices matched &ldquo;{searchQuery.trim()}&rdquo;.
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            Try searching by full company name, NetSuite ID, or invoice # (e.g. INV1349324), or enter the company details manually below.
+                          </p>
                         </div>
                       )}
                     </div>
@@ -1264,6 +1476,216 @@ export function LogEnquiryDialog({
                     />
                   </div>
                 </div>
+              </div>
+
+              {/* Company Contacts Picker & Inline New Contact Creation */}
+              {(leadId || netsuiteId) && (
+                <div className="rounded-lg border border-slate-200/90 bg-slate-50/50 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-medium text-slate-700">
+                        Company Contacts
+                      </span>
+                      {loadingContacts ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" aria-hidden="true" />
+                      ) : (
+                        <Badge
+                          variant="outline"
+                          className="h-5 px-1.5 text-[10px] font-medium bg-white text-slate-600 tabular-nums"
+                        >
+                          {companyContacts.length}
+                        </Badge>
+                      )}
+                    </div>
+                    {!showNewContactForm && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setNewContactName('');
+                          setNewContactTitle('');
+                          setNewContactEmail('');
+                          setNewContactPhone('');
+                          setNewContactError(null);
+                          setShowNewContactForm(true);
+                        }}
+                        className="h-7 px-2.5 text-xs bg-white border-slate-200 text-[#095c7b] hover:bg-[#095c7b]/5 hover:border-[#095c7b]/40 gap-1"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                        New Contact
+                      </Button>
+                    )}
+                  </div>
+
+                  {showNewContactForm ? (
+                    <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-slate-800">
+                          Add Contact to {companyName.trim() || 'Company Profile'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowNewContactForm(false);
+                            setNewContactError(null);
+                          }}
+                          aria-label="Cancel adding new contact"
+                          className="rounded p-0.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <Label htmlFor="new-contact-name" className="text-[11px] font-medium text-slate-700">
+                            Full Name <span className="text-rose-600">*</span>
+                          </Label>
+                          <Input
+                            id="new-contact-name"
+                            value={newContactName}
+                            onChange={(e) => {
+                              setNewContactName(e.target.value);
+                              if (newContactError) setNewContactError(null);
+                            }}
+                            placeholder="e.g. Jane Smith"
+                            className="mt-1 h-8 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="new-contact-title" className="text-[11px] font-medium text-slate-700">
+                            Role / Title
+                          </Label>
+                          <Input
+                            id="new-contact-title"
+                            value={newContactTitle}
+                            onChange={(e) => setNewContactTitle(e.target.value)}
+                            placeholder="e.g. Accounts Payable"
+                            className="mt-1 h-8 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="new-contact-email" className="text-[11px] font-medium text-slate-700">
+                            Email
+                          </Label>
+                          <Input
+                            id="new-contact-email"
+                            type="email"
+                            value={newContactEmail}
+                            onChange={(e) => {
+                              setNewContactEmail(e.target.value);
+                              if (newContactError) setNewContactError(null);
+                            }}
+                            placeholder="jane@company.com.au"
+                            className="mt-1 h-8 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <Label htmlFor="new-contact-phone" className="text-[11px] font-medium text-slate-700">
+                            Phone
+                          </Label>
+                          <Input
+                            id="new-contact-phone"
+                            type="tel"
+                            value={newContactPhone}
+                            onChange={(e) => setNewContactPhone(e.target.value)}
+                            placeholder="04XX XXX XXX"
+                            className="mt-1 h-8 text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      {newContactError && (
+                        <p className="text-xs text-rose-600">{newContactError}</p>
+                      )}
+
+                      <div className="flex items-center justify-end gap-2 pt-0.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={savingNewContact}
+                          onClick={() => {
+                            setShowNewContactForm(false);
+                            setNewContactError(null);
+                          }}
+                          className="h-7 px-2.5 text-xs text-slate-600"
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={savingNewContact}
+                          onClick={handleSaveNewContact}
+                          className="h-7 px-3 text-xs bg-[#095c7b] hover:bg-[#074861] text-white gap-1.5"
+                        >
+                          {savingNewContact && (
+                            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                          )}
+                          Save to Company Profile
+                        </Button>
+                      </div>
+                    </div>
+                  ) : companyContacts.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5" role="list" aria-label="Company contacts">
+                      {companyContacts.map((c, idx) => {
+                        const isSelected = Boolean(
+                          (c.email && contactEmail.trim().toLowerCase() === c.email.toLowerCase()) ||
+                          (!c.email &&
+                            c.name &&
+                            contactName.trim().toLowerCase() === c.name.toLowerCase())
+                        );
+                        return (
+                          <button
+                            key={c.id || `${c.email}-${c.name}-${idx}`}
+                            type="button"
+                            onClick={() => handleSelectCompanyContact(c)}
+                            className={cn(
+                              'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+                              isSelected
+                                ? 'border-[#095c7b] bg-[#095c7b]/10 text-[#095c7b]'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                            )}
+                          >
+                            {isSelected && (
+                              <Check className="h-3.5 w-3.5 shrink-0 text-[#095c7b]" aria-hidden="true" />
+                            )}
+                            <span className="font-medium truncate max-w-[160px]">
+                              {c.name || c.email}
+                            </span>
+                            {c.role && (
+                              <span
+                                className={cn(
+                                  'text-[10px] px-1.5 py-0.2 rounded-sm',
+                                  isSelected
+                                    ? 'bg-[#095c7b]/15 text-[#095c7b]'
+                                    : 'bg-slate-100 text-slate-500'
+                                )}
+                              >
+                                {c.role}
+                              </span>
+                            )}
+                            {c.name && c.email && (
+                              <span className="text-[11px] opacity-70 truncate max-w-[160px] hidden sm:inline">
+                                · {c.email}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : !loadingContacts ? (
+                    <p className="text-xs text-slate-500">
+                      No saved contacts on this company profile yet. Click{' '}
+                      <span className="font-medium text-slate-700">New Contact</span> to add one, or enter details below.
+                    </p>
+                  ) : null}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
 
                 <div>
                   <Label htmlFor="enquiry-contact-name" className="text-xs font-medium text-slate-700">
@@ -1407,6 +1829,87 @@ export function LogEnquiryDialog({
                 </div>
               </div>
 
+              {/* Open Invoices Quick-Pick */}
+              {(leadId || netsuiteId) && (loadingOpenInvoices || openInvoices.length > 0) && (
+                <div className="rounded-lg border border-slate-200/90 bg-slate-50/50 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-medium text-slate-700">
+                        Open Invoices
+                      </span>
+                      {loadingOpenInvoices ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" aria-hidden="true" />
+                      ) : (
+                        <Badge
+                          variant="outline"
+                          className="h-5 px-1.5 text-[10px] font-medium bg-white text-slate-600 tabular-nums"
+                        >
+                          {openInvoices.length}
+                        </Badge>
+                      )}
+                    </div>
+                    <span className="text-[11px] text-slate-500">
+                      Click to populate Invoice #
+                    </span>
+                  </div>
+
+                  {!loadingOpenInvoices && openInvoices.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto" role="list" aria-label="Open customer invoices">
+                      {openInvoices.map((inv) => {
+                        const isSelected =
+                          invoiceNumber.trim().toUpperCase() === inv.invoiceNumber.toUpperCase();
+                        const dateLabel = inv.dueDate || inv.invoiceDate;
+                        const formattedDate =
+                          dateLabel && !Number.isNaN(Date.parse(dateLabel))
+                            ? new Date(dateLabel).toLocaleDateString('en-AU', {
+                              day: 'numeric',
+                              month: 'short',
+                            })
+                            : null;
+                        return (
+                          <button
+                            key={inv.id}
+                            type="button"
+                            onClick={() => {
+                              setInvoiceNumber(inv.invoiceNumber);
+                              if (errors.invoiceNumber) {
+                                setErrors((prev) => ({ ...prev, invoiceNumber: undefined }));
+                              }
+                            }}
+                            className={cn(
+                              'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+                              isSelected
+                                ? 'border-[#095c7b] bg-[#095c7b]/10 text-[#095c7b]'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                            )}
+                          >
+                            {isSelected && (
+                              <Check className="h-3.5 w-3.5 shrink-0 text-[#095c7b]" aria-hidden="true" />
+                            )}
+                            <span className="font-semibold tabular-nums">
+                              {inv.invoiceNumber}
+                            </span>
+                            <span
+                              className={cn(
+                                'tabular-nums text-[11px]',
+                                isSelected ? 'text-[#095c7b]' : 'text-slate-600'
+                              )}
+                            >
+                              · ${inv.balance.toFixed(2)}
+                            </span>
+                            {formattedDate && (
+                              <span className="text-[10px] opacity-70 tabular-nums">
+                                ({inv.dueDate ? `Due ${formattedDate}` : formattedDate})
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div>
                 <div className="min-h-[20px] flex items-center justify-between gap-2">
                   <Label className="text-xs font-medium text-slate-700 leading-none">
@@ -1490,6 +1993,15 @@ export function LogEnquiryDialog({
                   </p>
                 )}
               </div>
+
+              <ProofAttachmentsInput
+                attachments={proofAttachments}
+                onChange={setProofAttachments}
+                customerKey={leadId || netsuiteId || companyName.trim() || 'general'}
+                uploadedBy={userProfile?.displayName || user?.email || undefined}
+                disabled={submitting}
+                onUploadingChange={setUploadingProof}
+              />
             </section>
 
             {/* Section 3: Account Spend & Fuel Surcharge (Surcharge fields focus when Fuel Surcharge is selected) */}

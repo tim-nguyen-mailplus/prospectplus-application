@@ -59,7 +59,8 @@ export async function PATCH(
       body?.dateInvoicePaid !== undefined ||
       body?.emailThreadUrl !== undefined ||
       body?.ppPic !== undefined ||
-      body?.nextStepComments !== undefined
+      body?.nextStepComments !== undefined ||
+      Array.isArray(body?.proofAttachments)
     ) {
       const enquiry = await updateAccountsEnquiryDetails(enquiryId, {
         summary: body.summary,
@@ -92,6 +93,7 @@ export async function PATCH(
         emailThreadUrl: body.emailThreadUrl,
         ppPic: body.ppPic,
         nextStepComments: body.nextStepComments,
+        proofAttachments: Array.isArray(body.proofAttachments) ? body.proofAttachments : undefined,
         actor,
       });
       return NextResponse.json({ success: true, enquiry });

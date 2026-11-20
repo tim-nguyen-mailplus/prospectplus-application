@@ -33,8 +33,10 @@ import {
   CircleDot,
   Clock,
   Download,
+  ExternalLink,
   Loader2,
   Mail,
+  Paperclip,
   Percent,
   Phone,
   Plus,
@@ -873,6 +875,7 @@ export function AccountsEnquiriesDashboard() {
                               </th>
                             );
                           })}
+                          <th className="px-4 py-3 text-left">Proof</th>
                           <th className="px-4 py-3 text-right">Action</th>
                         </tr>
                       </thead>
@@ -982,6 +985,34 @@ export function AccountsEnquiriesDashboard() {
                               </td>
                               <td className="px-4 py-3 text-xs text-slate-500 tabular-nums">
                                 {new Date(item.createdAt).toLocaleDateString('en-AU')}
+                              </td>
+                              <td className="px-4 py-3">
+                                {item.proofAttachments && item.proofAttachments.length > 0 ? (
+                                  <div className="flex flex-col items-start gap-1 max-w-[170px]">
+                                    {item.proofAttachments.slice(0, 2).map((att) => (
+                                      <a
+                                        key={att.id}
+                                        href={att.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={(e) => e.stopPropagation()}
+                                        title={`View ${att.name}`}
+                                        className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-[#095c7b] hover:bg-sky-50 hover:border-[#095c7b]/40 max-w-full transition-colors"
+                                      >
+                                        <Paperclip className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                        <span className="truncate">{att.name}</span>
+                                        <ExternalLink className="h-2.5 w-2.5 shrink-0 opacity-60" aria-hidden="true" />
+                                      </a>
+                                    ))}
+                                    {item.proofAttachments.length > 2 && (
+                                      <span className="text-[10px] font-medium text-slate-500 pl-0.5">
+                                        +{item.proofAttachments.length - 2} more
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-xs text-slate-400">—</span>
+                                )}
                               </td>
                               <td className="px-4 py-3 text-right">
                                 <div className="inline-flex items-center gap-1.5">
