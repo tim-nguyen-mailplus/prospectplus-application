@@ -56,6 +56,7 @@ const CampaignDeletion = dynamic(() => import('@/components/admin/campaign-delet
 const TicketDeletion = dynamic(() => import('@/components/admin/ticket-deletion').then(m => m.TicketDeletion));
 const LpoLeadDeletion = dynamic(() => import('@/components/admin/lpo-lead-deletion').then(m => m.LpoLeadDeletion));
 const BulkExportLeads = dynamic(() => import('@/components/admin/bulk-export-leads').then(m => m.BulkExportLeads));
+const BulkExportCompanies = dynamic(() => import('@/components/admin/bulk-export-companies').then(m => m.BulkExportCompanies));
 const BulkExportInvoices = dynamic(() => import('@/components/admin/bulk-export-invoices').then(m => m.BulkExportInvoices));
 const BulkImportProducts = dynamic(() => import('@/components/admin/bulk-import-products').then(m => m.BulkImportProducts));
 const BulkImportServices = dynamic(() => import('@/components/admin/bulk-import-services').then(m => m.BulkImportServices));
@@ -394,6 +395,17 @@ export default function AdminDataPage() {
       },
 
       // 3. CSV Import & Export Center
+      {
+        id: 'bulk-export-companies',
+        title: 'Bulk Export Companies (CSV)',
+        description:
+          'Export the complete list of companies across all statuses (Signed, Lost Customer, and any other status) with optional status, franchisee, and account manager filters.',
+        category: 'import-export',
+        badge: 'CSV Export',
+        keywords: ['export', 'companies', 'customers', 'signed', 'lost', 'all statuses', 'csv', 'download'],
+        icon: Building2,
+        render: () => <BulkExportCompanies />,
+      },
       {
         id: 'bulk-export-leads',
         title: 'Bulk Export Leads (CSV)',

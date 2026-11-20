@@ -60,6 +60,7 @@ import { format, startOfDay, endOfDay } from 'date-fns'
 import type { DateRange } from 'react-day-picker'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LeadStatusBadge } from '@/components/lead-status-badge'
+import { buildCompaniesCsv, triggerCompaniesCsvDownload } from '@/lib/company-export'
 
 
 type ProspectWithLeadInfo = {
@@ -85,6 +86,7 @@ const center = {
 
 export default function SignedCustomersPage() {
   const [allMapData, setAllMapData] = useState<MapLead[]>([]);
+  const [allCompaniesRaw, setAllCompaniesRaw] = useState<Lead[]>([]);
   const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({
@@ -186,6 +188,7 @@ export default function SignedCustomersPage() {
         getAllFranchisees().catch(() => [] as Franchisee[])
       ]);
       setAllFranchisees(fetchedFrans || []);
+      setAllCompaniesRaw(companies || []);
       const companyMapLeads = companies
         .filter(c => c.status !== 'Lost' && c.status !== 'Lost Customer' && c.customerStatus !== 'Lost' && c.customerStatus !== 'Lost Customer')
         .map(c => ({
@@ -813,6 +816,26 @@ export default function SignedCustomersPage() {
     document.body.removeChild(link);
   };
 
+  const handleExportAllCompanies = () => {
+    if (allCompaniesRaw.length === 0) {
+      toast({ variant: 'destructive', title: 'No Data', description: 'There are no companies to export.' });
+      return;
+    }
+
+    const csvContent = buildCompaniesCsv(allCompaniesRaw, {
+      franchiseeLookup,
+      invoicesMap,
+    });
+    triggerCompaniesCsvDownload(
+      csvContent,
+      `all_companies_export_${new Date().toISOString().split('T')[0]}.csv`
+    );
+    toast({
+      title: 'Export Successful',
+      description: `Exported ${allCompaniesRaw.length} companies (all statuses) to CSV.`,
+    });
+  };
+
 
   const formatAddress = (address?: Address) => {
     if (!address) return 'N/A';
@@ -1372,10 +1395,30 @@ export default function SignedCustomersPage() {
                         {isSearchingNearby ? <Loader /> : <><Sparkles className="mr-2 h-4 w-4" /><span>AI Find Similar for Selected ({tableSelectedCompanyIds.length})</span></>}
                      </Button>
                 )}
-                <Button onClick={handleExportCompanies} variant="outline" size="sm" disabled={sortedCompanies.length === 0}>
-                    <Download className="mr-2 h-4 w-4" />
-                    Export
-                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="outline" size="sm" disabled={sortedCompanies.length === 0 && allCompaniesRaw.length === 0}>
+                      <Download className="mr-2 h-4 w-4" />
+                      Export
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      onClick={handleExportCompanies}
+                      disabled={sortedCompanies.length === 0}
+                      className="cursor-pointer"
+                    >
+                      Export Signed Customers ({sortedCompanies.length})
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={handleExportAllCompanies}
+                      disabled={allCompaniesRaw.length === 0}
+                      className="cursor-pointer"
+                    >
+                      Export All Companies - All Statuses ({allCompaniesRaw.length})
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
             </div>
         </CardHeader>
         <CardContent>
