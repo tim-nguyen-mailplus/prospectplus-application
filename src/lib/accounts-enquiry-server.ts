@@ -808,6 +808,7 @@ async function compileMarketingTemplateForEnquiry(
     currentRate: number;
     offeredRate: number;
     invoiceNumber?: string;
+    invoiceMonth?: string;
     customMessage?: string;
     senderName: string;
     accountManagerName?: string;
@@ -836,6 +837,7 @@ async function compileMarketingTemplateForEnquiry(
     currentRate: params.currentRate,
     offeredRate: params.offeredRate,
     invoiceNumber: params.invoiceNumber,
+    invoiceMonth: params.invoiceMonth,
     customMessage: params.customMessage,
     senderName: params.senderName,
     accountManagerName: params.accountManagerName,
@@ -918,11 +920,19 @@ export async function sendEnquiryTemplateEmail(
   let compiledTemplateName = '';
   let compiledTemplateSubject = '';
 
+  const refDate = enquiry.firstCustomerContactAt || enquiry.createdAt;
+  const parsedRefDate = refDate ? new Date(refDate) : null;
+  const invoiceMonth =
+    parsedRefDate && !Number.isNaN(parsedRefDate.getTime())
+      ? parsedRefDate.toLocaleDateString('en-AU', { month: 'long' })
+      : undefined;
+
   if (campaignTemplateId) {
     const compiled = await compileMarketingTemplateForEnquiry(campaignTemplateId, {
       ...emailParams,
       contactEmail: enquiry.contactEmail,
       franchisee: enquiry.franchisee,
+      invoiceMonth,
       accountManagerName: enquiry.accountManager,
       accountManagerEmail: enquiry.accountManagerEmail,
       leadId: enquiry.leadId,

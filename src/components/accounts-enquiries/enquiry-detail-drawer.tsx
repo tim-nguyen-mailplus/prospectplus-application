@@ -413,6 +413,13 @@ export function EnquiryDetailPanel({
           ? Number(offeredRateInput)
           : enquiry?.offeredFuelSurchargeRate ?? DEFAULT_OFFERED_FUEL_SURCHARGE_RATE;
 
+      const refDate = enquiry?.firstCustomerContactAt || enquiry?.createdAt;
+      const parsedRefDate = refDate ? new Date(refDate) : null;
+      const invoiceMonth =
+        parsedRefDate && !Number.isNaN(parsedRefDate.getTime())
+          ? parsedRefDate.toLocaleDateString('en-AU', { month: 'long' })
+          : undefined;
+
       return compileEnquiryEmailContent({
         subject: subjectText,
         body: bodyText,
@@ -423,6 +430,7 @@ export function EnquiryDetailPanel({
         currentRate: enquiry?.currentFuelSurchargeRate,
         offeredRate: effectiveRate,
         invoiceNumber: enquiry?.invoiceNumber,
+        invoiceMonth,
         customMessage,
         senderName,
         senderEmail: user?.email || undefined,
@@ -1841,6 +1849,27 @@ export function EnquiryDetailPanel({
                     </div>
                   )}
 
+                  {campaignTemplates.length > 0 && (
+                    <div className="sm:col-span-2">
+                      <Label
+                        htmlFor="campaign-email-subject"
+                        className="text-xs font-medium text-slate-700"
+                      >
+                        Email Subject
+                      </Label>
+                      <Input
+                        id="campaign-email-subject"
+                        value={emailSubject}
+                        onChange={(e) => {
+                          setEmailSubject(e.target.value);
+                          setIsEmailSubjectEdited(true);
+                        }}
+                        placeholder="Email subject line..."
+                        className="mt-1 h-9 text-sm"
+                      />
+                    </div>
+                  )}
+
                   {showEmailPreview && selectedCampaignTemplateId && (
                     <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-white overflow-hidden">
                       <div className="bg-slate-50 border-b border-slate-200 px-3 py-2 text-xs flex items-center justify-between gap-2">
@@ -1861,27 +1890,6 @@ export function EnquiryDetailPanel({
                         srcDoc={compiledEmailPreview.html}
                         sandbox="allow-same-origin"
                         className="w-full h-[320px] border-0 bg-white"
-                      />
-                    </div>
-                  )}
-
-                  {campaignTemplates.length > 0 && (
-                    <div className="sm:col-span-2">
-                      <Label
-                        htmlFor="campaign-email-subject"
-                        className="text-xs font-medium text-slate-700"
-                      >
-                        Email Subject
-                      </Label>
-                      <Input
-                        id="campaign-email-subject"
-                        value={emailSubject}
-                        onChange={(e) => {
-                          setEmailSubject(e.target.value);
-                          setIsEmailSubjectEdited(true);
-                        }}
-                        placeholder="Email subject line..."
-                        className="mt-1 h-9 text-sm"
                       />
                     </div>
                   )}

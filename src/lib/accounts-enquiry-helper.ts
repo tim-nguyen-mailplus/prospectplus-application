@@ -983,6 +983,7 @@ export interface CompileEnquiryEmailParams {
   currentRate?: number | string | null;
   offeredRate?: number | string | null;
   invoiceNumber?: string;
+  invoiceMonth?: string;
   customMessage?: string;
   senderName?: string;
   senderEmail?: string;
@@ -1014,6 +1015,9 @@ export function compileEnquiryEmailContent(params: CompileEnquiryEmailParams): {
       ? String(params.offeredRate).trim().replace(/%+$/, '')
       : String(DEFAULT_OFFERED_FUEL_SURCHARGE_RATE);
   const customNote = (params.customMessage || '').trim();
+  const invoiceMonthStr =
+    (params.invoiceMonth || '').trim() ||
+    new Date().toLocaleDateString('en-AU', { month: 'long' });
 
   const applyVars = (input: string): string => {
     if (!input) return '';
@@ -1033,6 +1037,10 @@ export function compileEnquiryEmailContent(params: CompileEnquiryEmailParams): {
         offeredRateStr
       )
       .replace(/\{\{\s*invoiceNumber\s*\}\}|\{\{\s*Invoice\.Number\s*\}\}/gi, params.invoiceNumber || '')
+      .replace(
+        /\{\{\s*Invoice\.Month\s*\}\}|\{\{\s*invoiceMonth\s*\}\}|\{\{\s*invoice_month\s*\}\}/gi,
+        invoiceMonthStr
+      )
       .replace(/\{\{\s*senderName\s*\}\}/gi, senderName)
       .replace(/\{\{\s*acceptUrl\s*\}\}/gi, params.acceptUrl || '')
       .replace(/\{\{\s*declineUrl\s*\}\}/gi, params.declineUrl || '')
