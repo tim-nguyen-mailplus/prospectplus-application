@@ -1,5 +1,6 @@
 import * as functions from 'firebase-functions/v1';
 import * as admin from 'firebase-admin';
+import fetch = require('node-fetch');
 
 if (!admin.apps.length) {
   admin.initializeApp();
@@ -319,4 +320,38 @@ export const bulkImportInvoices = functions
       totalUpdated,
       skippedCompanies
     };
+  });
+
+/**
+ * Scheduled Cloud Function that runs daily at 8:30 AM (Australia/Sydney)
+ * and triggers the Next.js RTA invoice sync cron endpoint.
+ */
+export const syncRtaInvoicesDaily = functions
+  .region('australia-southeast1')
+  .runWith({ memory: '512MB', timeoutSeconds: 540 })
+  .pubsub.schedule('30 8 * * *')
+  .timeZone('Australia/Sydney')
+  .onRun(async () => {
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
+    const cronSecret = process.env.CRON_SECRET || 'prospectplus-cron-secret';
+    const targetUrl = `${appUrl}/api/cron/sync-rta-invoices`;
+
+    functions.logger.info(`Executing scheduled syncRtaInvoicesDaily (8:30 AM Australia/Sydney) -> ${targetUrl}`);
+
+    const response = await fetch(targetUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cronSecret}`,
+        'Content-Type': 'application/json',
+      },
+    });
+
+    const responseText = await response.text();
+    if (!response.ok) {
+      functions.logger.error(`syncRtaInvoicesDaily failed (${response.status}):`, responseText);
+      throw new Error(`RTA invoice sync cron failed with HTTP ${response.status}: ${responseText}`);
+    }
+
+    functions.logger.info('syncRtaInvoicesDaily completed:', responseText);
+    return null;
   });
