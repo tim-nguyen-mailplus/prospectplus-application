@@ -210,9 +210,12 @@ export async function POST(req: NextRequest) {
 
     const subject = `Message from Customer: ${company.companyName}`;
 
+    const ccEmail = 'dispatcher@mailplus.com.au';
+
     // Send the email using native prospectplus dispatcher
     const sendResult = await sendPhysicalEmail({
       to: franchiseeEmail,
+      cc: ccEmail,
       subject,
       html: emailHtml,
       customFrom: 'customerservice@mailplus.com.au',
@@ -235,6 +238,7 @@ export async function POST(req: NextRequest) {
         sentAt: new Date().toISOString(),
         sender: 'customerservice@mailplus.com.au',
         recipient: franchiseeEmail,
+        cc: ccEmail,
         status: sendResult.simulated ? 'simulated' : 'sent'
       });
 
@@ -242,7 +246,7 @@ export async function POST(req: NextRequest) {
       await companyRef.collection('activity').add({
         type: 'Email',
         date: new Date().toISOString(),
-        notes: `Sent email message to franchisee (${franchiseeEmail}). Subject: "${subject}".`,
+        notes: `Sent email message to franchisee (${franchiseeEmail}), CC (${ccEmail}). Subject: "${subject}".`,
         author: 'Customer Portal'
       });
     } catch (logError) {

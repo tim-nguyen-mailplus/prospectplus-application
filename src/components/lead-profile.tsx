@@ -5,7 +5,7 @@ import { CopyButton } from '@/components/ui/copy-button'
 import { DialerInsightsDialog, DialerInsightsData } from '@/components/dialer-insights-dialog'
 import { ReassignCallDialog, type ReassignCallTarget } from '@/components/reassign-call-dialog'
 import { canManageCallLink } from '@/lib/telephony'
-import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer'
+import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer'
 import { getAustralianTimezoneFromAddress } from '@/lib/australian-timezones'
 
 import { usePathname, useRouter } from 'next/navigation'
@@ -351,6 +351,22 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const router = useRouter();
   const { toast } = useToast();
   const { user, userProfile, isSuperAdmin } = useAuth();
+  const [currentFuelSurchargeRate, setCurrentFuelSurchargeRate] = useState<number | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/surcharges')
+      .then((res) => res.ok ? res.json() : null)
+      .then((data) => {
+        if (!cancelled && data) {
+          const rate = data.latest?.rate ?? data.resolvedRate;
+          if (typeof rate === 'number' && !isNaN(rate)) {
+            setCurrentFuelSurchargeRate(rate);
+          }
+        }
+      })
+      .catch(() => { });
+    return () => { cancelled = true; };
+  }, []);
   const pathname = usePathname() || '';
   const isCompanyProfile = pathname.startsWith('/companies/');
   const [lead, setLead] = useState<Lead>(initialLead);
@@ -837,11 +853,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     const notes = reqObj.notes || reqObj.cancellationNotes || lead.cancellationNotes || scheduled?.notes || '';
     const rawAttachments: Array<{ name: string; url: string }> = Array.isArray(reqObj.attachments)
       ? reqObj.attachments
-          .filter((a: any) => a && a.url)
-          .map((a: any, idx: number) => ({
-            name: a.name || `Attachment ${idx + 1}`,
-            url: a.url,
-          }))
+        .filter((a: any) => a && a.url)
+        .map((a: any, idx: number) => ({
+          name: a.name || `Attachment ${idx + 1}`,
+          url: a.url,
+        }))
       : [];
     const attachmentUrls: string[] = Array.isArray(reqObj.attachmentUrls) ? reqObj.attachmentUrls : [];
     const attachments: Array<{ name: string; url: string }> = [
@@ -3204,6 +3220,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           customSubject: emailSubject,
           notifyOnOpen: emailNotifyOnOpen,
           notifyUserEmail: finalSenderEmail,
+          senderUserId: userProfile?.uid || user?.uid,
           trackingCategory: 'marketing'
         })
       });
@@ -3549,6 +3566,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           mobile: accountManagerMobile,
           calendly: accountManagerCalendly
         },
+        currentUser: {
+          name: extractUserName(userProfile || user),
+          aircallNumber: extractUserAircallNumber(userProfile)
+        },
+        fuelSurchargeRate: currentFuelSurchargeRate,
         salesRep: leadData.salesRepAssigned || amName || userProfile?.displayName || userProfile?.firstName || 'Representative',
         franchisee: {
           name: franName,
@@ -11567,27 +11589,27 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                 authEmail: user?.email,
                                 authUid: user?.uid,
                               }) && (
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  className="h-8 px-3 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold"
-                                  onClick={() =>
-                                    setReassignCallTarget({
-                                      activityId: call.id,
-                                      callId: call.callId,
-                                      sourceCollection: isSignedOrWonCompany(lead) ? 'companies' : 'leads',
-                                      sourceId: lead.id,
-                                      currentName: lead.companyName || 'Unknown',
-                                      duration: call.duration,
-                                      date: call.date,
-                                      notes: call.notes,
-                                    })
-                                  }
-                                >
-                                  <Move className="mr-1.5 h-3.5 w-3.5" />
-                                  Unlink / Reassign
-                                </Button>
-                              )}
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 px-3 text-xs border-slate-200 text-slate-700 hover:bg-slate-50 font-semibold"
+                                    onClick={() =>
+                                      setReassignCallTarget({
+                                        activityId: call.id,
+                                        callId: call.callId,
+                                        sourceCollection: isSignedOrWonCompany(lead) ? 'companies' : 'leads',
+                                        sourceId: lead.id,
+                                        currentName: lead.companyName || 'Unknown',
+                                        duration: call.duration,
+                                        date: call.date,
+                                        notes: call.notes,
+                                      })
+                                    }
+                                  >
+                                    <Move className="mr-1.5 h-3.5 w-3.5" />
+                                    Unlink / Reassign
+                                  </Button>
+                                )}
                             </div>
                           </div>
                         );
@@ -12058,12 +12080,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                   {row.rateSource === 'mailplus_website'
                                     ? 'mailplus.com.au/surcharges'
                                     : row.rateSource === 'custom_override'
-                                    ? row.reason || 'Customer Override'
-                                    : row.rateSource === 'invoice_snapshot'
-                                    ? 'Historical Invoice'
-                                    : row.rateSource === 'exempt'
-                                    ? 'Exempt (0%)'
-                                    : 'Website rate unavailable'}
+                                      ? row.reason || 'Customer Override'
+                                      : row.rateSource === 'invoice_snapshot'
+                                        ? 'Historical Invoice'
+                                        : row.rateSource === 'exempt'
+                                          ? 'Exempt (0%)'
+                                          : 'Website rate unavailable'}
                                 </td>
                               </tr>
                             ))}
@@ -13036,69 +13058,69 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block px-1">
                         Sales &amp; Billing
                       </span>
-                    {(isCompanyProfile && !isFranchiseeRole(userProfile) && ((lead.status as string) === 'Quote Accepted' || (lead.customerStatus as string) === 'Quote Accepted')) && (
-                      <Button
-                        className="w-full justify-start font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs h-9 text-xs"
-                        variant="default"
-                        disabled={isReactivatingAsSigned}
-                        onClick={handleCompleteReSignAsSigned}
-                      >
-                        {isReactivatingAsSigned ? (
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        ) : (
-                          <CheckCircle2 className="mr-2 h-4 w-4" />
-                        )}
-                        Complete Re-sign (Mark as Signed)
-                      </Button>
-                    )}
-                    {!isLpoNetworkBucket && (() => {
-                      const roleLower = (userProfile?.activeRole || userProfile?.role || '').toLowerCase().trim();
-                      const assignedRolesLower = (userProfile?.assignedRoles || []).map(r => String(r).toLowerCase().trim());
-                      const isCustomerSuccess = roleLower === 'customer success' || roleLower === 'customer_success' || assignedRolesLower.includes('customer success');
-                      const isCustomerServiceOrUser = !isCustomerSuccess && ['user', 'customer service', 'customer_service'].includes(roleLower);
-                      const canNotifyAm = isCustomerSuccess || ['user', 'customer service', 'customer_service'].includes(roleLower);
+                      {(isCompanyProfile && !isFranchiseeRole(userProfile) && ((lead.status as string) === 'Quote Accepted' || (lead.customerStatus as string) === 'Quote Accepted')) && (
+                        <Button
+                          className="w-full justify-start font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs h-9 text-xs"
+                          variant="default"
+                          disabled={isReactivatingAsSigned}
+                          onClick={handleCompleteReSignAsSigned}
+                        >
+                          {isReactivatingAsSigned ? (
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="mr-2 h-4 w-4" />
+                          )}
+                          Complete Re-sign (Mark as Signed)
+                        </Button>
+                      )}
+                      {!isLpoNetworkBucket && (() => {
+                        const roleLower = (userProfile?.activeRole || userProfile?.role || '').toLowerCase().trim();
+                        const assignedRolesLower = (userProfile?.assignedRoles || []).map(r => String(r).toLowerCase().trim());
+                        const isCustomerSuccess = roleLower === 'customer success' || roleLower === 'customer_success' || assignedRolesLower.includes('customer success');
+                        const isCustomerServiceOrUser = !isCustomerSuccess && ['user', 'customer service', 'customer_service'].includes(roleLower);
+                        const canNotifyAm = isCustomerSuccess || ['user', 'customer service', 'customer_service'].includes(roleLower);
 
-                      return (
-                        <>
-                          {!isCustomerServiceOrUser && !isFranchiseeRole(userProfile) && (
-                            <Button
-                              className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs h-9 text-xs"
-                              variant="default"
-                              onClick={() => { requireLeadType(() => checkPrimary(async () => { await ensureFranchiseeIdField(); setServiceSelectionMode('Resell'); setIsServiceSelectionOpen(true); })); }}
-                            >
-                              <Briefcase className="mr-2 h-3.5 w-3.5" />Resell / Send New Quote
-                            </Button>
-                          )}
-                          {canUseMultisiteEmail && !isFranchiseeRole(userProfile) && (
-                            <Button
-                              className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs h-9 text-xs"
-                              variant="default"
-                              onClick={() => setIsMultisiteEmailDialogOpen(true)}
-                            >
-                              <Mail className="mr-2 h-3.5 w-3.5" />Send Email
-                            </Button>
-                          )}
-                          {canNotifyAm && (
-                            <Button
-                              className="w-full justify-start bg-white hover:bg-emerald-50/60 font-medium text-emerald-700 border-emerald-200 h-9 text-xs"
-                              variant="outline"
-                              onClick={() => setIsNotifyUpsellDialogOpen(true)}
-                            >
-                              <TrendingUp className="mr-2 h-3.5 w-3.5" />Notify AM for Upsell / Resell
-                            </Button>
-                          )}
-                        </>
-                      );
-                    })()}
-                    {canCreateInvoice && (
-                      <Button
-                        className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#07475f] shadow-xs h-9 text-xs"
-                        variant="default"
-                        onClick={() => router.push(`/companies/${lead.id}/invoices/create`)}
-                      >
-                        <Plus className="mr-2 h-3.5 w-3.5" />Create Customer Invoice
-                      </Button>
-                    )}
+                        return (
+                          <>
+                            {!isCustomerServiceOrUser && !isFranchiseeRole(userProfile) && (
+                              <Button
+                                className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs h-9 text-xs"
+                                variant="default"
+                                onClick={() => { requireLeadType(() => checkPrimary(async () => { await ensureFranchiseeIdField(); setServiceSelectionMode('Resell'); setIsServiceSelectionOpen(true); })); }}
+                              >
+                                <Briefcase className="mr-2 h-3.5 w-3.5" />Resell / Send New Quote
+                              </Button>
+                            )}
+                            {canUseMultisiteEmail && !isFranchiseeRole(userProfile) && (
+                              <Button
+                                className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs h-9 text-xs"
+                                variant="default"
+                                onClick={() => setIsMultisiteEmailDialogOpen(true)}
+                              >
+                                <Mail className="mr-2 h-3.5 w-3.5" />Send Email
+                              </Button>
+                            )}
+                            {canNotifyAm && (
+                              <Button
+                                className="w-full justify-start bg-white hover:bg-emerald-50/60 font-medium text-emerald-700 border-emerald-200 h-9 text-xs"
+                                variant="outline"
+                                onClick={() => setIsNotifyUpsellDialogOpen(true)}
+                              >
+                                <TrendingUp className="mr-2 h-3.5 w-3.5" />Notify AM for Upsell / Resell
+                              </Button>
+                            )}
+                          </>
+                        );
+                      })()}
+                      {canCreateInvoice && (
+                        <Button
+                          className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#07475f] shadow-xs h-9 text-xs"
+                          variant="default"
+                          onClick={() => router.push(`/companies/${lead.id}/invoices/create`)}
+                        >
+                          <Plus className="mr-2 h-3.5 w-3.5" />Create Customer Invoice
+                        </Button>
+                      )}
                     </div>
                     <div className="space-y-1.5 pt-2 border-t border-slate-100">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block px-1">
@@ -13165,36 +13187,36 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block px-1">
                     Activity &amp; Notes
                   </span>
-                {(!isCompanyProfile && !isSignedCustomer(lead) && (showCall || showProcessLead) && lead.bucket !== 'lpo_network' && !isLpoLeadProcess) && (
-                  <TooltipProvider>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <span className="w-full inline-block">
-                          <Button id="step-post-call-outcome" disabled={!isActionable} className="w-full justify-start font-semibold bg-[#095c7b] hover:bg-[#084c66] text-white h-9 text-xs disabled:opacity-50" variant="default" onClick={() => { setPreSelectedOutcome(''); setDialogProcessMode(false); setShowPostCallDialog(true); }}>
-                            <PhoneCall className="mr-2 h-3.5 w-3.5" />Log Outcome / Call
-                          </Button>
-                        </span>
-                      </TooltipTrigger>
-                      {!isActionable && (
-                        <TooltipContent side="right" className="max-w-xs text-xs bg-slate-900 text-white p-3 shadow-xl">
-                          <p className="font-bold text-amber-400">Log Outcome Disabled</p>
-                          <p className="mt-1">
-                            {['account manager', 'account managers'].includes((userProfile?.activeRole || '').toLowerCase().trim()) && (lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound')).toLowerCase().trim() === 'outbound' ? (
-                              'Leads in the Outbound bucket cannot be processed by Account Managers. Switch your active role to Dialer or move the lead to the Account Manager bucket.'
-                            ) : (
-                              <>You can only log call outcomes for leads assigned to you. Click <strong>Request Lead Assignment</strong> to ask Sales Management to assign this lead to you.</>
-                            )}
-                          </p>
-                        </TooltipContent>
-                      )}
-                    </Tooltip>
-                  </TooltipProvider>
-                )}
-                {((!isCompanyProfile && showNote) || isCompanyProfile) && (
-                  <Button id="step-log-note-btn" className="w-full justify-start bg-white hover:bg-slate-50 text-slate-700 border-slate-200 h-9 text-xs font-medium" variant="outline" onClick={() => setIsLogNoteOpen(true)}>
-                    <ClipboardEdit className="mr-2 h-3.5 w-3.5 text-slate-500" />Log a Note
-                  </Button>
-                )}
+                  {(!isCompanyProfile && !isSignedCustomer(lead) && (showCall || showProcessLead) && lead.bucket !== 'lpo_network' && !isLpoLeadProcess) && (
+                    <TooltipProvider>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <span className="w-full inline-block">
+                            <Button id="step-post-call-outcome" disabled={!isActionable} className="w-full justify-start font-semibold bg-[#095c7b] hover:bg-[#084c66] text-white h-9 text-xs disabled:opacity-50" variant="default" onClick={() => { setPreSelectedOutcome(''); setDialogProcessMode(false); setShowPostCallDialog(true); }}>
+                              <PhoneCall className="mr-2 h-3.5 w-3.5" />Log Outcome / Call
+                            </Button>
+                          </span>
+                        </TooltipTrigger>
+                        {!isActionable && (
+                          <TooltipContent side="right" className="max-w-xs text-xs bg-slate-900 text-white p-3 shadow-xl">
+                            <p className="font-bold text-amber-400">Log Outcome Disabled</p>
+                            <p className="mt-1">
+                              {['account manager', 'account managers'].includes((userProfile?.activeRole || '').toLowerCase().trim()) && (lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound')).toLowerCase().trim() === 'outbound' ? (
+                                'Leads in the Outbound bucket cannot be processed by Account Managers. Switch your active role to Dialer or move the lead to the Account Manager bucket.'
+                              ) : (
+                                <>You can only log call outcomes for leads assigned to you. Click <strong>Request Lead Assignment</strong> to ask Sales Management to assign this lead to you.</>
+                              )}
+                            </p>
+                          </TooltipContent>
+                        )}
+                      </Tooltip>
+                    </TooltipProvider>
+                  )}
+                  {((!isCompanyProfile && showNote) || isCompanyProfile) && (
+                    <Button id="step-log-note-btn" className="w-full justify-start bg-white hover:bg-slate-50 text-slate-700 border-slate-200 h-9 text-xs font-medium" variant="outline" onClick={() => setIsLogNoteOpen(true)}>
+                      <ClipboardEdit className="mr-2 h-3.5 w-3.5 text-slate-500" />Log a Note
+                    </Button>
+                  )}
                 </div>
                 {isFranchiseeRole(userProfile) && (
                   <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
@@ -14654,6 +14676,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         { label: 'AM Name', placeholder: '{{AccountManager.Name}}' },
                         { label: 'AM Mobile', placeholder: '{{AccountManager.Mobile}}' },
                         { label: 'AM Calendly', placeholder: '{{AccountManager.Calendly}}' },
+                        { label: 'Logged-In User Name', placeholder: '{{CurrentUser.Name}}' },
+                        { label: 'Logged-In User AirCall Number', placeholder: '{{CurrentUser.AirCallNumber}}' },
+                        { label: 'Current Fuel Surcharge Rate', placeholder: '{{FuelSurcharge.Rate}}' },
                         { label: 'Contact Booking Link', placeholder: '{{Lead.ContactBookingLink}}' },
                         { label: 'General Booking Link', placeholder: '{{Lead.GeneralBookingLink}}' },
                         { label: 'City', placeholder: '{{Lead.City}}' },

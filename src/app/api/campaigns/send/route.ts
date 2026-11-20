@@ -5,7 +5,8 @@ import { sendPhysicalEmail, wrapLinksWithTracking } from '@/lib/email-dispatcher
 import { logEmailServer } from '@/services/firebase-server';
 
 import { encryptLeadId } from '@/lib/localmile-security';
-import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer';
+import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer';
+import { getCurrentFuelSurchargeRate } from '@/lib/fuel-surcharge-history-server';
 import { generateFranchiseeProfileToken } from '@/lib/franchisee-token';
 import { getFranchiseeLeaveLinks, tokenizeLeaveRegisterLinksInHtml } from '@/lib/franchisee-leave-links';
 import { requireUser } from '@/lib/api-auth';
@@ -75,10 +76,12 @@ export async function POST(request: Request) {
       );
     }
 
+    let currentUserProfile: Record<string, any> | null = null;
     const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const authResult = await requireUser(request);
       if (authResult.user) {
+        currentUserProfile = authResult.user.userProfile || null;
         const activeRoleLower = (authResult.user.activeRole || authResult.user.role || '').toLowerCase().replace(/_/g, ' ').trim();
         if (activeRoleLower === 'customer service' || activeRoleLower === 'customer success') {
           const campDoc = await db.collection('marketing_campaigns').doc(campaignId).get();
@@ -98,7 +101,7 @@ export async function POST(request: Request) {
       baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
     }
 
-    const result = await executeCampaignSend(campaignId, baseUrl, { forceResend });
+    const result = await executeCampaignSend(campaignId, baseUrl, { forceResend, currentUserProfile });
     return NextResponse.json(result, { status: result.success ? 200 : 500 });
   } catch (error: any) {
     console.error('Error in /api/campaigns/send:', error);
@@ -116,9 +119,10 @@ export async function POST(request: Request) {
 export async function executeCampaignSend(
   campaignId: string,
   providedBaseUrl?: string,
-  options?: { forceResend?: boolean }
+  options?: { forceResend?: boolean; currentUserProfile?: Record<string, any> | null }
 ): Promise<{ success: boolean; message: string; metrics: { sent: number; delivered: number; bounced: number; skipped?: number } }> {
   const campaignRef = db.collection('marketing_campaigns').doc(campaignId);
+  const currentUserProfile = options?.currentUserProfile || null;
   const nowStr = new Date().toISOString();
   let totalSent = 0;
   let totalDelivered = 0;
@@ -127,6 +131,7 @@ export async function executeCampaignSend(
 
   try {
     const baseUrl = providedBaseUrl || process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
+    const currentFuelSurchargeRate = await getCurrentFuelSurchargeRate();
 
     // 1. Fetch Campaign
     const campaignDoc = await campaignRef.get();
@@ -589,6 +594,11 @@ export async function executeCampaignSend(
             mobile: amMobile,
             calendly: docData.salesRepAssignedCalendlyLink || ''
           },
+          currentUser: {
+            name: extractUserName(currentUserProfile),
+            aircallNumber: extractUserAircallNumber(currentUserProfile)
+          },
+          fuelSurchargeRate: currentFuelSurchargeRate,
           salesRep: salesRepAssigned,
           franchisee: {
             name: rec.franchiseeName || franchiseeName,

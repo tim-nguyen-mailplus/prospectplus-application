@@ -4,6 +4,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { sendSms, sendBulkSms } from '@/services/sms-service';
 import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer';
+import { getCurrentFuelSurchargeRate } from '@/lib/fuel-surcharge-history-server';
 import { requireCronOrAdmin } from '@/lib/api-auth';
 
 const db = getFirestore(adminApp);
@@ -540,6 +541,7 @@ export async function POST(request: Request) {
                 email: amEmail,
                 calendly: amCalendly
               },
+              fuelSurchargeRate: await getCurrentFuelSurchargeRate(),
               salesRep: amName,
               franchisee: {
                 name: franchiseeName,

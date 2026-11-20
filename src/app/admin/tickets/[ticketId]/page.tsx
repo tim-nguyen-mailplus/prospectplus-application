@@ -64,7 +64,7 @@ import {
   X,
   Folder
 } from "lucide-react";
-import { replaceTemplatePlaceholders } from "@/lib/template-replacer";
+import { replaceTemplatePlaceholders, extractUserName, extractUserAircallNumber } from "@/lib/template-replacer";
 import { initiateOutboundCall, buildInitiatedCallActivity } from "@/lib/telephony";
 import { logActivity, logFranchiseeActivity } from "@/services/firebase";
 import Link from "next/link";
@@ -189,6 +189,23 @@ const getLocalTimeDetails = (zone: string) => {
 
 export default function TicketDetailsPage() {
   const { userProfile, loading } = useAuth();
+  const [currentFuelSurchargeRate, setCurrentFuelSurchargeRate] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/surcharges')
+      .then((res) => res.ok ? res.json() : null)
+      .then((data) => {
+        if (!cancelled && data) {
+          const rate = data.latest?.rate ?? data.resolvedRate;
+          if (typeof rate === 'number' && !isNaN(rate)) {
+            setCurrentFuelSurchargeRate(rate);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
   const { canView } = usePermissions();
   const router = useRouter();
   const params = useParams();
@@ -894,6 +911,11 @@ export default function TicketDetailsPage() {
       contact: {
         name: contactName,
       },
+      currentUser: {
+        name: extractUserName(userProfile),
+        aircallNumber: extractUserAircallNumber(userProfile)
+      },
+      fuelSurchargeRate: currentFuelSurchargeRate,
       salesRep: representativeName,
       franchisee: {
         name: franName,

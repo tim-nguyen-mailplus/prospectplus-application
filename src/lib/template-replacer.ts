@@ -5,6 +5,12 @@ export interface AccountManagerInfo {
   calendly?: string;
 }
 
+export interface CurrentUserInfo {
+  name?: string;
+  aircallNumber?: string;
+  email?: string;
+}
+
 export interface FranchiseeInfo {
   name?: string;
   mainContact?: string;
@@ -19,6 +25,8 @@ export interface TemplateReplacementContext {
   lead?: any;
   contact?: any;
   accountManager?: AccountManagerInfo;
+  currentUser?: CurrentUserInfo;
+  fuelSurchargeRate?: number | string | null;
   salesRep?: string;
   franchisee?: FranchiseeInfo;
   senderEmail?: string;
@@ -94,6 +102,28 @@ export function extractUserMobile(user: any): string {
   return formatMobileForDisplay(raw);
 }
 
+export function extractUserName(user: any): string {
+  if (!user) return '';
+  const fullName = `${user.firstName || ''} ${user.lastName || ''}`.trim();
+  return (
+    user.displayName ||
+    fullName ||
+    user.name ||
+    user.email ||
+    ''
+  ).trim();
+}
+
+export function extractUserAircallNumber(user: any): string {
+  if (!user) return '';
+  const raw = (
+    user.aircallPhoneNumber ||
+    user.aircallPhone ||
+    ''
+  ).trim();
+  return formatMobileForDisplay(raw);
+}
+
 /**
  * Replaces all placeholders in an email template or subject string.
  * Handles URL-encoded braces (%7B%7B / %7D%7D) created by rich-text editors inside href attributes,
@@ -143,6 +173,21 @@ export function replaceTemplatePlaceholders(
 
   // Sales Rep Name
   const salesRepName = context.salesRep || lead.salesRepAssigned || amName;
+
+  // Logged-in / Current User Details
+  const currentUser = context.currentUser || {};
+  const currentUserName = (currentUser.name || context.salesRep || amName || '').trim();
+  const currentUserAircall = formatMobileForDisplay(currentUser.aircallNumber || '');
+
+  // Current Fuel Surcharge Rate
+  const rawFuelRate = context.fuelSurchargeRate;
+  let fuelSurchargeRateDisplay = '';
+  if (rawFuelRate !== undefined && rawFuelRate !== null && String(rawFuelRate).trim() !== '') {
+    const cleanedRate = String(rawFuelRate).trim().replace(/%+$/, '').trim();
+    if (cleanedRate) {
+      fuelSurchargeRateDisplay = `${cleanedRate}%`;
+    }
+  }
 
   // City
   const leadCity = lead.address?.city || lead.city || '';
@@ -334,6 +379,25 @@ export function replaceTemplatePlaceholders(
     // Sales Rep
     .replace(/\{\{\s*SalesRep\.Name\s*\}\}/gi, salesRepName)
     .replace(/\{\{\s*sales_rep_name\s*\}\}/gi, salesRepName)
+
+    // Logged-in / Current User
+    .replace(/\{\{\s*CurrentUser\.Name\s*\}\}/gi, currentUserName)
+    .replace(/\{\{\s*LoggedInUser\.Name\s*\}\}/gi, currentUserName)
+    .replace(/\{\{\s*User\.Name\s*\}\}/gi, currentUserName)
+    .replace(/\{\{\s*current_user_name\s*\}\}/gi, currentUserName)
+    .replace(/\{\{\s*logged_in_user_name\s*\}\}/gi, currentUserName)
+    .replace(/\{\{\s*CurrentUser\.AirCallNumber\s*\}\}/gi, currentUserAircall)
+    .replace(/\{\{\s*LoggedInUser\.AirCallNumber\s*\}\}/gi, currentUserAircall)
+    .replace(/\{\{\s*User\.AirCallNumber\s*\}\}/gi, currentUserAircall)
+    .replace(/\{\{\s*current_user_aircall_number\s*\}\}/gi, currentUserAircall)
+    .replace(/\{\{\s*logged_in_user_aircall_number\s*\}\}/gi, currentUserAircall)
+
+    // Fuel Surcharge Rate
+    .replace(/\{\{\s*FuelSurcharge\.Rate\s*\}\}%?/gi, fuelSurchargeRateDisplay)
+    .replace(/\{\{\s*FuelSurcharge\.CurrentRate\s*\}\}%?/gi, fuelSurchargeRateDisplay)
+    .replace(/\{\{\s*CurrentFuelSurchargeRate\s*\}\}%?/gi, fuelSurchargeRateDisplay)
+    .replace(/\{\{\s*fuel_surcharge_rate\s*\}\}%?/gi, fuelSurchargeRateDisplay)
+    .replace(/\{\{\s*current_fuel_surcharge_rate\s*\}\}%?/gi, fuelSurchargeRateDisplay)
 
     // Contact & Lead
     .replace(/\{\{\s*Contact\.Name\s*\}\}/gi, contactName)

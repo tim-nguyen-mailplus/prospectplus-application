@@ -5,7 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { cn } from '@/lib/utils'
-import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer'
+import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -362,6 +362,23 @@ export function PostCallOutcomeDialog({ lead, lpoConnectActive = true, callActiv
   const [pendingOutcomeValues, setPendingOutcomeValues] = useState<z.infer<typeof formSchema> | null>(null);
   const { toast } = useToast();
   const { user, userProfile } = useAuth();
+  const [currentFuelSurchargeRate, setCurrentFuelSurchargeRate] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/surcharges')
+      .then((res) => res.ok ? res.json() : null)
+      .then((data) => {
+        if (!cancelled && data) {
+          const rate = data.latest?.rate ?? data.resolvedRate;
+          if (typeof rate === 'number' && !isNaN(rate)) {
+            setCurrentFuelSurchargeRate(rate);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
 
   const leadAttemptsCount = useMemo(() => {
     if (Array.isArray(lead.activity) && lead.activity.length > 0) {
@@ -815,6 +832,11 @@ export function PostCallOutcomeDialog({ lead, lpoConnectActive = true, callActiv
         mobile: accountManagerMobile || (lead as any).accountManagerMobile || '',
         calendly: accountManagerCalendly || (lead as any).salesRepAssignedCalendlyLink || ''
       },
+      currentUser: {
+        name: extractUserName(userProfile || user),
+        aircallNumber: extractUserAircallNumber(userProfile)
+      },
+      fuelSurchargeRate: currentFuelSurchargeRate,
       salesRep: salesRep,
       franchisee: {
         name: franchiseeName,
@@ -835,7 +857,7 @@ export function PostCallOutcomeDialog({ lead, lpoConnectActive = true, callActiv
     });
 
     return result;
-  }, [lead, userProfile, franchiseeDetails]);
+  }, [lead, user, userProfile, franchiseeDetails, currentFuelSurchargeRate]);
 
   const applyTemplate = (templateId: string) => {
     setSelectedTemplateId(templateId);
@@ -2139,6 +2161,9 @@ export function PostCallOutcomeDialog({ lead, lpoConnectActive = true, callActiv
                                     { label: 'AM Name', placeholder: '{{AccountManager.Name}}' },
                                     { label: 'AM Mobile', placeholder: '{{AccountManager.Mobile}}' },
                                     { label: 'AM Calendly', placeholder: '{{AccountManager.Calendly}}' },
+                                    { label: 'Logged-In User Name', placeholder: '{{CurrentUser.Name}}' },
+                                    { label: 'Logged-In User AirCall Number', placeholder: '{{CurrentUser.AirCallNumber}}' },
+                                    { label: 'Current Fuel Surcharge Rate', placeholder: '{{FuelSurcharge.Rate}}' },
                                     { label: 'Contact Booking Link', placeholder: '{{Lead.ContactBookingLink}}' },
                                     { label: 'General Booking Link', placeholder: '{{Lead.GeneralBookingLink}}' },
                                     { label: 'City', placeholder: '{{Lead.City}}' },

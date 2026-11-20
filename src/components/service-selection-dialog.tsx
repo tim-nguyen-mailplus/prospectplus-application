@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { VisualIframeEditor } from './ui/visual-iframe-editor';
-import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer';
+import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
@@ -86,13 +86,13 @@ interface Template {
 const getSuffixedName = (baseName: string, currentSelections: string[]) => {
   let count = 0;
   for (const s of currentSelections) {
-     if (s === baseName || s.startsWith(baseName + ' ')) {
-        // Only count exact matches or matches that end with a space and a number
-        const suffix = s.substring(baseName.length).trim();
-        if (suffix === '' || !isNaN(Number(suffix))) {
-            count++;
-        }
-     }
+    if (s === baseName || s.startsWith(baseName + ' ')) {
+      // Only count exact matches or matches that end with a space and a number
+      const suffix = s.substring(baseName.length).trim();
+      if (suffix === '' || !isNaN(Number(suffix))) {
+        count++;
+      }
+    }
   }
   return count === 0 ? baseName : `${baseName} ${count + 1}`;
 };
@@ -162,7 +162,7 @@ export function ServiceSelectionDialog({
   }, [lead?.id]);
 
   const acceptedScf = useMemo(() => {
-    return (leadScfs || []).find((s: any) => 
+    return (leadScfs || []).find((s: any) =>
       s.status !== 'Cancelled' && (s.status === 'Accepted' || s.status === 'Signed' || s.status === 'Quote Accepted' || !!s.acceptedAt || !!s.signedAt)
     );
   }, [leadScfs]);
@@ -180,7 +180,7 @@ export function ServiceSelectionDialog({
       setPendingValuesForConfirm(null);
     }
   }, [isOpen]);
-  
+
   const [selectionType, setSelectionType] = useState<'services' | 'products' | 'both' | null>(null);
 
   useEffect(() => {
@@ -238,16 +238,16 @@ export function ServiceSelectionDialog({
   }, [lead]);
 
   const [contacts, setContacts] = useState<Contact[]>([]);
-  const [availableServices, setAvailableServices] = useState<{internalId: number|string, label: string}[]>([]);
+  const [availableServices, setAvailableServices] = useState<{ internalId: number | string, label: string }[]>([]);
   const [rawServices, setRawServices] = useState<any[]>([]);
   const [showEmailPreview, setShowEmailPreview] = useState(false);
   const [skipEmail, setSkipEmail] = useState(false);
-  const [emailPreviewData, setEmailPreviewData] = useState({ 
-    to: '', 
-    cc: '', 
-    bcc: '', 
-    subject: '', 
-    html: '', 
+  const [emailPreviewData, setEmailPreviewData] = useState({
+    to: '',
+    cc: '',
+    bcc: '',
+    subject: '',
+    html: '',
     scfId: '',
     primaryColor: '#095C7B',
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
@@ -297,7 +297,7 @@ export function ServiceSelectionDialog({
           const qChildLeads = query(collection(firestore, 'leads'), where('parentLeadId', '==', parentId));
           const qChildComps = query(collection(firestore, 'companies'), where('parentLeadId', '==', parentId));
           const [snapLeads, snapComps] = await Promise.all([getDocs(qChildLeads), getDocs(qChildComps)]);
-          
+
           [...snapLeads.docs, ...snapComps.docs].forEach(d => {
             const data = d.data();
             if (d.id !== lead.id && d.id !== parentId && !data.isParentLead) {
@@ -318,7 +318,7 @@ export function ServiceSelectionDialog({
                     childMap.set(cSnap.id, { id: cSnap.id, ...cData } as Lead);
                   }
                 }
-              } catch (e) {}
+              } catch (e) { }
             }
           }
         }
@@ -369,7 +369,7 @@ export function ServiceSelectionDialog({
               createdAt: nowIso,
               updatedAt: nowIso
             };
-            
+
             // Deduplication: reuse active pending SCF for child if one already exists
             const existingChildScfs = await getScfRecords(childId);
             const activeChildScfs = (existingChildScfs || []).filter((s: any) => s.status !== 'Cancelled');
@@ -381,14 +381,14 @@ export function ServiceSelectionDialog({
               await updateScfRecord(childId, childScfId, childScfPayload);
               for (const oldScf of activeChildScfs) {
                 if (oldScf.id !== childScfId) {
-                  await updateScfStatus(childId, oldScf.id, 'Cancelled', `Superseded by updated child quote SCF (${childScfId})`).catch(() => {});
+                  await updateScfStatus(childId, oldScf.id, 'Cancelled', `Superseded by updated child quote SCF (${childScfId})`).catch(() => { });
                 }
               }
             } else {
               childScfId = await createScfRecord(childId, childScfPayload);
             }
             const childScfUrl = `${window.location.origin}/scf/${childScfId}`;
-            await updateLeadCommReg(childId, childDoc.commRegId || '', childScfUrl).catch(() => {});
+            await updateLeadCommReg(childId, childDoc.commRegId || '', childScfUrl).catch(() => { });
           }
         }
 
@@ -481,8 +481,8 @@ export function ServiceSelectionDialog({
         serviceChangeRequested: false,
         customerStatus: 'Won'
       };
-      if (compSnap.exists()) await updateDoc(compRef, resetFlags).catch(() => {});
-      if (lSnap.exists()) await updateDoc(leadRef, resetFlags).catch(() => {});
+      if (compSnap.exists()) await updateDoc(compRef, resetFlags).catch(() => { });
+      if (lSnap.exists()) await updateDoc(leadRef, resetFlags).catch(() => { });
     } catch (err) {
       console.warn('[ServiceSelectionDialog] Error auto-resolving CS/Cancellation requests:', err);
     }
@@ -512,7 +512,7 @@ export function ServiceSelectionDialog({
             try {
               const cSnap = await getDoc(doc(firestore, 'leads', childId));
               if (cSnap.exists()) childDocs.push({ id: cSnap.id, ...cSnap.data() });
-            } catch (e) {}
+            } catch (e) { }
           }
         }
       }
@@ -583,7 +583,7 @@ export function ServiceSelectionDialog({
               if (cSnap.exists()) {
                 childDocs.push({ id: cSnap.id, ...cSnap.data() });
               }
-            } catch (e) {}
+            } catch (e) { }
           }
         }
       }
@@ -731,12 +731,29 @@ export function ServiceSelectionDialog({
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const [isTemplatePopoverOpen, setIsTemplatePopoverOpen] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<string>('custom');
+  const [currentFuelSurchargeRate, setCurrentFuelSurchargeRate] = useState<number | null>(null);
   const { toast } = useToast();
   const { user, userProfile } = useAuth();
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/surcharges')
+      .then((res) => res.ok ? res.json() : null)
+      .then((data) => {
+        if (!cancelled && data) {
+          const rate = data.latest?.rate ?? data.resolvedRate;
+          if (typeof rate === 'number' && !isNaN(rate)) {
+            setCurrentFuelSurchargeRate(rate);
+          }
+        }
+      })
+      .catch(() => { });
+    return () => { cancelled = true; };
+  }, []);
+
   const groupedTemplates = useMemo(() => {
     const groups: { campaignId: string; campaignName: string; templates: Template[] }[] = [];
-    
+
     campaigns.forEach(camp => {
       const campTemplates = templates.filter(t => camp.templateId === t.id || camp.emailTemplateIds?.includes(t.id));
       if (campTemplates.length > 0) {
@@ -747,7 +764,7 @@ export function ServiceSelectionDialog({
         });
       }
     });
-    
+
     const linkedTemplateIds = new Set([
       ...campaigns.map(c => c.templateId),
       ...campaigns.flatMap(c => c.emailTemplateIds || [])
@@ -760,7 +777,7 @@ export function ServiceSelectionDialog({
         templates: unlinkedTemplates,
       });
     }
-    
+
     return groups;
   }, [templates, campaigns]);
 
@@ -837,7 +854,7 @@ export function ServiceSelectionDialog({
   const [pricePlan, setPricePlan] = useState('Premium Merchant');
   const [availablePricePlans, setAvailablePricePlans] = useState<string[]>(['Premium Merchant', 'Standard', 'Enterprise']);
   const [selectedProducts, setSelectedProducts] = useState<string[]>([]);
-  const [surchargeRates, setSurchargeRates] = useState<{express: number, premium: number} | null>(null);
+  const [surchargeRates, setSurchargeRates] = useState<{ express: number, premium: number } | null>(null);
 
   const [franchisee, setFranchisee] = useState<Franchisee | null>(null);
   const [isPremiumEligible, setIsPremiumEligible] = useState<boolean>(false);
@@ -977,7 +994,7 @@ export function ServiceSelectionDialog({
           label: 'Additional LPO Bag'
         });
       }
-      formattedServices.sort((a,b) => a.label.localeCompare(b.label));
+      formattedServices.sort((a, b) => a.label.localeCompare(b.label));
       setAvailableServices(formattedServices);
     });
   }, [isLpoProcessLead]);
@@ -1032,18 +1049,18 @@ export function ServiceSelectionDialog({
           }
 
           const fetchedProducts = rawProducts.filter(p => !EXCLUDED_PRODUCTS.includes(p.name));
-          
+
           const plans = new Set<string>();
           fetchedProducts.forEach(p => {
-              if (p.pricePlan) plans.add(p.pricePlan);
+            if (p.pricePlan) plans.add(p.pricePlan);
           });
           if (plans.size > 0) {
-              setAvailablePricePlans(Array.from(plans));
-              if (!plans.has('Premium Merchant')) {
-                  setAvailablePricePlans(prev => ['Premium Merchant', ...prev]);
-              }
+            setAvailablePricePlans(Array.from(plans));
+            if (!plans.has('Premium Merchant')) {
+              setAvailablePricePlans(prev => ['Premium Merchant', ...prev]);
+            }
           }
-          
+
           setProducts(fetchedProducts);
           const defaultPlanProds = fetchedProducts.filter(p => p.pricePlan === 'Premium Merchant');
           setSelectedProducts(defaultPlanProds.map(p => p.id));
@@ -1159,18 +1176,18 @@ export function ServiceSelectionDialog({
 
       const hasLocalMile = lead?.localMileTrialsRemaining !== undefined || lead?.contacts?.some(c => c.accessToLocalMile === 'yes');
       if (mode === 'Signup' && hasLocalMile) {
-         if (initialSelectedServices.length === 0 && !initialSelectedServices.includes('PMPO')) {
-             initialSelectedServices.push('PMPO');
-             initialFrequencies['PMPO'] = lead?.serviceType === 'Recurring' ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] : 'Adhoc';
-             initialRates['PMPO'] = lead?.rate ?? 15;
-         }
+        if (initialSelectedServices.length === 0 && !initialSelectedServices.includes('PMPO')) {
+          initialSelectedServices.push('PMPO');
+          initialFrequencies['PMPO'] = lead?.serviceType === 'Recurring' ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] : 'Adhoc';
+          initialRates['PMPO'] = lead?.rate ?? 15;
+        }
       }
 
       const currentSelectionType = selectionType || (lead as any)?.lastSelectionType || null;
       if ((currentSelectionType === 'products' || currentSelectionType === 'both') && !initialSelectedServices.includes('MP Parcel Pickup')) {
-         initialSelectedServices.push('MP Parcel Pickup');
-         initialFrequencies['MP Parcel Pickup'] = initialFrequencies['MP Parcel Pickup'] || 'Adhoc';
-         initialRates['MP Parcel Pickup'] = initialRates['MP Parcel Pickup'] ?? 0;
+        initialSelectedServices.push('MP Parcel Pickup');
+        initialFrequencies['MP Parcel Pickup'] = initialFrequencies['MP Parcel Pickup'] || 'Adhoc';
+        initialRates['MP Parcel Pickup'] = initialRates['MP Parcel Pickup'] ?? 0;
       }
 
       const validContacts = (lead?.contacts || []).filter(c => !isContactEmpty(c));
@@ -1182,7 +1199,7 @@ export function ServiceSelectionDialog({
 
       const hasExistingLocalMileAccess = !isLpoNetworkBucket && (lead?.hasCreatedJob === true || lead?.localMileTrialsRemaining !== undefined || (lead as any)?.localmileAccess === true || validContacts.some(c => c?.accessToLocalMile === 'yes'));
 
-      const isOutboundLead = 
+      const isOutboundLead =
         lead?.wasOutbound === true ||
         lead?.originalBucket?.toLowerCase() === 'outbound' ||
         lead?.bucket?.toLowerCase() === 'outbound' ||
@@ -1191,15 +1208,15 @@ export function ServiceSelectionDialog({
 
       let defaultAccountType: 'BAU' | 'J2' | 'Corporate / Multisite' = 'BAU';
       if (lead?.accountType === 'Corporate / Multisite' || lead?.accountType === 'Corporate' || lead?.accountType === 'Multisite') {
-          defaultAccountType = 'Corporate / Multisite';
+        defaultAccountType = 'Corporate / Multisite';
       } else if (lead?.accountType === 'J2') {
-          defaultAccountType = 'J2';
+        defaultAccountType = 'J2';
       } else if (lead?.accountType === 'BAU' || lead?.accountType === 'Standard') {
-          defaultAccountType = 'BAU';
+        defaultAccountType = 'BAU';
       } else if (lead?.selectedServiceOption === 'corporate' || lead?.bucket === 'multisite' || lead?.isParentLead || lead?.isChildLead || lead?.parentLeadId) {
-          defaultAccountType = 'Corporate / Multisite';
+        defaultAccountType = 'Corporate / Multisite';
       } else if (isOutboundLead) {
-          defaultAccountType = 'J2';
+        defaultAccountType = 'J2';
       }
 
       const existingLocalMileContactIds = validContacts.filter(c => c.accessToLocalMile === 'yes').map(c => c.id);
@@ -1208,39 +1225,39 @@ export function ServiceSelectionDialog({
         : (defaultContactId ? [defaultContactId] : []);
 
       form.reset({
-          selectedServices: initialSelectedServices,
-          frequencies: initialFrequencies,
-          rates: initialRates,
-          descriptions: initialDescriptions,
-          serviceDetails: initialDescriptions,
-          startDate: startDate,
-          accountType: defaultAccountType,
-          chosenPremiumPlan: (lead as any)?.chosenPremiumPlan || 'Merchant',
-          chosenExpressPlan: (lead as any)?.chosenExpressPlan || 'None',
-          createLocalMileAccount: isLpoNetworkBucket ? false : hasExistingLocalMileAccess,
-          createShipMateAccount: false,
-          selectedContactId: defaultContactId,
-          selectedContactIds: defaultContactId ? [defaultContactId] : [],
-          shipmateContactIds: defaultContactId ? [defaultContactId] : [],
-          localmileContactIds: defaultLocalMileContactIds,
+        selectedServices: initialSelectedServices,
+        frequencies: initialFrequencies,
+        rates: initialRates,
+        descriptions: initialDescriptions,
+        serviceDetails: initialDescriptions,
+        startDate: startDate,
+        accountType: defaultAccountType,
+        chosenPremiumPlan: (lead as any)?.chosenPremiumPlan || 'Merchant',
+        chosenExpressPlan: (lead as any)?.chosenExpressPlan || 'None',
+        createLocalMileAccount: isLpoNetworkBucket ? false : hasExistingLocalMileAccess,
+        createShipMateAccount: false,
+        selectedContactId: defaultContactId,
+        selectedContactIds: defaultContactId ? [defaultContactId] : [],
+        shipmateContactIds: defaultContactId ? [defaultContactId] : [],
+        localmileContactIds: defaultLocalMileContactIds,
       });
     } else {
-        setIsAddingContact(false);
-        setIsPostalAddressDialogOpen(false);
-        setShowEmailPreview(false);
-        setEmailPreviewData({ 
-            to: '', 
-            cc: '', 
-            bcc: '', 
-            subject: '', 
-            html: '', 
-            scfId: '',
-            primaryColor: '#095C7B',
-            fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-            logoUrl: '',
-            senderEmail: '',
-            notifyOnOpen: true
-        });
+      setIsAddingContact(false);
+      setIsPostalAddressDialogOpen(false);
+      setShowEmailPreview(false);
+      setEmailPreviewData({
+        to: '',
+        cc: '',
+        bcc: '',
+        subject: '',
+        html: '',
+        scfId: '',
+        primaryColor: '#095C7B',
+        fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+        logoUrl: '',
+        senderEmail: '',
+        notifyOnOpen: true
+      });
     }
   }, [isOpen, form, lead]);
 
@@ -1248,7 +1265,7 @@ export function ServiceSelectionDialog({
     const values = form.getValues();
     const selectedServices = values.selectedServices || [];
     if (selectedServices.length === 0) return '<p>No services selected.</p>';
-    
+
     let html = `
       <table style="width: 100%; border-collapse: collapse; margin: 16px 0; border: 1px solid #ced4da;">
         <thead>
@@ -1260,16 +1277,16 @@ export function ServiceSelectionDialog({
         </thead>
         <tbody>
     `;
-    
+
     selectedServices.forEach(s => {
       const rawFreq = values.frequencies?.[s];
       const freqDisplay = Array.isArray(rawFreq) ? rawFreq.join(', ') : (rawFreq || '');
       const rate = Number(values.rates?.[s] || 0).toFixed(2);
-      
+
       const cleanName = s.replace(/\s+\d+$/, '').trim();
-      const matchedService = rawServices.find(rs => 
-        rs.code === cleanName || 
-        rs.name === cleanName || 
+      const matchedService = rawServices.find(rs =>
+        rs.code === cleanName ||
+        rs.name === cleanName ||
         rs.id === cleanName
       );
       const displayName = matchedService?.netsuiteItemName || s;
@@ -1282,14 +1299,14 @@ export function ServiceSelectionDialog({
         </tr>
       `;
     });
-    
+
     html += `</tbody></table>`;
     return html;
   };
 
   const generateProductTableHtml = () => {
     if (selectedProducts.length === 0) return '<p>No products selected.</p>';
-    
+
     let html = `
       <table style="width: 100%; border-collapse: collapse; margin: 16px 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 14px; border-bottom: 1px solid #e5e7eb;">
         <thead>
@@ -1302,7 +1319,7 @@ export function ServiceSelectionDialog({
         </thead>
         <tbody>
     `;
-    
+
     const sortedSelected = [...products.filter(p => selectedProducts.includes(p.id))].sort((a, b) => {
       const parseWeight = (p: any) => {
         const weightStr = String(p.productWeight || p.weightRange || p.weight || '');
@@ -1317,7 +1334,7 @@ export function ServiceSelectionDialog({
       const surchargePerc = surchargeRates ? (p.deliverySpeed?.toLowerCase() === 'premium' ? surchargeRates.premium : (p.deliverySpeed?.toLowerCase() === 'express' ? surchargeRates.express : 0)) : 12.5;
       const surchargeAmt = basePrice * (surchargePerc / 100);
       const totalVal = basePrice + surchargeAmt;
-      
+
       html += `
         <tr style="border-bottom: 1px solid #e5e7eb; color: #1f2937;">
           <td style="padding: 12px 10px; vertical-align: middle;">${p.name || p.id}</td>
@@ -1327,7 +1344,7 @@ export function ServiceSelectionDialog({
         </tr>
       `;
     });
-    
+
     html += `</tbody></table>`;
     return html;
   };
@@ -1376,6 +1393,11 @@ export function ServiceSelectionDialog({
         mobile: amMobile,
         calendly: amCalendly
       },
+      currentUser: {
+        name: extractUserName(userProfile || user),
+        aircallNumber: extractUserAircallNumber(userProfile)
+      },
+      fuelSurchargeRate: currentFuelSurchargeRate,
       salesRep: salesRepName,
       franchisee: {
         name: franName,
@@ -1466,7 +1488,7 @@ export function ServiceSelectionDialog({
       const parsedBody = template.body || template.htmlContent || template.content || '';
       const resolvedBody = resolvePlaceholders(parsedBody);
       const resolvedSubject = resolvePlaceholders(template.subject || '');
-      
+
       setEmailPreviewData(prev => ({
         ...prev,
         subject: resolvedSubject || template.subject || prev.subject,
@@ -1487,33 +1509,33 @@ export function ServiceSelectionDialog({
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-              leadId: lead.id,
-              contactId: form.getValues('selectedContactId'),
-              scfUrl: `${window.location.origin}/scf/${emailPreviewData.scfId}`,
-              scfId: emailPreviewData.scfId,
-              customHtml: finalHtml,
-              customSubject: finalSubject,
-              customTo: emailPreviewData.to,
-              cc: emailPreviewData.cc,
-              bcc: emailPreviewData.bcc,
-              customFrom: emailPreviewData.senderEmail,
-              isTemplate: selectedTemplate !== 'custom',
-              notifyOnOpen: emailPreviewData.notifyOnOpen,
-              notifyUserId: user?.uid,
-              notifyUserEmail: user?.email || emailPreviewData.senderEmail,
-              trackingCategory: mode === 'Quote' ? 'quote' : 'custom'
+            leadId: lead.id,
+            contactId: form.getValues('selectedContactId'),
+            scfUrl: `${window.location.origin}/scf/${emailPreviewData.scfId}`,
+            scfId: emailPreviewData.scfId,
+            customHtml: finalHtml,
+            customSubject: finalSubject,
+            customTo: emailPreviewData.to,
+            cc: emailPreviewData.cc,
+            bcc: emailPreviewData.bcc,
+            customFrom: emailPreviewData.senderEmail,
+            isTemplate: selectedTemplate !== 'custom',
+            notifyOnOpen: emailPreviewData.notifyOnOpen,
+            notifyUserId: user?.uid,
+            notifyUserEmail: user?.email || emailPreviewData.senderEmail,
+            trackingCategory: mode === 'Quote' ? 'quote' : 'custom'
           })
         });
         const data = await res.json();
         if (!data.success) throw new Error(data.message);
- 
-        const isCompanyOrSignedCustomer = 
+
+        const isCompanyOrSignedCustomer =
           mode === 'Resell' ||
           (lead as any).leadType === 'Company' ||
           ['Signed', 'Customer', 'Won', 'Signed Customer'].includes(lead.status || '') ||
           (typeof window !== 'undefined' && window.location.pathname.startsWith('/companies/'));
 
-        const isResendingQuote = 
+        const isResendingQuote =
           !!scfId ||
           ['Quote Sent', 'Quote Accepted', 'Signed', 'Customer', 'Won', 'Signed Customer'].includes(lead.status || '');
 
@@ -1528,9 +1550,9 @@ export function ServiceSelectionDialog({
         }
         const actionLabel = mode === 'Resell' ? 'Resell' : 'Quote';
         await logActivity(lead.id, {
-            type: 'Update',
-            notes: `Processed sales option: ${actionLabel} for services and sent email.`,
-            author: user?.displayName || 'Unknown'
+          type: 'Update',
+          notes: `Processed sales option: ${actionLabel} for services and sent email.`,
+          author: user?.displayName || 'Unknown'
         });
         toast({ title: 'Success!', description: selectedChildLeadIds.size > 0 ? `${actionLabel} sent for active lead and ${selectedChildLeadIds.size} child account(s).` : `The ${actionLabel.toLowerCase()} email has been sent.` });
       } else if (mode === 'Signup' || mode === 'Resend SCF' || mode === 'Confirm Signup') {
@@ -1576,9 +1598,9 @@ export function ServiceSelectionDialog({
         }
 
         await logActivity(lead.id, {
-            type: 'Email',
-            notes: activityNotes,
-            author: user?.displayName || 'Unknown'
+          type: 'Email',
+          notes: activityNotes,
+          author: user?.displayName || 'Unknown'
         });
         toast({ title: 'Success!', description: selectedChildLeadIds.size > 0 ? `Signup completed for active lead and ${selectedChildLeadIds.size} child account(s).` : 'The email has been sent.' });
       }
@@ -1597,13 +1619,13 @@ export function ServiceSelectionDialog({
     setIsSending(true);
     try {
       if (mode === 'Quote' || mode === 'Resell') {
-        const isCompanyOrSignedCustomer = 
+        const isCompanyOrSignedCustomer =
           mode === 'Resell' ||
           (lead as any).leadType === 'Company' ||
           ['Signed', 'Customer', 'Won', 'Signed Customer'].includes(lead.status || '') ||
           (typeof window !== 'undefined' && window.location.pathname.startsWith('/companies/'));
 
-        const isResendingQuote = 
+        const isResendingQuote =
           !!emailPreviewData.scfId ||
           ['Quote Sent', 'Quote Accepted', 'Signed', 'Customer', 'Won', 'Signed Customer'].includes(lead.status || '');
 
@@ -1618,9 +1640,9 @@ export function ServiceSelectionDialog({
         }
         const actionLabel = mode === 'Resell' ? 'Resell' : 'Quote';
         await logActivity(lead.id, {
-            type: 'Update',
-            notes: `Processed sales option: ${actionLabel} for services (no email sent).`,
-            author: user?.displayName || 'Unknown'
+          type: 'Update',
+          notes: `Processed sales option: ${actionLabel} for services (no email sent).`,
+          author: user?.displayName || 'Unknown'
         });
         toast({ title: 'Success!', description: selectedChildLeadIds.size > 0 ? `${actionLabel} saved for active lead and ${selectedChildLeadIds.size} child account(s).` : `The ${actionLabel.toLowerCase()} process has been completed without sending an email.` });
       } else if (mode === 'Signup' || mode === 'Resend SCF' || mode === 'Confirm Signup') {
@@ -1644,9 +1666,9 @@ export function ServiceSelectionDialog({
         }
 
         await logActivity(lead.id, {
-            type: 'Update',
-            notes: activityNotes,
-            author: user?.displayName || 'Unknown'
+          type: 'Update',
+          notes: activityNotes,
+          author: user?.displayName || 'Unknown'
         });
         toast({ title: 'Success!', description: selectedChildLeadIds.size > 0 ? `${mode} completed for active lead and ${selectedChildLeadIds.size} child account(s).` : `${mode} completed without sending an email.` });
       }
@@ -1713,79 +1735,79 @@ export function ServiceSelectionDialog({
 
   const handleSubmit = async (values: FormValues) => {
     if (!lead) return;
-    
+
     if (mode === 'Resend SCF' || mode === 'Confirm Signup') {
-       const validC = (contacts || []).filter(c => !isContactEmpty(c));
-       if (!values.selectedContactIds || values.selectedContactIds.length === 0) {
-         if (validC.length > 0) {
-           const defC = validC.find(c => c.isPrimary) || validC[0];
-           const isDefValid = (id?: string) => id ? validC.some(c => c.id === id) : false;
-           const defId = (isDefValid((lead as any)?.bookingContactId) ? (lead as any)?.bookingContactId : undefined)
-             || (isDefValid((lead as any)?.serviceCommencementContactId) ? (lead as any)?.serviceCommencementContactId : undefined)
-             || defC.id;
-           values.selectedContactIds = [defId];
-           form.setValue('selectedContactIds', [defId]);
-         } else if (!skipEmail) {
-           form.setError('selectedContactIds', { type: 'manual', message: 'Please select at least one contact.' });
-           toast({ variant: 'destructive', title: 'Validation Error', description: 'Please select at least one contact to receive the email.' });
-           return;
-         }
-       }
-       setIsSubmitting(true);
-       try {
-           if (skipEmail) {
-               if (mode === 'Confirm Signup') {
-                 await updateLeadStatus(lead.id, 'Won', undefined, {
-                   author: userProfile?.displayName || user?.displayName || user?.email || undefined,
-                   authorEmail: user?.email || userProfile?.email || undefined,
-                   authorUid: user?.uid || userProfile?.uid || undefined,
-                 });
-               }
-               await logActivity(lead.id, {
-                   type: 'Update',
-                   notes: `Processed sales option: ${mode} (no email sent).`,
-                   author: user?.displayName || 'Unknown'
-               });
-               toast({ title: 'Success!', description: `${mode} completed without sending an email.` });
-               setIsSubmitting(false);
-               onOpenChange(false);
-               onSuccess?.();
-               return;
-           }
+      const validC = (contacts || []).filter(c => !isContactEmpty(c));
+      if (!values.selectedContactIds || values.selectedContactIds.length === 0) {
+        if (validC.length > 0) {
+          const defC = validC.find(c => c.isPrimary) || validC[0];
+          const isDefValid = (id?: string) => id ? validC.some(c => c.id === id) : false;
+          const defId = (isDefValid((lead as any)?.bookingContactId) ? (lead as any)?.bookingContactId : undefined)
+            || (isDefValid((lead as any)?.serviceCommencementContactId) ? (lead as any)?.serviceCommencementContactId : undefined)
+            || defC.id;
+          values.selectedContactIds = [defId];
+          form.setValue('selectedContactIds', [defId]);
+        } else if (!skipEmail) {
+          form.setError('selectedContactIds', { type: 'manual', message: 'Please select at least one contact.' });
+          toast({ variant: 'destructive', title: 'Validation Error', description: 'Please select at least one contact to receive the email.' });
+          return;
+        }
+      }
+      setIsSubmitting(true);
+      try {
+        if (skipEmail) {
+          if (mode === 'Confirm Signup') {
+            await updateLeadStatus(lead.id, 'Won', undefined, {
+              author: userProfile?.displayName || user?.displayName || user?.email || undefined,
+              authorEmail: user?.email || userProfile?.email || undefined,
+              authorUid: user?.uid || userProfile?.uid || undefined,
+            });
+          }
+          await logActivity(lead.id, {
+            type: 'Update',
+            notes: `Processed sales option: ${mode} (no email sent).`,
+            author: user?.displayName || 'Unknown'
+          });
+          toast({ title: 'Success!', description: `${mode} completed without sending an email.` });
+          setIsSubmitting(false);
+          onOpenChange(false);
+          onSuccess?.();
+          return;
+        }
 
-           const selectedContacts = contacts.filter(c => values.selectedContactIds?.includes(c.id));
-           const contactEmails = selectedContacts.map(c => c.email).filter(Boolean);
-           const emailTo = contactEmails.length > 0 ? contactEmails.join(', ') : (lead.customerServiceEmail || '');
+        const selectedContacts = contacts.filter(c => values.selectedContactIds?.includes(c.id));
+        const contactEmails = selectedContacts.map(c => c.email).filter(Boolean);
+        const emailTo = contactEmails.length > 0 ? contactEmails.join(', ') : (lead.customerServiceEmail || '');
 
-           const amUser = allUsers.find(u => u.displayName?.toLowerCase().trim() === lead.accountManagerAssigned?.toLowerCase().trim());
-           const defaultSenderEmail = amUser?.email || user?.email || '';
+        const amUser = allUsers.find(u => u.displayName?.toLowerCase().trim() === lead.accountManagerAssigned?.toLowerCase().trim());
+        const defaultSenderEmail = amUser?.email || user?.email || '';
 
-           setSelectedTemplate('custom');
-           setEmailPreviewData({
-               to: emailTo,
-               cc: franchiseeEmail,
-               bcc: '',
-               subject: mode === 'Resend SCF' ? 'Resend Service Commencement Form' : 'Welcome to MailPlus - Onboarding Confirmed',
-               html: mode === 'Resend SCF' 
-                 ? `<p>Hi {{Contact.FirstName}},</p><p>Please find the link to complete the Service Commencement Form below:</p><p><a href="{{Lead.SCFLink}}">{{Lead.SCFLink}}</a></p><p>If you have any questions, let me know.</p>`
-                 : `<p>Hi {{Contact.FirstName}},</p><p>We are pleased to confirm that your signup has been completed. Welcome to MailPlus!</p>`,
-               scfId: mode === 'Resend SCF' ? (scfId || '') : '',
-               primaryColor: '#095C7B',
-               fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-               logoUrl: '',
-               senderEmail: defaultSenderEmail,
-               notifyOnOpen: true
-           });
-           setShowEmailPreview(true);
-           setIsSubmitting(false);
-           return;
-       } catch (e) {
-           console.error("Failed to generate resend preview:", e);
-           setIsSubmitting(false);
-           return;
-       }
+        setSelectedTemplate('custom');
+        setEmailPreviewData({
+          to: emailTo,
+          cc: franchiseeEmail,
+          bcc: '',
+          subject: mode === 'Resend SCF' ? 'Resend Service Commencement Form' : 'Welcome to MailPlus - Onboarding Confirmed',
+          html: mode === 'Resend SCF'
+            ? `<p>Hi {{Contact.FirstName}},</p><p>Please find the link to complete the Service Commencement Form below:</p><p><a href="{{Lead.SCFLink}}">{{Lead.SCFLink}}</a></p><p>If you have any questions, let me know.</p>`
+            : `<p>Hi {{Contact.FirstName}},</p><p>We are pleased to confirm that your signup has been completed. Welcome to MailPlus!</p>`,
+          scfId: mode === 'Resend SCF' ? (scfId || '') : '',
+          primaryColor: '#095C7B',
+          fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+          logoUrl: '',
+          senderEmail: defaultSenderEmail,
+          notifyOnOpen: true
+        });
+        setShowEmailPreview(true);
+        setIsSubmitting(false);
+        return;
+      } catch (e) {
+        console.error("Failed to generate resend preview:", e);
+        setIsSubmitting(false);
+        return;
+      }
     }
-    
+
     // Custom validation based on selectionType
     if (selectionType === 'services' || selectionType === 'both') {
       if (!values.selectedServices || values.selectedServices.length === 0) {
@@ -1846,7 +1868,7 @@ export function ServiceSelectionDialog({
         return;
       }
     }
-    
+
     if (selectionType !== 'services' && (mode === 'Quote' || mode === 'Signup' || mode === 'Resell')) {
       if (selectedProducts.length === 0) {
         toast({ variant: 'destructive', title: 'Selection Error', description: 'Please select at least one product.' });
@@ -1893,10 +1915,10 @@ export function ServiceSelectionDialog({
     if (mode === 'Signup' && (selectionType === 'both' || selectionType === 'products')) {
       if (!skipEmail && (!values.shipmateContactIds || values.shipmateContactIds.length === 0)) {
         form.setError('shipmateContactIds' as any, { type: 'manual', message: 'Please select at least one contact for ShipMate access.' });
-        toast({ 
-          variant: 'destructive', 
-          title: 'ShipMate Access Required', 
-          description: 'Selecting at least one contact for ShipMate access is mandatory when signing up for Products or Both.' 
+        toast({
+          variant: 'destructive',
+          title: 'ShipMate Access Required',
+          description: 'Selecting at least one contact for ShipMate access is mandatory when signing up for Products or Both.'
         });
         return;
       }
@@ -1909,19 +1931,19 @@ export function ServiceSelectionDialog({
       });
 
       if (validLocalMileContacts.length === 0) {
-        form.setError('localmileContactIds' as any, { 
-          type: 'manual', 
-          message: 'Please select at least one contact with a valid name and email for LocalMile access.' 
+        form.setError('localmileContactIds' as any, {
+          type: 'manual',
+          message: 'Please select at least one contact with a valid name and email for LocalMile access.'
         });
-        toast({ 
-          variant: 'destructive', 
-          title: 'LocalMile Contact Required', 
-          description: 'A contact must be selected to grant access before creating a company in LocalMile.' 
+        toast({
+          variant: 'destructive',
+          title: 'LocalMile Contact Required',
+          description: 'A contact must be selected to grant access before creating a company in LocalMile.'
         });
         return;
       }
     }
-    
+
     // Fallback for fields relying on selectedContactId
     values.selectedContactId = values.selectedContactIds?.[0] || "";
 
@@ -2025,7 +2047,7 @@ export function ServiceSelectionDialog({
         if (!nsResponse.success) {
           throw new Error(nsResponse.message || 'An unknown error occurred in NetSuite.');
         }
-        
+
         await updateLeadStatus(lead.id, 'Free Trial');
       } else if (mode === 'Quote' || mode === 'Signup' || mode === 'Resell') {
         setSubmittingProgress(30);
@@ -2057,41 +2079,41 @@ export function ServiceSelectionDialog({
           "Ankith Ravindran": "409635",
           "Account Manager": "409635"
         };
-        
+
         let selectedAm = lead.accountManagerAssigned;
         const isValidAmAssigned = VALID_ACCOUNT_MANAGERS.includes(selectedAm || '');
-        
+
         if (!isValidAmAssigned) {
-            const usersRef = collection(firestore, 'users');
-            const q = query(usersRef, where('assignedRoles', 'array-contains', 'Account Managers'));
-            const snap = await getDocs(q);
-            const ams = snap.docs.map(doc => ({ uid: doc.id, ...(doc.data() as object) } as any));
-            
-            const poolNames = ["Lee Russell", "Kerina Helliwell"];
-            const pool = ams.filter(am => poolNames.includes(am.displayName || `${am.firstName || ''} ${am.lastName || ''}`.trim()));
-            
-            let availableAms = pool.filter(am => canAssignToAm(am));
-            
-            if (availableAms.length === 0) {
-               const backups = pool.map(am => am.leaveProfile?.backupAmName).filter(Boolean);
-               if (backups.length > 0) {
-                   availableAms = ams.filter(am => backups.includes(am.displayName || `${am.firstName || ''} ${am.lastName || ''}`.trim()) && canAssignToAm(am));
-               }
+          const usersRef = collection(firestore, 'users');
+          const q = query(usersRef, where('assignedRoles', 'array-contains', 'Account Managers'));
+          const snap = await getDocs(q);
+          const ams = snap.docs.map(doc => ({ uid: doc.id, ...(doc.data() as object) } as any));
+
+          const poolNames = ["Lee Russell", "Kerina Helliwell"];
+          const pool = ams.filter(am => poolNames.includes(am.displayName || `${am.firstName || ''} ${am.lastName || ''}`.trim()));
+
+          let availableAms = pool.filter(am => canAssignToAm(am));
+
+          if (availableAms.length === 0) {
+            const backups = pool.map(am => am.leaveProfile?.backupAmName).filter(Boolean);
+            if (backups.length > 0) {
+              availableAms = ams.filter(am => backups.includes(am.displayName || `${am.firstName || ''} ${am.lastName || ''}`.trim()) && canAssignToAm(am));
             }
-            
-            if (availableAms.length > 0) {
-                const randomIndex = Math.floor(Math.random() * availableAms.length);
-                const assignedUser = availableAms[randomIndex];
-                selectedAm = assignedUser.displayName || `${assignedUser.firstName || ''} ${assignedUser.lastName || ''}`.trim();
-            } else {
-                selectedAm = "Account Manager";
-            }
-            
-            await updateLeadDetails(lead.id, lead, { accountManagerAssigned: selectedAm });
+          }
+
+          if (availableAms.length > 0) {
+            const randomIndex = Math.floor(Math.random() * availableAms.length);
+            const assignedUser = availableAms[randomIndex];
+            selectedAm = assignedUser.displayName || `${assignedUser.firstName || ''} ${assignedUser.lastName || ''}`.trim();
+          } else {
+            selectedAm = "Account Manager";
+          }
+
+          await updateLeadDetails(lead.id, lead, { accountManagerAssigned: selectedAm });
         }
-        
+
         const salesRepId = selectedAm ? salesRepIdMap[selectedAm] || "" : "";
-        
+
         const mappedServices = serviceSelections.map(s => {
           const matchingService = availableServices.find(as => as.label === s.name) ||
             rawServices.find(rs =>
@@ -2106,27 +2128,27 @@ export function ServiceSelectionDialog({
               ))
             );
           const resolvedServiceId = matchingService ? String((matchingService as any).internalId ?? (matchingService as any).id ?? '') : '';
-          
+
           let freqStr = "0,0,0,0,0,0";
           if (s.frequency === 'Adhoc') {
-             freqStr = "0,0,0,0,0,1";
+            freqStr = "0,0,0,0,0,1";
           } else if (Array.isArray(s.frequency)) {
-             const daysMap = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-             const boolArr = daysMap.map(d => s.frequency.includes(d) ? '1' : '0');
-             freqStr = [...boolArr, '0'].join(',');
+            const daysMap = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+            const boolArr = daysMap.map(d => s.frequency.includes(d) ? '1' : '0');
+            freqStr = [...boolArr, '0'].join(',');
           }
-          
+
           return {
-             id: resolvedServiceId,
-             name: s.name,
-             price: String(s.rate),
-             freq: freqStr
+            id: resolvedServiceId,
+            name: s.name,
+            price: String(s.rate),
+            freq: freqStr
           };
         });
 
         const opName = (mode === 'Quote' || mode === 'Resell') ? 'quoteCustomer' : 'signCustomer';
         const customerIdVal = (lead as any).internalid || lead.id;
-        
+
         const rawSelContactId = values.selectedContactId || (values.selectedContactIds && values.selectedContactIds.length > 0 ? values.selectedContactIds[0] : "");
         const matchedContactObj = contacts.find(c => String(c.id || '').trim() === String(rawSelContactId).trim());
         const candidateContactId = (matchedContactObj as any)?.netsuiteId || (matchedContactObj as any)?.internalid || (matchedContactObj as any)?.internalId || rawSelContactId;
@@ -2174,15 +2196,15 @@ export function ServiceSelectionDialog({
 
           const modifiedOrNewServicesForQuote = mappedServices.filter(s => isServiceModifiedOrNew(s, priorServicesListForQuote));
 
-          const hasPriorQuote = (existingScfsForQuote && existingScfsForQuote.length > 0) || 
-                                !!lead.commRegId || 
-                                ['Quote Sent', 'Quote Accepted', 'Signed', 'Customer', 'Won'].includes(lead.status || '');
+          const hasPriorQuote = (existingScfsForQuote && existingScfsForQuote.length > 0) ||
+            !!lead.commRegId ||
+            ['Quote Sent', 'Quote Accepted', 'Signed', 'Customer', 'Won'].includes(lead.status || '');
 
-          const servicesToPassToQuote = (mode === 'Resell' || isLpoProcessLead) 
-            ? mappedServices 
-            : (hasPriorQuote 
-                ? (modifiedOrNewServicesForQuote.length > 0 ? modifiedOrNewServicesForQuote : mappedServices) 
-                : mappedServices);
+          const servicesToPassToQuote = (mode === 'Resell' || isLpoProcessLead)
+            ? mappedServices
+            : (hasPriorQuote
+              ? (modifiedOrNewServicesForQuote.length > 0 ? modifiedOrNewServicesForQuote : mappedServices)
+              : mappedServices);
 
           const expectedPayloadQuote = {
             operation: opName,
@@ -2206,72 +2228,72 @@ export function ServiceSelectionDialog({
           console.log(`📡 Full Request URL:\n${expectedUrlQuote}`);
           console.log(`📦 Unencoded JSON Payload (requestData):\n`, expectedPayloadQuote);
           console.log(`📋 Parameters Breakdown:`, {
-             operation: opName,
-             customerId: customerIdVal,
-             contactId: contactIdVal,
-             salesRecordId: salesRecordIdVal,
-             salesRepId: salesRepId,
-             accountManagerId: salesRepId,
-             accountManagerName: amNameVal,
-             commDate: commDateVal,
-             createShipMateAccount: values.createShipMateAccount || undefined,
-             services: servicesToPassToQuote
+            operation: opName,
+            customerId: customerIdVal,
+            contactId: contactIdVal,
+            salesRecordId: salesRecordIdVal,
+            salesRepId: salesRepId,
+            accountManagerId: salesRepId,
+            accountManagerName: amNameVal,
+            commDate: commDateVal,
+            createShipMateAccount: values.createShipMateAccount || undefined,
+            services: servicesToPassToQuote
           });
           console.groupEnd();
 
           submitServiceQuote({
-             operation: opName,
-             customerId: customerIdVal,
-             contactId: contactIdVal,
-             salesRecordId: salesRecordIdVal,
-             salesRepId: salesRepId,
-             services: servicesToPassToQuote,
-             commDate: commDateVal,
-             accountManagerName: amNameVal,
-             userEmail: user?.email || userProfile?.email || undefined,
-             createShipMateAccount: values.createShipMateAccount || undefined,
+            operation: opName,
+            customerId: customerIdVal,
+            contactId: contactIdVal,
+            salesRecordId: salesRecordIdVal,
+            salesRepId: salesRepId,
+            services: servicesToPassToQuote,
+            commDate: commDateVal,
+            accountManagerName: amNameVal,
+            userEmail: user?.email || userProfile?.email || undefined,
+            createShipMateAccount: values.createShipMateAccount || undefined,
           })
             .then(async (nsResponse) => {
-               console.group(`✅ [NetSuite API 1900 Response]`);
-               console.log(`Response Payload:`, nsResponse);
-               if (nsResponse.requestUrl) console.log(`Executed Request URL:\n${nsResponse.requestUrl}`);
-               if (nsResponse.requestData) console.log(`Executed JSON Payload:\n`, nsResponse.requestData);
-               console.groupEnd();
+              console.group(`✅ [NetSuite API 1900 Response]`);
+              console.log(`Response Payload:`, nsResponse);
+              if (nsResponse.requestUrl) console.log(`Executed Request URL:\n${nsResponse.requestUrl}`);
+              if (nsResponse.requestData) console.log(`Executed JSON Payload:\n`, nsResponse.requestData);
+              console.groupEnd();
 
-               if (nsResponse.success) {
-                  if (nsResponse.commRegId && nsResponse.dynamicScfUrl) {
-                     await updateLeadCommReg(lead.id, nsResponse.commRegId, nsResponse.dynamicScfUrl);
-                     console.log(`[NetSuite Sync Success] Updated commRegId ${nsResponse.commRegId} for lead ${lead.id}`);
-                  }
-               } else {
-                  console.warn(`[NetSuite Sync Warning] NetSuite response message:`, nsResponse.message);
-                  await logActivity(lead.id, {
-                     type: 'Update',
-                     notes: `Background NetSuite Sync status: ${nsResponse.message || 'Unknown status'}`,
-                     author: 'System'
-                  });
-               }
+              if (nsResponse.success) {
+                if (nsResponse.commRegId && nsResponse.dynamicScfUrl) {
+                  await updateLeadCommReg(lead.id, nsResponse.commRegId, nsResponse.dynamicScfUrl);
+                  console.log(`[NetSuite Sync Success] Updated commRegId ${nsResponse.commRegId} for lead ${lead.id}`);
+                }
+              } else {
+                console.warn(`[NetSuite Sync Warning] NetSuite response message:`, nsResponse.message);
+                await logActivity(lead.id, {
+                  type: 'Update',
+                  notes: `Background NetSuite Sync status: ${nsResponse.message || 'Unknown status'}`,
+                  author: 'System'
+                });
+              }
             })
             .catch(async (err) => {
-               console.warn(`[NetSuite API 1900 Warning]`, err);
-               await logActivity(lead.id, {
-                  type: 'Update',
-                  notes: `Background NetSuite Sync notice: ${err.message || err}`,
-                  author: 'System'
-               });
+              console.warn(`[NetSuite API 1900 Warning]`, err);
+              await logActivity(lead.id, {
+                type: 'Update',
+                notes: `Background NetSuite Sync notice: ${err.message || err}`,
+                author: 'System'
+              });
             });
 
           if (isLpoProcessLead) {
-             triggerNetSuiteQuoteForChildLeads(lead, {
-                operation: opName,
-                services: servicesToPassToQuote,
-                commDateVal: commDateVal,
-                amNameVal: amNameVal,
-                salesRepId: salesRepId,
-                contactIdVal: contactIdVal,
-                salesRecordIdVal: salesRecordIdVal,
-                createShipMateAccount: values.createShipMateAccount || undefined,
-             });
+            triggerNetSuiteQuoteForChildLeads(lead, {
+              operation: opName,
+              services: servicesToPassToQuote,
+              commDateVal: commDateVal,
+              amNameVal: amNameVal,
+              salesRepId: salesRepId,
+              contactIdVal: contactIdVal,
+              salesRecordIdVal: salesRecordIdVal,
+              createShipMateAccount: values.createShipMateAccount || undefined,
+            });
           }
         }
 
@@ -2291,489 +2313,489 @@ export function ServiceSelectionDialog({
         });
 
         if (mode === 'Quote' || mode === 'Resell') {
-            setSubmittingProgress(60);
-            setSubmittingStep('Generating service commencement contract & link...');
+          setSubmittingProgress(60);
+          setSubmittingStep('Generating service commencement contract & link...');
 
-            const existingScfs = await getScfRecords(lead.id);
-            let activeOrNewScfId: string;
-            
-            const currentUserName = userProfile?.displayName || user?.displayName || '';
-            const currentUserEmail = user?.email || userProfile?.email || '';
-            const createdByString = currentUserName 
-                ? (currentUserEmail ? `${currentUserName} (${currentUserEmail})` : currentUserName)
-                : (currentUserEmail || 'Unknown User');
+          const existingScfs = await getScfRecords(lead.id);
+          let activeOrNewScfId: string;
 
-            const scfData = {
-                contactId: values.selectedContactIds?.join(','),
-                services: serviceSelections,
-                products: scfProducts,
-                startDate: values.startDate ? values.startDate.toISOString() : new Date().toISOString(),
-                accountType: values.accountType === 'Standard' ? 'BAU' : (values.accountType === 'Corporate' || values.accountType === 'Multisite' ? 'Corporate / Multisite' : (values.accountType || 'BAU')),
-                status: 'Pending' as const,
-                createdBy: createdByString,
-                createdByName: currentUserName,
-                createdByEmail: currentUserEmail,
-                createdByUid: user?.uid || userProfile?.uid || '',
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
+          const currentUserName = userProfile?.displayName || user?.displayName || '';
+          const currentUserEmail = user?.email || userProfile?.email || '';
+          const createdByString = currentUserName
+            ? (currentUserEmail ? `${currentUserName} (${currentUserEmail})` : currentUserName)
+            : (currentUserEmail || 'Unknown User');
+
+          const scfData = {
+            contactId: values.selectedContactIds?.join(','),
+            services: serviceSelections,
+            products: scfProducts,
+            startDate: values.startDate ? values.startDate.toISOString() : new Date().toISOString(),
+            accountType: values.accountType === 'Standard' ? 'BAU' : (values.accountType === 'Corporate' || values.accountType === 'Multisite' ? 'Corporate / Multisite' : (values.accountType || 'BAU')),
+            status: 'Pending' as const,
+            createdBy: createdByString,
+            createdByName: currentUserName,
+            createdByEmail: currentUserEmail,
+            createdByUid: user?.uid || userProfile?.uid || '',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+
+          setPreparedChildScfPayload(scfData);
+          setPreparedServiceSelections(serviceSelections);
+
+          const activeScfs = (existingScfs || []).filter((s: any) => s.status !== 'Cancelled');
+          activeScfs.sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+
+          // 1. Explicit target SCF passed via prop (e.g. from Redo Quote button)
+          const targetPendingScf = scfId ? activeScfs.find((s: any) => s.id === scfId && s.status === 'Pending') : null;
+
+          // 2. Find any active Pending SCF
+          const latestPendingScf = activeScfs.find((s: any) => s.status === 'Pending');
+
+          // 3. Find any Accepted/Signed SCF
+          const latestAcceptedScf = activeScfs.find((s: any) =>
+            s.status === 'Signed' || s.status === 'Accepted' || s.status === 'Quote Accepted' || !!s.acceptedAt || !!s.signedAt
+          );
+
+          if (targetPendingScf) {
+            activeOrNewScfId = targetPendingScf.id;
+            await updateScfRecord(lead.id, activeOrNewScfId, scfData);
+            for (const oldScf of activeScfs) {
+              if (oldScf.id !== activeOrNewScfId) {
+                await updateScfStatus(lead.id, oldScf.id, 'Cancelled', `Superseded by updated quote SCF (${activeOrNewScfId})`).catch(() => { });
+              }
+            }
+          } else if (latestPendingScf) {
+            // If a pending SCF already exists, reuse and update it to PREVENT duplicate pending SCFs
+            activeOrNewScfId = latestPendingScf.id;
+            await updateScfRecord(lead.id, activeOrNewScfId, scfData);
+            for (const oldScf of activeScfs) {
+              if (oldScf.id !== activeOrNewScfId) {
+                await updateScfStatus(lead.id, oldScf.id, 'Cancelled', `Superseded by updated quote SCF (${activeOrNewScfId})`).catch(() => { });
+              }
+            }
+          } else if (latestAcceptedScf) {
+            // An accepted agreement exists and user explicitly confirmed a revision
+            const revisionScfData = {
+              ...scfData,
+              isRevision: true,
+              supersedesScfId: latestAcceptedScf.id
             };
-
-            setPreparedChildScfPayload(scfData);
-            setPreparedServiceSelections(serviceSelections);
-
-            const activeScfs = (existingScfs || []).filter((s: any) => s.status !== 'Cancelled');
-            activeScfs.sort((a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-
-            // 1. Explicit target SCF passed via prop (e.g. from Redo Quote button)
-            const targetPendingScf = scfId ? activeScfs.find((s: any) => s.id === scfId && s.status === 'Pending') : null;
-            
-            // 2. Find any active Pending SCF
-            const latestPendingScf = activeScfs.find((s: any) => s.status === 'Pending');
-
-            // 3. Find any Accepted/Signed SCF
-            const latestAcceptedScf = activeScfs.find((s: any) => 
-                s.status === 'Signed' || s.status === 'Accepted' || s.status === 'Quote Accepted' || !!s.acceptedAt || !!s.signedAt
-            );
-
-            if (targetPendingScf) {
-                activeOrNewScfId = targetPendingScf.id;
-                await updateScfRecord(lead.id, activeOrNewScfId, scfData);
-                for (const oldScf of activeScfs) {
-                    if (oldScf.id !== activeOrNewScfId) {
-                        await updateScfStatus(lead.id, oldScf.id, 'Cancelled', `Superseded by updated quote SCF (${activeOrNewScfId})`).catch(() => {});
-                    }
-                }
-            } else if (latestPendingScf) {
-                // If a pending SCF already exists, reuse and update it to PREVENT duplicate pending SCFs
-                activeOrNewScfId = latestPendingScf.id;
-                await updateScfRecord(lead.id, activeOrNewScfId, scfData);
-                for (const oldScf of activeScfs) {
-                    if (oldScf.id !== activeOrNewScfId) {
-                        await updateScfStatus(lead.id, oldScf.id, 'Cancelled', `Superseded by updated quote SCF (${activeOrNewScfId})`).catch(() => {});
-                    }
-                }
-            } else if (latestAcceptedScf) {
-                // An accepted agreement exists and user explicitly confirmed a revision
-                const revisionScfData = {
-                    ...scfData,
-                    isRevision: true,
-                    supersedesScfId: latestAcceptedScf.id
-                };
-                activeOrNewScfId = await createScfRecord(lead.id, revisionScfData);
-                await logActivity(lead.id, {
-                    type: 'Update',
-                    notes: `Created revised quote SCF (${activeOrNewScfId}) superseding previously accepted SCF (${latestAcceptedScf.id}). Prior SCF(s) marked as Cancelled.`,
-                    author: user?.displayName || currentUserName || 'System'
-                });
-            } else {
-                activeOrNewScfId = await createScfRecord(lead.id, scfData);
-                if (activeScfs.length > 0) {
-                    await logActivity(lead.id, {
-                        type: 'Update',
-                        notes: `Created new quote SCF (${activeOrNewScfId}). Prior SCF(s) marked as Cancelled.`,
-                        author: user?.displayName || currentUserName || 'System'
-                    });
-                }
-            }
-            
-            const scfUrl = `${window.location.origin}/scf/${activeOrNewScfId}`;
-            await updateLeadCommReg(lead.id, lead.commRegId || '', scfUrl);
-            
-            if (skipEmail) {
-              const isCompanyOrSignedCustomer = 
-                mode === 'Resell' ||
-                (lead as any).leadType === 'Company' ||
-                ['Signed', 'Customer', 'Won', 'Signed Customer'].includes(lead.status || '') ||
-                (typeof window !== 'undefined' && window.location.pathname.startsWith('/companies/'));
-
-              const isResendingQuote = 
-                !!scfId ||
-                !!latestPendingScf ||
-                ['Quote Sent', 'Quote Accepted', 'Signed', 'Customer', 'Won', 'Signed Customer'].includes(lead.status || '');
-
-              if (!isCompanyOrSignedCustomer && !isResendingQuote) {
-                await updateLeadStatus(lead.id, 'Quote Sent');
-              }
-              if (selectedChildLeadIds.size > 0) {
-                await processMultiSiteChildLeads('Quote Sent', scfData, serviceSelections);
-              }
-              if (mode === 'Resell') {
-                await autoResolvePendingCsAndCancellationRequests(lead, serviceSelections);
-              }
-              const actionLabel = mode === 'Resell' ? 'Resell' : 'Quote';
+            activeOrNewScfId = await createScfRecord(lead.id, revisionScfData);
+            await logActivity(lead.id, {
+              type: 'Update',
+              notes: `Created revised quote SCF (${activeOrNewScfId}) superseding previously accepted SCF (${latestAcceptedScf.id}). Prior SCF(s) marked as Cancelled.`,
+              author: user?.displayName || currentUserName || 'System'
+            });
+          } else {
+            activeOrNewScfId = await createScfRecord(lead.id, scfData);
+            if (activeScfs.length > 0) {
               await logActivity(lead.id, {
-                  type: 'Update',
-                  notes: `Processed sales option: ${actionLabel} for services (no email sent).`,
-                  author: user?.displayName || 'Unknown'
+                type: 'Update',
+                notes: `Created new quote SCF (${activeOrNewScfId}). Prior SCF(s) marked as Cancelled.`,
+                author: user?.displayName || currentUserName || 'System'
               });
-              toast({ 
-                title: 'Success!', 
-                description: selectedChildLeadIds.size > 0 
-                  ? `${actionLabel} saved for active lead and ${selectedChildLeadIds.size} child account(s).` 
-                  : `The ${actionLabel.toLowerCase()} process has been completed without sending an email.` 
-              });
-              setIsSubmitting(false);
-              onOpenChange(false);
-              onSuccess?.();
-              return;
             }
+          }
 
-            try {
-              setSubmittingProgress(85);
-              setSubmittingStep('Compiling quote & resell email preview template...');
+          const scfUrl = `${window.location.origin}/scf/${activeOrNewScfId}`;
+          await updateLeadCommReg(lead.id, lead.commRegId || '', scfUrl);
 
-              const res = await fetch('/api/scf/generate-quote-preview', {
-                  method: 'POST',
-                  headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({
-                      leadId: lead.id,
-                      contactId: values.selectedContactIds?.join(','),
-                      scfUrl,
-                      startDate: values.startDate ? format(values.startDate, 'MMM dd, yyyy') : '',
-                      services: serviceSelections,
-                      products: selectionType === 'services' ? [] : products.filter(p => selectedProducts.includes(p.id))
-                  })
-              });
-              const data = await res.json();
-              if (data.success) {
+          if (skipEmail) {
+            const isCompanyOrSignedCustomer =
+              mode === 'Resell' ||
+              (lead as any).leadType === 'Company' ||
+              ['Signed', 'Customer', 'Won', 'Signed Customer'].includes(lead.status || '') ||
+              (typeof window !== 'undefined' && window.location.pathname.startsWith('/companies/'));
 
-                  const amUser = allUsers.find(u => u.displayName?.toLowerCase().trim() === lead.accountManagerAssigned?.toLowerCase().trim());
-                  const defaultSenderEmail = amUser?.email || user?.email || '';
-                  const lpoCcEmails = await resolveLpoCcEmails(franchiseeEmail);
+            const isResendingQuote =
+              !!scfId ||
+              !!latestPendingScf ||
+              ['Quote Sent', 'Quote Accepted', 'Signed', 'Customer', 'Won', 'Signed Customer'].includes(lead.status || '');
 
-                  setSelectedTemplate('custom');
-                  setEmailPreviewData({
-                      to: data.contactEmail,
-                      cc: lpoCcEmails,
-                      bcc: '',
-                      subject: '',
-                      html: '<p>Hi,</p><p><br></p>',
-                      scfId: activeOrNewScfId,
-                      primaryColor: data.primaryColor || '#095C7B',
-                      fontFamily: data.fontFamily || '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-                      logoUrl: data.logoUrl || '',
-                      senderEmail: defaultSenderEmail,
-                      notifyOnOpen: true
-                  });
-                  setSubmittingProgress(100);
-                  setShowEmailPreview(true);
-                  setIsSubmitting(false);
-                  return; // Wait for user to click send email
-              } else {
-                  throw new Error(data.message);
-              }
-           } catch (e) {
-             console.error("Failed to generate quote preview:", e);
-             toast({ variant: 'destructive', title: 'Preview Error', description: 'Failed to generate email preview.' });
-             setIsSubmitting(false);
-             return;
-           }
-          } else if (mode === 'Signup') {
-            // Check if there is an existing SCF record. If not, create one and notify the user.
-            const existingScfs = await getScfRecords(lead.id);
-            if (!existingScfs || existingScfs.length === 0) {
-                const scfProducts = selectionType === 'services' ? [] : products.filter(p => selectedProducts.includes(p.id)).map(p => {
-                  const basePrice = Number(p.salesPriceIncGst || Number(p.salesPriceExcGst || 0) * 1.1);
-                  const speed = (p.deliverySpeed || '').toLowerCase();
-                  const surchargePerc = surchargeRates ? (speed === 'premium' ? surchargeRates.premium : (speed === 'express' ? surchargeRates.express : 0)) : 12.5;
-                  const surchargeAmt = basePrice * (surchargePerc / 100);
-                  const totalVal = basePrice + surchargeAmt;
-                  return {
-                    ...p,
-                    surchargePerc,
-                    surchargeAmt,
-                    totalVal
-                  };
-                });
-
-                const currentUserName = userProfile?.displayName || user?.displayName || '';
-                const currentUserEmail = user?.email || userProfile?.email || '';
-                const createdByString = currentUserName 
-                    ? (currentUserEmail ? `${currentUserName} (${currentUserEmail})` : currentUserName)
-                    : (currentUserEmail || 'Unknown User');
-
-                const signupScfData = {
-                    contactId: values.selectedContactId || values.selectedContactIds?.join(',') || '',
-                    services: serviceSelections,
-                    products: scfProducts,
-                    startDate: values.startDate ? values.startDate.toISOString() : new Date().toISOString(),
-                    accountType: values.accountType === 'Standard' ? 'BAU' : (values.accountType === 'Corporate' || values.accountType === 'Multisite' ? 'Corporate / Multisite' : (values.accountType || 'BAU')),
-                    status: 'Pending',
-                    createdBy: createdByString,
-                    createdByName: currentUserName,
-                    createdByEmail: currentUserEmail,
-                    createdByUid: user?.uid || userProfile?.uid || '',
-                    createdAt: new Date().toISOString(),
-                    updatedAt: new Date().toISOString(),
-                };
-
-                setPreparedChildScfPayload(signupScfData);
-                setPreparedServiceSelections(serviceSelections);
-
-                const scfId = await createScfRecord(lead.id, signupScfData);
-                
-                const scfUrl = `${window.location.origin}/scf/${scfId}`;
-                await updateLeadCommReg(lead.id, lead.commRegId || '', scfUrl);
-                
-                toast({
-                    title: "SCF Created",
-                    description: "The Service Creation Form (SCF) has been created. The Terms & Conditions (T&Cs) have not yet been accepted via the SCF."
-                });
-            } else {
-                const latestScf = existingScfs[0];
-                setPreparedChildScfPayload(latestScf || { services: serviceSelections });
-                setPreparedServiceSelections(serviceSelections);
+            if (!isCompanyOrSignedCustomer && !isResendingQuote) {
+              await updateLeadStatus(lead.id, 'Quote Sent');
             }
-
-            // 1. Call NetSuite APIs first
-            try {
-              const latestScf = (existingScfs && existingScfs.length > 0) ? existingScfs[0] : null;
-              const priorServicesList = (latestScf && latestScf.services && latestScf.services.length > 0)
-                ? latestScf.services
-                : (lead?.services || []);
-              
-              const isServiceModifiedOrNewSignup = (s: any, priorList: any[]) => {
-                const sName = (s.name || s.service || '').toLowerCase().trim();
-                const priorMatch = priorList.find((p: any) => (p.name || p.service || '').toLowerCase().trim() === sName);
-                if (!priorMatch) return true;
-                const newPrice = Number(s.price || s.rate || 0);
-                const oldPrice = Number(priorMatch.price || priorMatch.rate || 0);
-                if (Math.abs(newPrice - oldPrice) > 0.001) return true;
-                const formatFreq = (f: any) => Array.isArray(f) ? [...f].sort().join(',') : String(f || '').trim();
-                return formatFreq(s.freq || s.frequency) !== formatFreq(priorMatch.freq || priorMatch.frequency);
-              };
-
-              const modifiedOrNewServices = mappedServices.filter(s => isServiceModifiedOrNewSignup(s, priorServicesList));
-
-              const hasPriorQuote = (existingScfs && existingScfs.length > 0) || 
-                                    !!lead.commRegId || 
-                                    ['Quote Sent', 'Quote Accepted', 'Signed', 'Customer', 'Won'].includes(lead.status || '');
-              
-              const signupServices = isLpoProcessLead 
-                ? mappedServices 
-                : (hasPriorQuote 
-                    ? (modifiedOrNewServices.length > 0 ? modifiedOrNewServices : mappedServices) 
-                    : mappedServices);
-
-             const nsResponse = await submitServiceQuote({
-               operation: 'signCustomer',
-               customerId: (lead as any).internalid || lead.id,
-               contactId: contactIdVal,
-               salesRecordId: lead.salesRecordInternalId || "",
-               salesRepId: salesRepId,
-               services: signupServices,
-               commDate: values.startDate ? format(values.startDate, 'dd/MM/yyyy') : "",
-               accountManagerName: lead.accountManagerAssigned,
-               userEmail: user?.email || userProfile?.email || undefined,
-               createShipMateAccount: values.createShipMateAccount || undefined,
-             });
-             if (nsResponse.success && nsResponse.commRegId && nsResponse.dynamicScfUrl) {
-                await updateLeadCommReg(lead.id, nsResponse.commRegId, nsResponse.dynamicScfUrl);
-             }
-           } catch (nsSyncErr) {
-             console.error("NetSuite submitServiceQuote failed:", nsSyncErr);
-           }
-           
-           const shouldCreateLocalMile = !isLpoNetworkBucket && Boolean(values.createLocalMileAccount);
-           const shouldCreateShipMate = !isLpoNetworkBucket && Boolean(values.createShipMateAccount);
-
-           if (shouldCreateLocalMile || shouldCreateShipMate) {
-             if (shouldCreateLocalMile) {
-               await updateLeadDetails(lead.id, lead, { localMileTrialsRemaining: 0 });
-               if (values.localmileContactIds && values.localmileContactIds.length > 0) {
-                 await Promise.all(
-                   values.localmileContactIds.map(contactId =>
-                     Promise.all([
-                       updateContactSendEmail(lead.id, contactId),
-                       updateContactInLead(lead.id, contactId, { accessToLocalMile: 'yes' })
-                     ])
-                   )
-                 );
-               }
-             }
-             try {
-               await initiateSignup({
-                 leadId: lead.id,
-                 services: [],
-                 startDate: values.startDate ? format(values.startDate, 'yyyy-MM-dd') : format(new Date(), 'yyyy-MM-dd'),
-                 localmileAccess: shouldCreateLocalMile || undefined,
-                 shipmateAccess: shouldCreateShipMate || undefined,
-                 accountManagerName: lead.accountManagerAssigned
-               });
-             } catch (nsErr) {
-               console.error("Failed to initiate NetSuite signup for products:", nsErr);
-             }
-           }
-
-           // 2. Update services & signup metadata AFTER NetSuite API calls complete
-           await updateLeadServices(lead.id, serviceSelections);
-           await updateLeadDetails(lead.id, lead, {
-             ...(values.startDate ? { startDate: values.startDate.toISOString() } : {}),
-             ...(scfProducts && scfProducts.length > 0 ? { products: scfProducts } : {}),
-             createShipMateAccount: shouldCreateShipMate,
-             createLocalMileAccount: shouldCreateLocalMile,
-             ...(selectionType ? { lastSelectionType: selectionType } : {}),
-           });
-
-           if (selectedBank) {
-             const bankLocId = selectedBank.id || selectedBank.internalId || selectedBankId;
-             const bankLocName = selectedBank.name || selectedBank.locationName || '';
-             await saveOrUpdateTaggedAddress(lead.id, {
-               tag: 'EB/CB Bank',
-               address1: selectedBank.address1 || selectedBank.name,
-               street: selectedBank.address1 || selectedBank.name,
-               city: selectedBank.suburb || selectedBank.city,
-               suburb: selectedBank.suburb || selectedBank.city,
-               state: selectedBank.state,
-               zip: selectedBank.postCode || selectedBank.postcode,
-               lat: selectedBank.lat || selectedBank.latitude,
-               lng: selectedBank.lng || selectedBank.longitude
-             });
-             const locUpdates = {
-               bankLocationId: bankLocId,
-               bankLocationName: bankLocName,
-               bankLocation: {
-                 id: bankLocId,
-                 name: bankLocName,
-                 suburb: selectedBank.suburb || selectedBank.city || '',
-                 state: selectedBank.state || '',
-                 postCode: selectedBank.postCode || selectedBank.postcode || '',
-                 address1: selectedBank.address1 || selectedBank.name || ''
-               }
-             };
-             await updateLeadDetails(lead.id, lead, locUpdates);
-             setLocalLead(prev => prev ? ({ ...prev, ...locUpdates }) : prev);
-           }
-
-           if (h2hAddress) {
-             await saveOrUpdateTaggedAddress(lead.id, {
-               tag: 'H2H Address',
-               ...h2hAddress
-             });
-           }
-           
-            const selectedContacts = contacts.filter(c => values.selectedContactIds?.includes(c.id));
-            const contactEmails = selectedContacts.map(c => c.email).filter(Boolean);
-            const signupEmailsString = contactEmails.length > 0 ? contactEmails.join(', ') : (lead.customerServiceEmail || '');
-
-            // Handle LocalMile schedule creation ONLY for confirmed existing LocalMile customers
-            const hasLocalMileAccess = !isLpoNetworkBucket && (values.createLocalMileAccount || lead?.hasCreatedJob === true || lead?.localMileTrialsRemaining !== undefined || selectedContacts.some(c => c?.accessToLocalMile === 'yes'));
-            if (hasLocalMileAccess) {
-              for (const s of serviceSelections) {
-                const isPmpo = s.name.toLowerCase().includes('pmpo') || s.name.toLowerCase().includes('outgoing mail lodgement');
-                const isRecurring = Array.isArray(s.frequency) || (typeof s.frequency === 'string' && s.frequency.toLowerCase() !== 'adhoc');
-                if (isPmpo && isRecurring) {
-                  try {
-                    const freqArr = Array.isArray(s.frequency) ? s.frequency : (typeof s.frequency === 'string' ? s.frequency.split(',').map((f: string) => f.trim()).filter(Boolean) : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
-                    await fetch('/api/localmile/scheduled-jobs', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        companyId: lead.id,
-                        parentId: "",
-                        startDate: values.startDate ? format(values.startDate, 'yyyy-MM-dd') : format(new Date(), 'yyyy-MM-dd'),
-                        frequency: freqArr,
-                        service: 'site-to-australia post',
-                        userRole: 'customer',
-                        accountManagerName: lead.accountManagerAssigned || '',
-                        customer: {
-                          company: lead.companyName || '',
-                          address: lead.postalAddress?.street || lead.address?.street || '',
-                          suburb: lead.postalAddress?.city || lead.address?.city || '',
-                          state: lead.postalAddress?.state || lead.address?.state || 'NSW',
-                          postcode: lead.postalAddress?.zip || lead.address?.zip || '',
-                          email: selectedContacts[0]?.email || lead.customerServiceEmail || '',
-                          phone: selectedContacts[0]?.phone || lead.customerPhone || ''
-                        },
-                        recipient: {
-                          company: 'Australia Post',
-                          address: lead.postalAddress?.street || lead.address?.street || '',
-                          suburb: lead.postalAddress?.city || lead.address?.city || '',
-                          state: lead.postalAddress?.state || lead.address?.state || 'NSW',
-                          postcode: lead.postalAddress?.zip || lead.address?.zip || '',
-                          firstName: 'Australia',
-                          lastName: 'Post',
-                          phone: '13 13 18',
-                          email: 'no-reply@auspost.com.au'
-                        },
-                        auspostContact: {
-                          firstName: 'Australia',
-                          lastName: 'Post',
-                          phone: '13 13 18',
-                          email: 'no-reply@auspost.com.au'
-                        }
-                      })
-                    });
-                  } catch (e) {
-                    console.error('Failed to create localmile schedule', e);
-                  }
-                }
-              }
+            if (selectedChildLeadIds.size > 0) {
+              await processMultiSiteChildLeads('Quote Sent', scfData, serviceSelections);
             }
-
-            if (skipEmail) {
-              await updateLeadStatus(lead.id, 'Won', undefined, {
-                source: 'signup',
-                author: userProfile?.displayName || user?.displayName || user?.email || undefined,
-                authorEmail: user?.email || userProfile?.email || undefined,
-                authorUid: user?.uid || userProfile?.uid || undefined,
-              });
-              if (selectedChildLeadIds.size > 0) {
-                await processMultiSiteChildLeads('Won', preparedChildScfPayload, serviceSelections);
-              }
-              const signupDesc = selectionType === 'both' 
-                ? `both services (${values.selectedServices.join(', ')}) and products`
-                : selectionType === 'products'
-                  ? 'products only'
-                  : `services only (${values.selectedServices.join(', ')})`;
-
-              await logActivity(lead.id, {
-                  type: 'Update',
-                  notes: `Processed sales option: Signup for ${signupDesc} (no email sent).`,
-                  author: user?.displayName || 'Unknown'
-              });
-              toast({ title: 'Success!', description: selectedChildLeadIds.size > 0 ? `Signup completed for active lead and ${selectedChildLeadIds.size} child account(s).` : 'Signup has been completed successfully without sending an email.' });
-              setIsSubmitting(false);
-              onOpenChange(false);
-              onSuccess?.();
-              return;
+            if (mode === 'Resell') {
+              await autoResolvePendingCsAndCancellationRequests(lead, serviceSelections);
             }
+            const actionLabel = mode === 'Resell' ? 'Resell' : 'Quote';
+            await logActivity(lead.id, {
+              type: 'Update',
+              notes: `Processed sales option: ${actionLabel} for services (no email sent).`,
+              author: user?.displayName || 'Unknown'
+            });
+            toast({
+              title: 'Success!',
+              description: selectedChildLeadIds.size > 0
+                ? `${actionLabel} saved for active lead and ${selectedChildLeadIds.size} child account(s).`
+                : `The ${actionLabel.toLowerCase()} process has been completed without sending an email.`
+            });
+            setIsSubmitting(false);
+            onOpenChange(false);
+            onSuccess?.();
+            return;
+          }
 
-            const amUser = allUsers.find(u => u.displayName?.toLowerCase().trim() === lead.accountManagerAssigned?.toLowerCase().trim());
-            const defaultSenderEmail = amUser?.email || user?.email || '';
-            const lpoCcEmails = await resolveLpoCcEmails(franchiseeEmail);
+          try {
+            setSubmittingProgress(85);
+            setSubmittingStep('Compiling quote & resell email preview template...');
 
-            setSelectedTemplate('custom');
-            setEmailPreviewData({
-                to: signupEmailsString,
+            const res = await fetch('/api/scf/generate-quote-preview', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                leadId: lead.id,
+                contactId: values.selectedContactIds?.join(','),
+                scfUrl,
+                startDate: values.startDate ? format(values.startDate, 'MMM dd, yyyy') : '',
+                services: serviceSelections,
+                products: selectionType === 'services' ? [] : products.filter(p => selectedProducts.includes(p.id))
+              })
+            });
+            const data = await res.json();
+            if (data.success) {
+
+              const amUser = allUsers.find(u => u.displayName?.toLowerCase().trim() === lead.accountManagerAssigned?.toLowerCase().trim());
+              const defaultSenderEmail = amUser?.email || user?.email || '';
+              const lpoCcEmails = await resolveLpoCcEmails(franchiseeEmail);
+
+              setSelectedTemplate('custom');
+              setEmailPreviewData({
+                to: data.contactEmail,
                 cc: lpoCcEmails,
                 bcc: '',
                 subject: '',
                 html: '<p>Hi,</p><p><br></p>',
-                scfId: '',
-                primaryColor: '#095C7B',
-                fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-                logoUrl: '',
+                scfId: activeOrNewScfId,
+                primaryColor: data.primaryColor || '#095C7B',
+                fontFamily: data.fontFamily || '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+                logoUrl: data.logoUrl || '',
                 senderEmail: defaultSenderEmail,
                 notifyOnOpen: true
-            });
-            setShowEmailPreview(true);
+              });
+              setSubmittingProgress(100);
+              setShowEmailPreview(true);
+              setIsSubmitting(false);
+              return; // Wait for user to click send email
+            } else {
+              throw new Error(data.message);
+            }
+          } catch (e) {
+            console.error("Failed to generate quote preview:", e);
+            toast({ variant: 'destructive', title: 'Preview Error', description: 'Failed to generate email preview.' });
             setIsSubmitting(false);
-           
-           const signupDesc = selectionType === 'both' 
-             ? `both services (${values.selectedServices.join(', ')}) and products`
-             : selectionType === 'products'
-               ? 'products only'
-               : `services only (${values.selectedServices.join(', ')})`;
+            return;
+          }
+        } else if (mode === 'Signup') {
+          // Check if there is an existing SCF record. If not, create one and notify the user.
+          const existingScfs = await getScfRecords(lead.id);
+          if (!existingScfs || existingScfs.length === 0) {
+            const scfProducts = selectionType === 'services' ? [] : products.filter(p => selectedProducts.includes(p.id)).map(p => {
+              const basePrice = Number(p.salesPriceIncGst || Number(p.salesPriceExcGst || 0) * 1.1);
+              const speed = (p.deliverySpeed || '').toLowerCase();
+              const surchargePerc = surchargeRates ? (speed === 'premium' ? surchargeRates.premium : (speed === 'express' ? surchargeRates.express : 0)) : 12.5;
+              const surchargeAmt = basePrice * (surchargePerc / 100);
+              const totalVal = basePrice + surchargeAmt;
+              return {
+                ...p,
+                surchargePerc,
+                surchargeAmt,
+                totalVal
+              };
+            });
 
-           await logActivity(lead.id, {
-               type: 'Update',
-               notes: `Processed sales option: Signup for ${signupDesc}`,
-               author: user?.displayName || 'Unknown'
-           });
-           
-           return; // Wait for user to click send email
-         }
+            const currentUserName = userProfile?.displayName || user?.displayName || '';
+            const currentUserEmail = user?.email || userProfile?.email || '';
+            const createdByString = currentUserName
+              ? (currentUserEmail ? `${currentUserName} (${currentUserEmail})` : currentUserName)
+              : (currentUserEmail || 'Unknown User');
+
+            const signupScfData = {
+              contactId: values.selectedContactId || values.selectedContactIds?.join(',') || '',
+              services: serviceSelections,
+              products: scfProducts,
+              startDate: values.startDate ? values.startDate.toISOString() : new Date().toISOString(),
+              accountType: values.accountType === 'Standard' ? 'BAU' : (values.accountType === 'Corporate' || values.accountType === 'Multisite' ? 'Corporate / Multisite' : (values.accountType || 'BAU')),
+              status: 'Pending',
+              createdBy: createdByString,
+              createdByName: currentUserName,
+              createdByEmail: currentUserEmail,
+              createdByUid: user?.uid || userProfile?.uid || '',
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            };
+
+            setPreparedChildScfPayload(signupScfData);
+            setPreparedServiceSelections(serviceSelections);
+
+            const scfId = await createScfRecord(lead.id, signupScfData);
+
+            const scfUrl = `${window.location.origin}/scf/${scfId}`;
+            await updateLeadCommReg(lead.id, lead.commRegId || '', scfUrl);
+
+            toast({
+              title: "SCF Created",
+              description: "The Service Creation Form (SCF) has been created. The Terms & Conditions (T&Cs) have not yet been accepted via the SCF."
+            });
+          } else {
+            const latestScf = existingScfs[0];
+            setPreparedChildScfPayload(latestScf || { services: serviceSelections });
+            setPreparedServiceSelections(serviceSelections);
+          }
+
+          // 1. Call NetSuite APIs first
+          try {
+            const latestScf = (existingScfs && existingScfs.length > 0) ? existingScfs[0] : null;
+            const priorServicesList = (latestScf && latestScf.services && latestScf.services.length > 0)
+              ? latestScf.services
+              : (lead?.services || []);
+
+            const isServiceModifiedOrNewSignup = (s: any, priorList: any[]) => {
+              const sName = (s.name || s.service || '').toLowerCase().trim();
+              const priorMatch = priorList.find((p: any) => (p.name || p.service || '').toLowerCase().trim() === sName);
+              if (!priorMatch) return true;
+              const newPrice = Number(s.price || s.rate || 0);
+              const oldPrice = Number(priorMatch.price || priorMatch.rate || 0);
+              if (Math.abs(newPrice - oldPrice) > 0.001) return true;
+              const formatFreq = (f: any) => Array.isArray(f) ? [...f].sort().join(',') : String(f || '').trim();
+              return formatFreq(s.freq || s.frequency) !== formatFreq(priorMatch.freq || priorMatch.frequency);
+            };
+
+            const modifiedOrNewServices = mappedServices.filter(s => isServiceModifiedOrNewSignup(s, priorServicesList));
+
+            const hasPriorQuote = (existingScfs && existingScfs.length > 0) ||
+              !!lead.commRegId ||
+              ['Quote Sent', 'Quote Accepted', 'Signed', 'Customer', 'Won'].includes(lead.status || '');
+
+            const signupServices = isLpoProcessLead
+              ? mappedServices
+              : (hasPriorQuote
+                ? (modifiedOrNewServices.length > 0 ? modifiedOrNewServices : mappedServices)
+                : mappedServices);
+
+            const nsResponse = await submitServiceQuote({
+              operation: 'signCustomer',
+              customerId: (lead as any).internalid || lead.id,
+              contactId: contactIdVal,
+              salesRecordId: lead.salesRecordInternalId || "",
+              salesRepId: salesRepId,
+              services: signupServices,
+              commDate: values.startDate ? format(values.startDate, 'dd/MM/yyyy') : "",
+              accountManagerName: lead.accountManagerAssigned,
+              userEmail: user?.email || userProfile?.email || undefined,
+              createShipMateAccount: values.createShipMateAccount || undefined,
+            });
+            if (nsResponse.success && nsResponse.commRegId && nsResponse.dynamicScfUrl) {
+              await updateLeadCommReg(lead.id, nsResponse.commRegId, nsResponse.dynamicScfUrl);
+            }
+          } catch (nsSyncErr) {
+            console.error("NetSuite submitServiceQuote failed:", nsSyncErr);
+          }
+
+          const shouldCreateLocalMile = !isLpoNetworkBucket && Boolean(values.createLocalMileAccount);
+          const shouldCreateShipMate = !isLpoNetworkBucket && Boolean(values.createShipMateAccount);
+
+          if (shouldCreateLocalMile || shouldCreateShipMate) {
+            if (shouldCreateLocalMile) {
+              await updateLeadDetails(lead.id, lead, { localMileTrialsRemaining: 0 });
+              if (values.localmileContactIds && values.localmileContactIds.length > 0) {
+                await Promise.all(
+                  values.localmileContactIds.map(contactId =>
+                    Promise.all([
+                      updateContactSendEmail(lead.id, contactId),
+                      updateContactInLead(lead.id, contactId, { accessToLocalMile: 'yes' })
+                    ])
+                  )
+                );
+              }
+            }
+            try {
+              await initiateSignup({
+                leadId: lead.id,
+                services: [],
+                startDate: values.startDate ? format(values.startDate, 'yyyy-MM-dd') : format(new Date(), 'yyyy-MM-dd'),
+                localmileAccess: shouldCreateLocalMile || undefined,
+                shipmateAccess: shouldCreateShipMate || undefined,
+                accountManagerName: lead.accountManagerAssigned
+              });
+            } catch (nsErr) {
+              console.error("Failed to initiate NetSuite signup for products:", nsErr);
+            }
+          }
+
+          // 2. Update services & signup metadata AFTER NetSuite API calls complete
+          await updateLeadServices(lead.id, serviceSelections);
+          await updateLeadDetails(lead.id, lead, {
+            ...(values.startDate ? { startDate: values.startDate.toISOString() } : {}),
+            ...(scfProducts && scfProducts.length > 0 ? { products: scfProducts } : {}),
+            createShipMateAccount: shouldCreateShipMate,
+            createLocalMileAccount: shouldCreateLocalMile,
+            ...(selectionType ? { lastSelectionType: selectionType } : {}),
+          });
+
+          if (selectedBank) {
+            const bankLocId = selectedBank.id || selectedBank.internalId || selectedBankId;
+            const bankLocName = selectedBank.name || selectedBank.locationName || '';
+            await saveOrUpdateTaggedAddress(lead.id, {
+              tag: 'EB/CB Bank',
+              address1: selectedBank.address1 || selectedBank.name,
+              street: selectedBank.address1 || selectedBank.name,
+              city: selectedBank.suburb || selectedBank.city,
+              suburb: selectedBank.suburb || selectedBank.city,
+              state: selectedBank.state,
+              zip: selectedBank.postCode || selectedBank.postcode,
+              lat: selectedBank.lat || selectedBank.latitude,
+              lng: selectedBank.lng || selectedBank.longitude
+            });
+            const locUpdates = {
+              bankLocationId: bankLocId,
+              bankLocationName: bankLocName,
+              bankLocation: {
+                id: bankLocId,
+                name: bankLocName,
+                suburb: selectedBank.suburb || selectedBank.city || '',
+                state: selectedBank.state || '',
+                postCode: selectedBank.postCode || selectedBank.postcode || '',
+                address1: selectedBank.address1 || selectedBank.name || ''
+              }
+            };
+            await updateLeadDetails(lead.id, lead, locUpdates);
+            setLocalLead(prev => prev ? ({ ...prev, ...locUpdates }) : prev);
+          }
+
+          if (h2hAddress) {
+            await saveOrUpdateTaggedAddress(lead.id, {
+              tag: 'H2H Address',
+              ...h2hAddress
+            });
+          }
+
+          const selectedContacts = contacts.filter(c => values.selectedContactIds?.includes(c.id));
+          const contactEmails = selectedContacts.map(c => c.email).filter(Boolean);
+          const signupEmailsString = contactEmails.length > 0 ? contactEmails.join(', ') : (lead.customerServiceEmail || '');
+
+          // Handle LocalMile schedule creation ONLY for confirmed existing LocalMile customers
+          const hasLocalMileAccess = !isLpoNetworkBucket && (values.createLocalMileAccount || lead?.hasCreatedJob === true || lead?.localMileTrialsRemaining !== undefined || selectedContacts.some(c => c?.accessToLocalMile === 'yes'));
+          if (hasLocalMileAccess) {
+            for (const s of serviceSelections) {
+              const isPmpo = s.name.toLowerCase().includes('pmpo') || s.name.toLowerCase().includes('outgoing mail lodgement');
+              const isRecurring = Array.isArray(s.frequency) || (typeof s.frequency === 'string' && s.frequency.toLowerCase() !== 'adhoc');
+              if (isPmpo && isRecurring) {
+                try {
+                  const freqArr = Array.isArray(s.frequency) ? s.frequency : (typeof s.frequency === 'string' ? s.frequency.split(',').map((f: string) => f.trim()).filter(Boolean) : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+                  await fetch('/api/localmile/scheduled-jobs', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      companyId: lead.id,
+                      parentId: "",
+                      startDate: values.startDate ? format(values.startDate, 'yyyy-MM-dd') : format(new Date(), 'yyyy-MM-dd'),
+                      frequency: freqArr,
+                      service: 'site-to-australia post',
+                      userRole: 'customer',
+                      accountManagerName: lead.accountManagerAssigned || '',
+                      customer: {
+                        company: lead.companyName || '',
+                        address: lead.postalAddress?.street || lead.address?.street || '',
+                        suburb: lead.postalAddress?.city || lead.address?.city || '',
+                        state: lead.postalAddress?.state || lead.address?.state || 'NSW',
+                        postcode: lead.postalAddress?.zip || lead.address?.zip || '',
+                        email: selectedContacts[0]?.email || lead.customerServiceEmail || '',
+                        phone: selectedContacts[0]?.phone || lead.customerPhone || ''
+                      },
+                      recipient: {
+                        company: 'Australia Post',
+                        address: lead.postalAddress?.street || lead.address?.street || '',
+                        suburb: lead.postalAddress?.city || lead.address?.city || '',
+                        state: lead.postalAddress?.state || lead.address?.state || 'NSW',
+                        postcode: lead.postalAddress?.zip || lead.address?.zip || '',
+                        firstName: 'Australia',
+                        lastName: 'Post',
+                        phone: '13 13 18',
+                        email: 'no-reply@auspost.com.au'
+                      },
+                      auspostContact: {
+                        firstName: 'Australia',
+                        lastName: 'Post',
+                        phone: '13 13 18',
+                        email: 'no-reply@auspost.com.au'
+                      }
+                    })
+                  });
+                } catch (e) {
+                  console.error('Failed to create localmile schedule', e);
+                }
+              }
+            }
+          }
+
+          if (skipEmail) {
+            await updateLeadStatus(lead.id, 'Won', undefined, {
+              source: 'signup',
+              author: userProfile?.displayName || user?.displayName || user?.email || undefined,
+              authorEmail: user?.email || userProfile?.email || undefined,
+              authorUid: user?.uid || userProfile?.uid || undefined,
+            });
+            if (selectedChildLeadIds.size > 0) {
+              await processMultiSiteChildLeads('Won', preparedChildScfPayload, serviceSelections);
+            }
+            const signupDesc = selectionType === 'both'
+              ? `both services (${values.selectedServices.join(', ')}) and products`
+              : selectionType === 'products'
+                ? 'products only'
+                : `services only (${values.selectedServices.join(', ')})`;
+
+            await logActivity(lead.id, {
+              type: 'Update',
+              notes: `Processed sales option: Signup for ${signupDesc} (no email sent).`,
+              author: user?.displayName || 'Unknown'
+            });
+            toast({ title: 'Success!', description: selectedChildLeadIds.size > 0 ? `Signup completed for active lead and ${selectedChildLeadIds.size} child account(s).` : 'Signup has been completed successfully without sending an email.' });
+            setIsSubmitting(false);
+            onOpenChange(false);
+            onSuccess?.();
+            return;
+          }
+
+          const amUser = allUsers.find(u => u.displayName?.toLowerCase().trim() === lead.accountManagerAssigned?.toLowerCase().trim());
+          const defaultSenderEmail = amUser?.email || user?.email || '';
+          const lpoCcEmails = await resolveLpoCcEmails(franchiseeEmail);
+
+          setSelectedTemplate('custom');
+          setEmailPreviewData({
+            to: signupEmailsString,
+            cc: lpoCcEmails,
+            bcc: '',
+            subject: '',
+            html: '<p>Hi,</p><p><br></p>',
+            scfId: '',
+            primaryColor: '#095C7B',
+            fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+            logoUrl: '',
+            senderEmail: defaultSenderEmail,
+            notifyOnOpen: true
+          });
+          setShowEmailPreview(true);
+          setIsSubmitting(false);
+
+          const signupDesc = selectionType === 'both'
+            ? `both services (${values.selectedServices.join(', ')}) and products`
+            : selectionType === 'products'
+              ? 'products only'
+              : `services only (${values.selectedServices.join(', ')})`;
+
+          await logActivity(lead.id, {
+            type: 'Update',
+            notes: `Processed sales option: Signup for ${signupDesc}`,
+            author: user?.displayName || 'Unknown'
+          });
+
+          return; // Wait for user to click send email
+        }
       }
 
       await updateLeadServices(lead.id, serviceSelections);
@@ -2822,16 +2844,16 @@ export function ServiceSelectionDialog({
         ...(finalTrialAccountType === 'Corporate / Multisite' ? { selectedServiceOption: 'corporate' } : {})
       });
 
-      const actionDesc = selectionType === 'both' 
+      const actionDesc = selectionType === 'both'
         ? `both services (${values.selectedServices.join(', ')}) and products`
         : selectionType === 'products'
           ? 'products only'
           : `services only (${values.selectedServices.join(', ')})`;
 
       await logActivity(lead.id, {
-          type: 'Update',
-          notes: `Processed sales option: ${mode} for ${actionDesc}`,
-          author: user?.displayName || 'Unknown'
+        type: 'Update',
+        notes: `Processed sales option: ${mode} for ${actionDesc}`,
+        author: user?.displayName || 'Unknown'
       });
 
       toast({
@@ -2856,20 +2878,20 @@ export function ServiceSelectionDialog({
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       {!lead ? (
         <DialogContent>
-            <DialogHeader>
-                <DialogTitle>Loading...</DialogTitle>
-                <div className="py-8 flex justify-center"><Loader /></div>
-            </DialogHeader>
+          <DialogHeader>
+            <DialogTitle>Loading...</DialogTitle>
+            <div className="py-8 flex justify-center"><Loader /></div>
+          </DialogHeader>
         </DialogContent>
       ) : (
         <DialogContent id="step-scf-form" className="max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
           <DialogHeader className="pb-4 border-b">
-              <DialogTitle>{mode} for {mode === 'Free Trial' ? 'Services' : 'Services & Products'}</DialogTitle>
-              <DialogDescription>
+            <DialogTitle>{mode} for {mode === 'Free Trial' ? 'Services' : 'Services & Products'}</DialogTitle>
+            <DialogDescription>
               Configure the required details for {lead.companyName}.
-              </DialogDescription>
+            </DialogDescription>
           </DialogHeader>
-          
+
           {isSubmitting ? (
             <div className="flex-1 flex flex-col items-center justify-center p-6 min-h-[360px]">
               <div className="w-full max-w-md bg-card border border-border/80 rounded-2xl p-6 sm:p-8 shadow-xl text-center space-y-6 animate-in fade-in-50 zoom-in-95 duration-200">
@@ -2879,7 +2901,7 @@ export function ServiceSelectionDialog({
                     <Loader2 className="h-8 w-8 animate-spin text-primary" />
                   </div>
                 </div>
-                
+
                 <div className="space-y-1.5">
                   <h3 className="font-bold text-lg text-foreground tracking-tight">
                     {mode === 'Signup' ? 'Preparing Signup Email' : mode === 'Quote' ? 'Preparing Quote Email' : mode === 'Resell' ? 'Preparing Resell Email' : 'Processing Request'}
@@ -2926,7 +2948,7 @@ export function ServiceSelectionDialog({
                     <Loader2 className="h-8 w-8 animate-spin text-primary" />
                   </div>
                 </div>
-                
+
                 <div className="space-y-1.5">
                   <h3 className="font-bold text-lg text-foreground tracking-tight">Sending Email</h3>
                   <p className="text-xs text-muted-foreground transition-all duration-300 min-h-[20px] font-medium">
@@ -2944,1040 +2966,1043 @@ export function ServiceSelectionDialog({
               </div>
             </div>
           ) : showEmailPreview ? (
-             <div className="flex-1 flex flex-col overflow-hidden pt-4">
-               <div className="flex-1 overflow-y-auto pr-2 space-y-4 min-h-0">
-                 {(mode === 'Signup' || mode === 'Quote' || mode === 'Resend SCF' || mode === 'Confirm Signup' || mode === 'Resell') && (
-                   <div className="space-y-2">
-                      <Label>Email Template</Label>
-                      <Popover open={isTemplatePopoverOpen} onOpenChange={setIsTemplatePopoverOpen}>
-                        <PopoverTrigger asChild>
-                          <Button variant="outline" className="w-full justify-between bg-slate-50 text-xs font-normal border-slate-200">
-                            <span>{selectedTemplate === 'custom' ? 'Custom Email' : (templates.find(t => t.id === selectedTemplate)?.name || 'Select a template')}</span>
-                            <ChevronDown className="h-4 w-4 opacity-50" />
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-[580px] p-0 max-h-[350px] overflow-y-auto" align="start">
-                          <div className="p-1 space-y-1">
-                            <button
-                              type="button"
-                              className={cn(
-                                "w-full text-left px-2 py-1.5 text-xs rounded hover:bg-slate-100 transition-colors font-medium",
-                                selectedTemplate === 'custom' && "bg-slate-100 font-semibold"
-                              )}
-                              onClick={() => {
-                                applyTemplate('custom');
-                                setIsTemplatePopoverOpen(false);
-                              }}
-                            >
-                              Custom Email
-                            </button>
-                            <div className="border-t my-1" />
-                            {groupedTemplates.map(group => {
-                              const isExpanded = !!expandedGroups[group.campaignId];
-                              return (
-                                <div key={group.campaignId} className="space-y-0.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => setExpandedGroups(prev => ({ ...prev, [group.campaignId]: !prev[group.campaignId] }))}
-                                    className="w-full flex items-center justify-between px-2 py-1.5 text-[11px] font-bold uppercase text-slate-400 bg-slate-50/50 hover:bg-slate-100/70 rounded transition-colors"
-                                  >
-                                    <span>{group.campaignName}</span>
-                                    {isExpanded ? (
-                                      <ChevronDown className="h-3 w-3" />
-                                    ) : (
-                                      <ChevronRight className="h-3 w-3" />
-                                    )}
-                                  </button>
-                                  {isExpanded && (
-                                    <div className="pl-2 space-y-0.5 animate-in slide-in-from-top-1 duration-150">
-                                      {group.templates.map(t => (
-                                        <button
-                                          key={t.id}
-                                          type="button"
-                                          className={cn(
-                                            "w-full text-left px-2 py-1.5 text-xs rounded hover:bg-slate-100 transition-colors",
-                                            selectedTemplate === t.id && "bg-slate-100 font-semibold text-primary"
-                                          )}
-                                          onClick={() => {
-                                            applyTemplate(t.id);
-                                            setIsTemplatePopoverOpen(false);
-                                          }}
-                                        >
-                                          {t.name}
-                                        </button>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </PopoverContent>
-                      </Popover>
-                    </div>
-                 )}
-                 <div className="space-y-2">
-                    <Label>From</Label>
-                    <Select 
-                      value={emailPreviewData.senderEmail} 
-                      onValueChange={(val) => setEmailPreviewData(prev => ({ ...prev, senderEmail: val }))}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select Sender Email" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {groupedUsers.map(group => (
-                          <SelectGroup key={group.name}>
-                            <SelectLabel>{group.name}</SelectLabel>
-                            {group.users.map(u => (
-                              <SelectItem key={u.uid || u.email} value={u.email}>
-                                {u.displayName || u.email} ({u.email})
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        ))}
-                        {groupedUsers.length === 0 && user?.email && (
-                          <SelectItem value={user.email}>
-                            {user.displayName || user.email} ({user.email})
-                          </SelectItem>
-                        )}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                 <div className="space-y-2">
-                   <Label>To</Label>
-                   <Input value={emailPreviewData.to} disabled className="bg-muted" />
-                 </div>
-                 <div className="space-y-2">
-                    <Label>CC (Comma separated)</Label>
-                    <Input 
-                      value={emailPreviewData.cc} 
-                      onChange={e => setEmailPreviewData(prev => ({...prev, cc: e.target.value}))} 
-                      placeholder="e.g. manager@mailplus.com.au"
-                    />
-                    <div className="flex flex-col gap-1 mt-1">
-                      {lpoChildFranchiseeEmails && !emailPreviewData.cc.includes(lpoChildFranchiseeEmails) && (
-                        <p className="text-xs text-muted-foreground cursor-pointer hover:underline" onClick={() => setEmailPreviewData(prev => ({...prev, cc: prev.cc ? `${prev.cc}, ${lpoChildFranchiseeEmails}` : lpoChildFranchiseeEmails}))}>
-                          Suggestion (LPO Child Franchisees): <span className="font-semibold text-primary">{lpoChildFranchiseeEmails}</span>
-                        </p>
-                      )}
-                      {franchiseeEmail && !emailPreviewData.cc.includes(franchiseeEmail) && (
-                        <p className="text-xs text-muted-foreground cursor-pointer hover:underline" onClick={() => setEmailPreviewData(prev => ({...prev, cc: prev.cc ? `${prev.cc}, ${franchiseeEmail}` : franchiseeEmail}))}>
-                          Suggestion (Franchisee): <span className="font-semibold text-primary">{franchiseeEmail}</span>
-                        </p>
-                      )}
-                      {accountManagerEmail && !emailPreviewData.cc.includes(accountManagerEmail) && (
-                        <p className="text-xs text-muted-foreground cursor-pointer hover:underline" onClick={() => setEmailPreviewData(prev => ({...prev, cc: prev.cc ? `${prev.cc}, ${accountManagerEmail}` : accountManagerEmail}))}>
-                          Suggestion (Account Manager): <span className="font-semibold text-primary">{accountManagerEmail}</span>
-                        </p>
-                      )}
-                    </div>
-                  </div>
+            <div className="flex-1 flex flex-col overflow-hidden pt-4">
+              <div className="flex-1 overflow-y-auto pr-2 space-y-4 min-h-0">
+                {(mode === 'Signup' || mode === 'Quote' || mode === 'Resend SCF' || mode === 'Confirm Signup' || mode === 'Resell') && (
                   <div className="space-y-2">
-                    <Label>BCC (Comma separated)</Label>
-                    <Input 
-                      value={emailPreviewData.bcc} 
-                      onChange={e => setEmailPreviewData(prev => ({...prev, bcc: e.target.value}))} 
-                      placeholder="e.g. bcc@mailplus.com.au"
-                    />
-                    {accountManagerEmail && !emailPreviewData.bcc.includes(accountManagerEmail) && (
-                      <p className="text-xs text-muted-foreground mt-1 cursor-pointer hover:underline" onClick={() => setEmailPreviewData(prev => ({...prev, bcc: prev.bcc ? `${prev.bcc}, ${accountManagerEmail}` : accountManagerEmail}))}>
+                    <Label>Email Template</Label>
+                    <Popover open={isTemplatePopoverOpen} onOpenChange={setIsTemplatePopoverOpen}>
+                      <PopoverTrigger asChild>
+                        <Button variant="outline" className="w-full justify-between bg-slate-50 text-xs font-normal border-slate-200">
+                          <span>{selectedTemplate === 'custom' ? 'Custom Email' : (templates.find(t => t.id === selectedTemplate)?.name || 'Select a template')}</span>
+                          <ChevronDown className="h-4 w-4 opacity-50" />
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-[580px] p-0 max-h-[350px] overflow-y-auto" align="start">
+                        <div className="p-1 space-y-1">
+                          <button
+                            type="button"
+                            className={cn(
+                              "w-full text-left px-2 py-1.5 text-xs rounded hover:bg-slate-100 transition-colors font-medium",
+                              selectedTemplate === 'custom' && "bg-slate-100 font-semibold"
+                            )}
+                            onClick={() => {
+                              applyTemplate('custom');
+                              setIsTemplatePopoverOpen(false);
+                            }}
+                          >
+                            Custom Email
+                          </button>
+                          <div className="border-t my-1" />
+                          {groupedTemplates.map(group => {
+                            const isExpanded = !!expandedGroups[group.campaignId];
+                            return (
+                              <div key={group.campaignId} className="space-y-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedGroups(prev => ({ ...prev, [group.campaignId]: !prev[group.campaignId] }))}
+                                  className="w-full flex items-center justify-between px-2 py-1.5 text-[11px] font-bold uppercase text-slate-400 bg-slate-50/50 hover:bg-slate-100/70 rounded transition-colors"
+                                >
+                                  <span>{group.campaignName}</span>
+                                  {isExpanded ? (
+                                    <ChevronDown className="h-3 w-3" />
+                                  ) : (
+                                    <ChevronRight className="h-3 w-3" />
+                                  )}
+                                </button>
+                                {isExpanded && (
+                                  <div className="pl-2 space-y-0.5 animate-in slide-in-from-top-1 duration-150">
+                                    {group.templates.map(t => (
+                                      <button
+                                        key={t.id}
+                                        type="button"
+                                        className={cn(
+                                          "w-full text-left px-2 py-1.5 text-xs rounded hover:bg-slate-100 transition-colors",
+                                          selectedTemplate === t.id && "bg-slate-100 font-semibold text-primary"
+                                        )}
+                                        onClick={() => {
+                                          applyTemplate(t.id);
+                                          setIsTemplatePopoverOpen(false);
+                                        }}
+                                      >
+                                        {t.name}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+                )}
+                <div className="space-y-2">
+                  <Label>From</Label>
+                  <Select
+                    value={emailPreviewData.senderEmail}
+                    onValueChange={(val) => setEmailPreviewData(prev => ({ ...prev, senderEmail: val }))}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select Sender Email" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {groupedUsers.map(group => (
+                        <SelectGroup key={group.name}>
+                          <SelectLabel>{group.name}</SelectLabel>
+                          {group.users.map(u => (
+                            <SelectItem key={u.uid || u.email} value={u.email}>
+                              {u.displayName || u.email} ({u.email})
+                            </SelectItem>
+                          ))}
+                        </SelectGroup>
+                      ))}
+                      {groupedUsers.length === 0 && user?.email && (
+                        <SelectItem value={user.email}>
+                          {user.displayName || user.email} ({user.email})
+                        </SelectItem>
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>To</Label>
+                  <Input value={emailPreviewData.to} disabled className="bg-muted" />
+                </div>
+                <div className="space-y-2">
+                  <Label>CC (Comma separated)</Label>
+                  <Input
+                    value={emailPreviewData.cc}
+                    onChange={e => setEmailPreviewData(prev => ({ ...prev, cc: e.target.value }))}
+                    placeholder="e.g. manager@mailplus.com.au"
+                  />
+                  <div className="flex flex-col gap-1 mt-1">
+                    {lpoChildFranchiseeEmails && !emailPreviewData.cc.includes(lpoChildFranchiseeEmails) && (
+                      <p className="text-xs text-muted-foreground cursor-pointer hover:underline" onClick={() => setEmailPreviewData(prev => ({ ...prev, cc: prev.cc ? `${prev.cc}, ${lpoChildFranchiseeEmails}` : lpoChildFranchiseeEmails }))}>
+                        Suggestion (LPO Child Franchisees): <span className="font-semibold text-primary">{lpoChildFranchiseeEmails}</span>
+                      </p>
+                    )}
+                    {franchiseeEmail && !emailPreviewData.cc.includes(franchiseeEmail) && (
+                      <p className="text-xs text-muted-foreground cursor-pointer hover:underline" onClick={() => setEmailPreviewData(prev => ({ ...prev, cc: prev.cc ? `${prev.cc}, ${franchiseeEmail}` : franchiseeEmail }))}>
+                        Suggestion (Franchisee): <span className="font-semibold text-primary">{franchiseeEmail}</span>
+                      </p>
+                    )}
+                    {accountManagerEmail && !emailPreviewData.cc.includes(accountManagerEmail) && (
+                      <p className="text-xs text-muted-foreground cursor-pointer hover:underline" onClick={() => setEmailPreviewData(prev => ({ ...prev, cc: prev.cc ? `${prev.cc}, ${accountManagerEmail}` : accountManagerEmail }))}>
                         Suggestion (Account Manager): <span className="font-semibold text-primary">{accountManagerEmail}</span>
                       </p>
                     )}
                   </div>
-                  <div className="space-y-2">
-                   <Label>Subject</Label>
-                   <Input 
-                     id="service-email-subject"
-                     value={emailPreviewData.subject} 
-                     onChange={e => setEmailPreviewData(prev => ({...prev, subject: e.target.value}))} 
-                     placeholder="Enter email subject..."
-                   />
-                 </div>
+                </div>
+                <div className="space-y-2">
+                  <Label>BCC (Comma separated)</Label>
+                  <Input
+                    value={emailPreviewData.bcc}
+                    onChange={e => setEmailPreviewData(prev => ({ ...prev, bcc: e.target.value }))}
+                    placeholder="e.g. bcc@mailplus.com.au"
+                  />
+                  {accountManagerEmail && !emailPreviewData.bcc.includes(accountManagerEmail) && (
+                    <p className="text-xs text-muted-foreground mt-1 cursor-pointer hover:underline" onClick={() => setEmailPreviewData(prev => ({ ...prev, bcc: prev.bcc ? `${prev.bcc}, ${accountManagerEmail}` : accountManagerEmail }))}>
+                      Suggestion (Account Manager): <span className="font-semibold text-primary">{accountManagerEmail}</span>
+                    </p>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Label>Subject</Label>
+                  <Input
+                    id="service-email-subject"
+                    value={emailPreviewData.subject}
+                    onChange={e => setEmailPreviewData(prev => ({ ...prev, subject: e.target.value }))}
+                    placeholder="Enter email subject..."
+                  />
+                </div>
 
-                  <div className="flex flex-col gap-2">
-                    <div className="flex items-center space-x-2 bg-slate-50 border border-slate-200 rounded-md p-3">
-                      <Checkbox 
-                        id="notifyOnOpenServiceQuote" 
-                        checked={emailPreviewData.notifyOnOpen} 
-                        onCheckedChange={(checked) => setEmailPreviewData(prev => ({ ...prev, notifyOnOpen: !!checked }))}
-                      />
-                      <div className="grid gap-1 leading-none">
-                        <label
-                          htmlFor="notifyOnOpenServiceQuote"
-                          className="text-xs font-semibold leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 flex items-center gap-1.5 cursor-pointer text-slate-800"
-                        >
-                          <Bell className="h-3.5 w-3.5 text-[#095c7b]" />
-                          Notify me (In-App & Email Alert) when recipient opens this email
-                        </label>
-                        <p className="text-[11px] text-slate-500">
-                          You will receive a notification and inbox alert when this quote/signup email is opened.
-                        </p>
-                      </div>
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center space-x-2 bg-slate-50 border border-slate-200 rounded-md p-3">
+                    <Checkbox
+                      id="notifyOnOpenServiceQuote"
+                      checked={emailPreviewData.notifyOnOpen}
+                      onCheckedChange={(checked) => setEmailPreviewData(prev => ({ ...prev, notifyOnOpen: !!checked }))}
+                    />
+                    <div className="grid gap-1 leading-none">
+                      <label
+                        htmlFor="notifyOnOpenServiceQuote"
+                        className="text-xs font-semibold leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 flex items-center gap-1.5 cursor-pointer text-slate-800"
+                      >
+                        <Bell className="h-3.5 w-3.5 text-[#095c7b]" />
+                        Notify me (In-App & Email Alert) when recipient opens this email
+                      </label>
+                      <p className="text-[11px] text-slate-500">
+                        You will receive a notification and inbox alert when this quote/signup email is opened.
+                      </p>
                     </div>
-                    {emailPreviewData.notifyOnOpen && <OpenTrackingTips className="mt-1" />}
                   </div>
+                  {emailPreviewData.notifyOnOpen && <OpenTrackingTips className="mt-1" />}
+                </div>
 
-                 <div className="space-y-2">
-                   <div className="flex items-center justify-between">
-                     <Label>Email Body</Label>
-                     <div className="flex gap-2 flex-wrap items-center">
-                       <DropdownMenu>
-                         <DropdownMenuTrigger asChild>
-                           <Button type="button" size="sm" variant="outline" className="h-8 text-xs gap-1">
-                             Placeholders <ChevronDown className="h-3 w-3" />
-                           </Button>
-                         </DropdownMenuTrigger>
-                         <DropdownMenuContent align="end" className="max-h-60 overflow-y-auto">
-                           <DropdownMenuItem onClick={() => insertContent('{{Contact.Name}}')}>Contact Name</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Contact.FirstName}}')}>Contact First Name</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Company.Name}}')}>Company Name</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Prospect.ProspectPlusID}}')}>Prospect+ ID</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{SalesRep.Name}}')}>Sales Rep Name</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Franchisee.Name}}')}>Franchisee Name</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Name}}')}>AM Name</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Mobile}}')}>AM Mobile</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Calendly}}')}>AM Calendly</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Lead.ContactBookingLink}}')}>Contact Booking Link</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Lead.GeneralBookingLink}}')}>General Booking Link</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Lead.City}}')}>Lead City</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Trials.Remaining}}')}>Trials Remaining</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{acceptUrl}}')}>Accept URL (SCF Link)</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Sender.Signature}}')}>Sender Signature</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Thermoguard.Link}}')}>Thermoguard Link</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Lead.LocalMileRegistrationLink}}')}>LocalMile Registration Link</DropdownMenuItem>
-                           {!isLpoProcessLead && (
-                             <DropdownMenuItem onClick={() => insertContent('{{Lead.StandingOrderFormLink}}')}>Standing Order Form Link</DropdownMenuItem>
-                           )}
-                           <DropdownMenuItem onClick={() => insertContent('{{Lead.LocalMileActivationLink}}')}>LocalMile Activation Link</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Lead.LocalMileSecurityCode}}')}>LocalMile Security Code</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Schedule.ServiceDate}}')}>Scheduled Service Date</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Franchisee.MainContact}}')}>Franchisee Contact Name</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Franchisee.Email}}')}>Franchisee Email</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Franchisee.Mobile}}')}>Franchisee Mobile</DropdownMenuItem>
-                           <DropdownMenuSeparator />
-                           <DropdownMenuItem onClick={() => insertContent('{{Receiver.Name}}')}>Receiver Name</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Receiver.CompanyName}}')}>Receiver Company Name</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Receiver.FullAddress}}')}>Receiver Full Address</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Ticket.Number}}')}>Ticket Number</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Tracking.ID}}')}>Tracking ID</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Packages.Code}}')}>Package Code</DropdownMenuItem>
-                           <DropdownMenuItem onClick={() => insertContent('{{Packages.ConnoteNumber}}')}>Connote Number</DropdownMenuItem>
-                           <DropdownMenuSeparator />
-                           <DropdownMenuItem onClick={() => insertContent('{{unsubscribe_link}}')}>Unsubscribe Link</DropdownMenuItem>
-                         </DropdownMenuContent>
-                       </DropdownMenu>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label>Email Body</Label>
+                    <div className="flex gap-2 flex-wrap items-center">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button type="button" size="sm" variant="outline" className="h-8 text-xs gap-1">
+                            Placeholders <ChevronDown className="h-3 w-3" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="max-h-60 overflow-y-auto">
+                          <DropdownMenuItem onClick={() => insertContent('{{Contact.Name}}')}>Contact Name</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Contact.FirstName}}')}>Contact First Name</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Company.Name}}')}>Company Name</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Prospect.ProspectPlusID}}')}>Prospect+ ID</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{SalesRep.Name}}')}>Sales Rep Name</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Franchisee.Name}}')}>Franchisee Name</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Name}}')}>AM Name</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Mobile}}')}>AM Mobile</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Calendly}}')}>AM Calendly</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.Name}}')}>Logged-In User Name</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.AirCallNumber}}')}>Logged-In User AirCall Number</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{FuelSurcharge.Rate}}')}>Current Fuel Surcharge Rate</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Lead.ContactBookingLink}}')}>Contact Booking Link</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Lead.GeneralBookingLink}}')}>General Booking Link</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Lead.City}}')}>Lead City</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Trials.Remaining}}')}>Trials Remaining</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{acceptUrl}}')}>Accept URL (SCF Link)</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Sender.Signature}}')}>Sender Signature</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Thermoguard.Link}}')}>Thermoguard Link</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Lead.LocalMileRegistrationLink}}')}>LocalMile Registration Link</DropdownMenuItem>
+                          {!isLpoProcessLead && (
+                            <DropdownMenuItem onClick={() => insertContent('{{Lead.StandingOrderFormLink}}')}>Standing Order Form Link</DropdownMenuItem>
+                          )}
+                          <DropdownMenuItem onClick={() => insertContent('{{Lead.LocalMileActivationLink}}')}>LocalMile Activation Link</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Lead.LocalMileSecurityCode}}')}>LocalMile Security Code</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Schedule.ServiceDate}}')}>Scheduled Service Date</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Franchisee.MainContact}}')}>Franchisee Contact Name</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Franchisee.Email}}')}>Franchisee Email</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Franchisee.Mobile}}')}>Franchisee Mobile</DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem onClick={() => insertContent('{{Receiver.Name}}')}>Receiver Name</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Receiver.CompanyName}}')}>Receiver Company Name</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Receiver.FullAddress}}')}>Receiver Full Address</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Ticket.Number}}')}>Ticket Number</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Tracking.ID}}')}>Tracking ID</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Packages.Code}}')}>Package Code</DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => insertContent('{{Packages.ConnoteNumber}}')}>Connote Number</DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem onClick={() => insertContent('{{unsubscribe_link}}')}>Unsubscribe Link</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
 
-                       <Button
-                         type="button"
-                         size="sm"
-                         variant="outline"
-                         className="h-8 text-xs"
-                         onClick={() => insertContent(generateServiceTableHtml())}
-                       >
-                         + Service Table
-                       </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 text-xs"
+                        onClick={() => insertContent(generateServiceTableHtml())}
+                      >
+                        + Service Table
+                      </Button>
 
-                       <Button
-                         type="button"
-                         size="sm"
-                         variant="outline"
-                         className="h-8 text-xs"
-                         onClick={() => insertContent('{{Thermoguard.Link}}')}
-                       >
-                         + Thermoguard Link
-                       </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 text-xs"
+                        onClick={() => insertContent('{{Thermoguard.Link}}')}
+                      >
+                        + Thermoguard Link
+                      </Button>
 
-                       <Button
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 text-xs"
+                        onClick={() => insertContent('{{Lead.LocalMileRegistrationLink}}')}
+                      >
+                        + LocalMile Link
+                      </Button>
+
+                      {!isLpoProcessLead && (
+                        <Button
                           type="button"
                           size="sm"
                           variant="outline"
                           className="h-8 text-xs"
-                          onClick={() => insertContent('{{Lead.LocalMileRegistrationLink}}')}
+                          onClick={() => insertContent('{{Lead.StandingOrderFormLink}}')}
                         >
-                          + LocalMile Link
+                          + Standing Order Link
                         </Button>
+                      )}
 
-                        {!isLpoProcessLead && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            className="h-8 text-xs"
-                            onClick={() => insertContent('{{Lead.StandingOrderFormLink}}')}
-                          >
-                            + Standing Order Link
-                          </Button>
-                        )}
-
-                       {selectedProducts.length > 0 && (
-                         <Button
-                           type="button"
-                           size="sm"
-                           variant="outline"
-                           className="h-8 text-xs"
-                           onClick={() => insertContent(generateProductTableHtml())}
-                         >
-                           + Product Table
-                         </Button>
-                       )}
-                     </div>
-                   </div>
-                   <VisualIframeEditor 
-                     body={emailPreviewData.html} 
-                     setBody={html => setEmailPreviewData(prev => ({...prev, html}))} 
-                     primaryColor={emailPreviewData.primaryColor}
-                     fontFamily={emailPreviewData.fontFamily}
-                     logoUrl={emailPreviewData.logoUrl}
-                   />
-                 </div>
-               </div>
-               <DialogFooter className="flex-shrink-0 pt-4 border-t mt-4 flex items-center justify-between">
-                  <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={isSending}>
-                    Cancel
-                  </Button>
-                  <div className="flex items-center gap-2">
-                    <Button type="button" variant="secondary" onClick={handleCompleteWithoutEmail} disabled={isSending}>
-                      Complete without Email
-                    </Button>
-                    <Button type="button" onClick={handleSendEmail} disabled={isSending}>
-                      {isSending ? <Loader /> : 'Send Email'}
-                    </Button>
+                      {selectedProducts.length > 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-8 text-xs"
+                          onClick={() => insertContent(generateProductTableHtml())}
+                        >
+                          + Product Table
+                        </Button>
+                      )}
+                    </div>
                   </div>
-                </DialogFooter>
-             </div>
+                  <VisualIframeEditor
+                    body={emailPreviewData.html}
+                    setBody={html => setEmailPreviewData(prev => ({ ...prev, html }))}
+                    primaryColor={emailPreviewData.primaryColor}
+                    fontFamily={emailPreviewData.fontFamily}
+                    logoUrl={emailPreviewData.logoUrl}
+                  />
+                </div>
+              </div>
+              <DialogFooter className="flex-shrink-0 pt-4 border-t mt-4 flex items-center justify-between">
+                <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={isSending}>
+                  Cancel
+                </Button>
+                <div className="flex items-center gap-2">
+                  <Button type="button" variant="secondary" onClick={handleCompleteWithoutEmail} disabled={isSending}>
+                    Complete without Email
+                  </Button>
+                  <Button type="button" onClick={handleSendEmail} disabled={isSending}>
+                    {isSending ? <Loader /> : 'Send Email'}
+                  </Button>
+                </div>
+              </DialogFooter>
+            </div>
           ) : isAddingContact ? (
-               <div className="flex-1 overflow-y-auto pr-2 py-4 min-h-0 space-y-4">
-                 <AddContactForm leadId={lead.id} onContactAdded={handleContactAdded} />
-                 <Button variant="ghost" size="sm" className="w-full mt-4" onClick={() => setIsAddingContact(false)}>Cancel</Button>
-               </div>
+            <div className="flex-1 overflow-y-auto pr-2 py-4 min-h-0 space-y-4">
+              <AddContactForm leadId={lead.id} onContactAdded={handleContactAdded} />
+              <Button variant="ghost" size="sm" className="w-full mt-4" onClick={() => setIsAddingContact(false)}>Cancel</Button>
+            </div>
           ) : (
-              <Form {...form}>
-                  <form 
-                    onSubmit={form.handleSubmit(
-                      handleSubmit,
-                      (errors) => {
-                        console.error("Form validation failed:", errors);
-                        toast({
-                          variant: 'destructive',
-                          title: 'Form Validation Error',
-                          description: 'Please check the form fields and ensure everything is filled correctly.'
-                        });
-                      }
-                    )} 
-                    className="flex-1 flex flex-col overflow-hidden pt-4"
-                  >
-                    <div className="flex-1 overflow-y-auto -mx-6 px-6 py-2 space-y-6 min-h-0">
-                        
-                        {mode === 'Signup' && !isScfAcceptedForLead(lead) && (
-                          <div className="p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
-                            <div className="flex items-center gap-2.5">
-                              <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
-                              <div>
-                                <p className="font-semibold text-sm text-amber-950 dark:text-amber-100">No Signed SCF Present</p>
-                                <p className="text-slate-600 dark:text-slate-300 text-xs">
-                                  This lead has not accepted an SCF online. If you received a physical/manual SCF, upload it now to record the accepted Terms &amp; Conditions date and unlock signup.
-                                </p>
-                              </div>
-                            </div>
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={() => setIsManualScfUploadOpen(true)}
-                              className="bg-[#095c7b] hover:bg-[#064258] text-white shrink-0 w-full sm:w-auto"
+            <Form {...form}>
+              <form
+                onSubmit={form.handleSubmit(
+                  handleSubmit,
+                  (errors) => {
+                    console.error("Form validation failed:", errors);
+                    toast({
+                      variant: 'destructive',
+                      title: 'Form Validation Error',
+                      description: 'Please check the form fields and ensure everything is filled correctly.'
+                    });
+                  }
+                )}
+                className="flex-1 flex flex-col overflow-hidden pt-4"
+              >
+                <div className="flex-1 overflow-y-auto -mx-6 px-6 py-2 space-y-6 min-h-0">
+
+                  {mode === 'Signup' && !isScfAcceptedForLead(lead) && (
+                    <div className="p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
+                      <div className="flex items-center gap-2.5">
+                        <AlertTriangle className="h-5 w-5 text-amber-600 shrink-0" />
+                        <div>
+                          <p className="font-semibold text-sm text-amber-950 dark:text-amber-100">No Signed SCF Present</p>
+                          <p className="text-slate-600 dark:text-slate-300 text-xs">
+                            This lead has not accepted an SCF online. If you received a physical/manual SCF, upload it now to record the accepted Terms &amp; Conditions date and unlock signup.
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => setIsManualScfUploadOpen(true)}
+                        className="bg-[#095c7b] hover:bg-[#064258] text-white shrink-0 w-full sm:w-auto"
+                      >
+                        <Upload className="h-3.5 w-3.5 mr-1.5" /> Upload Manual SCF
+                      </Button>
+                    </div>
+                  )}
+
+                  {mode === 'Quote' && hasAcceptedScf && (
+                    <div className="p-3.5 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-blue-900 dark:text-blue-200">
+                      <div className="flex items-center gap-2.5">
+                        <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
+                        <div>
+                          <p className="font-semibold text-sm text-blue-950 dark:text-blue-100">
+                            SCF Already Accepted {acceptedScf?.acceptedAt ? `(${format(new Date(acceptedScf.acceptedAt), 'dd MMM yyyy')})` : ''}
+                          </p>
+                          <p className="text-slate-600 dark:text-slate-300 text-xs">
+                            This lead already has an accepted Service Commencement Form on file. If you are completing customer onboarding, switch to <strong>Signup</strong> to finalize services without creating a duplicate agreement.
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => setMode('Signup')}
+                        className="bg-[#095c7b] hover:bg-[#064258] text-white shrink-0 w-full sm:w-auto font-medium"
+                      >
+                        <Briefcase className="h-3.5 w-3.5 mr-1.5" /> Switch to Signup
+                      </Button>
+                    </div>
+                  )}
+
+                  {(mode === 'Quote' || mode === 'Signup' || mode === 'Resell') && (
+                    <div className="space-y-3 pb-5 border-b">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <MousePointerClick className="w-4 h-4 text-primary animate-pulse" />
+                          <Label className="text-sm font-bold text-foreground">
+                            {mode === 'Quote' || mode === 'Resell' ? 'Select Quote Configuration (Required)' : 'Select Signup Configuration (Required)'}
+                          </Label>
+                        </div>
+                        <span className="text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-0.5 rounded-full border border-primary/20">
+                          Click 1 of 3 Options Below
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-muted-foreground">
+                        Please click one of the 3 cards below to configure what is included in this {mode === 'Quote' || mode === 'Resell' ? 'quote' : 'signup'}:
+                      </p>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                        {[
+                          {
+                            id: 'both',
+                            title: 'Both',
+                            subtitle: 'Services & Products',
+                            description: 'Includes pickup services and product price plans.',
+                            badge: 'Full Package',
+                            icon: Layers,
+                          },
+                          {
+                            id: 'services',
+                            title: 'Services Only',
+                            subtitle: 'Pickup & Lodgement',
+                            description: 'Includes pickup & lodgement services only. Product price plans will be hidden.',
+                            badge: 'Services Only',
+                            icon: Truck,
+                          },
+                          {
+                            id: 'products',
+                            title: 'Products Only',
+                            subtitle: 'Satchels & Freight',
+                            description: 'Includes satchel, express & freight product rate plans only.',
+                            badge: 'Products Only',
+                            icon: Package,
+                          },
+                        ].map((opt) => {
+                          const isSelected = selectionType === opt.id;
+                          const IconComponent = opt.icon;
+                          return (
+                            <div
+                              key={opt.id}
+                              role="button"
+                              tabIndex={0}
+                              onClick={async () => {
+                                const newType = opt.id as 'both' | 'services' | 'products';
+                                setSelectionType(newType);
+                                if (newType === 'products' || newType === 'both') {
+                                  const currentServices = form.getValues('selectedServices') || [];
+                                  if (!currentServices.includes('MP Parcel Pickup')) {
+                                    form.setValue('selectedServices', [...currentServices, 'MP Parcel Pickup']);
+                                    const currentRates = form.getValues('rates') || {};
+                                    form.setValue('rates', { ...currentRates, 'MP Parcel Pickup': currentRates['MP Parcel Pickup'] ?? 0 });
+                                    const currentFreqs = form.getValues('frequencies') || {};
+                                    form.setValue('frequencies', { ...currentFreqs, 'MP Parcel Pickup': currentFreqs['MP Parcel Pickup'] || 'Adhoc' });
+                                  }
+                                }
+                                if (lead) {
+                                  try {
+                                    await updateLeadDetails(lead.id, lead, { lastSelectionType: newType as any });
+                                  } catch (err) {
+                                    console.error("Failed to save selection type:", err);
+                                  }
+                                }
+                              }}
+                              className={cn(
+                                "relative flex flex-col justify-between p-3.5 rounded-xl border-2 cursor-pointer transition-all duration-200 select-none text-left group",
+                                isSelected
+                                  ? "border-primary bg-primary/10 shadow-md ring-2 ring-primary/20 dark:bg-primary/20"
+                                  : "border-slate-200 dark:border-slate-800 bg-card hover:border-primary/60 hover:bg-accent/50 hover:shadow-sm"
+                              )}
                             >
-                              <Upload className="h-3.5 w-3.5 mr-1.5" /> Upload Manual SCF
-                            </Button>
-                          </div>
-                        )}
-
-                        {mode === 'Quote' && hasAcceptedScf && (
-                          <div className="p-3.5 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-blue-900 dark:text-blue-200">
-                            <div className="flex items-center gap-2.5">
-                              <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0" />
                               <div>
-                                <p className="font-semibold text-sm text-blue-950 dark:text-blue-100">
-                                  SCF Already Accepted {acceptedScf?.acceptedAt ? `(${format(new Date(acceptedScf.acceptedAt), 'dd MMM yyyy')})` : ''}
-                                </p>
-                                <p className="text-slate-600 dark:text-slate-300 text-xs">
-                                  This lead already has an accepted Service Commencement Form on file. If you are completing customer onboarding, switch to <strong>Signup</strong> to finalize services without creating a duplicate agreement.
-                                </p>
-                              </div>
-                            </div>
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={() => setMode('Signup')}
-                              className="bg-[#095c7b] hover:bg-[#064258] text-white shrink-0 w-full sm:w-auto font-medium"
-                            >
-                              <Briefcase className="h-3.5 w-3.5 mr-1.5" /> Switch to Signup
-                            </Button>
-                          </div>
-                        )}
-                        
-                        {(mode === 'Quote' || mode === 'Signup' || mode === 'Resell') && (
-                          <div className="space-y-3 pb-5 border-b">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <MousePointerClick className="w-4 h-4 text-primary animate-pulse" />
-                                <Label className="text-sm font-bold text-foreground">
-                                  {mode === 'Quote' || mode === 'Resell' ? 'Select Quote Configuration (Required)' : 'Select Signup Configuration (Required)'}
-                                </Label>
-                              </div>
-                              <span className="text-[11px] font-semibold text-primary bg-primary/10 px-2.5 py-0.5 rounded-full border border-primary/20">
-                                Click 1 of 3 Options Below
-                              </span>
-                            </div>
-                            
-                            <p className="text-xs text-muted-foreground">
-                              Please click one of the 3 cards below to configure what is included in this {mode === 'Quote' || mode === 'Resell' ? 'quote' : 'signup'}:
-                            </p>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                              {[
-                                {
-                                  id: 'both',
-                                  title: 'Both',
-                                  subtitle: 'Services & Products',
-                                  description: 'Includes pickup services and product price plans.',
-                                  badge: 'Full Package',
-                                  icon: Layers,
-                                },
-                                {
-                                  id: 'services',
-                                  title: 'Services Only',
-                                  subtitle: 'Pickup & Lodgement',
-                                  description: 'Includes pickup & lodgement services only. Product price plans will be hidden.',
-                                  badge: 'Services Only',
-                                  icon: Truck,
-                                },
-                                {
-                                  id: 'products',
-                                  title: 'Products Only',
-                                  subtitle: 'Satchels & Freight',
-                                  description: 'Includes satchel, express & freight product rate plans only.',
-                                  badge: 'Products Only',
-                                  icon: Package,
-                                },
-                              ].map((opt) => {
-                                const isSelected = selectionType === opt.id;
-                                const IconComponent = opt.icon;
-                                return (
-                                  <div
-                                    key={opt.id}
-                                    role="button"
-                                    tabIndex={0}
-                                    onClick={async () => {
-                                      const newType = opt.id as 'both' | 'services' | 'products';
-                                      setSelectionType(newType);
-                                      if (newType === 'products' || newType === 'both') {
-                                        const currentServices = form.getValues('selectedServices') || [];
-                                        if (!currentServices.includes('MP Parcel Pickup')) {
-                                          form.setValue('selectedServices', [...currentServices, 'MP Parcel Pickup']);
-                                          const currentRates = form.getValues('rates') || {};
-                                          form.setValue('rates', { ...currentRates, 'MP Parcel Pickup': currentRates['MP Parcel Pickup'] ?? 0 });
-                                          const currentFreqs = form.getValues('frequencies') || {};
-                                          form.setValue('frequencies', { ...currentFreqs, 'MP Parcel Pickup': currentFreqs['MP Parcel Pickup'] || 'Adhoc' });
-                                        }
-                                      }
-                                      if (lead) {
-                                        try {
-                                          await updateLeadDetails(lead.id, lead, { lastSelectionType: newType as any });
-                                        } catch (err) {
-                                          console.error("Failed to save selection type:", err);
-                                        }
-                                      }
-                                    }}
-                                    className={cn(
-                                      "relative flex flex-col justify-between p-3.5 rounded-xl border-2 cursor-pointer transition-all duration-200 select-none text-left group",
-                                      isSelected
-                                        ? "border-primary bg-primary/10 shadow-md ring-2 ring-primary/20 dark:bg-primary/20"
-                                        : "border-slate-200 dark:border-slate-800 bg-card hover:border-primary/60 hover:bg-accent/50 hover:shadow-sm"
-                                    )}
-                                  >
-                                    <div>
-                                      <div className="flex items-center justify-between w-full mb-2">
-                                        <span className={cn(
-                                          "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border",
-                                          isSelected 
-                                            ? "bg-primary text-primary-foreground border-primary" 
-                                            : "bg-muted text-muted-foreground border-slate-200 dark:border-slate-700"
-                                        )}>
-                                          {opt.badge}
-                                        </span>
-                                        {isSelected ? (
-                                          <CheckCircle2 className="w-5 h-5 text-primary shrink-0" />
-                                        ) : (
-                                          <Circle className="w-5 h-5 text-muted-foreground/40 shrink-0 group-hover:text-primary/60 transition-colors" />
-                                        )}
-                                      </div>
-
-                                      <div className="flex items-center gap-1.5 mb-1">
-                                        <IconComponent className={cn("w-4 h-4 shrink-0", isSelected ? "text-primary" : "text-muted-foreground")} />
-                                        <h4 className={cn(
-                                          "text-xs sm:text-sm font-bold",
-                                          isSelected ? "text-primary" : "text-foreground group-hover:text-primary transition-colors"
-                                        )}>
-                                          {opt.title}
-                                        </h4>
-                                      </div>
-
-                                      <p className="text-[11px] text-muted-foreground leading-snug">
-                                        {opt.description}
-                                      </p>
-                                    </div>
-
-                                    <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[10px] font-semibold">
-                                      <span className={isSelected ? "text-primary font-bold" : "text-muted-foreground group-hover:text-primary transition-colors"}>
-                                        {isSelected ? "✓ Option Selected" : "Click to Select →"}
-                                      </span>
-                                    </div>
-                                  </div>
-                                );
-                              })}
-                            </div>
-
-                            {selectionType === null && (
-                              <div className="mt-3 p-3 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 text-amber-900 dark:text-amber-200 flex items-center gap-2.5">
-                                <Info className="w-4 h-4 text-amber-600 shrink-0" />
-                                <p className="text-xs font-medium">
-                                  <strong>Action Required:</strong> Please click one of the 3 cards above (Services Only, Products Only, or Both) to display the corresponding form options.
-                                </p>
-                              </div>
-                            )}
-                          </div>
-                        )}
-
-                        {selectionType !== null && (
-                          <>
-                            {(mode === 'Free Trial' || mode === 'Quote' || mode === 'Signup' || mode === 'Resend SCF' || mode === 'Confirm Signup' || mode === 'Resell') && (
-                          <FormField
-                            control={form.control}
-                            name="selectedContactIds"
-                            render={() => (
-                              <FormItem>
-                                <FormLabel>Send {mode === 'Quote' || mode === 'Resell' ? 'Commencement Form' : 'Email'} To</FormLabel>
-                                <div className="max-h-48 overflow-y-auto w-full rounded-md border p-4 space-y-3">
-                                    {(contacts || []).filter(c => !isContactEmpty(c)).length > 0 ? (
-                                      (contacts || []).filter(c => !isContactEmpty(c)).map((contact, index) => {
-                                        const contactVal = contact.id || contact.email || `contact-${index}`;
-                                        return (
-                                          <FormField
-                                            key={contactVal}
-                                            control={form.control}
-                                            name="selectedContactIds"
-                                            render={({ field }) => {
-                                              const currentValue = field.value || [];
-                                              const isChecked = currentValue.includes(contactVal);
-                                              return (
-                                                <FormItem
-                                                  key={contactVal}
-                                                  className="flex flex-row items-start space-x-3 space-y-0"
-                                                >
-                                                  <FormControl>
-                                                    <Checkbox
-                                                      checked={isChecked}
-                                                      onCheckedChange={(checked) => {
-                                                        const nextContactIds = checked
-                                                          ? [...currentValue, contactVal]
-                                                          : currentValue.filter(
-                                                              (value) => value !== contactVal
-                                                            );
-                                                        field.onChange(nextContactIds);
-                                                        form.setValue('shipmateContactIds', nextContactIds);
-                                                      }}
-                                                    />
-                                                  </FormControl>
-                                                  <FormLabel className="text-sm font-normal flex flex-col w-full cursor-pointer">
-                                                    <span className="flex items-center gap-2 font-medium">
-                                                      {contact.name || 'Unnamed Contact'}
-                                                      {contact.isPrimary && (
-                                                        <Badge variant="outline" className="text-[9px] bg-amber-50 text-amber-700 border-amber-200 py-0 px-1.5 h-3.5 font-bold">Primary</Badge>
-                                                      )}
-                                                      {contact.isAccountsPayable && (
-                                                        <Badge variant="outline" className="text-[9px] bg-purple-50 text-purple-700 border-purple-200 py-0 px-1.5 h-3.5 font-bold">AP</Badge>
-                                                      )}
-                                                    </span>
-                                                    <span className="text-xs text-muted-foreground">{contact.email}</span>
-                                                  </FormLabel>
-                                                </FormItem>
-                                              )
-                                            }}
-                                          />
-                                        )
-                                      })
-                                    ) : (
-                                      <p className="text-xs text-muted-foreground italic">No contacts available.</p>
-                                    )}
+                                <div className="flex items-center justify-between w-full mb-2">
+                                  <span className={cn(
+                                    "text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border",
+                                    isSelected
+                                      ? "bg-primary text-primary-foreground border-primary"
+                                      : "bg-muted text-muted-foreground border-slate-200 dark:border-slate-700"
+                                  )}>
+                                    {opt.badge}
+                                  </span>
+                                  {isSelected ? (
+                                    <CheckCircle2 className="w-5 h-5 text-primary shrink-0" />
+                                  ) : (
+                                    <Circle className="w-5 h-5 text-muted-foreground/40 shrink-0 group-hover:text-primary/60 transition-colors" />
+                                  )}
                                 </div>
-                                <Button variant="outline" size="sm" className="w-full mt-2" onClick={() => setIsAddingContact(true)}>
-                                    <UserPlus className="mr-2 h-4 w-4" /> Add New Contact
-                                </Button>
-                                <FormMessage />
-                              </FormItem>
-                            )}
-                          />
-                        )}
 
-                        {(mode === 'Quote' || mode === 'Signup' || mode === 'Resell') && selectionType !== 'services' && (
-                          <div className="space-y-4 border-t pt-4">
-                            <h3 className="font-semibold text-sm">Chosen Pricing Plan</h3>
-                            
-                            <div className="max-w-md">
-                              <FormField
-                                control={form.control}
-                                name="chosenPremiumPlan"
-                                render={({ field }) => (
-                                  <FormItem>
-                                    <FormLabel>Premium Price Plan</FormLabel>
-                                    <Select 
-                                      disabled={!isPremiumEligible}
-                                      value={isPremiumEligible ? (field.value || 'Merchant') : 'None'} 
-                                      onValueChange={field.onChange}
-                                    >
-                                      <FormControl>
-                                        <SelectTrigger className="bg-card">
-                                          <SelectValue placeholder="Select plan" />
-                                        </SelectTrigger>
-                                      </FormControl>
-                                      <SelectContent>
-                                        {!isPremiumEligible && (
-                                          <SelectItem value="None">None (Not Eligible)</SelectItem>
-                                        )}
-                                        <SelectItem value="Merchant">Merchant Selected</SelectItem>
-                                        <SelectItem value="Standard">Standard</SelectItem>
-                                        <SelectItem value="Enterprise">Enterprise</SelectItem>
-                                      </SelectContent>
-                                    </Select>
-                                    {!isPremiumEligible ? (
-                                      <p className="text-xs text-red-500 font-medium">
-                                        Not Eligible: Address is not in linked franchisee's StarTrack territory.
-                                      </p>
-                                    ) : (
-                                      <p className="text-xs text-green-600 font-medium">
-                                        Eligible: Address mapped in franchisee's territory.
-                                      </p>
-                                    )}
-                                  </FormItem>
-                                )}
-                              />
-                            </div>
-                          </div>
-                        )}
+                                <div className="flex items-center gap-1.5 mb-1">
+                                  <IconComponent className={cn("w-4 h-4 shrink-0", isSelected ? "text-primary" : "text-muted-foreground")} />
+                                  <h4 className={cn(
+                                    "text-xs sm:text-sm font-bold",
+                                    isSelected ? "text-primary" : "text-foreground group-hover:text-primary transition-colors"
+                                  )}>
+                                    {opt.title}
+                                  </h4>
+                                </div>
 
-                        {(selectionType === 'services' || selectionType === 'both') && (
-                          <FormField
-                              control={form.control}
-                              name="selectedServices"
-                              render={({ field }) => (
-                              <FormItem>
-                                  <FormLabel>Add Services</FormLabel>
-                                  <FormControl>
-                                      <Select 
-                                          onValueChange={(val) => {
-                                              const newName = getSuffixedName(val, field.value || []);
-                                              field.onChange([...(field.value || []), newName]);
-                                              form.setValue(`frequencies.${newName}`, isLpoProcessLead ? 'Adhoc' : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
-                                              const matchingService = rawServices.find(rs => rs.name === val || rs.code === val || rs.netsuiteItemName === val);
-                                              const defaultDesc = matchingService?.description || matchingService?.details || '';
-                                              if (defaultDesc) {
-                                                  form.setValue(`descriptions.${newName}`, defaultDesc);
-                                                  form.setValue(`serviceDetails.${newName}`, defaultDesc);
-                                              }
-                                          }}
-                                      >
-                                          <SelectTrigger className="w-[300px] bg-card">
-                                              <SelectValue placeholder="Select a service to add" />
-                                          </SelectTrigger>
-                                          <SelectContent>
-                                              {availableServices.map(s => (
-                                                  <SelectItem key={s.internalId} value={s.label}>
-                                                      {s.label}
-                                                  </SelectItem>
-                                              ))}
-                                          </SelectContent>
-                                      </Select>
-                                  </FormControl>
-                                  <FormMessage />
-                              </FormItem>
-                              )}
-                          />
-                        )}
-
-                        {selectedServices.length > 0 && (
-                          <div className="rounded-md border mt-6 bg-card overflow-hidden shadow-sm">
-                            <div className="bg-muted/30 px-4 py-2.5 border-b flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <Truck className="w-4 h-4 text-primary" />
-                                <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
-                                  {selectionType === 'products' ? 'Included Default Service' : 'Selected Services'}
-                                </h4>
+                                <p className="text-[11px] text-muted-foreground leading-snug">
+                                  {opt.description}
+                                </p>
                               </div>
-                              {selectionType === 'products' && (
-                                <span className="text-[11px] bg-primary/10 text-primary font-medium px-2 py-0.5 rounded-full border border-primary/20">
-                                  Default service for Products Only
+
+                              <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[10px] font-semibold">
+                                <span className={isSelected ? "text-primary font-bold" : "text-muted-foreground group-hover:text-primary transition-colors"}>
+                                  {isSelected ? "✓ Option Selected" : "Click to Select →"}
                                 </span>
-                              )}
+                              </div>
                             </div>
-                            <Table>
-                              <TableHeader className="bg-muted/50">
-                                <TableRow>
-                                  <TableHead>Service</TableHead>
-                                  <TableHead>Frequency</TableHead>
-                                  {(mode === 'Signup' || mode === 'Quote' || mode === 'Resell') && <TableHead className="w-[120px]">Rate</TableHead>}
-                                  {mode === 'Signup' && !isLpoNetworkBucket && <TableHead className="w-[110px]">LocalMile Sync</TableHead>}
-                                  <TableHead className="w-[50px]"></TableHead>
-                                </TableRow>
-                              </TableHeader>
-                              <TableBody>
-                                {selectedServices.map((serviceName) => (
-                                  <TableRow key={serviceName}>
-                                    <TableCell className="font-medium align-top pt-3 space-y-1.5 min-w-[200px]">
-                                      <div className="font-semibold text-slate-800 text-xs">{serviceName}</div>
+                          );
+                        })}
+                      </div>
+
+                      {selectionType === null && (
+                        <div className="mt-3 p-3 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-800 text-amber-900 dark:text-amber-200 flex items-center gap-2.5">
+                          <Info className="w-4 h-4 text-amber-600 shrink-0" />
+                          <p className="text-xs font-medium">
+                            <strong>Action Required:</strong> Please click one of the 3 cards above (Services Only, Products Only, or Both) to display the corresponding form options.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {selectionType !== null && (
+                    <>
+                      {(mode === 'Free Trial' || mode === 'Quote' || mode === 'Signup' || mode === 'Resend SCF' || mode === 'Confirm Signup' || mode === 'Resell') && (
+                        <FormField
+                          control={form.control}
+                          name="selectedContactIds"
+                          render={() => (
+                            <FormItem>
+                              <FormLabel>Send {mode === 'Quote' || mode === 'Resell' ? 'Commencement Form' : 'Email'} To</FormLabel>
+                              <div className="max-h-48 overflow-y-auto w-full rounded-md border p-4 space-y-3">
+                                {(contacts || []).filter(c => !isContactEmpty(c)).length > 0 ? (
+                                  (contacts || []).filter(c => !isContactEmpty(c)).map((contact, index) => {
+                                    const contactVal = contact.id || contact.email || `contact-${index}`;
+                                    return (
                                       <FormField
+                                        key={contactVal}
                                         control={form.control}
-                                        name={`descriptions.${serviceName}`}
-                                        render={({ field }) => (
-                                          <FormItem className="space-y-0">
-                                            <FormControl>
-                                              <Input
-                                                placeholder="Description / details (optional)"
-                                                className="text-[11px] h-7 bg-slate-50/70 hover:bg-slate-50 focus:bg-white border-slate-200 placeholder:text-muted-foreground/60"
-                                                {...field}
-                                                value={field.value || ''}
-                                                onChange={(e) => {
-                                                  field.onChange(e.target.value);
-                                                  form.setValue(`serviceDetails.${serviceName}`, e.target.value);
-                                                }}
-                                              />
-                                            </FormControl>
-                                          </FormItem>
-                                        )}
+                                        name="selectedContactIds"
+                                        render={({ field }) => {
+                                          const currentValue = field.value || [];
+                                          const isChecked = currentValue.includes(contactVal);
+                                          return (
+                                            <FormItem
+                                              key={contactVal}
+                                              className="flex flex-row items-start space-x-3 space-y-0"
+                                            >
+                                              <FormControl>
+                                                <Checkbox
+                                                  checked={isChecked}
+                                                  onCheckedChange={(checked) => {
+                                                    const nextContactIds = checked
+                                                      ? [...currentValue, contactVal]
+                                                      : currentValue.filter(
+                                                        (value) => value !== contactVal
+                                                      );
+                                                    field.onChange(nextContactIds);
+                                                    form.setValue('shipmateContactIds', nextContactIds);
+                                                  }}
+                                                />
+                                              </FormControl>
+                                              <FormLabel className="text-sm font-normal flex flex-col w-full cursor-pointer">
+                                                <span className="flex items-center gap-2 font-medium">
+                                                  {contact.name || 'Unnamed Contact'}
+                                                  {contact.isPrimary && (
+                                                    <Badge variant="outline" className="text-[9px] bg-amber-50 text-amber-700 border-amber-200 py-0 px-1.5 h-3.5 font-bold">Primary</Badge>
+                                                  )}
+                                                  {contact.isAccountsPayable && (
+                                                    <Badge variant="outline" className="text-[9px] bg-purple-50 text-purple-700 border-purple-200 py-0 px-1.5 h-3.5 font-bold">AP</Badge>
+                                                  )}
+                                                </span>
+                                                <span className="text-xs text-muted-foreground">{contact.email}</span>
+                                              </FormLabel>
+                                            </FormItem>
+                                          )
+                                        }}
                                       />
-                                    </TableCell>
+                                    )
+                                  })
+                                ) : (
+                                  <p className="text-xs text-muted-foreground italic">No contacts available.</p>
+                                )}
+                              </div>
+                              <Button variant="outline" size="sm" className="w-full mt-2" onClick={() => setIsAddingContact(true)}>
+                                <UserPlus className="mr-2 h-4 w-4" /> Add New Contact
+                              </Button>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      )}
+
+                      {(mode === 'Quote' || mode === 'Signup' || mode === 'Resell') && selectionType !== 'services' && (
+                        <div className="space-y-4 border-t pt-4">
+                          <h3 className="font-semibold text-sm">Chosen Pricing Plan</h3>
+
+                          <div className="max-w-md">
+                            <FormField
+                              control={form.control}
+                              name="chosenPremiumPlan"
+                              render={({ field }) => (
+                                <FormItem>
+                                  <FormLabel>Premium Price Plan</FormLabel>
+                                  <Select
+                                    disabled={!isPremiumEligible}
+                                    value={isPremiumEligible ? (field.value || 'Merchant') : 'None'}
+                                    onValueChange={field.onChange}
+                                  >
+                                    <FormControl>
+                                      <SelectTrigger className="bg-card">
+                                        <SelectValue placeholder="Select plan" />
+                                      </SelectTrigger>
+                                    </FormControl>
+                                    <SelectContent>
+                                      {!isPremiumEligible && (
+                                        <SelectItem value="None">None (Not Eligible)</SelectItem>
+                                      )}
+                                      <SelectItem value="Merchant">Merchant Selected</SelectItem>
+                                      <SelectItem value="Standard">Standard</SelectItem>
+                                      <SelectItem value="Enterprise">Enterprise</SelectItem>
+                                    </SelectContent>
+                                  </Select>
+                                  {!isPremiumEligible ? (
+                                    <p className="text-xs text-red-500 font-medium">
+                                      Not Eligible: Address is not in linked franchisee's StarTrack territory.
+                                    </p>
+                                  ) : (
+                                    <p className="text-xs text-green-600 font-medium">
+                                      Eligible: Address mapped in franchisee's territory.
+                                    </p>
+                                  )}
+                                </FormItem>
+                              )}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {(selectionType === 'services' || selectionType === 'both') && (
+                        <FormField
+                          control={form.control}
+                          name="selectedServices"
+                          render={({ field }) => (
+                            <FormItem>
+                              <FormLabel>Add Services</FormLabel>
+                              <FormControl>
+                                <Select
+                                  onValueChange={(val) => {
+                                    const newName = getSuffixedName(val, field.value || []);
+                                    field.onChange([...(field.value || []), newName]);
+                                    form.setValue(`frequencies.${newName}`, isLpoProcessLead ? 'Adhoc' : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+                                    const matchingService = rawServices.find(rs => rs.name === val || rs.code === val || rs.netsuiteItemName === val);
+                                    const defaultDesc = matchingService?.description || matchingService?.details || '';
+                                    if (defaultDesc) {
+                                      form.setValue(`descriptions.${newName}`, defaultDesc);
+                                      form.setValue(`serviceDetails.${newName}`, defaultDesc);
+                                    }
+                                  }}
+                                >
+                                  <SelectTrigger className="w-[300px] bg-card">
+                                    <SelectValue placeholder="Select a service to add" />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {availableServices.map(s => (
+                                      <SelectItem key={s.internalId} value={s.label}>
+                                        {s.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      )}
+
+                      {selectedServices.length > 0 && (
+                        <div className="rounded-md border mt-6 bg-card overflow-hidden shadow-sm">
+                          <div className="bg-muted/30 px-4 py-2.5 border-b flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <Truck className="w-4 h-4 text-primary" />
+                              <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                                {selectionType === 'products' ? 'Included Default Service' : 'Selected Services'}
+                              </h4>
+                            </div>
+                            {selectionType === 'products' && (
+                              <span className="text-[11px] bg-primary/10 text-primary font-medium px-2 py-0.5 rounded-full border border-primary/20">
+                                Default service for Products Only
+                              </span>
+                            )}
+                          </div>
+                          <Table>
+                            <TableHeader className="bg-muted/50">
+                              <TableRow>
+                                <TableHead>Service</TableHead>
+                                <TableHead>Frequency</TableHead>
+                                {(mode === 'Signup' || mode === 'Quote' || mode === 'Resell') && <TableHead className="w-[120px]">Rate</TableHead>}
+                                {mode === 'Signup' && !isLpoNetworkBucket && <TableHead className="w-[110px]">LocalMile Sync</TableHead>}
+                                <TableHead className="w-[50px]"></TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {selectedServices.map((serviceName) => (
+                                <TableRow key={serviceName}>
+                                  <TableCell className="font-medium align-top pt-3 space-y-1.5 min-w-[200px]">
+                                    <div className="font-semibold text-slate-800 text-xs">{serviceName}</div>
+                                    <FormField
+                                      control={form.control}
+                                      name={`descriptions.${serviceName}`}
+                                      render={({ field }) => (
+                                        <FormItem className="space-y-0">
+                                          <FormControl>
+                                            <Input
+                                              placeholder="Description / details (optional)"
+                                              className="text-[11px] h-7 bg-slate-50/70 hover:bg-slate-50 focus:bg-white border-slate-200 placeholder:text-muted-foreground/60"
+                                              {...field}
+                                              value={field.value || ''}
+                                              onChange={(e) => {
+                                                field.onChange(e.target.value);
+                                                form.setValue(`serviceDetails.${serviceName}`, e.target.value);
+                                              }}
+                                            />
+                                          </FormControl>
+                                        </FormItem>
+                                      )}
+                                    />
+                                  </TableCell>
+                                  <TableCell className="align-top">
+                                    <FormField
+                                      control={form.control}
+                                      name={`frequencies.${serviceName}`}
+                                      render={({ field }) => (
+                                        <FormItem className="space-y-2">
+                                          <FormControl>
+                                            <Select
+                                              onValueChange={(val) => {
+                                                if (val === 'Adhoc') {
+                                                  field.onChange('Adhoc');
+                                                } else if (val === 'Daily') {
+                                                  field.onChange(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
+                                                } else {
+                                                  field.onChange([]); // Custom, start empty
+                                                }
+                                              }}
+                                              value={
+                                                field.value === 'Adhoc' ? 'Adhoc' :
+                                                  (Array.isArray(field.value) && field.value.length === 5) ? 'Daily' : 'Custom'
+                                              }
+                                            >
+                                              <SelectTrigger className="w-full min-w-[140px] h-9">
+                                                <SelectValue placeholder="Frequency" />
+                                              </SelectTrigger>
+                                              <SelectContent>
+                                                <SelectItem value="Daily">Daily (Mon-Fri)</SelectItem>
+                                                <SelectItem value="Adhoc">Adhoc (On Demand)</SelectItem>
+                                                <SelectItem value="Custom">Custom Days</SelectItem>
+                                              </SelectContent>
+                                            </Select>
+                                          </FormControl>
+
+                                          {field.value !== 'Adhoc' && (!Array.isArray(field.value) || field.value.length !== 5) && (
+                                            <div className="flex gap-1 pt-1">
+                                              {days.map((day) => {
+                                                const isChecked = Array.isArray(field.value) && field.value.includes(day);
+                                                return (
+                                                  <Button
+                                                    key={day}
+                                                    type="button"
+                                                    variant={isChecked ? "default" : "outline"}
+                                                    size="sm"
+                                                    className="h-7 w-7 p-0 text-[10px]"
+                                                    onClick={() => {
+                                                      const current = Array.isArray(field.value) ? field.value : [];
+                                                      const next = isChecked ? current.filter(d => d !== day) : [...current, day];
+                                                      field.onChange(next);
+                                                    }}
+                                                  >
+                                                    {day.charAt(0)}
+                                                  </Button>
+                                                );
+                                              })}
+                                            </div>
+                                          )}
+                                        </FormItem>
+                                      )}
+                                    />
+                                  </TableCell>
+
+                                  {(mode === 'Signup' || mode === 'Quote' || mode === 'Resell') && (
                                     <TableCell className="align-top">
                                       <FormField
                                         control={form.control}
-                                        name={`frequencies.${serviceName}`}
+                                        name={`rates.${serviceName}`}
                                         render={({ field }) => (
-                                          <FormItem className="space-y-2">
+                                          <FormItem>
                                             <FormControl>
-                                              <Select
-                                                onValueChange={(val) => {
-                                                  if (val === 'Adhoc') {
-                                                    field.onChange('Adhoc');
-                                                  } else if (val === 'Daily') {
-                                                    field.onChange(['Mon', 'Tue', 'Wed', 'Thu', 'Fri']);
-                                                  } else {
-                                                    field.onChange([]); // Custom, start empty
-                                                  }
-                                                }}
-                                                value={
-                                                  field.value === 'Adhoc' ? 'Adhoc' : 
-                                                  (Array.isArray(field.value) && field.value.length === 5) ? 'Daily' : 'Custom'
-                                                }
-                                              >
-                                                <SelectTrigger className="w-full min-w-[140px] h-9">
-                                                  <SelectValue placeholder="Frequency" />
-                                                </SelectTrigger>
-                                                <SelectContent>
-                                                  <SelectItem value="Daily">Daily (Mon-Fri)</SelectItem>
-                                                  <SelectItem value="Adhoc">Adhoc (On Demand)</SelectItem>
-                                                  <SelectItem value="Custom">Custom Days</SelectItem>
-                                                </SelectContent>
-                                              </Select>
-                                            </FormControl>
-                                            
-                                            {field.value !== 'Adhoc' && (!Array.isArray(field.value) || field.value.length !== 5) && (
-                                              <div className="flex gap-1 pt-1">
-                                                {days.map((day) => {
-                                                  const isChecked = Array.isArray(field.value) && field.value.includes(day);
-                                                  return (
-                                                    <Button
-                                                      key={day}
-                                                      type="button"
-                                                      variant={isChecked ? "default" : "outline"}
-                                                      size="sm"
-                                                      className="h-7 w-7 p-0 text-[10px]"
-                                                      onClick={() => {
-                                                        const current = Array.isArray(field.value) ? field.value : [];
-                                                        const next = isChecked ? current.filter(d => d !== day) : [...current, day];
-                                                        field.onChange(next);
-                                                      }}
-                                                    >
-                                                      {day.charAt(0)}
-                                                    </Button>
-                                                  );
-                                                })}
+                                              <div className="relative">
+                                                <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">$</span>
+                                                <Input
+                                                  type="number"
+                                                  step="0.01"
+                                                  min="0"
+                                                  placeholder="0.00"
+                                                  className="pl-6 h-9"
+                                                  {...field}
+                                                  onChange={(e) => {
+                                                    const val = e.target.value;
+                                                    field.onChange(val === '' ? '' : parseFloat(val));
+                                                  }}
+                                                  value={field.value !== undefined && field.value !== null ? field.value : ''}
+                                                />
                                               </div>
-                                            )}
+                                            </FormControl>
                                           </FormItem>
                                         )}
                                       />
                                     </TableCell>
-                                    
-                                    {(mode === 'Signup' || mode === 'Quote' || mode === 'Resell') && (
-                                      <TableCell className="align-top">
+                                  )}
+
+                                  {mode === 'Signup' && !isLpoNetworkBucket && (
+                                    <TableCell className="align-top">
+                                      {(serviceName.toLowerCase().includes('ampo') || serviceName.toLowerCase().includes('pmpo')) && hasLocalMileAccessRender ? (
                                         <FormField
                                           control={form.control}
-                                          name={`rates.${serviceName}`}
+                                          name={`createLocalMileSchedules.${serviceName}`}
                                           render={({ field }) => (
-                                            <FormItem>
+                                            <FormItem className="flex flex-row items-start space-x-2 space-y-0 pt-2">
                                               <FormControl>
-                                                <div className="relative">
-                                                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">$</span>
-                                                  <Input
-                                                    type="number"
-                                                    step="0.01"
-                                                    min="0"
-                                                    placeholder="0.00"
-                                                    className="pl-6 h-9"
-                                                    {...field}
-                                                    onChange={(e) => {
-                                                      const val = e.target.value;
-                                                      field.onChange(val === '' ? '' : parseFloat(val));
-                                                    }}
-                                                    value={field.value !== undefined && field.value !== null ? field.value : ''}
-                                                  />
-                                                </div>
+                                                <Checkbox
+                                                  checked={field.value !== false}
+                                                  onCheckedChange={field.onChange}
+                                                />
                                               </FormControl>
+                                              <div className="space-y-1 leading-none">
+                                                <FormLabel className="font-normal text-xs text-muted-foreground cursor-pointer">
+                                                  Create
+                                                </FormLabel>
+                                              </div>
                                             </FormItem>
                                           )}
                                         />
-                                      </TableCell>
-                                    )}
-                                    
-                                    {mode === 'Signup' && !isLpoNetworkBucket && (
-                                      <TableCell className="align-top">
-                                        {(serviceName.toLowerCase().includes('ampo') || serviceName.toLowerCase().includes('pmpo')) && hasLocalMileAccessRender ? (
-                                          <FormField
-                                            control={form.control}
-                                            name={`createLocalMileSchedules.${serviceName}`}
-                                            render={({ field }) => (
-                                              <FormItem className="flex flex-row items-start space-x-2 space-y-0 pt-2">
-                                                <FormControl>
-                                                  <Checkbox
-                                                    checked={field.value !== false}
-                                                    onCheckedChange={field.onChange}
-                                                  />
-                                                </FormControl>
-                                                <div className="space-y-1 leading-none">
-                                                  <FormLabel className="font-normal text-xs text-muted-foreground cursor-pointer">
-                                                    Create
-                                                  </FormLabel>
-                                                </div>
-                                              </FormItem>
-                                            )}
-                                          />
-                                        ) : (
-                                          <div className="pt-2 text-xs text-muted-foreground">-</div>
-                                        )}
-                                      </TableCell>
-                                    )}
-                                    
-                                    <TableCell className="align-top text-right">
-                                      {!(selectionType === 'products' && serviceName === 'MP Parcel Pickup') && (
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="sm"
-                                          className="h-9 w-9 p-0 text-muted-foreground hover:text-destructive"
-                                          onClick={() => {
-                                            const newSelected = selectedServices.filter(s => s !== serviceName);
-                                            form.setValue('selectedServices', newSelected);
-                                            
-                                            const freqs = { ...form.getValues('frequencies') };
-                                            delete freqs[serviceName];
-                                            form.setValue('frequencies', freqs);
-                                            
-                                            const rates = { ...form.getValues('rates') };
-                                            delete rates[serviceName];
-                                            form.setValue('rates', rates);
-                                            form.clearErrors(`rates.${serviceName}` as any);
-                                            form.clearErrors(`frequencies.${serviceName}` as any);
-
-                                            const descs = { ...form.getValues('descriptions') };
-                                            delete descs[serviceName];
-                                            form.setValue('descriptions', descs);
-
-                                            const sDetails = { ...form.getValues('serviceDetails') };
-                                            delete sDetails[serviceName];
-                                            form.setValue('serviceDetails', sDetails);
-                                            
-                                            const schedules = { ...form.getValues('createLocalMileSchedules') };
-                                            if (schedules[serviceName] !== undefined) {
-                                              delete schedules[serviceName];
-                                              form.setValue('createLocalMileSchedules', schedules);
-                                            }
-                                          }}
-                                        >
-                                          <Trash2 className="h-4 w-4" />
-                                        </Button>
+                                      ) : (
+                                        <div className="pt-2 text-xs text-muted-foreground">-</div>
                                       )}
                                     </TableCell>
-                                  </TableRow>
-                                ))}
-                              </TableBody>
-                            </Table>
-                          </div>
-                        )}
-
-                        {/* Mandatory Bank Location Selection when EB or CB is selected */}
-                        {(selectionType === 'services' || selectionType === 'both') && isBankingServiceSelected(selectedServices) && (() => {
-                          const stateVal = normalizeState(lead?.state || lead?.address?.state || '');
-                          const nearbyBanks = getNearbyBanks(lead, partnerLocations);
-                          const query = bankSearchQuery.trim().toLowerCase();
-
-                          let displayBanks = nearbyBanks.filter((b) => {
-                            if (!query) return true;
-                            return (
-                              (b.name || '').toLowerCase().includes(query) ||
-                              (b.suburb || b.city || '').toLowerCase().includes(query) ||
-                              (b.postCode || b.postcode || '').toLowerCase().includes(query) ||
-                              (b.displayLabel || '').toLowerCase().includes(query)
-                            );
-                          });
-
-                          const isFallback = query !== '' && displayBanks.length === 0;
-                          if (isFallback) {
-                            const allStateBanks = getNearbyBanks({ ...lead, state: '' }, partnerLocations);
-                            displayBanks = allStateBanks.filter((b) =>
-                              (b.name || '').toLowerCase().includes(query) ||
-                              (b.suburb || b.city || '').toLowerCase().includes(query) ||
-                              (b.postCode || b.postcode || '').toLowerCase().includes(query) ||
-                              (b.displayLabel || '').toLowerCase().includes(query)
-                            );
-                          }
-
-                          const activeBankId = selectedBankId || (selectedBank ? String(selectedBank.id || selectedBank.internalId) : '') || String(lead?.bankLocationId || lead?.partnerLocationId || '');
-                          const matchingBank = displayBanks.find(b =>
-                            b.id === activeBankId ||
-                            String(b.raw?.id) === activeBankId ||
-                            String(b.raw?.internalId) === activeBankId
-                          ) || (activeBankId ? null : displayBanks.find(b =>
-                            (lead?.bankLocationName && b.name.toLowerCase() === lead.bankLocationName.toLowerCase()) ||
-                            (lead?.partnerLocationName && b.name.toLowerCase() === lead.partnerLocationName.toLowerCase())
-                          ));
-                          const effectiveValue = matchingBank ? matchingBank.id : activeBankId;
-
-                          return (
-                            <div className="mt-4 p-4 rounded-xl border border-blue-200 bg-blue-50/50 space-y-2.5">
-                              <Label className="font-semibold text-slate-800 text-xs flex items-center gap-1.5">
-                                <Building2 className="h-4 w-4 text-[#095c7b]" />
-                                Select Bank Location <span className="text-rose-500">*</span>
-                              </Label>
-                              <p className="text-[11px] text-slate-500">
-                                Selecting a Bank partner location is mandatory for Express Banking (EB) and Cash Banking (CB) services.
-                                {stateVal ? ` Showing bank locations in ${stateVal}.` : ' Showing all nearby bank locations.'}
-                              </p>
-
-                              <div className="relative">
-                                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
-                                <Input
-                                  type="text"
-                                  placeholder="Search bank name, suburb, or postcode..."
-                                  value={bankSearchQuery}
-                                  onChange={(e) => setBankSearchQuery(e.target.value)}
-                                  className="pl-8 h-8 text-xs bg-white border-slate-200"
-                                />
-                              </div>
-
-                              <Select
-                                value={effectiveValue}
-                                onValueChange={(val) => {
-                                  setSelectedBankId(val);
-                                  const allLocs = isFallback ? getNearbyBanks({ ...lead, state: '' }, partnerLocations) : nearbyBanks;
-                                  const found = allLocs.find(b => b.id === val || String(b.raw?.id) === val || String(b.raw?.internalId) === val);
-                                  setSelectedBank(found ? found.raw : null);
-                                }}
-                              >
-                                <SelectTrigger className="w-full bg-white text-xs border-slate-200 h-9">
-                                  <SelectValue placeholder="Select Bank location..." />
-                                </SelectTrigger>
-                                <SelectContent className="max-h-60 overflow-y-auto">
-                                  {displayBanks.length > 0 ? (
-                                    displayBanks.map((b) => (
-                                      <SelectItem key={b.id} value={b.id} className="text-xs">
-                                        {b.displayLabel}
-                                      </SelectItem>
-                                    ))
-                                  ) : (
-                                    <div className="p-2 text-xs text-slate-500 text-center">
-                                      {query
-                                        ? `No bank locations match "${bankSearchQuery}"`
-                                        : `No bank locations found${stateVal ? ` in ${stateVal}` : ''}.`}
-                                    </div>
                                   )}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                          );
-                        })()}
 
-                        {/* Mandatory H2H Address Selection when H2H service is selected */}
-                        {(selectionType === 'services' || selectionType === 'both') && isH2hServiceSelected(selectedServices) && (
-                          <div className="mt-4 p-4 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-2">
-                            <GoogleAddressInput
-                              label="H2H Service Address"
-                              placeholder="Type address for H2H service..."
-                              required={true}
-                              onAddressSelect={(parsed) => setH2hAddress(parsed)}
-                            />
-                          </div>
-                        )}
-                        
-                        {(selectionType === 'products' || selectionType === 'both') && (mode === 'Quote' || mode === 'Signup' || mode === 'Resell') && (
-                          <div className="space-y-4 border-t pt-6">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                              <h3 className="font-bold text-sm flex items-center gap-2">
-                                <Package className="w-5 h-5 text-primary shrink-0" />
-                                Add Premium Products to {mode}
-                              </h3>
-                              <Select value={pricePlan} onValueChange={(val) => {
-                                setPricePlan(val);
-                                const planProds = products.filter(p => p.pricePlan === val);
-                                setSelectedProducts(planProds.map(p => p.id));
-                              }}>
-                                <SelectTrigger className="w-[180px] h-9 bg-card">
-                                  <SelectValue placeholder="Price Plan" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {availablePricePlans.map(plan => (
-                                    <SelectItem key={plan} value={plan}>{plan}</SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                                  <TableCell className="align-top text-right">
+                                    {!(selectionType === 'products' && serviceName === 'MP Parcel Pickup') && (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-9 w-9 p-0 text-muted-foreground hover:text-destructive"
+                                        onClick={() => {
+                                          const newSelected = selectedServices.filter(s => s !== serviceName);
+                                          form.setValue('selectedServices', newSelected);
+
+                                          const freqs = { ...form.getValues('frequencies') };
+                                          delete freqs[serviceName];
+                                          form.setValue('frequencies', freqs);
+
+                                          const rates = { ...form.getValues('rates') };
+                                          delete rates[serviceName];
+                                          form.setValue('rates', rates);
+                                          form.clearErrors(`rates.${serviceName}` as any);
+                                          form.clearErrors(`frequencies.${serviceName}` as any);
+
+                                          const descs = { ...form.getValues('descriptions') };
+                                          delete descs[serviceName];
+                                          form.setValue('descriptions', descs);
+
+                                          const sDetails = { ...form.getValues('serviceDetails') };
+                                          delete sDetails[serviceName];
+                                          form.setValue('serviceDetails', sDetails);
+
+                                          const schedules = { ...form.getValues('createLocalMileSchedules') };
+                                          if (schedules[serviceName] !== undefined) {
+                                            delete schedules[serviceName];
+                                            form.setValue('createLocalMileSchedules', schedules);
+                                          }
+                                        }}
+                                      >
+                                        <Trash2 className="h-4 w-4" />
+                                      </Button>
+                                    )}
+                                  </TableCell>
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        </div>
+                      )}
+
+                      {/* Mandatory Bank Location Selection when EB or CB is selected */}
+                      {(selectionType === 'services' || selectionType === 'both') && isBankingServiceSelected(selectedServices) && (() => {
+                        const stateVal = normalizeState(lead?.state || lead?.address?.state || '');
+                        const nearbyBanks = getNearbyBanks(lead, partnerLocations);
+                        const query = bankSearchQuery.trim().toLowerCase();
+
+                        let displayBanks = nearbyBanks.filter((b) => {
+                          if (!query) return true;
+                          return (
+                            (b.name || '').toLowerCase().includes(query) ||
+                            (b.suburb || b.city || '').toLowerCase().includes(query) ||
+                            (b.postCode || b.postcode || '').toLowerCase().includes(query) ||
+                            (b.displayLabel || '').toLowerCase().includes(query)
+                          );
+                        });
+
+                        const isFallback = query !== '' && displayBanks.length === 0;
+                        if (isFallback) {
+                          const allStateBanks = getNearbyBanks({ ...lead, state: '' }, partnerLocations);
+                          displayBanks = allStateBanks.filter((b) =>
+                            (b.name || '').toLowerCase().includes(query) ||
+                            (b.suburb || b.city || '').toLowerCase().includes(query) ||
+                            (b.postCode || b.postcode || '').toLowerCase().includes(query) ||
+                            (b.displayLabel || '').toLowerCase().includes(query)
+                          );
+                        }
+
+                        const activeBankId = selectedBankId || (selectedBank ? String(selectedBank.id || selectedBank.internalId) : '') || String(lead?.bankLocationId || lead?.partnerLocationId || '');
+                        const matchingBank = displayBanks.find(b =>
+                          b.id === activeBankId ||
+                          String(b.raw?.id) === activeBankId ||
+                          String(b.raw?.internalId) === activeBankId
+                        ) || (activeBankId ? null : displayBanks.find(b =>
+                          (lead?.bankLocationName && b.name.toLowerCase() === lead.bankLocationName.toLowerCase()) ||
+                          (lead?.partnerLocationName && b.name.toLowerCase() === lead.partnerLocationName.toLowerCase())
+                        ));
+                        const effectiveValue = matchingBank ? matchingBank.id : activeBankId;
+
+                        return (
+                          <div className="mt-4 p-4 rounded-xl border border-blue-200 bg-blue-50/50 space-y-2.5">
+                            <Label className="font-semibold text-slate-800 text-xs flex items-center gap-1.5">
+                              <Building2 className="h-4 w-4 text-[#095c7b]" />
+                              Select Bank Location <span className="text-rose-500">*</span>
+                            </Label>
+                            <p className="text-[11px] text-slate-500">
+                              Selecting a Bank partner location is mandatory for Express Banking (EB) and Cash Banking (CB) services.
+                              {stateVal ? ` Showing bank locations in ${stateVal}.` : ' Showing all nearby bank locations.'}
+                            </p>
+
+                            <div className="relative">
+                              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                              <Input
+                                type="text"
+                                placeholder="Search bank name, suburb, or postcode..."
+                                value={bankSearchQuery}
+                                onChange={(e) => setBankSearchQuery(e.target.value)}
+                                className="pl-8 h-8 text-xs bg-white border-slate-200"
+                              />
                             </div>
-                            {productsLoading ? (
-                              <div className="flex justify-center py-4"><Loader /></div>
-                            ) : products.filter(p => p.pricePlan === pricePlan).length === 0 ? (
-                              <p className="text-xs text-muted-foreground">No products found for this plan.</p>
-                            ) : (
-                              <div className="rounded-md border bg-card overflow-hidden">
-                                <Table>
-                                  <TableHeader className="bg-muted/50">
-                                    <TableRow>
-                                      <TableHead className="w-[50px]">Include</TableHead>
-                                      <TableHead>Product</TableHead>
-                                      <TableHead>Weight</TableHead>
-                                      <TableHead className="text-right">Base Price (Inc. GST)</TableHead>
-                                      <TableHead className="text-right">Surcharge</TableHead>
-                                      <TableHead className="text-right">Total (Inc. Fuel Surcharge & GST)</TableHead>
-                                    </TableRow>
-                                  </TableHeader>
-                                  <TableBody>
-                                    {(() => {
-                                      const filtered = products.filter(p => p.pricePlan === pricePlan);
-                                      const sorted = [...filtered].sort((a, b) => {
-                                        const parseWeight = (p: any) => {
-                                          const weightStr = String(p.productWeight || p.weightRange || p.weight || '');
-                                          const match = weightStr.match(/(\d+(?:\.\d+)?)\s*kg/i);
-                                          return match ? parseFloat(match[1]) : 999;
-                                        };
-                                        return parseWeight(a) - parseWeight(b);
-                                      });
-                                      return sorted.map(product => {
+
+                            <Select
+                              value={effectiveValue}
+                              onValueChange={(val) => {
+                                setSelectedBankId(val);
+                                const allLocs = isFallback ? getNearbyBanks({ ...lead, state: '' }, partnerLocations) : nearbyBanks;
+                                const found = allLocs.find(b => b.id === val || String(b.raw?.id) === val || String(b.raw?.internalId) === val);
+                                setSelectedBank(found ? found.raw : null);
+                              }}
+                            >
+                              <SelectTrigger className="w-full bg-white text-xs border-slate-200 h-9">
+                                <SelectValue placeholder="Select Bank location..." />
+                              </SelectTrigger>
+                              <SelectContent className="max-h-60 overflow-y-auto">
+                                {displayBanks.length > 0 ? (
+                                  displayBanks.map((b) => (
+                                    <SelectItem key={b.id} value={b.id} className="text-xs">
+                                      {b.displayLabel}
+                                    </SelectItem>
+                                  ))
+                                ) : (
+                                  <div className="p-2 text-xs text-slate-500 text-center">
+                                    {query
+                                      ? `No bank locations match "${bankSearchQuery}"`
+                                      : `No bank locations found${stateVal ? ` in ${stateVal}` : ''}.`}
+                                  </div>
+                                )}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        );
+                      })()}
+
+                      {/* Mandatory H2H Address Selection when H2H service is selected */}
+                      {(selectionType === 'services' || selectionType === 'both') && isH2hServiceSelected(selectedServices) && (
+                        <div className="mt-4 p-4 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-2">
+                          <GoogleAddressInput
+                            label="H2H Service Address"
+                            placeholder="Type address for H2H service..."
+                            required={true}
+                            onAddressSelect={(parsed) => setH2hAddress(parsed)}
+                          />
+                        </div>
+                      )}
+
+                      {(selectionType === 'products' || selectionType === 'both') && (mode === 'Quote' || mode === 'Signup' || mode === 'Resell') && (
+                        <div className="space-y-4 border-t pt-6">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <h3 className="font-bold text-sm flex items-center gap-2">
+                              <Package className="w-5 h-5 text-primary shrink-0" />
+                              Add Premium Products to {mode}
+                            </h3>
+                            <Select value={pricePlan} onValueChange={(val) => {
+                              setPricePlan(val);
+                              const planProds = products.filter(p => p.pricePlan === val);
+                              setSelectedProducts(planProds.map(p => p.id));
+                            }}>
+                              <SelectTrigger className="w-[180px] h-9 bg-card">
+                                <SelectValue placeholder="Price Plan" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {availablePricePlans.map(plan => (
+                                  <SelectItem key={plan} value={plan}>{plan}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          {productsLoading ? (
+                            <div className="flex justify-center py-4"><Loader /></div>
+                          ) : products.filter(p => p.pricePlan === pricePlan).length === 0 ? (
+                            <p className="text-xs text-muted-foreground">No products found for this plan.</p>
+                          ) : (
+                            <div className="rounded-md border bg-card overflow-hidden">
+                              <Table>
+                                <TableHeader className="bg-muted/50">
+                                  <TableRow>
+                                    <TableHead className="w-[50px]">Include</TableHead>
+                                    <TableHead>Product</TableHead>
+                                    <TableHead>Weight</TableHead>
+                                    <TableHead className="text-right">Base Price (Inc. GST)</TableHead>
+                                    <TableHead className="text-right">Surcharge</TableHead>
+                                    <TableHead className="text-right">Total (Inc. Fuel Surcharge & GST)</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {(() => {
+                                    const filtered = products.filter(p => p.pricePlan === pricePlan);
+                                    const sorted = [...filtered].sort((a, b) => {
+                                      const parseWeight = (p: any) => {
+                                        const weightStr = String(p.productWeight || p.weightRange || p.weight || '');
+                                        const match = weightStr.match(/(\d+(?:\.\d+)?)\s*kg/i);
+                                        return match ? parseFloat(match[1]) : 999;
+                                      };
+                                      return parseWeight(a) - parseWeight(b);
+                                    });
+                                    return sorted.map(product => {
                                       const isChecked = selectedProducts.includes(product.id);
                                       const basePrice = Number(product.salesPriceIncGst || Number(product.salesPriceExcGst || 0) * 1.1);
                                       const surchargePerc = surchargeRates ? (product.deliverySpeed?.toLowerCase() === 'premium' ? surchargeRates.premium : (product.deliverySpeed?.toLowerCase() === 'express' ? surchargeRates.express : 0)) : 12.5;
@@ -4003,528 +4028,528 @@ export function ServiceSelectionDialog({
                                           </TableCell>
                                           <TableCell className="text-right text-xs font-bold align-middle">${totalVal.toFixed(2)}</TableCell>
                                         </TableRow>
-                                       );
-                                     });
-                                    })()}
-                                  </TableBody>
-                                </Table>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                        
-                        {mode === 'Free Trial' && (
-                            <FormField
-                            control={form.control}
-                            name="trialDateRange"
-                            render={({ field }) => (
-                                <FormItem className="flex flex-col">
-                                <FormLabel>Free Trial Period (max 5 days, no weekends)</FormLabel>
-                                <Popover>
-                                    <PopoverTrigger asChild>
-                                        <FormControl>
-                                            <Button
-                                                variant={"outline"}
-                                                className={cn(
-                                                    "w-[300px] justify-start text-left font-normal bg-card hover:bg-card/90",
-                                                    !field.value?.from && "text-muted-foreground"
-                                                )}
-                                            >
-                                                <CalendarIcon className="mr-2 h-4 w-4" />
-                                                {field.value?.from ? (
-                                                    field.value.to ? (
-                                                        <>
-                                                            {format(field.value.from, "LLL dd, y")} -{" "}
-                                                            {format(field.value.to, "LLL dd, y")}
-                                                        </>
-                                                    ) : (
-                                                        format(field.value.from, "LLL dd, y")
-                                                    )
-                                                ) : (
-                                                    <span>Pick a date range</span>
-                                                )}
-                                            </Button>
-                                        </FormControl>
-                                    </PopoverTrigger>
-                                    <PopoverContent className="w-auto p-0" align="start">
-                                        <Calendar
-                                            initialFocus
-                                            mode="range"
-                                            defaultMonth={field.value?.from}
-                                            selected={field.value}
-                                            onSelect={(range) => handleDateSelect(range, field.onChange)}
-                                            numberOfMonths={2}
-                                            disabled={(date) => isWeekend(date) || date < new Date()}
-                                        />
-                                    </PopoverContent>
-                                </Popover>
-                                <FormMessage />
-                                </FormItem>
-                            )}
-                            />
-                        )}
-                        
-                        {(mode === 'Signup' || mode === 'Quote' || mode === 'Resell' || mode === 'Free Trial' || mode === 'Confirm Signup') && (
-                            <FormField
-                            control={form.control}
-                            name="accountType"
-                            render={({ field }) => (
-                                <FormItem className="space-y-2">
-                                <FormLabel className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                                    <Building className="w-3.5 h-3.5 text-[#095c7b]" />
-                                    Account Classification
-                                </FormLabel>
-                                <FormControl>
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                                    {[
-                                        { id: 'BAU', label: 'BAU', desc: 'Standard single site account', icon: Store },
-                                        { id: 'J2', label: 'J2', desc: 'Outbound campaign lead', icon: Phone },
-                                        { id: 'Corporate / Multisite', label: 'Corporate / Multisite', desc: 'Head office or multi-site branch account', icon: Building },
-                                    ].map((item) => {
-                                        const currentValue = field.value === 'Standard' ? 'BAU' : (field.value === 'Corporate' || field.value === 'Multisite' ? 'Corporate / Multisite' : (field.value || 'BAU'));
-                                        const isSelected = currentValue === item.id;
-                                        const Icon = item.icon;
-                                        return (
-                                        <div
-                                            key={item.id}
-                                            onClick={() => field.onChange(item.id)}
-                                            className={cn(
-                                            "cursor-pointer rounded-lg border-2 p-2.5 transition-all flex flex-col justify-between select-none",
-                                            isSelected
-                                                ? "border-[#095c7b] bg-[#095c7b]/5 shadow-xs"
-                                                : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/80"
-                                            )}
-                                        >
-                                            <div className="flex items-center justify-between mb-1">
-                                            <div className="flex items-center gap-1.5 font-semibold text-xs text-slate-800">
-                                                <Icon className={cn("w-3.5 h-3.5", isSelected ? "text-[#095c7b]" : "text-slate-500")} />
-                                                {item.label}
-                                            </div>
-                                            {isSelected ? (
-                                                <span className="h-2 w-2 rounded-full bg-[#095c7b]" />
-                                            ) : (
-                                                <span className="h-2 w-2 rounded-full border border-slate-300" />
-                                            )}
-                                            </div>
-                                            <p className="text-[11px] text-muted-foreground leading-tight">
-                                            {item.desc}
-                                            </p>
+                                      );
+                                    });
+                                  })()}
+                                </TableBody>
+                              </Table>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {mode === 'Free Trial' && (
+                        <FormField
+                          control={form.control}
+                          name="trialDateRange"
+                          render={({ field }) => (
+                            <FormItem className="flex flex-col">
+                              <FormLabel>Free Trial Period (max 5 days, no weekends)</FormLabel>
+                              <Popover>
+                                <PopoverTrigger asChild>
+                                  <FormControl>
+                                    <Button
+                                      variant={"outline"}
+                                      className={cn(
+                                        "w-[300px] justify-start text-left font-normal bg-card hover:bg-card/90",
+                                        !field.value?.from && "text-muted-foreground"
+                                      )}
+                                    >
+                                      <CalendarIcon className="mr-2 h-4 w-4" />
+                                      {field.value?.from ? (
+                                        field.value.to ? (
+                                          <>
+                                            {format(field.value.from, "LLL dd, y")} -{" "}
+                                            {format(field.value.to, "LLL dd, y")}
+                                          </>
+                                        ) : (
+                                          format(field.value.from, "LLL dd, y")
+                                        )
+                                      ) : (
+                                        <span>Pick a date range</span>
+                                      )}
+                                    </Button>
+                                  </FormControl>
+                                </PopoverTrigger>
+                                <PopoverContent className="w-auto p-0" align="start">
+                                  <Calendar
+                                    initialFocus
+                                    mode="range"
+                                    defaultMonth={field.value?.from}
+                                    selected={field.value}
+                                    onSelect={(range) => handleDateSelect(range, field.onChange)}
+                                    numberOfMonths={2}
+                                    disabled={(date) => isWeekend(date) || date < new Date()}
+                                  />
+                                </PopoverContent>
+                              </Popover>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      )}
+
+                      {(mode === 'Signup' || mode === 'Quote' || mode === 'Resell' || mode === 'Free Trial' || mode === 'Confirm Signup') && (
+                        <FormField
+                          control={form.control}
+                          name="accountType"
+                          render={({ field }) => (
+                            <FormItem className="space-y-2">
+                              <FormLabel className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                                <Building className="w-3.5 h-3.5 text-[#095c7b]" />
+                                Account Classification
+                              </FormLabel>
+                              <FormControl>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                  {[
+                                    { id: 'BAU', label: 'BAU', desc: 'Standard single site account', icon: Store },
+                                    { id: 'J2', label: 'J2', desc: 'Outbound campaign lead', icon: Phone },
+                                    { id: 'Corporate / Multisite', label: 'Corporate / Multisite', desc: 'Head office or multi-site branch account', icon: Building },
+                                  ].map((item) => {
+                                    const currentValue = field.value === 'Standard' ? 'BAU' : (field.value === 'Corporate' || field.value === 'Multisite' ? 'Corporate / Multisite' : (field.value || 'BAU'));
+                                    const isSelected = currentValue === item.id;
+                                    const Icon = item.icon;
+                                    return (
+                                      <div
+                                        key={item.id}
+                                        onClick={() => field.onChange(item.id)}
+                                        className={cn(
+                                          "cursor-pointer rounded-lg border-2 p-2.5 transition-all flex flex-col justify-between select-none",
+                                          isSelected
+                                            ? "border-[#095c7b] bg-[#095c7b]/5 shadow-xs"
+                                            : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/80"
+                                        )}
+                                      >
+                                        <div className="flex items-center justify-between mb-1">
+                                          <div className="flex items-center gap-1.5 font-semibold text-xs text-slate-800">
+                                            <Icon className={cn("w-3.5 h-3.5", isSelected ? "text-[#095c7b]" : "text-slate-500")} />
+                                            {item.label}
+                                          </div>
+                                          {isSelected ? (
+                                            <span className="h-2 w-2 rounded-full bg-[#095c7b]" />
+                                          ) : (
+                                            <span className="h-2 w-2 rounded-full border border-slate-300" />
+                                          )}
                                         </div>
-                                        );
-                                    })}
-                                    </div>
-                                </FormControl>
-                                <FormMessage />
-                                </FormItem>
-                            )}
-                            />
-                        )}
-
-                        {(mode === 'Signup' || mode === 'Quote' || mode === 'Resell') && (
-
-                                <FormField
-                                control={form.control}
-                                name="startDate"
-                                render={({ field }) => (
-                                    <FormItem className="flex flex-col">
-                                    <FormLabel>Service Start Date</FormLabel>
-                                    <Popover>
-                                        <PopoverTrigger asChild>
-                                        <FormControl>
-                                            <Button
-                                            variant={"outline"}
-                                            className={cn(
-                                                "w-[240px] pl-3 text-left font-normal bg-card hover:bg-card/90",
-                                                !field.value && "text-muted-foreground"
-                                            )}
-                                            >
-                                            {field.value ? (
-                                                format(field.value, "PPP")
-                                            ) : (
-                                                <span>Pick a date</span>
-                                            )}
-                                            <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
-                                            </Button>
-                                        </FormControl>
-                                        </PopoverTrigger>
-                                        <PopoverContent className="w-auto p-0" align="start">
-                                        <Calendar
-                                            mode="single"
-                                            selected={field.value}
-                                            onSelect={field.onChange}
-                                            disabled={(date) =>
-                                            date < new Date() || isWeekend(date)
-                                            }
-                                            initialFocus
-                                        />
-                                        </PopoverContent>
-                                    </Popover>
-                                    <FormMessage />
-                                    </FormItem>
-                                )}
-                                />
-                        )}
-
-                        {mode === 'Signup' && !isLpoNetworkBucket && (
-                            <div className="space-y-4">
-                                <div className="space-y-3">
-                                    <FormField
-                                    control={form.control}
-                                    name="createLocalMileAccount"
-                                    render={({ field }) => (
-                                        <FormItem className={cn(
-                                            "flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4 bg-card transition-colors",
-                                            field.value && "border-primary/40 bg-primary/5"
-                                        )}>
-                                        <FormControl>
-                                            <Checkbox
-                                            checked={field.value || false}
-                                            onCheckedChange={(checked) => {
-                                                field.onChange(checked);
-                                                if (checked) {
-                                                    const currentLocalMileContacts = form.getValues('localmileContactIds') || [];
-                                                    if (currentLocalMileContacts.length === 0) {
-                                                        const defaultContactId = form.getValues('selectedContactIds')?.[0] || form.getValues('selectedContactId');
-                                                        if (defaultContactId) {
-                                                            form.setValue('localmileContactIds', [defaultContactId], { shouldValidate: true });
-                                                        }
-                                                    }
-                                                }
-                                            }}
-                                            />
-                                        </FormControl>
-                                        <div className="space-y-1 leading-none">
-                                            <FormLabel className="font-medium cursor-pointer">
-                                            Create LocalMile account (0 free trials)
-                                            </FormLabel>
-                                            <p className="text-xs text-muted-foreground">
-                                            This will provision a LocalMile account for this customer with 0 free trials.
-                                            </p>
-                                        </div>
-                                        </FormItem>
-                                    )}
-                                    />
-
-                                    {watchCreateLocalMileAccount && (
-                                        <div className="ml-2 sm:ml-4 rounded-xl border border-primary/20 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-3">
-                                            <div className="flex items-center justify-between">
-                                                <div className="flex items-center gap-1.5">
-                                                    <Label className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">
-                                                        Select Contact(s) for LocalMile Access <span className="text-destructive">*</span>
-                                                    </Label>
-                                                </div>
-                                                <Badge variant="outline" className="text-[10px] bg-primary/10 text-primary border-primary/20">
-                                                    Mandatory
-                                                </Badge>
-                                            </div>
-                                            <p className="text-xs text-muted-foreground">
-                                                Choose which contact from {lead?.companyName || 'this company'} will receive access credentials for LocalMile.
-                                            </p>
-
-                                            <div className="space-y-2">
-                                                {contacts && contacts.filter(c => !isContactEmpty(c)).length > 0 ? (
-                                                    contacts.filter(c => !isContactEmpty(c)).map((contact) => {
-                                                        const isValidContact = Boolean(contact.name?.trim() && contact.email?.trim());
-                                                        const currentLmIds = form.watch('localmileContactIds') || [];
-                                                        const isChecked = currentLmIds.includes(contact.id);
-
-                                                        return (
-                                                            <div
-                                                                key={contact.id}
-                                                                className={cn(
-                                                                    "flex items-center space-x-3 rounded-lg border p-3 bg-white dark:bg-slate-950 transition-all",
-                                                                    !isValidContact && "opacity-60 bg-muted/40",
-                                                                    isChecked && isValidContact && "border-primary/50 bg-primary/5 shadow-xs"
-                                                                )}
-                                                            >
-                                                                <Checkbox
-                                                                    id={`lm-signup-contact-${contact.id}`}
-                                                                    disabled={!isValidContact}
-                                                                    checked={isValidContact && isChecked}
-                                                                    onCheckedChange={(checked) => {
-                                                                        if (!isValidContact) return;
-                                                                        const nextIds = checked
-                                                                            ? [...currentLmIds, contact.id]
-                                                                            : currentLmIds.filter((id: string) => id !== contact.id);
-                                                                        form.setValue('localmileContactIds', nextIds, { shouldValidate: true });
-                                                                    }}
-                                                                />
-                                                                <Label
-                                                                    htmlFor={`lm-signup-contact-${contact.id}`}
-                                                                    className={cn(
-                                                                        "flex flex-col flex-1",
-                                                                        isValidContact ? "cursor-pointer" : "cursor-not-allowed"
-                                                                    )}
-                                                                >
-                                                                    <span className="font-semibold text-sm flex items-center gap-2">
-                                                                        {contact.name || 'Unnamed Contact'}
-                                                                        {contact.isPrimary && (
-                                                                            <Badge variant="outline" className="text-[9px] bg-amber-50 text-amber-700 border-amber-200 py-0 px-1.5 h-3.5 font-bold">Primary</Badge>
-                                                                        )}
-                                                                        {contact.isAccountsPayable && (
-                                                                            <Badge variant="outline" className="text-[9px] bg-purple-50 text-purple-700 border-purple-200 py-0 px-1.5 h-3.5 font-bold">AP</Badge>
-                                                                        )}
-                                                                        {!isValidContact && (
-                                                                            <span className="text-xs text-destructive font-normal">(Name & email required)</span>
-                                                                        )}
-                                                                    </span>
-                                                                    <span className="text-xs text-muted-foreground">{contact.email || 'No email specified'}</span>
-                                                                </Label>
-                                                            </div>
-                                                        );
-                                                    })
-                                                ) : (
-                                                    <div className="text-xs text-amber-700 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 p-3 rounded-lg flex items-center gap-2">
-                                                        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
-                                                        <span>No contacts available. You must add a contact before granting LocalMile access.</span>
-                                                    </div>
-                                                )}
-                                            </div>
-
-                                            {form.formState.errors.localmileContactIds && (
-                                                <p className="text-xs font-semibold text-destructive mt-1.5">
-                                                    {form.formState.errors.localmileContactIds.message as string}
-                                                </p>
-                                            )}
-
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                size="sm"
-                                                className="w-full mt-2"
-                                                onClick={() => setIsAddingContact(true)}
-                                            >
-                                                <UserPlus className="mr-2 h-4 w-4" /> Add New Contact
-                                            </Button>
-                                        </div>
-                                    )}
-                                </div>
-
-                                <FormField
-                                control={form.control}
-                                name="createShipMateAccount"
-                                render={({ field }) => (
-                                    <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4 bg-card">
-                                    <FormControl>
-                                        <Checkbox
-                                        checked={field.value || false}
-                                        onCheckedChange={field.onChange}
-                                        />
-                                    </FormControl>
-                                    <div className="space-y-1 leading-none">
-                                        <FormLabel className="font-medium cursor-pointer">
-                                        Create ShipMate account
-                                        </FormLabel>
-                                        <p className="text-xs text-muted-foreground">
-                                        This will provision a ShipMate account for this customer.
+                                        <p className="text-[11px] text-muted-foreground leading-tight">
+                                          {item.desc}
                                         </p>
-                                    </div>
-                                    </FormItem>
-                                )}
-                                />
-                            </div>
-                        )}
-
-                        {!isLpoProcessLead && selectionType !== 'products' && hasAmpoService && localLead && (
-                            <div className={cn("border-2 rounded-lg p-4 transition-all duration-300", (localLead.postalAddress?.street || localLead.postalAddress?.address1) ? "border-primary/20 bg-card" : "border-amber-300 bg-amber-50/10 dark:bg-amber-950/10")}>
-                                <div className="flex items-center gap-2 mb-2">
-                                    <Inbox className="w-5 h-5 text-primary" />
-                                    <h3 className="font-bold">Postal / PO Box Address</h3>
+                                      </div>
+                                    );
+                                  })}
                                 </div>
-                                <p className="text-xs text-muted-foreground mb-4">Used for AMPO / AM Street service to auto-fill the Standing Order Form.</p>
-                                
-                                {(localLead.postalAddress?.street || localLead.postalAddress?.address1) ? (
-                                    <div className="space-y-2 mb-4">
-                                        <div className="flex items-start gap-2.5">
-                                            <Inbox className="w-4.5 h-4.5 text-muted-foreground mt-1 shrink-0" />
-                                            <div>
-                                                {localLead.postalAddress.address1 && (
-                                                    <p className="text-sm font-bold text-foreground">{localLead.postalAddress.address1}</p>
-                                                )}
-                                                {localLead.postalAddress.street && (
-                                                    <p className="text-sm font-semibold text-foreground">{localLead.postalAddress.street}</p>
-                                                )}
-                                                <p className="text-sm text-muted-foreground">{localLead.postalAddress.city}, {localLead.postalAddress.state} {localLead.postalAddress.zip}</p>
-                                                <p className="text-xs text-muted-foreground mt-0.5">{localLead.postalAddress.country}</p>
-                                            </div>
-                                        </div>
-                                    </div>
-                                ) : (
-                                    <div className="flex items-center gap-2 text-amber-600 bg-amber-50 dark:bg-amber-950/20 p-3 rounded-lg text-xs font-semibold mb-4">
-                                        <Info className="w-4 h-4 shrink-0" />
-                                        <span>Please add a PO Box address to complete Standing Order requirements.</span>
-                                    </div>
-                                )}
-                                
-                                <Button 
-                                    type="button"
-                                    variant="outline" 
-                                    className="w-full bg-primary/5 hover:bg-primary/10 border-primary/20 hover:border-primary/30 text-primary font-semibold py-5 rounded-full transition-all"
-                                    onClick={() => setIsPostalAddressDialogOpen(true)}
-                                >
-                                    <Edit className="mr-2 h-4 w-4" />
-                                    {(localLead.postalAddress?.street || localLead.postalAddress?.address1) ? 'Edit Postal Address' : 'Add Postal Address'}
-                                </Button>
-                            </div>
-                        )}
+                              </FormControl>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      )}
 
-                        {availableChildLeads.length > 0 && !isLpoProcessLead && (
-                          <div className="bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3.5 mt-4">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800 pb-3">
-                              <div className="flex items-center gap-2">
-                                <Building2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                                <div>
-                                  <div className="flex items-center gap-2">
-                                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">
-                                      Multi-Site Child Accounts
-                                    </h4>
-                                    <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300 font-medium">
-                                      {availableChildLeads.length} Linked Sites
-                                    </Badge>
+                      {(mode === 'Signup' || mode === 'Quote' || mode === 'Resell') && (
+
+                        <FormField
+                          control={form.control}
+                          name="startDate"
+                          render={({ field }) => (
+                            <FormItem className="flex flex-col">
+                              <FormLabel>Service Start Date</FormLabel>
+                              <Popover>
+                                <PopoverTrigger asChild>
+                                  <FormControl>
+                                    <Button
+                                      variant={"outline"}
+                                      className={cn(
+                                        "w-[240px] pl-3 text-left font-normal bg-card hover:bg-card/90",
+                                        !field.value && "text-muted-foreground"
+                                      )}
+                                    >
+                                      {field.value ? (
+                                        format(field.value, "PPP")
+                                      ) : (
+                                        <span>Pick a date</span>
+                                      )}
+                                      <CalendarIcon className="ml-auto h-4 w-4 opacity-50" />
+                                    </Button>
+                                  </FormControl>
+                                </PopoverTrigger>
+                                <PopoverContent className="w-auto p-0" align="start">
+                                  <Calendar
+                                    mode="single"
+                                    selected={field.value}
+                                    onSelect={field.onChange}
+                                    disabled={(date) =>
+                                      date < new Date() || isWeekend(date)
+                                    }
+                                    initialFocus
+                                  />
+                                </PopoverContent>
+                              </Popover>
+                              <FormMessage />
+                            </FormItem>
+                          )}
+                        />
+                      )}
+
+                      {mode === 'Signup' && !isLpoNetworkBucket && (
+                        <div className="space-y-4">
+                          <div className="space-y-3">
+                            <FormField
+                              control={form.control}
+                              name="createLocalMileAccount"
+                              render={({ field }) => (
+                                <FormItem className={cn(
+                                  "flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4 bg-card transition-colors",
+                                  field.value && "border-primary/40 bg-primary/5"
+                                )}>
+                                  <FormControl>
+                                    <Checkbox
+                                      checked={field.value || false}
+                                      onCheckedChange={(checked) => {
+                                        field.onChange(checked);
+                                        if (checked) {
+                                          const currentLocalMileContacts = form.getValues('localmileContactIds') || [];
+                                          if (currentLocalMileContacts.length === 0) {
+                                            const defaultContactId = form.getValues('selectedContactIds')?.[0] || form.getValues('selectedContactId');
+                                            if (defaultContactId) {
+                                              form.setValue('localmileContactIds', [defaultContactId], { shouldValidate: true });
+                                            }
+                                          }
+                                        }
+                                      }}
+                                    />
+                                  </FormControl>
+                                  <div className="space-y-1 leading-none">
+                                    <FormLabel className="font-medium cursor-pointer">
+                                      Create LocalMile account (0 free trials)
+                                    </FormLabel>
+                                    <p className="text-xs text-muted-foreground">
+                                      This will provision a LocalMile account for this customer with 0 free trials.
+                                    </p>
                                   </div>
-                                  <p className="text-[11px] text-muted-foreground mt-0.5">
-                                    Choose which child locations to apply this {mode} to. Unselected sites will not have their status changed.
-                                  </p>
+                                </FormItem>
+                              )}
+                            />
+
+                            {watchCreateLocalMileAccount && (
+                              <div className="ml-2 sm:ml-4 rounded-xl border border-primary/20 bg-slate-50/70 dark:bg-slate-900/50 p-4 space-y-3">
+                                <div className="flex items-center justify-between">
+                                  <div className="flex items-center gap-1.5">
+                                    <Label className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+                                      Select Contact(s) for LocalMile Access <span className="text-destructive">*</span>
+                                    </Label>
+                                  </div>
+                                  <Badge variant="outline" className="text-[10px] bg-primary/10 text-primary border-primary/20">
+                                    Mandatory
+                                  </Badge>
                                 </div>
-                              </div>
-                              <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
+                                <p className="text-xs text-muted-foreground">
+                                  Choose which contact from {lead?.companyName || 'this company'} will receive access credentials for LocalMile.
+                                </p>
+
+                                <div className="space-y-2">
+                                  {contacts && contacts.filter(c => !isContactEmpty(c)).length > 0 ? (
+                                    contacts.filter(c => !isContactEmpty(c)).map((contact) => {
+                                      const isValidContact = Boolean(contact.name?.trim() && contact.email?.trim());
+                                      const currentLmIds = form.watch('localmileContactIds') || [];
+                                      const isChecked = currentLmIds.includes(contact.id);
+
+                                      return (
+                                        <div
+                                          key={contact.id}
+                                          className={cn(
+                                            "flex items-center space-x-3 rounded-lg border p-3 bg-white dark:bg-slate-950 transition-all",
+                                            !isValidContact && "opacity-60 bg-muted/40",
+                                            isChecked && isValidContact && "border-primary/50 bg-primary/5 shadow-xs"
+                                          )}
+                                        >
+                                          <Checkbox
+                                            id={`lm-signup-contact-${contact.id}`}
+                                            disabled={!isValidContact}
+                                            checked={isValidContact && isChecked}
+                                            onCheckedChange={(checked) => {
+                                              if (!isValidContact) return;
+                                              const nextIds = checked
+                                                ? [...currentLmIds, contact.id]
+                                                : currentLmIds.filter((id: string) => id !== contact.id);
+                                              form.setValue('localmileContactIds', nextIds, { shouldValidate: true });
+                                            }}
+                                          />
+                                          <Label
+                                            htmlFor={`lm-signup-contact-${contact.id}`}
+                                            className={cn(
+                                              "flex flex-col flex-1",
+                                              isValidContact ? "cursor-pointer" : "cursor-not-allowed"
+                                            )}
+                                          >
+                                            <span className="font-semibold text-sm flex items-center gap-2">
+                                              {contact.name || 'Unnamed Contact'}
+                                              {contact.isPrimary && (
+                                                <Badge variant="outline" className="text-[9px] bg-amber-50 text-amber-700 border-amber-200 py-0 px-1.5 h-3.5 font-bold">Primary</Badge>
+                                              )}
+                                              {contact.isAccountsPayable && (
+                                                <Badge variant="outline" className="text-[9px] bg-purple-50 text-purple-700 border-purple-200 py-0 px-1.5 h-3.5 font-bold">AP</Badge>
+                                              )}
+                                              {!isValidContact && (
+                                                <span className="text-xs text-destructive font-normal">(Name & email required)</span>
+                                              )}
+                                            </span>
+                                            <span className="text-xs text-muted-foreground">{contact.email || 'No email specified'}</span>
+                                          </Label>
+                                        </div>
+                                      );
+                                    })
+                                  ) : (
+                                    <div className="text-xs text-amber-700 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 p-3 rounded-lg flex items-center gap-2">
+                                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                                      <span>No contacts available. You must add a contact before granting LocalMile access.</span>
+                                    </div>
+                                  )}
+                                </div>
+
+                                {form.formState.errors.localmileContactIds && (
+                                  <p className="text-xs font-semibold text-destructive mt-1.5">
+                                    {form.formState.errors.localmileContactIds.message as string}
+                                  </p>
+                                )}
+
                                 <Button
                                   type="button"
                                   variant="outline"
                                   size="sm"
-                                  className="h-6 text-[11px] px-2"
-                                  onClick={() => setSelectedChildLeadIds(new Set(availableChildLeads.map(c => c.id)))}
+                                  className="w-full mt-2"
+                                  onClick={() => setIsAddingContact(true)}
                                 >
-                                  Select All
+                                  <UserPlus className="mr-2 h-4 w-4" /> Add New Contact
                                 </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-6 text-[11px] px-2 text-muted-foreground hover:text-foreground"
-                                  onClick={() => setSelectedChildLeadIds(new Set())}
-                                >
-                                  Clear Selection
-                                </Button>
-                              </div>
-                            </div>
-
-                            {/* Service & Pricing Replication Switch */}
-                            <div className="flex items-center justify-between p-2.5 bg-white dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 rounded-lg">
-                              <div className="space-y-0.5 pr-2">
-                                <Label className="text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
-                                  Replicate Services, Rates &amp; Frequencies
-                                </Label>
-                                <p className="text-[11px] text-muted-foreground">
-                                  Apply the configured services, custom rates, and pickup frequency to all selected child accounts.
-                                </p>
-                              </div>
-                              <Switch
-                                checked={replicateServicesToChildLeads}
-                                onCheckedChange={setReplicateServicesToChildLeads}
-                              />
-                            </div>
-
-                            {/* Child Sites List */}
-                            <div className="max-h-[180px] overflow-y-auto space-y-1.5 pr-1">
-                              {availableChildLeads.map(child => {
-                                const isChecked = selectedChildLeadIds.has(child.id);
-                                const childStatus = child.customerStatus || child.status || 'New';
-                                return (
-                                  <label
-                                    key={child.id}
-                                    className={cn(
-                                      "flex items-center justify-between p-2 rounded-lg border text-xs cursor-pointer transition-colors",
-                                      isChecked
-                                        ? "bg-indigo-50/70 border-indigo-200 text-indigo-950 dark:bg-indigo-950/40 dark:border-indigo-800 dark:text-indigo-200"
-                                        : "bg-white border-slate-200 hover:bg-slate-100/60 dark:bg-slate-950 dark:border-slate-800 dark:hover:bg-slate-900"
-                                    )}
-                                  >
-                                    <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                                      <Checkbox
-                                        checked={isChecked}
-                                        onCheckedChange={(checked) => {
-                                          setSelectedChildLeadIds(prev => {
-                                            const next = new Set(prev);
-                                            if (checked) next.add(child.id);
-                                            else next.delete(child.id);
-                                            return next;
-                                          });
-                                        }}
-                                      />
-                                      <div className="min-w-0">
-                                        <p className="font-semibold truncate text-slate-800 dark:text-slate-200">
-                                          {child.companyName || (child as any).businessName || 'Unnamed Child'}
-                                        </p>
-                                        <div className="flex items-center gap-2 text-[10px] text-muted-foreground mt-0.5">
-                                          {((child as any).suburb || child.postalAddress?.city || child.address?.city) && (
-                                            <span>{(child as any).suburb || child.postalAddress?.city || child.address?.city} {child.postalAddress?.state || child.address?.state || child.state}</span>
-                                          )}
-                                          {child.franchisee && <span>• Zee: {child.franchisee}</span>}
-                                        </div>
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center gap-2 shrink-0">
-                                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-slate-300">
-                                        {childStatus}
-                                      </Badge>
-                                    </div>
-                                  </label>
-                                );
-                              })}
-                            </div>
-
-                            {selectedChildLeadIds.size > 0 && (
-                              <div className="text-[11px] text-indigo-700 dark:text-indigo-300 font-medium pt-1">
-                                ✓ This action will be applied to <strong>{lead.companyName}</strong> and <strong>{selectedChildLeadIds.size} child account(s)</strong>.
                               </div>
                             )}
                           </div>
-                        )}
 
-                        {(mode === 'Quote' || mode === 'Signup' || mode === 'Resell' || mode === 'Resend SCF' || mode === 'Confirm Signup') && (
-                          <div className="flex items-center space-x-2 bg-slate-50 border border-slate-200 rounded-lg p-3 mt-4">
-                            <Checkbox 
-                              id="skipEmailCheckbox" 
-                              checked={skipEmail} 
-                              onCheckedChange={(checked) => setSkipEmail(!!checked)}
-                            />
-                            <div className="grid gap-0.5 leading-none">
-                              <label
-                                htmlFor="skipEmailCheckbox"
-                                className="text-xs font-semibold leading-none cursor-pointer text-slate-800"
+                          <FormField
+                            control={form.control}
+                            name="createShipMateAccount"
+                            render={({ field }) => (
+                              <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-4 bg-card">
+                                <FormControl>
+                                  <Checkbox
+                                    checked={field.value || false}
+                                    onCheckedChange={field.onChange}
+                                  />
+                                </FormControl>
+                                <div className="space-y-1 leading-none">
+                                  <FormLabel className="font-medium cursor-pointer">
+                                    Create ShipMate account
+                                  </FormLabel>
+                                  <p className="text-xs text-muted-foreground">
+                                    This will provision a ShipMate account for this customer.
+                                  </p>
+                                </div>
+                              </FormItem>
+                            )}
+                          />
+                        </div>
+                      )}
+
+                      {!isLpoProcessLead && selectionType !== 'products' && hasAmpoService && localLead && (
+                        <div className={cn("border-2 rounded-lg p-4 transition-all duration-300", (localLead.postalAddress?.street || localLead.postalAddress?.address1) ? "border-primary/20 bg-card" : "border-amber-300 bg-amber-50/10 dark:bg-amber-950/10")}>
+                          <div className="flex items-center gap-2 mb-2">
+                            <Inbox className="w-5 h-5 text-primary" />
+                            <h3 className="font-bold">Postal / PO Box Address</h3>
+                          </div>
+                          <p className="text-xs text-muted-foreground mb-4">Used for AMPO / AM Street service to auto-fill the Standing Order Form.</p>
+
+                          {(localLead.postalAddress?.street || localLead.postalAddress?.address1) ? (
+                            <div className="space-y-2 mb-4">
+                              <div className="flex items-start gap-2.5">
+                                <Inbox className="w-4.5 h-4.5 text-muted-foreground mt-1 shrink-0" />
+                                <div>
+                                  {localLead.postalAddress.address1 && (
+                                    <p className="text-sm font-bold text-foreground">{localLead.postalAddress.address1}</p>
+                                  )}
+                                  {localLead.postalAddress.street && (
+                                    <p className="text-sm font-semibold text-foreground">{localLead.postalAddress.street}</p>
+                                  )}
+                                  <p className="text-sm text-muted-foreground">{localLead.postalAddress.city}, {localLead.postalAddress.state} {localLead.postalAddress.zip}</p>
+                                  <p className="text-xs text-muted-foreground mt-0.5">{localLead.postalAddress.country}</p>
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-2 text-amber-600 bg-amber-50 dark:bg-amber-950/20 p-3 rounded-lg text-xs font-semibold mb-4">
+                              <Info className="w-4 h-4 shrink-0" />
+                              <span>Please add a PO Box address to complete Standing Order requirements.</span>
+                            </div>
+                          )}
+
+                          <Button
+                            type="button"
+                            variant="outline"
+                            className="w-full bg-primary/5 hover:bg-primary/10 border-primary/20 hover:border-primary/30 text-primary font-semibold py-5 rounded-full transition-all"
+                            onClick={() => setIsPostalAddressDialogOpen(true)}
+                          >
+                            <Edit className="mr-2 h-4 w-4" />
+                            {(localLead.postalAddress?.street || localLead.postalAddress?.address1) ? 'Edit Postal Address' : 'Add Postal Address'}
+                          </Button>
+                        </div>
+                      )}
+
+                      {availableChildLeads.length > 0 && !isLpoProcessLead && (
+                        <div className="bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-3.5 mt-4">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200/80 dark:border-slate-800 pb-3">
+                            <div className="flex items-center gap-2">
+                              <Building2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+                                    Multi-Site Child Accounts
+                                  </h4>
+                                  <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 bg-indigo-100 text-indigo-700 dark:bg-indigo-900/50 dark:text-indigo-300 font-medium">
+                                    {availableChildLeads.length} Linked Sites
+                                  </Badge>
+                                </div>
+                                <p className="text-[11px] text-muted-foreground mt-0.5">
+                                  Choose which child locations to apply this {mode} to. Unselected sites will not have their status changed.
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-auto">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                className="h-6 text-[11px] px-2"
+                                onClick={() => setSelectedChildLeadIds(new Set(availableChildLeads.map(c => c.id)))}
                               >
-                                Complete without sending email to customer
-                              </label>
-                              <p className="text-[11px] text-slate-500">
-                                Saves services, creates SCF records, and syncs NetSuite without sending an email.
-                              </p>
+                                Select All
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-6 text-[11px] px-2 text-muted-foreground hover:text-foreground"
+                                onClick={() => setSelectedChildLeadIds(new Set())}
+                              >
+                                Clear Selection
+                              </Button>
                             </div>
                           </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                  <DialogFooter className="flex-shrink-0 pt-4 border-t mt-4">
-                      <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
-                      Cancel
-                      </Button>
-                      {selectionType !== null && (
-                        <Button id="step-netsuite-sync-btn" type="submit" disabled={isSubmitting}>
-                        {isSubmitting ? <Loader /> : (skipEmail ? `Complete ${mode} (No Email)` : ((mode === 'Quote' || mode === 'Signup' || mode === 'Resell') ? `Preview ${mode === 'Resell' ? 'Resell' : mode} Email` : 'Submit'))}
-                        </Button>
+
+                          {/* Service & Pricing Replication Switch */}
+                          <div className="flex items-center justify-between p-2.5 bg-white dark:bg-slate-950 border border-slate-200/70 dark:border-slate-800 rounded-lg">
+                            <div className="space-y-0.5 pr-2">
+                              <Label className="text-xs font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                                Replicate Services, Rates &amp; Frequencies
+                              </Label>
+                              <p className="text-[11px] text-muted-foreground">
+                                Apply the configured services, custom rates, and pickup frequency to all selected child accounts.
+                              </p>
+                            </div>
+                            <Switch
+                              checked={replicateServicesToChildLeads}
+                              onCheckedChange={setReplicateServicesToChildLeads}
+                            />
+                          </div>
+
+                          {/* Child Sites List */}
+                          <div className="max-h-[180px] overflow-y-auto space-y-1.5 pr-1">
+                            {availableChildLeads.map(child => {
+                              const isChecked = selectedChildLeadIds.has(child.id);
+                              const childStatus = child.customerStatus || child.status || 'New';
+                              return (
+                                <label
+                                  key={child.id}
+                                  className={cn(
+                                    "flex items-center justify-between p-2 rounded-lg border text-xs cursor-pointer transition-colors",
+                                    isChecked
+                                      ? "bg-indigo-50/70 border-indigo-200 text-indigo-950 dark:bg-indigo-950/40 dark:border-indigo-800 dark:text-indigo-200"
+                                      : "bg-white border-slate-200 hover:bg-slate-100/60 dark:bg-slate-950 dark:border-slate-800 dark:hover:bg-slate-900"
+                                  )}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0 pr-2">
+                                    <Checkbox
+                                      checked={isChecked}
+                                      onCheckedChange={(checked) => {
+                                        setSelectedChildLeadIds(prev => {
+                                          const next = new Set(prev);
+                                          if (checked) next.add(child.id);
+                                          else next.delete(child.id);
+                                          return next;
+                                        });
+                                      }}
+                                    />
+                                    <div className="min-w-0">
+                                      <p className="font-semibold truncate text-slate-800 dark:text-slate-200">
+                                        {child.companyName || (child as any).businessName || 'Unnamed Child'}
+                                      </p>
+                                      <div className="flex items-center gap-2 text-[10px] text-muted-foreground mt-0.5">
+                                        {((child as any).suburb || child.postalAddress?.city || child.address?.city) && (
+                                          <span>{(child as any).suburb || child.postalAddress?.city || child.address?.city} {child.postalAddress?.state || child.address?.state || child.state}</span>
+                                        )}
+                                        {child.franchisee && <span>• Zee: {child.franchisee}</span>}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-4 border-slate-300">
+                                      {childStatus}
+                                    </Badge>
+                                  </div>
+                                </label>
+                              );
+                            })}
+                          </div>
+
+                          {selectedChildLeadIds.size > 0 && (
+                            <div className="text-[11px] text-indigo-700 dark:text-indigo-300 font-medium pt-1">
+                              ✓ This action will be applied to <strong>{lead.companyName}</strong> and <strong>{selectedChildLeadIds.size} child account(s)</strong>.
+                            </div>
+                          )}
+                        </div>
                       )}
-                  </DialogFooter>
-                  </form>
-              </Form>
+
+                      {(mode === 'Quote' || mode === 'Signup' || mode === 'Resell' || mode === 'Resend SCF' || mode === 'Confirm Signup') && (
+                        <div className="flex items-center space-x-2 bg-slate-50 border border-slate-200 rounded-lg p-3 mt-4">
+                          <Checkbox
+                            id="skipEmailCheckbox"
+                            checked={skipEmail}
+                            onCheckedChange={(checked) => setSkipEmail(!!checked)}
+                          />
+                          <div className="grid gap-0.5 leading-none">
+                            <label
+                              htmlFor="skipEmailCheckbox"
+                              className="text-xs font-semibold leading-none cursor-pointer text-slate-800"
+                            >
+                              Complete without sending email to customer
+                            </label>
+                            <p className="text-[11px] text-slate-500">
+                              Saves services, creates SCF records, and syncs NetSuite without sending an email.
+                            </p>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+                <DialogFooter className="flex-shrink-0 pt-4 border-t mt-4">
+                  <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
+                    Cancel
+                  </Button>
+                  {selectionType !== null && (
+                    <Button id="step-netsuite-sync-btn" type="submit" disabled={isSubmitting}>
+                      {isSubmitting ? <Loader /> : (skipEmail ? `Complete ${mode} (No Email)` : ((mode === 'Quote' || mode === 'Signup' || mode === 'Resell') ? `Preview ${mode === 'Resell' ? 'Resell' : mode} Email` : 'Submit'))}
+                    </Button>
+                  )}
+                </DialogFooter>
+              </form>
+            </Form>
           )}
           {localLead && (
-             <EditPostalAddressDialog 
-                lead={localLead} 
-                isOpen={isPostalAddressDialogOpen} 
-                onOpenChange={setIsPostalAddressDialogOpen} 
-                onLeadUpdated={(updates) => setLocalLead(prev => prev ? ({ ...prev, ...updates }) : prev)} 
-             />
+            <EditPostalAddressDialog
+              lead={localLead}
+              isOpen={isPostalAddressDialogOpen}
+              onOpenChange={setIsPostalAddressDialogOpen}
+              onLeadUpdated={(updates) => setLocalLead(prev => prev ? ({ ...prev, ...updates }) : prev)}
+            />
           )}
           {lead && (
             <ManualScfUploadDialog

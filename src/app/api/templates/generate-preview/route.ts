@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
+import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
-import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer';
+import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer';
+import { getCurrentFuelSurchargeRate } from '@/lib/fuel-surcharge-history-server';
 
 const db = getFirestore(adminApp);
 
@@ -101,20 +103,20 @@ export async function POST(request: Request) {
         }
 
         if (accountManagerName && accountManagerName !== 'Account Manager') {
-            const usersSnap = await db.collection('users').get();
-            const targetName = accountManagerName.trim().toLowerCase();
-            const matchedUser = usersSnap.docs.find(doc => {
-                const data = doc.data() || {};
-                const fullName = `${data.firstName || ''} ${data.lastName || ''}`.trim().toLowerCase();
-                const displayName = (data.displayName || '').trim().toLowerCase();
-                const name = (data.name || '').trim().toLowerCase();
-                const email = (data.email || '').trim().toLowerCase();
-                return fullName === targetName || displayName === targetName || name === targetName || email === targetName || doc.id.toLowerCase() === targetName;
-            });
-            if (matchedUser) {
-                const data = matchedUser.data() || {};
-                accountManagerMobile = data.mobileNumber || data.mobile || data.phoneNumber || data.phone || data.aircallPhoneNumber || accountManagerMobile;
-            }
+          const usersSnap = await db.collection('users').get();
+          const targetName = accountManagerName.trim().toLowerCase();
+          const matchedUser = usersSnap.docs.find(doc => {
+            const data = doc.data() || {};
+            const fullName = `${data.firstName || ''} ${data.lastName || ''}`.trim().toLowerCase();
+            const displayName = (data.displayName || '').trim().toLowerCase();
+            const name = (data.name || '').trim().toLowerCase();
+            const email = (data.email || '').trim().toLowerCase();
+            return fullName === targetName || displayName === targetName || name === targetName || email === targetName || doc.id.toLowerCase() === targetName;
+          });
+          if (matchedUser) {
+            const data = matchedUser.data() || {};
+            accountManagerMobile = data.mobileNumber || data.mobile || data.phoneNumber || data.phone || data.aircallPhoneNumber || accountManagerMobile;
+          }
         }
 
         // Try to fetch contacts from subcollection
@@ -145,6 +147,28 @@ export async function POST(request: Request) {
     const localMileActivationLink = leadDataForPreview?.localMileActivationLink || '';
     const localMileSecurityCode = leadDataForPreview?.securityCode || leadDataForPreview?.localMileSecurityCode || '';
 
+    const currentFuelSurchargeRate = await getCurrentFuelSurchargeRate();
+
+    let currentUserProfile: Record<string, any> | null = null;
+    let resolvedUid: string | null = body.userId || null;
+    if (!resolvedUid) {
+      const authHeader = request.headers.get('Authorization');
+      if (authHeader?.startsWith('Bearer ')) {
+        try {
+          const decoded = await getAuth(adminApp).verifyIdToken(authHeader.slice(7));
+          resolvedUid = decoded.uid;
+        } catch {
+          // Ignore unauthenticated preview requests
+        }
+      }
+    }
+    if (resolvedUid) {
+      try {
+        const uSnap = await db.collection('users').doc(resolvedUid).get();
+        if (uSnap.exists) currentUserProfile = uSnap.data() || null;
+      } catch { }
+    }
+
     // 4. Compile placeholders
     templateHtml = replaceTemplatePlaceholders(templateHtml, {
       lead: leadDataForPreview || { companyName, address: { city: leadCity }, dynamicScfUrl: leadScfLink, bookingUrlId, generalBookingUrlId, localMileTrialsRemaining: trialsRemaining },
@@ -154,6 +178,11 @@ export async function POST(request: Request) {
         mobile: accountManagerMobile,
         calendly: accountManagerCalendly
       },
+      currentUser: {
+        name: extractUserName(currentUserProfile),
+        aircallNumber: extractUserAircallNumber(currentUserProfile)
+      },
+      fuelSurchargeRate: currentFuelSurchargeRate,
       salesRep: salesRepName,
       franchisee: {
         name: franchiseeName,

@@ -185,6 +185,33 @@ export async function getAllStoredSurchargeRates(): Promise<Record<string, FuelS
 }
 
 /**
+ * Resolves the current (latest) monthly fuel surcharge rate (%) from the live MailPlus
+ * surcharges page (cached for 1 hour) with Firestore `surcharge_rates` fallback.
+ */
+export async function getCurrentFuelSurchargeRate(): Promise<number> {
+  try {
+    const scraped = await scrapeMailPlusSurcharges();
+    if (scraped.scrapedFromLive && scraped.latest?.rate > 0) {
+      return scraped.latest.rate;
+    }
+
+    const stored = await getAllStoredSurchargeRates();
+    const sortedKeys = Object.keys(stored).sort((a, b) => b.localeCompare(a));
+    for (const key of sortedKeys) {
+      const rate = stored[key]?.rate;
+      if (typeof rate === 'number' && !isNaN(rate) && rate > 0) {
+        return rate;
+      }
+    }
+
+    return scraped.latest?.rate || 32.8;
+  } catch (err) {
+    console.warn('[FuelSurcharge] Failed to resolve current fuel surcharge rate:', err);
+    return 32.8;
+  }
+}
+
+/**
  * Appends a customer-level fuel surcharge history entry under `companies/{companyId}/fuelSurchargeHistory`
  * if the mode or customRate changed from the latest entry (or if forceRecord is true).
  */

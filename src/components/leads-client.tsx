@@ -17,7 +17,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { getLeadsFromFirebase, subscribeLeadsFromFirebase, computeIsAiEnriched } from '@/services/firebase'
-import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer'
+import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer'
 import { initiateOutboundCall, resolveUserTelephonyProvider } from '@/lib/telephony'
 import { LeadStatusBadge } from '@/components/lead-status-badge'
 import type { Lead, LeadStatus, Note, Activity, UserProfile, Contact, Franchisee } from '@/lib/types'
@@ -497,6 +497,23 @@ export default function LeadsClientPage({
 
   const [allLeads, setAllLeads] = useState<LeadWithDetails[]>([]);
   const [allDialers, setAllDialers] = useState<UserProfile[]>([]);
+  const [currentFuelSurchargeRate, setCurrentFuelSurchargeRate] = useState<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/surcharges')
+      .then((res) => res.ok ? res.json() : null)
+      .then((data) => {
+        if (!cancelled && data) {
+          const rate = data.latest?.rate ?? data.resolvedRate;
+          if (typeof rate === 'number' && !isNaN(rate)) {
+            setCurrentFuelSurchargeRate(rate);
+          }
+        }
+      })
+      .catch(() => { });
+    return () => { cancelled = true; };
+  }, []);
 
   const activeUserRoleUserNames = useMemo(() => {
     const set = new Set<string>();
@@ -757,6 +774,11 @@ export default function LeadsClientPage({
           mobile: accountManagerMobile,
           calendly: accountManagerCalendly
         },
+        currentUser: {
+          name: extractUserName(userProfile || user),
+          aircallNumber: extractUserAircallNumber(userProfile)
+        },
+        fuelSurchargeRate: currentFuelSurchargeRate,
         salesRep: leadData.salesRepAssigned || userProfile?.displayName || userProfile?.firstName || 'Representative',
         franchisee: {
           name: leadData.franchisee || 'MailPlus'
@@ -776,7 +798,7 @@ export default function LeadsClientPage({
       });
     }
     return parsedBody;
-  }, [selectedTemplateId, templates, selectedLeads, allLeads, userProfile, accountManagerMobile, accountManagerCalendly]);
+  }, [selectedTemplateId, templates, selectedLeads, allLeads, user, userProfile, accountManagerMobile, accountManagerCalendly, currentFuelSurchargeRate]);
 
 
   const LEADS_PER_PAGE = 10;
@@ -967,7 +989,8 @@ export default function LeadsClientPage({
         body: JSON.stringify({
           leadIds: selectedLeads,
           templateId: selectedTemplateId,
-          customSenderEmail: finalSenderEmail
+          customSenderEmail: finalSenderEmail,
+          senderUserId: userProfile?.uid || user?.uid
         })
       });
 

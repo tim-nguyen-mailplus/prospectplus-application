@@ -654,6 +654,9 @@ export function SmsTemplateBuilder() {
                   <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Mobile}}')}>+ Account Manager Mobile</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Calendly}}')}>+ Account Manager Calendly</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{AccountManager.Email}}')}>+ Account Manager Email</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.Name}}')}>+ Logged-In User Name</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => insertContent('{{CurrentUser.AirCallNumber}}')}>+ Logged-In User AirCall Number</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => insertContent('{{FuelSurcharge.Rate}}')}>+ Current Fuel Surcharge Rate</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{Contact.LocalMilePlusAuthLink}}')}>+ LocalMile Plus Link</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{Lead.LocalMileActivationLink}}')}>+ LocalMile Activation Link</DropdownMenuItem>
                   <DropdownMenuItem onClick={() => insertContent('{{Lead.LocalMileSecurityCode}}')}>+ LocalMile Security Code</DropdownMenuItem>

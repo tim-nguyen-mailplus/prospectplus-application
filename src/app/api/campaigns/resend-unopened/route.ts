@@ -4,7 +4,8 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { sendPhysicalEmail, wrapLinksWithTracking } from '@/lib/email-dispatcher';
 import { logEmailServer } from '@/services/firebase-server';
 import { encryptLeadId } from '@/lib/localmile-security';
-import { replaceTemplatePlaceholders } from '@/lib/template-replacer';
+import { replaceTemplatePlaceholders, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer';
+import { getCurrentFuelSurchargeRate } from '@/lib/fuel-surcharge-history-server';
 import { generateFranchiseeProfileToken } from '@/lib/franchisee-token';
 import { getFranchiseeLeaveLinks, tokenizeLeaveRegisterLinksInHtml } from '@/lib/franchisee-leave-links';
 import { requireUser } from '@/lib/api-auth';
@@ -254,10 +255,12 @@ export async function POST(request: Request) {
 
     const campaignData = campaignDoc.data() || {};
 
+    let currentUserProfile: Record<string, any> | null = null;
     const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
     if (authHeader && authHeader.startsWith('Bearer ')) {
       const authResult = await requireUser(request);
       if (authResult.user) {
+        currentUserProfile = authResult.user.userProfile || null;
         const activeRoleLower = (authResult.user.activeRole || authResult.user.role || '').toLowerCase().replace(/_/g, ' ').trim();
         if (activeRoleLower === 'customer service' || activeRoleLower === 'customer success') {
           if (campaignData.createdBy !== authResult.user.uid) {
@@ -272,6 +275,7 @@ export async function POST(request: Request) {
 
     const targetAudience = campaignData.targetAudience || 'leads';
     const templateId = overrideTemplateId || campaignData.templateId;
+    const currentFuelSurchargeRate = await getCurrentFuelSurchargeRate();
 
     if (!templateId) {
       return NextResponse.json(
@@ -474,6 +478,11 @@ export async function POST(request: Request) {
           mobile: amMobile,
           calendly: targetDocData.salesRepAssignedCalendlyLink || ''
         },
+        currentUser: {
+          name: extractUserName(currentUserProfile),
+          aircallNumber: extractUserAircallNumber(currentUserProfile)
+        },
+        fuelSurchargeRate: currentFuelSurchargeRate,
         salesRep: salesRepAssigned,
         franchisee: {
           name: targetDocData.name || parentDel.companyName || 'MailPlus Franchise',

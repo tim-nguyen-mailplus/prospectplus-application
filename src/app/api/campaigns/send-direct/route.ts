@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
+import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { sendPhysicalEmail, wrapLinksWithTracking } from '@/lib/email-dispatcher';
 import { logEmailServer } from '@/services/firebase-server';
 
 import { encryptLeadId } from '@/lib/localmile-security';
-import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer';
+import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer';
+import { getCurrentFuelSurchargeRate } from '@/lib/fuel-surcharge-history-server';
 import { getFranchiseeLeaveLinks, tokenizeLeaveRegisterLinksInHtml } from '@/lib/franchisee-leave-links';
 
 const db = getFirestore(adminApp);
@@ -13,7 +15,7 @@ const db = getFirestore(adminApp);
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { leadIds, templateId, targetEmail, cc, bcc, customSenderEmail, overrideContactName, customHtml, attachments, customSubject, notifyOnOpen, notifyUserId, notifyUserEmail, trackingCategory } = body;
+    const { leadIds, templateId, targetEmail, cc, bcc, customSenderEmail, overrideContactName, customHtml, attachments, customSubject, notifyOnOpen, notifyUserId, notifyUserEmail, senderUserId, trackingCategory } = body;
 
     if (!leadIds || !Array.isArray(leadIds) || leadIds.length === 0) {
       return NextResponse.json(
@@ -33,6 +35,36 @@ export async function POST(request: Request) {
     let baseUrl = `${urlObj.protocol}//${urlObj.host}`;
     if (baseUrl.includes('0.0.0.0') || baseUrl.includes('127.0.0.1')) {
       baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
+    }
+
+    const currentFuelSurchargeRate = await getCurrentFuelSurchargeRate();
+
+    let currentUserProfile: Record<string, any> | null = null;
+    let resolvedSenderUid: string | null = senderUserId || notifyUserId || null;
+    if (!resolvedSenderUid) {
+      const authHeader = request.headers.get('Authorization') || request.headers.get('authorization');
+      if (authHeader?.startsWith('Bearer ')) {
+        try {
+          const decoded = await getAuth(adminApp).verifyIdToken(authHeader.slice(7));
+          resolvedSenderUid = decoded.uid;
+        } catch {
+          // Ignore unauthenticated callers
+        }
+      }
+    }
+    if (resolvedSenderUid) {
+      try {
+        const uSnap = await db.collection('users').doc(resolvedSenderUid).get();
+        if (uSnap.exists) currentUserProfile = uSnap.data() || null;
+      } catch {}
+    } else if (notifyUserEmail || customSenderEmail) {
+      try {
+        const emailToFind = (notifyUserEmail || customSenderEmail || '').trim().toLowerCase();
+        if (emailToFind) {
+          const uQuery = await db.collection('users').where('email', '==', emailToFind).limit(1).get();
+          if (!uQuery.empty) currentUserProfile = uQuery.docs[0].data() || null;
+        }
+      } catch {}
     }
 
     // Fetch brand profile details
@@ -302,6 +334,11 @@ export async function POST(request: Request) {
             mobile: amMobile,
             calendly: leadData.salesRepAssignedCalendlyLink || ''
           },
+          currentUser: {
+            name: extractUserName(currentUserProfile),
+            aircallNumber: extractUserAircallNumber(currentUserProfile)
+          },
+          fuelSurchargeRate: currentFuelSurchargeRate,
           salesRep: salesRepAssigned,
           franchisee: {
             name: franchiseeName,

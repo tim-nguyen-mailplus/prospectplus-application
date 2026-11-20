@@ -16,7 +16,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { replaceTemplatePlaceholders, extractUserMobile } from '@/lib/template-replacer';
+import { replaceTemplatePlaceholders, extractUserMobile, extractUserName, extractUserAircallNumber } from '@/lib/template-replacer';
 
 export default function EnrollLeadsPage() {
   const { userProfile } = useAuth();
@@ -412,6 +412,16 @@ export default function EnrollLeadsPage() {
       const sofLink = selectedLeadForTest.sofLink || selectedLeadForTest.standingOrderFormLink || '';
       const localMileLink = selectedLeadForTest.localMileRegistrationLink || '';
 
+      let fuelSurchargeRate: number | null = null;
+      try {
+        const sRes = await fetch('/api/surcharges');
+        if (sRes.ok) {
+          const sData = await sRes.json();
+          const r = sData.latest?.rate ?? sData.resolvedRate;
+          if (typeof r === 'number' && !isNaN(r)) fuelSurchargeRate = r;
+        }
+      } catch {}
+
       const placeholderCtx = {
         lead: selectedLeadForTest,
         contact: {
@@ -429,6 +439,11 @@ export default function EnrollLeadsPage() {
           email: amEmail,
           calendly: amCalendly
         },
+        currentUser: {
+          name: extractUserName(userProfile),
+          aircallNumber: extractUserAircallNumber(userProfile)
+        },
+        fuelSurchargeRate,
         salesRep: selectedLeadForTest.salesRepAssigned,
         franchisee: {
           name: selectedLeadForTest.franchisee || 'MailPlus',
