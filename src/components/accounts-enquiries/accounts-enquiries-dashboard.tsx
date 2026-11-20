@@ -10,6 +10,7 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
+import { canManageAccountsEnquiryTypes } from '@/lib/lead-permissions';
 import {
   AccountsEnquiry,
   AccountsEnquiryTypeConfig,
@@ -352,29 +353,11 @@ export function AccountsEnquiriesDashboard() {
     setSelectedEnquiry(updated);
   };
 
-  const canExport = useMemo(() => {
-    if (
-      isSuperAdmin ||
-      Boolean((userProfile as any)?.superAdmin) ||
-      Boolean((userProfile as any)?.isSuperAdmin)
-    ) {
-      return true;
-    }
-    const roleLower = String(
-      userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
-    )
-      .toLowerCase()
-      .trim();
-    return [
-      'admin',
-      'superadmin',
-      'super admin',
-      'super_admin',
-      'super user',
-      'finance manager',
-      'finanace manager',
-    ].includes(roleLower);
-  }, [userProfile, isSuperAdmin]);
+  const canManageTypes = useMemo(
+    () => canManageAccountsEnquiryTypes(userProfile, isSuperAdmin),
+    [userProfile, isSuperAdmin]
+  );
+  const canExport = canManageTypes;
 
   const handleExportCsv = () => {
     const rows = [
@@ -503,9 +486,11 @@ export function AccountsEnquiriesDashboard() {
               Export CSV
             </Button>
           )}
-          <Button variant="outline" size="sm" onClick={() => setManageTypesOpen(true)}>
-            Manage Enquiry Types
-          </Button>
+          {canManageTypes && (
+            <Button variant="outline" size="sm" onClick={() => setManageTypesOpen(true)}>
+              Manage Enquiry Types
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={loadEnquiries} disabled={loading}>
             <RefreshCw className={`h-4 w-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
             Refresh
@@ -1061,11 +1046,13 @@ export function AccountsEnquiriesDashboard() {
           setSelectedEnquiry(created);
         }}
       />
-      <ManageEnquiryTypesDialog
-        open={manageTypesOpen}
-        onOpenChange={setManageTypesOpen}
-        onUpdated={(types) => setTypeConfigs(types)}
-      />
+      {canManageTypes && (
+        <ManageEnquiryTypesDialog
+          open={manageTypesOpen}
+          onOpenChange={setManageTypesOpen}
+          onUpdated={(types) => setTypeConfigs(types)}
+        />
+      )}
     </div>
   );
 }

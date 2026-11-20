@@ -1232,6 +1232,53 @@ export function canAccessAccountsEnquiriesReporting(
   );
 }
 
+/**
+ * Checks whether a user is authorized to manage (create, rename, or toggle)
+ * Accounts Invoice Enquiry Types.
+ * Restricted strictly to Admins (including SuperAdmins) and Finance Managers.
+ */
+export function canManageAccountsEnquiryTypes(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false
+): boolean {
+  if (
+    isSuperAdmin ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin)
+  ) {
+    return true;
+  }
+  if (!userProfile) return false;
+
+  const allowedRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super_admin',
+    'super user',
+    'finance manager',
+    'finanace manager',
+  ];
+
+  const activeRoleLower = String(
+    userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  if (activeRoleLower) {
+    return allowedRoles.includes(activeRoleLower);
+  }
+
+  const assignedRoles = Array.isArray((userProfile as any)?.assignedRoles)
+    ? (userProfile as any).assignedRoles
+    : [];
+
+  return assignedRoles.some((r: any) =>
+    allowedRoles.includes(String(r).toLowerCase().trim())
+  );
+}
+
 export function canAccessDebtManagement(
   userProfile?: UserProfile | Partial<UserProfile> | null,
   isSuperAdmin: boolean = false,

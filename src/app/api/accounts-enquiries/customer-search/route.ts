@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/services/firebase-server';
+import { evaluateInvoiceUnpaid } from '@/lib/debt-management-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,13 +16,19 @@ export interface CustomerSearchResultItem {
   monthlySpend?: number;
   serviceFuelSurchargeValue?: number;
   matchedInvoiceNumber?: string;
+  matchedInvoicePaid?: boolean;
+  matchedInvoiceStatusLabel?: string;
 }
 
 function mapDocToResult(
   id: string,
   collection: 'companies' | 'leads',
   data: Record<string, any>,
-  matchedInvoiceNumber?: string
+  matchedInvoiceMeta?: {
+    invoiceNo: string;
+    paid: boolean;
+    statusLabel: string;
+  }
 ): CustomerSearchResultItem {
   const primaryContact = Array.isArray(data.contacts) ? data.contacts[0] : undefined;
   return {
@@ -56,7 +63,13 @@ function mapDocToResult(
       data.serviceFuelSurchargeValue !== undefined && data.serviceFuelSurchargeValue !== null
         ? Number(data.serviceFuelSurchargeValue)
         : undefined,
-    ...(matchedInvoiceNumber ? { matchedInvoiceNumber } : {}),
+    ...(matchedInvoiceMeta
+      ? {
+        matchedInvoiceNumber: matchedInvoiceMeta.invoiceNo,
+        matchedInvoicePaid: matchedInvoiceMeta.paid,
+        matchedInvoiceStatusLabel: matchedInvoiceMeta.statusLabel,
+      }
+      : {}),
   };
 }
 
@@ -172,6 +185,8 @@ export async function GET(req: NextRequest) {
       ref: FirebaseFirestore.DocumentReference;
       col: 'companies' | 'leads';
       invoiceNo: string;
+      paid: boolean;
+      statusLabel: string;
     }> = [];
 
     for (const snap of invoiceSnaps) {
@@ -186,10 +201,24 @@ export async function GET(req: NextRequest) {
           invData.documentId ||
           invData.tranId ||
           invDoc.id;
+        const evalRes = evaluateInvoiceUnpaid(invData);
+        const rawStatus = String(invData.status || invData.invoiceStatus || '').toLowerCase();
+        const isPaid =
+          !evalRes.unpaid &&
+          (rawStatus.includes('paid') ||
+            rawStatus === 'settled' ||
+            invData.isPaid === true ||
+            invData.isPaid === 'yes' ||
+            invData.isPaid === 'Yes' ||
+            invData.accountingPaid === true ||
+            Boolean(invData.paidAt || invData.paidDate) ||
+            (evalRes.total > 0 && evalRes.balance <= 0.01));
         invoiceParentsToFetch.push({
           ref: parentRef,
           col: parentCol,
           invoiceNo: String(invNo),
+          paid: isPaid,
+          statusLabel: isPaid ? 'Paid' : evalRes.status || 'Open',
         });
       }
     }
@@ -205,12 +234,11 @@ export async function GET(req: NextRequest) {
         if (!resultsMap.has(key)) {
           resultsMap.set(
             key,
-            mapDocToResult(
-              docSnap.id,
-              meta.col,
-              docSnap.data() || {},
-              meta.invoiceNo
-            )
+            mapDocToResult(docSnap.id, meta.col, docSnap.data() || {}, {
+              invoiceNo: meta.invoiceNo,
+              paid: meta.paid,
+              statusLabel: meta.statusLabel,
+            })
           );
         }
       });

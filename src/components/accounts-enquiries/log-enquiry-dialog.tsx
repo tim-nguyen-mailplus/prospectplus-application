@@ -33,6 +33,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
+import { canManageAccountsEnquiryTypes } from '@/lib/lead-permissions';
 import { getAllFranchisees } from '@/services/firebase';
 import {
   AccountsEnquiry,
@@ -158,7 +159,8 @@ export function LogEnquiryDialog({
   onCreated,
 }: LogEnquiryDialogProps) {
   const { toast } = useToast();
-  const { user, userProfile } = useAuth();
+  const { user, userProfile, isSuperAdmin } = useAuth();
+  const canManageTypes = canManageAccountsEnquiryTypes(userProfile, isSuperAdmin);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const companyInputRef = useRef<HTMLInputElement>(null);
@@ -240,6 +242,11 @@ export function LogEnquiryDialog({
   const [newContactError, setNewContactError] = useState<string | null>(null);
   const [openInvoices, setOpenInvoices] = useState<OpenInvoiceOption[]>([]);
   const [loadingOpenInvoices, setLoadingOpenInvoices] = useState(false);
+  const [matchedInvoicePaidInfo, setMatchedInvoicePaidInfo] = useState<{
+    invoiceNumber: string;
+    paid: boolean;
+    statusLabel?: string;
+  } | null>(null);
   const [campaignTemplates, setCampaignTemplates] = useState<CampaignEmailTemplate[]>([]);
   const [loadingTemplates, setLoadingTemplates] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<EmailTemplateOption>('standard_explanation');
@@ -363,6 +370,7 @@ export function LogEnquiryDialog({
     setNewContactError(null);
     setOpenInvoices([]);
     setLoadingOpenInvoices(false);
+    setMatchedInvoicePaidInfo(null);
     setSelectedTemplate('standard_explanation');
     setToRecipients([]);
     setCcRecipients([]);
@@ -682,6 +690,13 @@ export function LogEnquiryDialog({
     if (item.matchedInvoiceNumber) {
       setInvoiceNumber(item.matchedInvoiceNumber);
       setErrors((prev) => ({ ...prev, invoiceNumber: undefined }));
+      setMatchedInvoicePaidInfo({
+        invoiceNumber: item.matchedInvoiceNumber,
+        paid: Boolean(item.matchedInvoicePaid),
+        statusLabel: item.matchedInvoiceStatusLabel,
+      });
+    } else {
+      setMatchedInvoicePaidInfo(null);
     }
     if (item.serviceFuelSurchargeValue) {
       setCurrentRate(String(item.serviceFuelSurchargeValue));
@@ -1401,11 +1416,18 @@ export function LogEnquiryDialog({
                                   {item.matchedInvoiceNumber ? ` · Inv: ${item.matchedInvoiceNumber}` : ''}
                                 </div>
                               </div>
-                              {item.monthlySpend ? (
-                                <Badge variant="outline" className="shrink-0 tabular-nums text-xs">
-                                  ${Number(item.monthlySpend).toFixed(0)}/mo
-                                </Badge>
-                              ) : null}
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {item.matchedInvoiceNumber && item.matchedInvoicePaid && (
+                                  <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-medium">
+                                    Paid
+                                  </Badge>
+                                )}
+                                {item.monthlySpend ? (
+                                  <Badge variant="outline" className="tabular-nums text-xs">
+                                    ${Number(item.monthlySpend).toFixed(0)}/mo
+                                  </Badge>
+                                ) : null}
+                              </div>
                             </button>
                           ))}
                         </>
@@ -1826,6 +1848,16 @@ export function LogEnquiryDialog({
                       {errors.invoiceNumber}
                     </p>
                   )}
+                  {matchedInvoicePaidInfo?.paid &&
+                    invoiceNumber.trim().toUpperCase() ===
+                    matchedInvoicePaidInfo.invoiceNumber.toUpperCase() && (
+                      <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-md bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-medium text-emerald-800">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
+                        <span>
+                          Invoice {matchedInvoicePaidInfo.invoiceNumber} has already been paid.
+                        </span>
+                      </p>
+                    )}
                 </div>
               </div>
 
@@ -1915,13 +1947,15 @@ export function LogEnquiryDialog({
                   <Label className="text-xs font-medium text-slate-700 leading-none">
                     Enquiry Type(s) <span className="text-rose-600">*</span>
                   </Label>
-                  <button
-                    type="button"
-                    onClick={() => setManageTypesOpen(true)}
-                    className="text-xs font-medium text-[#095c7b] hover:underline leading-none"
-                  >
-                    + Add / Edit Types
-                  </button>
+                  {canManageTypes && (
+                    <button
+                      type="button"
+                      onClick={() => setManageTypesOpen(true)}
+                      className="text-xs font-medium text-[#095c7b] hover:underline leading-none"
+                    >
+                      + Add / Edit Types
+                    </button>
+                  )}
                 </div>
                 <div className="mt-1.5">
                   <MultiSelectCombobox
@@ -3078,11 +3112,13 @@ export function LogEnquiryDialog({
           )}
         </DialogFooter>
       </DialogContent>
-      <ManageEnquiryTypesDialog
-        open={manageTypesOpen}
-        onOpenChange={setManageTypesOpen}
-        onUpdated={(types) => setTypeConfigs(types)}
-      />
+      {canManageTypes && (
+        <ManageEnquiryTypesDialog
+          open={manageTypesOpen}
+          onOpenChange={setManageTypesOpen}
+          onUpdated={(types) => setTypeConfigs(types)}
+        />
+      )}
     </Dialog>
   );
 }

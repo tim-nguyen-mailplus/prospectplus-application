@@ -15,6 +15,8 @@ import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { useToast } from '@/hooks/use-toast';
+import { useAuth } from '@/hooks/use-auth';
+import { canManageAccountsEnquiryTypes } from '@/lib/lead-permissions';
 import {
   AccountsEnquiryTypeConfig,
   AccountsEnquiryTypeDefaultTrack,
@@ -40,6 +42,8 @@ export function ManageEnquiryTypesDialog({
   onUpdated,
 }: ManageEnquiryTypesDialogProps) {
   const { toast } = useToast();
+  const { userProfile, isSuperAdmin } = useAuth();
+  const canManage = canManageAccountsEnquiryTypes(userProfile, isSuperAdmin);
   const [types, setTypes] = useState<AccountsEnquiryTypeConfig[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -158,6 +162,10 @@ export function ManageEnquiryTypesDialog({
       });
     }
   };
+
+  if (!canManage) {
+    return null;
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
