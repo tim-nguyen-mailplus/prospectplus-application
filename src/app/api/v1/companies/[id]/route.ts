@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { validateExternalApiKey } from '@/lib/external-api-auth';
-import { findLeadByIdOrInternalId } from '@/lib/lead-lookup';
+import { findAllLeadsByIdOrInternalId, findLeadByIdOrInternalId } from '@/lib/lead-lookup';
 import { generateSearchKeywords } from '@/lib/search/search-utils';
 
 export const dynamic = 'force-dynamic';
@@ -81,57 +81,64 @@ async function handleUpdate(
       return NextResponse.json({ success: false, message: 'Invalid or empty JSON body payload.' }, { status: 400 });
     }
 
-    const lookup = await findLeadByIdOrInternalId(rawId);
-    if (!lookup) {
+    const matches = await findAllLeadsByIdOrInternalId(rawId);
+    if (matches.length === 0) {
       return NextResponse.json({ success: false, message: `Company or Lead "${rawId}" not found.` }, { status: 404 });
     }
 
-    const { lead, leadId, collectionName } = lookup;
-    const docRef = db.collection(collectionName).doc(leadId);
-
-    const updatePayload: Record<string, any> = {
+    const baseUpdatePayload: Record<string, any> = {
       ...body,
       updatedAt: FieldValue.serverTimestamp()
     };
 
     // Protect system / immutable fields
-    delete updatePayload.id;
-    delete updatePayload.createdAt;
-    delete updatePayload.collection;
-    delete updatePayload.contacts;
-    delete updatePayload.invoices;
+    delete baseUpdatePayload.id;
+    delete baseUpdatePayload.createdAt;
+    delete baseUpdatePayload.collection;
+    delete baseUpdatePayload.contacts;
+    delete baseUpdatePayload.invoices;
 
     // Handle primary site address nesting
     if (body.address && typeof body.address === 'object') {
-      if (body.address.street) updatePayload.street = body.address.street;
-      if (body.address.city) updatePayload.city = body.address.city;
-      if (body.address.state) updatePayload.state = body.address.state;
-      if (body.address.zip) updatePayload.zip = body.address.zip;
-      if (body.address.lat !== undefined) updatePayload.latitude = body.address.lat;
-      if (body.address.lng !== undefined) updatePayload.longitude = body.address.lng;
+      if (body.address.street) baseUpdatePayload.street = body.address.street;
+      if (body.address.city) baseUpdatePayload.city = body.address.city;
+      if (body.address.state) baseUpdatePayload.state = body.address.state;
+      if (body.address.zip) baseUpdatePayload.zip = body.address.zip;
+      if (body.address.lat !== undefined) baseUpdatePayload.latitude = body.address.lat;
+      if (body.address.lng !== undefined) baseUpdatePayload.longitude = body.address.lng;
     }
 
-    // Refresh search keywords
-    updatePayload.searchKeywords = generateSearchKeywords({
-      ...lead,
-      ...updatePayload,
-      id: leadId
-    });
+    await Promise.all(
+      matches.map(async ({ lead, leadId, collectionName }) => {
+        const docRef = db.collection(collectionName).doc(leadId);
+        const updatePayload: Record<string, any> = {
+          ...baseUpdatePayload,
+          searchKeywords: generateSearchKeywords({
+            ...lead,
+            ...baseUpdatePayload,
+            id: leadId
+          })
+        };
 
-    await docRef.update(updatePayload);
+        await docRef.update(updatePayload);
 
-    // Activity log entry
-    await docRef.collection('activity').add({
-      type: 'Update',
-      date: new Date().toISOString(),
-      notes: `Company details updated via External API.${body.status ? ` Status: ${body.status}.` : ''}`,
-      author: 'External API'
-    });
+        // Activity log entry
+        await docRef.collection('activity').add({
+          type: 'Update',
+          date: new Date().toISOString(),
+          notes: `Company details updated via External API.${body.status ? ` Status: ${body.status}.` : ''}`,
+          author: 'External API'
+        });
+      })
+    );
+
+    const updatedTargets = matches.map((m) => ({ id: m.leadId, collection: m.collectionName }));
 
     return NextResponse.json({
       success: true,
-      id: leadId,
-      collection: collectionName,
+      id: matches[0].leadId,
+      collection: matches[0].collectionName,
+      updatedTargets,
       message: 'Company updated successfully.'
     });
 

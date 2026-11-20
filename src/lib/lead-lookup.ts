@@ -4,27 +4,31 @@ import { Lead } from '@/lib/types';
 
 const db = getFirestore(adminApp);
 
+export interface LeadLookupMatch {
+  lead: Lead;
+  leadId: string;
+  collectionName: 'companies' | 'leads';
+}
+
 /**
- * Robustly searches for a Lead or Company in Firestore by doc ID or NetSuite/ProspectPlus internal IDs.
- * Searches across both 'companies' and 'leads' collections, handling String and Number data types.
+ * Robustly searches for all matching Lead or Company documents in Firestore by doc ID or NetSuite/ProspectPlus internal IDs.
+ * Searches across both 'companies' and 'leads' collections, handling String and Number data types, and deduplicates results.
  */
-export async function findLeadByIdOrInternalId(rawId: string): Promise<{ lead: Lead; leadId: string; collectionName: 'companies' | 'leads' } | null> {
-  if (!rawId) return null;
+export async function findAllLeadsByIdOrInternalId(rawId: string): Promise<LeadLookupMatch[]> {
+  if (!rawId) return [];
   const cleanId = String(rawId).trim();
-  if (!cleanId) return null;
+  if (!cleanId) return [];
 
   const collections = ['companies', 'leads'] as const;
+  const candidateQueries: Promise<LeadLookupMatch | null>[] = [];
 
-  // 1. Direct Document ID match in companies, then leads
+  // 1. Direct Document ID match in companies and leads
   for (const colName of collections) {
-    try {
-      const docSnap = await db.collection(colName).doc(cleanId).get();
-      if (docSnap.exists) {
-        return { lead: { id: docSnap.id, ...docSnap.data() } as Lead, leadId: docSnap.id, collectionName: colName };
-      }
-    } catch (err) {
-      // Ignore format errors
-    }
+    candidateQueries.push(
+      db.collection(colName).doc(cleanId).get()
+        .then(docSnap => docSnap.exists ? { lead: { id: docSnap.id, ...docSnap.data() } as Lead, leadId: docSnap.id, collectionName: colName } : null)
+        .catch(() => null)
+    );
   }
 
   // 2. Candidate fields in Firestore documents
@@ -48,8 +52,6 @@ export async function findLeadByIdOrInternalId(rawId: string): Promise<{ lead: L
   const numVal = isNumeric ? Number(cleanId) : null;
   const isStrippedNumeric = !isNaN(Number(strippedCallId)) && strippedCallId.length > 0;
   const strippedNumVal = isStrippedNumeric ? Number(strippedCallId) : null;
-
-  const candidateQueries: Promise<{ lead: Lead; leadId: string; collectionName: 'companies' | 'leads' } | null>[] = [];
 
   for (const colName of collections) {
     // Array fields: recentCallIds and searchKeywords
@@ -161,8 +163,31 @@ export async function findLeadByIdOrInternalId(rawId: string): Promise<{ lead: L
   }
 
   const results = await Promise.all(candidateQueries);
-  const found = results.find(r => r !== null);
-  if (found) return found;
+  const seen = new Set<string>();
+  const matches: LeadLookupMatch[] = [];
 
-  return null;
+  for (const res of results) {
+    if (!res) continue;
+    const key = `${res.collectionName}/${res.leadId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    matches.push(res);
+  }
+
+  // Ensure 'companies' matches appear before 'leads' matches
+  matches.sort((a, b) => {
+    if (a.collectionName === b.collectionName) return 0;
+    return a.collectionName === 'companies' ? -1 : 1;
+  });
+
+  return matches;
+}
+
+/**
+ * Robustly searches for a Lead or Company in Firestore by doc ID or NetSuite/ProspectPlus internal IDs.
+ * Searches across both 'companies' and 'leads' collections, handling String and Number data types.
+ */
+export async function findLeadByIdOrInternalId(rawId: string): Promise<LeadLookupMatch | null> {
+  const matches = await findAllLeadsByIdOrInternalId(rawId);
+  return matches[0] ?? null;
 }

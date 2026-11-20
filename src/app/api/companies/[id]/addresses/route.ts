@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import { findAllLeadsByIdOrInternalId } from '@/lib/lead-lookup';
 
 const db = getFirestore(adminApp);
 const API_KEY = process.env.PROSPECTPLUS_API_KEY;
@@ -35,10 +36,9 @@ export async function POST(
       return NextResponse.json({ error: 'street (or address1), city, state, and zip are required in the address object' }, { status: 400 });
     }
 
-    const companyRef = db.collection('companies').doc(companyId);
-    const companySnap = await companyRef.get();
+    const matches = await findAllLeadsByIdOrInternalId(companyId);
 
-    if (!companySnap.exists) {
+    if (matches.length === 0) {
       return NextResponse.json({ error: 'Company not found' }, { status: 404 });
     }
 
@@ -56,23 +56,29 @@ export async function POST(
     if (lng !== undefined) addressData.lng = lng;
     if (partnerLocationId !== undefined) addressData.partnerLocationId = partnerLocationId;
 
-    const activityRef = companyRef.collection('activity');
+    const targetRefs = matches.map((m) => db.collection(m.collectionName).doc(m.leadId));
+    const updatedTargets = matches.map((m) => ({ id: m.leadId, collection: m.collectionName }));
 
     if (type === 'postal') {
-      await companyRef.update({
-        postalAddress: addressData,
-        updatedAt: FieldValue.serverTimestamp()
-      });
+      await Promise.all(
+        targetRefs.map(async (targetRef) => {
+          await targetRef.update({
+            postalAddress: addressData,
+            updatedAt: FieldValue.serverTimestamp()
+          });
 
-      await activityRef.add({
-        type: 'Update',
-        date: new Date().toISOString(),
-        notes: 'Postal address updated via API.',
-        author: 'External API'
-      });
+          await targetRef.collection('activity').add({
+            type: 'Update',
+            date: new Date().toISOString(),
+            notes: 'Postal address updated via API.',
+            author: 'External API'
+          });
+        })
+      );
 
       return NextResponse.json({
         success: true,
+        updatedTargets,
         message: 'Postal address updated successfully.'
       });
     } else {
@@ -83,36 +89,40 @@ export async function POST(
 
       addressData.tag = tag;
 
-      let finalAddressId = addressId;
-      let isUpdate = false;
+      const finalAddressId = addressId || targetRefs[0].collection('addresses').doc().id;
+      let anyUpdated = false;
 
-      if (addressId) {
-        const subDocRef = companyRef.collection('addresses').doc(addressId);
-        const subDocSnap = await subDocRef.get();
-        if (subDocSnap.exists) {
-          await subDocRef.update(addressData);
-          isUpdate = true;
-        } else {
-          addressData.createdAt = FieldValue.serverTimestamp();
-          await subDocRef.set(addressData);
-        }
-      } else {
-        addressData.createdAt = FieldValue.serverTimestamp();
-        const newSubDocRef = await companyRef.collection('addresses').add(addressData);
-        finalAddressId = newSubDocRef.id;
-      }
+      await Promise.all(
+        targetRefs.map(async (targetRef) => {
+          let isUpdate = false;
+          const subDocRef = targetRef.collection('addresses').doc(finalAddressId);
+          if (addressId) {
+            const subDocSnap = await subDocRef.get();
+            if (subDocSnap.exists) {
+              await subDocRef.update(addressData);
+              isUpdate = true;
+              anyUpdated = true;
+            } else {
+              await subDocRef.set({ ...addressData, createdAt: FieldValue.serverTimestamp() });
+            }
+          } else {
+            await subDocRef.set({ ...addressData, createdAt: FieldValue.serverTimestamp() });
+          }
 
-      await activityRef.add({
-        type: 'Update',
-        date: new Date().toISOString(),
-        notes: `Additional address (${tag}) ${isUpdate ? 'updated' : 'added'} via API.`,
-        author: 'External API'
-      });
+          await targetRef.collection('activity').add({
+            type: 'Update',
+            date: new Date().toISOString(),
+            notes: `Additional address (${tag}) ${isUpdate ? 'updated' : 'added'} via API.`,
+            author: 'External API'
+          });
+        })
+      );
 
       return NextResponse.json({
         success: true,
         addressId: finalAddressId,
-        message: `Additional address (${tag}) ${isUpdate ? 'updated' : 'added'} successfully.`
+        updatedTargets,
+        message: `Additional address (${tag}) ${anyUpdated ? 'updated' : 'added'} successfully.`
       });
     }
 
