@@ -555,7 +555,8 @@ export default function FinancialReportingClient() {
   const [invoiceSearch, setInvoiceSearch] = useState('');
   const [ledgerEntryType, setLedgerEntryType] = useState<'all' | 'invoice' | 'credit_memo' | 'journal'>('all');
   const [invoicePage, setInvoicePage] = useState<number>(1);
-  const [invoicePageSize, setInvoicePageSize] = useState<number>(999999);
+  const [invoicePageSize, setInvoicePageSize] = useState<number>(100);
+  const [remoteInvoicesEffectivePageSize, setRemoteInvoicesEffectivePageSize] = useState<number>(100);
   const [invoiceSortField, setInvoiceSortField] = useState<
     | 'invoiceDate'
     | 'id'
@@ -1104,8 +1105,15 @@ export default function FinancialReportingClient() {
         setRemoteInvoices(json.invoices || []);
         setRemoteInvoicesTotal(Number(json.totalCount || 0));
         setRemoteInvoicesTotalPages(Number(json.totalPages || 1));
+        setRemoteInvoicesEffectivePageSize(Number(json.pageSize || invoicePageSize));
         if (json.totals) {
           setRemoteInvoicesTotals(json.totals);
+        }
+        if (json.capped && invoicePage === 1) {
+          toast({
+            title: 'Large Ledger Paginated',
+            description: `Showing ${Number(json.pageSize || 3000).toLocaleString()} entries per page out of ${Number(json.totalCount || 0).toLocaleString()} total to keep loading fast. Use Export P&L Ledger for the full CSV.`,
+          });
         }
       } catch (err: any) {
         if (err?.name !== 'AbortError') {
@@ -1136,6 +1144,7 @@ export default function FinancialReportingClient() {
     invoiceSearch,
     ledgerEntryType,
     remoteInvoicesReloadTick,
+    toast,
   ]);
 
   // Fetch on-demand customer invoices when Customer Ledger modal opens
@@ -5546,6 +5555,7 @@ export default function FinancialReportingClient() {
                           <SelectItem value="25">25</SelectItem>
                           <SelectItem value="50">50</SelectItem>
                           <SelectItem value="100">100</SelectItem>
+                          <SelectItem value="500">500</SelectItem>
                           <SelectItem value="999999">All</SelectItem>
                         </SelectContent>
                       </Select>
@@ -6070,16 +6080,19 @@ export default function FinancialReportingClient() {
                   </div>
 
                   {/* Invoice Ledger Pagination Bar */}
-                  {totalInvoicesMatchingCount > 0 && invoicePageSize < 999999 && (
+                  {totalInvoicesMatchingCount > 0 && (invoicePageSize < 999999 || totalInvoicePages > 1) && (() => {
+                    const effectivePageSize =
+                      invoicePageSize >= 999999 ? remoteInvoicesEffectivePageSize : invoicePageSize;
+                    return (
                     <div className="flex flex-col sm:flex-row items-center justify-between p-4 border-t border-slate-100 gap-3 no-print bg-slate-50/50">
                       <p className="text-xs text-slate-500">
                         Showing{' '}
                         <span className="font-semibold text-slate-800">
-                          {(invoicePage - 1) * invoicePageSize + 1}
+                          {((invoicePage - 1) * effectivePageSize + 1).toLocaleString()}
                         </span>{' '}
                         to{' '}
                         <span className="font-semibold text-slate-800">
-                          {Math.min(invoicePage * invoicePageSize, totalInvoicesMatchingCount)}
+                          {Math.min(invoicePage * effectivePageSize, totalInvoicesMatchingCount).toLocaleString()}
                         </span>{' '}
                         of{' '}
                         <span className="font-semibold text-slate-800">
@@ -6114,7 +6127,8 @@ export default function FinancialReportingClient() {
                         </Button>
                       </div>
                     </div>
-                  )}
+                    );
+                  })()}
                 </CardContent>
               </Card>
             </TabsContent>

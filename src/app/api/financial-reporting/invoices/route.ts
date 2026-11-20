@@ -597,16 +597,21 @@ export async function GET(req: NextRequest) {
       }
     );
 
+    // Cap JSON responses to prevent exceeding Cloud Run's 32 MiB HTTP response limit
+    // when "All" is requested across all billing months (73k+ rows with line items).
+    const MAX_JSON_LEDGER_ROWS = 3000;
     const page = Math.max(1, Number(searchParams.get('page') || 1));
     const pageSizeParam = searchParams.get('pageSize');
-    const pageSizeRaw = pageSizeParam !== null ? Number(pageSizeParam) : 999999;
+    const pageSizeRaw = pageSizeParam !== null ? Number(pageSizeParam) : 100;
     const showAll = !Number.isFinite(pageSizeRaw) || pageSizeRaw <= 0 || pageSizeRaw >= 999999;
-    const pageSize = showAll ? rows.length || 1 : Math.max(1, pageSizeRaw);
     const totalCount = rows.length;
+    const requestedPageSize = showAll ? totalCount || 1 : Math.max(1, pageSizeRaw);
+    const isCapped = requestedPageSize > MAX_JSON_LEDGER_ROWS;
+    const pageSize = isCapped ? MAX_JSON_LEDGER_ROWS : requestedPageSize;
     const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
     const safePage = Math.min(page, totalPages);
     const start = (safePage - 1) * pageSize;
-    const paginated = showAll ? rows : rows.slice(start, start + pageSize);
+    const paginated = pageSize >= totalCount && safePage === 1 ? rows : rows.slice(start, start + pageSize);
 
     // When search is empty & entryType is all, pnlTotals matches pnlLedger.totals; otherwise use search-scoped totals
     const summaryTotals = search
@@ -647,8 +652,9 @@ export async function GET(req: NextRequest) {
         success: true,
         totalCount,
         page: safePage,
-        pageSize: pageSizeRaw,
+        pageSize: isCapped ? pageSize : pageSizeRaw,
         totalPages,
+        capped: isCapped,
         totals: summaryTotals,
         invoices: paginated,
       },
