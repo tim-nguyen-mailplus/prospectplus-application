@@ -84,13 +84,14 @@ export function BulkImportServices() {
             const rawGstApplicable = (row['GST Applicable'] || row['gstApplicable'] || '').toString().trim();
 
             let gstApplicable = rawGstApplicable;
+            const taxLower = rawTaxCode.toLowerCase();
             if (rawTaxCode) {
-              if (rawTaxCode.toLowerCase() === 'gtfr') {
+              if (taxLower === 'gtfr' || taxLower === 'gstfr') {
                 gstApplicable = 'No';
               } else if (!rawGstApplicable) {
                 gstApplicable = 'Yes';
               }
-            } else if (rawGstApplicable.toLowerCase() === 'gtfr') {
+            } else if (rawGstApplicable.toLowerCase() === 'gtfr' || rawGstApplicable.toLowerCase() === 'gstfr') {
               gstApplicable = 'No';
             }
 

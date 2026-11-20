@@ -48,11 +48,11 @@ function categorizeService(code: string, name: string): string {
 
 function resolveGstApplicable(gstApplicable: any, taxCode?: any): string | null {
   const taxStr = taxCode !== undefined && taxCode !== null ? String(taxCode).trim().toLowerCase() : "";
-  if (taxStr === "gtfr") return "No";
+  if (taxStr === "gtfr" || taxStr === "gstfr") return "No";
 
   const gstStr = gstApplicable !== undefined && gstApplicable !== null ? String(gstApplicable).trim() : "";
   const gstLower = gstStr.toLowerCase();
-  if (gstLower === "gtfr" || gstLower === "no" || gstLower === "false" || gstLower === "0" || gstLower === "n") {
+  if (gstLower === "gtfr" || gstLower === "gstfr" || gstLower === "no" || gstLower === "false" || gstLower === "0" || gstLower === "n") {
     return "No";
   }
   if (gstLower === "yes" || gstLower === "true" || gstLower === "1" || gstLower === "y") {
@@ -136,14 +136,17 @@ export const bulkImportServices = functions
 
     const existingAllSnap = await db.collection("services").get();
     const existingById = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+    const existingByNsId = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
     const existingByNsName = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
     const existingByCode = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
 
     for (const existingDoc of existingAllSnap.docs) {
       existingById.set(existingDoc.id, existingDoc);
       const ed = existingDoc.data();
+      const nsIdKey = String(ed.netsuiteItemId || "").trim();
       const nsNameKey = String(ed.netsuiteItemName || "").trim().toLowerCase();
       const codeKey = String(ed.code || "").trim().toLowerCase();
+      if (nsIdKey && !existingByNsId.has(nsIdKey)) existingByNsId.set(nsIdKey, existingDoc);
       if (nsNameKey && !existingByNsName.has(nsNameKey)) existingByNsName.set(nsNameKey, existingDoc);
       if (codeKey && !existingByCode.has(codeKey)) existingByCode.set(codeKey, existingDoc);
     }
@@ -182,6 +185,7 @@ export const bulkImportServices = functions
       }
 
       const providedId = service.id !== undefined && service.id !== null ? String(service.id).trim() : "";
+      const nsItemIdStr = service.netsuiteItemId ? String(service.netsuiteItemId).trim() : "";
       const isLegacy = providedId ? Boolean(service.isLegacy) : true;
 
       let idStr = "";
@@ -195,8 +199,9 @@ export const bulkImportServices = functions
       } else {
         const matchedDoc =
           (providedId ? existingById.get(providedId) : undefined) ||
+          (nsItemIdStr ? existingByNsId.get(nsItemIdStr) : undefined) ||
           existingByNsName.get(netsuiteItemName.toLowerCase()) ||
-          (!providedId ? existingByCode.get(code.toLowerCase()) : undefined);
+          existingByCode.get(code.toLowerCase());
 
         idStr = matchedDoc ? matchedDoc.id : providedId || db.collection("services").doc().id;
       }

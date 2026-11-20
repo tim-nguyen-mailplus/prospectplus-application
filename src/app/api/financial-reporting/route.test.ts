@@ -1716,6 +1716,84 @@ async function runTests() {
   assert.equal(staleBillReport.invoicesLedger[0].lineItems[0].commissionTotalExGst, 2691.02);
   passed++;
 
+  // 43. Test Catalog Partner Commission Model when NO Bill or Bill Credit is present
+  const catalogForCommissionTest = [
+    {
+      id: '36',
+      netsuiteItemId: '36',
+      code: 'Special Service',
+      netsuiteItemName: 'Special Service',
+      partnerCommissionModel: 'Percentage of Sales - Franchisee Defined',
+    },
+    {
+      id: '9577',
+      netsuiteItemId: '9577',
+      code: 'Shipping Surcharge',
+      netsuiteItemName: 'Shipping Surcharge',
+      partnerCommissionModel: 'No Franchisee Commission',
+    },
+    {
+      id: '9578',
+      netsuiteItemId: '9578',
+      code: 'Fixed Hand to Hand Deliveries',
+      netsuiteItemName: 'Fixed Hand to Hand Deliveries',
+      partnerCommissionModel: 'Percentage of Sales - Item Defined',
+      partnerCommissionRate: 85,
+    },
+  ];
+
+  const noBillCatalogInv: RawInvoiceData[] = [
+    {
+      id: 'INV-NOBILL-1',
+      invoiceDate: '2026-10-15',
+      franchiseeId: 'FRAN-1',
+      franchiseeName: 'Test Fran',
+      customerId: 'CUST-1',
+      customerName: 'Test Customer',
+      subtotalExGst: 300,
+      gstTotal: 30,
+      invoiceTotal: 330,
+      items: [
+        { itemId: '36', itemName: 'Special Service', qty: 1, rate: 100, totalAmount: 100 }, // 70% = 70
+        { itemId: '9577', itemName: 'Shipping Surcharge', qty: 1, rate: 100, totalAmount: 100 }, // 0% = 0
+        { itemId: '9578', itemName: 'Fixed Hand to Hand Deliveries', qty: 1, rate: 100, totalAmount: 100 }, // 85% = 85
+      ],
+    },
+  ];
+  const noBillCatalogReport = computeFinancialReport(noBillCatalogInv, [], stateMap, {
+    month: '2026-10',
+    servicesCatalog: catalogForCommissionTest,
+  });
+  assert.equal(noBillCatalogReport.kpis.totalCommissionExGst, 155);
+  assert.equal(noBillCatalogReport.invoicesLedger[0].commissionExGst, 155);
+  assert.equal(noBillCatalogReport.invoicesLedger[0].retainedExGst, 145);
+
+  const noBillCreditMemos: RawCreditMemoData[] = [
+    {
+      id: 'CM-NOBILL-1',
+      creditMemoNumber: 'CM-NOBILL-1',
+      creditMonth: '2026-10',
+      creditDate: '2026-10-20',
+      franchiseeId: 'FRAN-1',
+      franchiseeName: 'Test Fran',
+      linkedCompanyId: 'CUST-1',
+      amountExGst: 200,
+      gstAmount: 20,
+      amountIncGst: 220,
+      lines: [
+        { itemName: 'Special Service', quantity: 1, itemRate: 100, amountExGst: 100 }, // 70
+        { itemName: 'Shipping Surcharge', quantity: 1, itemRate: 100, amountExGst: 100 }, // 0
+      ],
+    },
+  ];
+  const noBillPnl = buildPnLLedger(noBillCatalogInv, [], noBillCreditMemos, stateMap, {
+    month: '2026-10',
+    servicesCatalog: catalogForCommissionTest,
+  });
+  assert.equal(noBillPnl.totals.creditMemosCommissionExGst, 70);
+  assert.equal(noBillPnl.totals.creditMemosRetainedExGst, 130);
+  passed++;
+
   console.log(`✓ All ${passed} financial reporting helper and aggregation tests passed!`);
 }
 

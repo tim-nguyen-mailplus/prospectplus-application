@@ -605,6 +605,7 @@ export interface NetSuiteUpdateCustomerPayload {
     invoiceTerms?: string;
     maapBankAcctNo?: string;
     customerPO?: string;
+    userEmail?: string;
 }
 
 /**
@@ -636,6 +637,7 @@ export async function sendCompanyCustomerUpdateToNetSuite(payload: NetSuiteUpdat
         invoiceTerms,
         maapBankAcctNo,
         customerPO,
+        userEmail,
     } = payload;
 
     if (!internalId && !prospectPlusId) {
@@ -677,6 +679,7 @@ export async function sendCompanyCustomerUpdateToNetSuite(payload: NetSuiteUpdat
     if (invoiceTerms !== undefined) requestParams.invoiceTerms = invoiceTerms;
     if (maapBankAcctNo !== undefined) requestParams.maapBankAcctNo = maapBankAcctNo;
     if (customerPO !== undefined) requestParams.customerPO = customerPO;
+    if (userEmail !== undefined) requestParams.userEmail = userEmail;
 
     const requestData = {
         operation: "updateCustomer",

@@ -16,6 +16,7 @@ export interface MasterLookups {
   companiesMap: Map<string, any>;
   franchiseesMap: Map<string, any>;
   franchiseeStateMap: Map<string, string>;
+  servicesCatalog: any[];
 }
 
 interface CacheEntry<T> {
@@ -191,10 +192,26 @@ export async function getCachedMasterLookups(
   }
 
   const promise = (async (): Promise<MasterLookups> => {
-    const [compSnap, franSnap] = await Promise.all([
+    const [compSnap, franSnap, servicesSnap, surchargesSnap, nonCustSnap] = await Promise.all([
       db.collection('companies').select(...COMPANY_FIELDS).get().catch(() => null),
       db.collection('franchisees').select(...FRANCHISEE_FIELDS).get().catch(() => null),
+      db.collection('services').get().catch(() => null),
+      db.collection('surcharges_and_fees').get().catch(() => null),
+      db.collection('non_customer_items').get().catch(() => null),
     ]);
+
+    const servicesCatalog: any[] = [
+      ...(servicesSnap ? servicesSnap.docs.map((d) => ({ docId: d.id, id: d.id, ...d.data() })) : []),
+      ...(surchargesSnap ? surchargesSnap.docs.map((d) => ({ docId: d.id, id: d.id, ...d.data() })) : []),
+      ...(nonCustSnap
+        ? nonCustSnap.docs.map((d) => ({
+            docId: d.id,
+            id: d.id,
+            ...d.data(),
+            partnerCommissionModel: 'No Franchisee Commission',
+          }))
+        : []),
+    ];
 
     const franchiseesMap = new Map<string, any>();
     const franchiseeStateMap = new Map<string, string>();
@@ -258,6 +275,7 @@ export async function getCachedMasterLookups(
       companiesMap,
       franchiseesMap,
       franchiseeStateMap,
+      servicesCatalog,
     };
     cachedMasterLookups = { value: result, timestamp: Date.now() };
     return result;

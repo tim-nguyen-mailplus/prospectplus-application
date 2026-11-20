@@ -272,7 +272,10 @@ export async function GET(req: NextRequest) {
       rawInvoices,
       rawBills,
       lookups.franchiseeStateMap,
-      filters
+      {
+        ...filters,
+        servicesCatalog: lookups.servicesCatalog,
+      }
     );
 
     const pnlLedger = buildPnLLedger(
@@ -282,6 +285,7 @@ export async function GET(req: NextRequest) {
       lookups.franchiseeStateMap,
       {
         ...filters,
+        servicesCatalog: lookups.servicesCatalog,
         journals: rawJournals,
         includeJournals: canViewJournals,
       }

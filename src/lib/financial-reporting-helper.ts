@@ -598,6 +598,7 @@ export interface FilterOptions {
   fuelSurchargeMode?: 'with_fuel' | 'without_fuel';
   trendMonths?: string[]; // optional explicit list of YYYY-MM months to zero-fill in monthlyTrends
   includeInvoices?: boolean; // when false, omits raw invoicesLedger & byCustomer[].invoices for lean overview payloads
+  servicesCatalog?: any[]; // optional catalog of services, surcharges & fees, and non-customer items for commission model lookup
 }
 
 /**
@@ -731,12 +732,102 @@ function toFiniteNumber(val: unknown): number | undefined {
 }
 
 /**
+ * Computes franchisee commission (ex GST) for a single invoice or credit memo line item
+ * using the service catalog's `partnerCommissionModel` and `partnerCommissionRate`.
+ */
+export function computeLineCommissionFromCatalog(
+  line: {
+    itemId?: any;
+    itemCode?: any;
+    itemName?: any;
+    service?: any;
+    amountExGst?: any;
+    totalAmount?: any;
+    amount?: any;
+    qty?: any;
+    quantity?: any;
+    rate?: any;
+    itemRate?: any;
+  },
+  franchiseeDefaultRatio: number,
+  servicesCatalog?: any[]
+): number {
+  const qty = Math.abs(Number(line.qty ?? line.quantity ?? 1)) || 1;
+  const rawTotal =
+    line.amountExGst !== undefined && line.amountExGst !== null
+      ? Number(line.amountExGst)
+      : line.totalAmount !== undefined && line.totalAmount !== null
+        ? Number(line.totalAmount)
+        : line.amount !== undefined && line.amount !== null
+          ? Number(line.amount)
+          : qty * Number(line.rate ?? line.itemRate ?? 0);
+  const lineEx = Math.abs(isNaN(rawTotal) ? 0 : rawTotal);
+  if (lineEx <= 0) return 0;
+
+  const itemId = String(line.itemId || '').trim();
+  const itemCode = String(line.itemCode || '').trim();
+  const itemName = String(line.itemName || line.service || itemCode || '').trim();
+
+  if (isNonCustomerLineItem(itemName) || isNonCustomerLineItem(itemCode)) {
+    return 0;
+  }
+
+  if (!servicesCatalog || servicesCatalog.length === 0) {
+    return Math.round(lineEx * franchiseeDefaultRatio * 100) / 100;
+  }
+
+  const lowerCode = itemCode.toLowerCase();
+  const lowerName = itemName.toLowerCase();
+  const matchedService = servicesCatalog.find((srv) => {
+    const sId = String(srv.netsuiteItemId || srv.id || srv.docId || '').trim();
+    const sCode = String(srv.code || '').trim().toLowerCase();
+    const sName = String(srv.netsuiteItemName || srv.name || '').trim().toLowerCase();
+    if (itemId && sId && itemId === sId) return true;
+    if (sCode && (sCode === lowerCode || sCode === lowerName)) return true;
+    if (sName && (sName === lowerName || sName === lowerCode)) return true;
+    return false;
+  });
+
+  const model = String(matchedService?.partnerCommissionModel || '').trim();
+  if (!model || model === '- New -') {
+    return Math.round(lineEx * franchiseeDefaultRatio * 100) / 100;
+  }
+
+  switch (model) {
+    case 'No Franchisee Commission':
+      return 0;
+    case '100% Franchisee Commission':
+      return Math.round(lineEx * 100) / 100;
+    case 'Unit Rate - Item Defined': {
+      const unitDollar = Number(matchedService?.partnerCommissionRate ?? 0);
+      const safeUnit = isNaN(unitDollar) ? 0 : Math.max(0, unitDollar);
+      return Math.round(qty * safeUnit * 100) / 100;
+    }
+    case 'Percentage of Sales - Item Defined': {
+      const rawPct = Number(matchedService?.partnerCommissionRate ?? 0);
+      const pctDecimal =
+        !isNaN(rawPct) && rawPct > 0
+          ? rawPct > 1
+            ? rawPct / 100
+            : rawPct
+          : franchiseeDefaultRatio;
+      return Math.round(lineEx * pctDecimal * 100) / 100;
+    }
+    case 'Percentage of Sales - Franchisee Defined':
+    default:
+      return Math.round(lineEx * franchiseeDefaultRatio * 100) / 100;
+  }
+}
+
+/**
  * Resolves customer invoice subtotal/GST/total and franchisee commission from the linked bill
- * (when present) or explicit invoice fields, falling back to 10% GST / 70% commission only if absent.
+ * (when present) or explicit invoice fields, falling back to catalog commission models
+ * or 10% GST / 70% commission only if absent.
  */
 export function resolveInvoiceAmounts(
   inv: RawInvoiceData,
-  linkedBill?: RawFranchiseeBillData
+  linkedBill?: RawFranchiseeBillData,
+  servicesCatalog?: any[]
 ): {
   totalInc: number;
   subtotalEx: number;
@@ -778,7 +869,16 @@ export function resolveInvoiceAmounts(
           ? inv.commissionRate / 100
           : inv.commissionRate
         : 0.70;
-    commEx = Math.round(subtotalEx * rate * 100) / 100;
+    if (servicesCatalog && servicesCatalog.length > 0 && Array.isArray(inv.items) && inv.items.length > 0) {
+      const itemsAreExGst = areInvoiceItemsExGst(inv);
+      const rawLineSum = inv.items.reduce((sum, item) => {
+        const lineComm = computeLineCommissionFromCatalog(item, rate, servicesCatalog);
+        return sum + (itemsAreExGst ? lineComm : lineComm / 1.1);
+      }, 0);
+      commEx = Math.round(rawLineSum * 100) / 100;
+    } else {
+      commEx = Math.round(subtotalEx * rate * 100) / 100;
+    }
   }
 
   const commInc = toFiniteNumber(linkedBill?.billTotalIncGst) ?? commEx * 1.1;
@@ -1503,7 +1603,7 @@ export function computePeriodComparison(
       const isPaid = isPaidStatusWithoutFullCredit(inv, linkedBill);
       if (!matchesPaymentStatusSet(isPaid, selectedStatusesSet)) continue;
 
-      const { totalInc, subtotalEx, commEx } = resolveInvoiceAmounts(inv, linkedBill);
+      const { totalInc, subtotalEx, commEx } = resolveInvoiceAmounts(inv, linkedBill, options.servicesCatalog);
 
       const creditMemoEx = Number((inv as any).creditAmountTotalExGst || 0);
       const creditMemoInc = Number((inv as any).creditAmountTotalIncGst || 0);
@@ -2520,7 +2620,7 @@ export function computeFinancialReport(
       subtotalEx,
       commEx,
       commInc,
-    } = resolveInvoiceAmounts(inv, linkedBill);
+    } = resolveInvoiceAmounts(inv, linkedBill, options.servicesCatalog);
 
     const fuel = extractInvoiceFuelSurcharge(inv);
 
@@ -3846,9 +3946,16 @@ export function buildPnLLedger(
 
     const totalBillCreditEx = Number((linkedBill as any)?.billCreditTotalExGst || 0);
     const totalInvCreditEx = Number((linkedInv as any)?.creditAmountTotalExGst || 0);
-    const cmCommEx =
-      totalBillCreditEx > 0 && totalInvCreditEx > 0
-        ? totalBillCreditEx * Math.min(1, cmEx / totalInvCreditEx)
+    const hasBillCreditLink = totalBillCreditEx > 0 && totalInvCreditEx > 0;
+    const cmCommEx = hasBillCreditLink
+      ? totalBillCreditEx * Math.min(1, cmEx / totalInvCreditEx)
+      : options.servicesCatalog && options.servicesCatalog.length > 0 && filteredLines.length > 0
+        ? round2(
+            filteredLines.reduce(
+              (sum, l) => sum + computeLineCommissionFromCatalog(l, commRatio, options.servicesCatalog),
+              0
+            )
+          )
         : cmEx * commRatio;
     const cmRetainedEx = cmEx - cmCommEx;
 
@@ -3861,7 +3968,11 @@ export function buildPnLLedger(
             l.itemRate !== undefined && l.itemRate !== null
               ? Math.abs(Number(l.itemRate))
               : lineEx / qty;
-          const lineComm = cmEx > 0 ? cmCommEx * (lineEx / cmEx) : lineEx * commRatio;
+          const lineComm = !hasBillCreditLink && options.servicesCatalog && options.servicesCatalog.length > 0
+            ? computeLineCommissionFromCatalog(l, commRatio, options.servicesCatalog)
+            : cmEx > 0
+              ? cmCommEx * (lineEx / cmEx)
+              : lineEx * commRatio;
           const lineRetained = lineEx - lineComm;
           return {
             itemName: l.itemName || 'Credit Memo Adjustment',

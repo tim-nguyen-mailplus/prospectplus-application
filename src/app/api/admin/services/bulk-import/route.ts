@@ -3,6 +3,8 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
+import { isSurchargeOrFeeLineItem } from '@/lib/surcharges-fees-types';
+import { isNonCustomerLineItem } from '@/lib/non-customer-items-types';
 
 function categorizeService(code: string, name: string): string {
   const c = (code || '').toLowerCase();
@@ -48,11 +50,11 @@ function categorizeService(code: string, name: string): string {
 
 function resolveGstApplicable(gstApplicable: any, taxCode?: any): string | null {
   const taxStr = taxCode !== undefined && taxCode !== null ? String(taxCode).trim().toLowerCase() : '';
-  if (taxStr === 'gtfr') return 'No';
+  if (taxStr === 'gtfr' || taxStr === 'gstfr') return 'No';
 
   const gstStr = gstApplicable !== undefined && gstApplicable !== null ? String(gstApplicable).trim() : '';
   const gstLower = gstStr.toLowerCase();
-  if (gstLower === 'gtfr' || gstLower === 'no' || gstLower === 'false' || gstLower === '0' || gstLower === 'n') {
+  if (gstLower === 'gtfr' || gstLower === 'gstfr' || gstLower === 'no' || gstLower === 'false' || gstLower === '0' || gstLower === 'n') {
     return 'No';
   }
   if (gstLower === 'yes' || gstLower === 'true' || gstLower === '1' || gstLower === 'y') {
@@ -130,18 +132,47 @@ export async function POST(req: NextRequest) {
     const errors: any[] = [];
     const importedIds = new Set<string>();
 
-    const existingAllSnap = await db.collection('services').get();
+    const [existingAllSnap, existingSurchargesSnap, existingNonCustSnap] = await Promise.all([
+      db.collection('services').get(),
+      db.collection('surcharges_and_fees').get(),
+      db.collection('non_customer_items').get(),
+    ]);
     const existingById = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+    const existingByNsId = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
     const existingByNsName = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
     const existingByCode = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
 
     for (const existingDoc of existingAllSnap.docs) {
       existingById.set(existingDoc.id, existingDoc);
       const ed = existingDoc.data();
+      const nsIdKey = String(ed.netsuiteItemId || '').trim();
       const nsNameKey = String(ed.netsuiteItemName || '').trim().toLowerCase();
       const codeKey = String(ed.code || '').trim().toLowerCase();
+      if (nsIdKey && !existingByNsId.has(nsIdKey)) existingByNsId.set(nsIdKey, existingDoc);
       if (nsNameKey && !existingByNsName.has(nsNameKey)) existingByNsName.set(nsNameKey, existingDoc);
       if (codeKey && !existingByCode.has(codeKey)) existingByCode.set(codeKey, existingDoc);
+    }
+
+    const existingSurchargeByNsId = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+    const existingSurchargeByName = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+    for (const sDoc of existingSurchargesSnap.docs) {
+      const sd = sDoc.data();
+      const nsIdKey = String(sd.netsuiteItemId || '').trim();
+      const nsNameKey = String(sd.netsuiteItemName || sd.name || '').trim().toLowerCase();
+      const codeKey = String(sd.code || '').trim().toLowerCase();
+      if (nsIdKey && !existingSurchargeByNsId.has(nsIdKey)) existingSurchargeByNsId.set(nsIdKey, sDoc);
+      if (nsNameKey && !existingSurchargeByName.has(nsNameKey)) existingSurchargeByName.set(nsNameKey, sDoc);
+      if (codeKey && !existingSurchargeByName.has(codeKey)) existingSurchargeByName.set(codeKey, sDoc);
+    }
+
+    const existingNonCustByNsId = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+    const existingNonCustByName = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+    for (const ncDoc of existingNonCustSnap.docs) {
+      const ncd = ncDoc.data();
+      const nsIdKey = String(ncd.netsuiteItemId || '').trim();
+      const nsNameKey = String(ncd.netsuiteItemName || ncd.name || '').trim().toLowerCase();
+      if (nsIdKey && !existingNonCustByNsId.has(nsIdKey)) existingNonCustByNsId.set(nsIdKey, ncDoc);
+      if (nsNameKey && !existingNonCustByName.has(nsNameKey)) existingNonCustByName.set(nsNameKey, ncDoc);
     }
 
     if (importMode === 'replace_all' && !existingAllSnap.empty) {
@@ -182,7 +213,86 @@ export async function POST(req: NextRequest) {
       }
 
       const providedId = service.id !== undefined && service.id !== null ? String(service.id).trim() : '';
+      const nsItemIdStr = service.netsuiteItemId ? String(service.netsuiteItemId).trim() : '';
       const isLegacy = providedId ? Boolean(service.isLegacy) : true;
+
+      const partnerCommissionAccount = service.partnerCommissionAccount ?? null;
+      const partnerCommissionModel = service.partnerCommissionModel ?? null;
+      const partnerCommissionRate = service.partnerCommissionRate !== undefined && service.partnerCommissionRate !== '' ? service.partnerCommissionRate : null;
+      const basePrice = service.basePrice !== undefined && service.basePrice !== '' ? (isNaN(Number(service.basePrice)) ? service.basePrice : Number(service.basePrice)) : null;
+      const gstApplicable = resolveGstApplicable(service.gstApplicable, service.taxCode);
+
+      if (importMode === 'upsert_match') {
+        const matchedNonCust =
+          (nsItemIdStr ? existingNonCustByNsId.get(nsItemIdStr) : undefined) ||
+          existingNonCustByName.get(netsuiteItemName.toLowerCase()) ||
+          existingNonCustByName.get(code.toLowerCase());
+
+        if (matchedNonCust || (!providedId && (isNonCustomerLineItem(netsuiteItemName) || isNonCustomerLineItem(code)))) {
+          const ncId = matchedNonCust
+            ? matchedNonCust.id
+            : netsuiteItemName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || db.collection('non_customer_items').doc().id;
+          currentBatch.set(db.collection('non_customer_items').doc(ncId), {
+            id: ncId,
+            name: netsuiteItemName,
+            netsuiteItemName,
+            netsuiteItemId: nsItemIdStr || null,
+            isActive: true,
+            updatedAt: FieldValue.serverTimestamp(),
+          }, { merge: true });
+          importedIds.add(ncId);
+          currentBatchCount++;
+          if (currentBatchCount === batchSize) {
+            batches.push(currentBatch);
+            currentBatch = db.batch();
+            currentBatchCount = 0;
+          }
+          continue;
+        }
+
+        const matchedSurcharge =
+          (nsItemIdStr ? existingSurchargeByNsId.get(nsItemIdStr) : undefined) ||
+          existingSurchargeByName.get(netsuiteItemName.toLowerCase()) ||
+          existingSurchargeByName.get(code.toLowerCase());
+
+        if (
+          matchedSurcharge ||
+          (!providedId &&
+            isSurchargeOrFeeLineItem({
+              id: providedId,
+              code,
+              name: netsuiteItemName,
+              netsuiteItemName,
+              netsuiteItemId: nsItemIdStr,
+            }))
+        ) {
+          const sfId = matchedSurcharge
+            ? matchedSurcharge.id
+            : netsuiteItemName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || db.collection('surcharges_and_fees').doc().id;
+          currentBatch.set(db.collection('surcharges_and_fees').doc(sfId), {
+            id: sfId,
+            name: netsuiteItemName,
+            code,
+            netsuiteItemName,
+            netsuiteItemId: nsItemIdStr || null,
+            defaultRate: typeof basePrice === 'number' ? basePrice : null,
+            gstApplicable,
+            partnerCommissionModel: partnerCommissionModel || 'No Franchisee Commission',
+            partnerCommissionRate,
+            isAutoCalculated: true,
+            isActive: true,
+            updatedAt: FieldValue.serverTimestamp(),
+          }, { merge: true });
+          importedIds.add(sfId);
+          currentBatchCount++;
+          if (currentBatchCount === batchSize) {
+            batches.push(currentBatch);
+            currentBatch = db.batch();
+            currentBatchCount = 0;
+          }
+          continue;
+        }
+      }
 
       let idStr = '';
       if (importMode === 'create_only') {
@@ -193,11 +303,12 @@ export async function POST(req: NextRequest) {
       } else if (importMode === 'replace_all') {
         idStr = providedId && !importedIds.has(providedId) ? providedId : db.collection('services').doc().id;
       } else {
-        // upsert_match: match by Internal ID first, then NetSuite Item Name (or legacy code fallback)
+        // upsert_match: match by Internal ID, NetSuite Item ID, NetSuite Item Name, or code
         const matchedDoc =
           (providedId ? existingById.get(providedId) : undefined) ||
+          (nsItemIdStr ? existingByNsId.get(nsItemIdStr) : undefined) ||
           existingByNsName.get(netsuiteItemName.toLowerCase()) ||
-          (!providedId ? existingByCode.get(code.toLowerCase()) : undefined);
+          existingByCode.get(code.toLowerCase());
 
         idStr = matchedDoc ? matchedDoc.id : providedId || db.collection('services').doc().id;
       }
@@ -207,17 +318,11 @@ export async function POST(req: NextRequest) {
       const docRef = db.collection('services').doc(idStr);
       const category = service.category || categorizeService(code, netsuiteItemName);
 
-      const partnerCommissionAccount = service.partnerCommissionAccount ?? null;
-      const partnerCommissionModel = service.partnerCommissionModel ?? null;
-      const partnerCommissionRate = service.partnerCommissionRate !== undefined && service.partnerCommissionRate !== '' ? service.partnerCommissionRate : null;
-      const basePrice = service.basePrice !== undefined && service.basePrice !== '' ? (isNaN(Number(service.basePrice)) ? service.basePrice : Number(service.basePrice)) : null;
-      const gstApplicable = resolveGstApplicable(service.gstApplicable, service.taxCode);
-
       currentBatch.set(docRef, {
         id: idStr,
         code,
         netsuiteItemName,
-        netsuiteItemId: service.netsuiteItemId ? String(service.netsuiteItemId) : null,
+        netsuiteItemId: nsItemIdStr || null,
         category,
         partnerCommissionAccount,
         partnerCommissionModel,

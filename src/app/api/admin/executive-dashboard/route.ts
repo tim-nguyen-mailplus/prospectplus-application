@@ -318,6 +318,7 @@ export async function GET(req: NextRequest) {
         companyStatus: 'all',
         scheduledCancellation: 'all',
         comparisonMode: 'mom',
+        servicesCatalog: rawFinancialData.lookups.servicesCatalog,
         fuelSurchargeMode: 'with_fuel',
         includeInvoices: false,
       }
