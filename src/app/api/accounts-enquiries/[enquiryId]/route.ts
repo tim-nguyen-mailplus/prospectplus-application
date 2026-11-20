@@ -110,3 +110,5 @@ export async function PATCH(
     );
   }
 }
+
+export const POST = PATCH;

@@ -44,6 +44,7 @@ import {
   StraightToSarahReason,
 } from '@/lib/accounts-enquiry-types';
 import {
+  compileEnquiryEmailContent,
   DEFAULT_CURRENT_FUEL_SURCHARGE_RATE,
   DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
   ENQUIRY_TYPE_LABELS,
@@ -51,6 +52,7 @@ import {
   evaluateParallelTracks,
   evaluateStraightToSarah,
   STRAIGHT_TO_SARAH_LABELS,
+  wrapEnquiryEmailHtmlForPreview,
 } from '@/lib/accounts-enquiry-helper';
 import { getDefaultEmailSubject } from '@/lib/accounts-enquiry-email';
 import { cn } from '@/lib/utils';
@@ -256,6 +258,7 @@ export function LogEnquiryDialog({
   const [newCcEmail, setNewCcEmail] = useState('');
   const [emailSubject, setEmailSubject] = useState('');
   const [isSubjectManuallyEdited, setIsSubjectManuallyEdited] = useState(false);
+  const [showEmailPreview, setShowEmailPreview] = useState(true);
   const [customMessage, setCustomMessage] = useState('');
   const [emailAttachments, setEmailAttachments] = useState<EmailAttachmentItem[]>([]);
 
@@ -503,12 +506,74 @@ export function LogEnquiryDialog({
     };
   }, [open, leadId, netsuiteId]);
 
+  const compileDialogTemplateStrings = React.useCallback(
+    (subjectText: string, bodyText: string) => {
+      const senderName =
+        userProfile?.displayName ||
+        `${userProfile?.firstName || ''} ${userProfile?.lastName || ''}`.trim() ||
+        user?.displayName ||
+        user?.email ||
+        'MailPlus Accounts';
+
+      return compileEnquiryEmailContent({
+        subject: subjectText,
+        body: bodyText,
+        companyName: companyName.trim() || 'Customer',
+        contactName: contactName.trim() || 'there',
+        contactEmail: toRecipients[0] || contactEmail.trim(),
+        franchisee: franchisee.trim() || 'MailPlus',
+        currentRate: currentRate !== '' ? Number(currentRate) : DEFAULT_CURRENT_FUEL_SURCHARGE_RATE,
+        offeredRate: offeredRate !== '' ? Number(offeredRate) : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
+        invoiceNumber: invoiceNumber.trim() || undefined,
+        customMessage,
+        senderName,
+        senderEmail: user?.email || undefined,
+        leadId,
+        acceptUrl: '#accept-offer-preview',
+        declineUrl: '#decline-offer-preview',
+      });
+    },
+    [
+      userProfile,
+      user,
+      companyName,
+      contactName,
+      toRecipients,
+      contactEmail,
+      franchisee,
+      currentRate,
+      offeredRate,
+      invoiceNumber,
+      customMessage,
+      leadId,
+    ]
+  );
+
+  const selectedCampaignTpl = useMemo(
+    () => campaignTemplates.find((t) => t.id === selectedTemplate) || null,
+    [campaignTemplates, selectedTemplate]
+  );
+
+  const compiledDialogEmailPreview = useMemo(() => {
+    if (!selectedCampaignTpl) {
+      return { subject: emailSubject, html: '' };
+    }
+    const compiled = compileDialogTemplateStrings(
+      emailSubject || selectedCampaignTpl.subject || '',
+      selectedCampaignTpl.body || ''
+    );
+    return {
+      subject: compiled.subject || 'No subject',
+      html: wrapEnquiryEmailHtmlForPreview(compiled.html),
+    };
+  }, [selectedCampaignTpl, emailSubject, compileDialogTemplateStrings]);
+
   // Keep default subject synced with template unless user edited subject manually
   useEffect(() => {
     if (step !== 'compose_email' || isSubjectManuallyEdited) return;
     const matchedCampaignTpl = campaignTemplates.find((t) => t.id === selectedTemplate);
     if (matchedCampaignTpl) {
-      setEmailSubject(matchedCampaignTpl.subject || '');
+      setEmailSubject(compileDialogTemplateStrings(matchedCampaignTpl.subject || '', '').subject);
       return;
     }
     const rateNum =
@@ -524,7 +589,15 @@ export function LogEnquiryDialog({
         rateNum
       )
     );
-  }, [step, selectedTemplate, campaignTemplates, companyName, offeredRate, isSubjectManuallyEdited]);
+  }, [
+    step,
+    selectedTemplate,
+    campaignTemplates,
+    companyName,
+    offeredRate,
+    isSubjectManuallyEdited,
+    compileDialogTemplateStrings,
+  ]);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -2423,7 +2496,9 @@ export function LogEnquiryDialog({
                               )}
                             </div>
                             <p className="mt-1 text-[11px] text-slate-500 truncate">
-                              {tpl.subject || 'No subject'}
+                              {tpl.subject
+                                ? compileDialogTemplateStrings(tpl.subject, '').subject
+                                : 'No subject'}
                             </p>
                           </button>
                         );
@@ -2758,6 +2833,48 @@ export function LogEnquiryDialog({
                       className="mt-1.5 resize-y"
                     />
                   </div>
+
+                  {selectedCampaignTpl && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-xs font-medium text-slate-700">
+                          Email Preview
+                        </Label>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setShowEmailPreview((v) => !v)}
+                          className="h-7 px-2 text-xs text-[#095c7b]"
+                        >
+                          {showEmailPreview ? 'Hide Preview' : 'Show Preview'}
+                        </Button>
+                      </div>
+                      {showEmailPreview && (
+                        <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+                          <div className="bg-slate-50 border-b border-slate-200 px-3 py-2 text-xs flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <span className="font-semibold text-slate-500 uppercase tracking-wider text-[10px] mr-2">
+                                Subject:
+                              </span>
+                              <span className="font-semibold text-slate-900 break-words">
+                                {compiledDialogEmailPreview.subject}
+                              </span>
+                            </div>
+                            <span className="shrink-0 text-[10px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">
+                              Live Preview
+                            </span>
+                          </div>
+                          <iframe
+                            title="Email Template Preview"
+                            srcDoc={compiledDialogEmailPreview.html}
+                            sandbox="allow-same-origin"
+                            className="w-full h-[280px] border-0 bg-white"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </section>
               </>
             )}

@@ -31,6 +31,7 @@ import {
   SarahFollowUpOutcome,
 } from '@/lib/accounts-enquiry-types';
 import {
+  compileEnquiryEmailContent,
   DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
   ENQUIRY_TYPE_LABELS,
   estimateMonthlyConcessionDollars,
@@ -39,6 +40,7 @@ import {
   getEnquiryTypes,
   getStatusMetadata,
   STRAIGHT_TO_SARAH_LABELS,
+  wrapEnquiryEmailHtmlForPreview,
 } from '@/lib/accounts-enquiry-helper';
 import {
   AlertTriangle,
@@ -127,7 +129,7 @@ export function EnquiryDetailPanel({
   const [companyContacts, setCompanyContacts] = useState<
     Array<{ email: string; name?: string; role?: string }>
   >([]);
-  const [showEmailPreview, setShowEmailPreview] = useState(false);
+  const [showEmailPreview, setShowEmailPreview] = useState(true);
   const [customerEmailAttachments, setCustomerEmailAttachments] = useState<
     EmailAttachmentItem[]
   >([]);
@@ -258,7 +260,7 @@ export function EnquiryDetailPanel({
     setAdminOverrideNotes('');
     setConfirmAdminCancel(false);
     setEmailCc('');
-    setShowEmailPreview(false);
+    setShowEmailPreview(true);
     setCustomerEmailAttachments([]);
     setFranchiseeEmailAttachments([]);
     setKeepFinanceChaseOpen(
@@ -398,13 +400,80 @@ export function EnquiryDetailPanel({
     setActiveTab(isStageFollowup ? 'escalate' : 'resolve');
   }, [enquiry]);
 
+  const compileTemplateStrings = React.useCallback(
+    (subjectText: string, bodyText: string) => {
+      const senderName =
+        userProfile?.displayName ||
+        `${userProfile?.firstName || ''} ${userProfile?.lastName || ''}`.trim() ||
+        user?.displayName ||
+        user?.email ||
+        'MailPlus Accounts';
+      const effectiveRate =
+        offeredRateInput.trim() !== '' && !Number.isNaN(Number(offeredRateInput))
+          ? Number(offeredRateInput)
+          : enquiry?.offeredFuelSurchargeRate ?? DEFAULT_OFFERED_FUEL_SURCHARGE_RATE;
+
+      return compileEnquiryEmailContent({
+        subject: subjectText,
+        body: bodyText,
+        companyName: enquiry?.companyName,
+        contactName: enquiry?.contactName,
+        contactEmail: emailTo.trim() || enquiry?.contactEmail,
+        franchisee: enquiry?.franchisee,
+        currentRate: enquiry?.currentFuelSurchargeRate,
+        offeredRate: effectiveRate,
+        invoiceNumber: enquiry?.invoiceNumber,
+        customMessage,
+        senderName,
+        senderEmail: user?.email || undefined,
+        accountManagerName: enquiry?.accountManager,
+        accountManagerEmail: enquiry?.accountManagerEmail,
+        leadId: enquiry?.leadId,
+        acceptUrl: '#accept-offer-preview',
+        declineUrl: '#decline-offer-preview',
+      });
+    },
+    [
+      userProfile,
+      user,
+      offeredRateInput,
+      enquiry,
+      emailTo,
+      customMessage,
+    ]
+  );
+
+  const selectedCampaignTemplate = useMemo(
+    () => campaignTemplates.find((t) => t.id === selectedCampaignTemplateId) || null,
+    [campaignTemplates, selectedCampaignTemplateId]
+  );
+
+  const compiledEmailPreview = useMemo(() => {
+    if (!selectedCampaignTemplate) {
+      return { subject: emailSubject, html: '' };
+    }
+    const compiled = compileTemplateStrings(
+      emailSubject || selectedCampaignTemplate.subject || '',
+      selectedCampaignTemplate.body || ''
+    );
+    return {
+      subject: compiled.subject || 'No subject',
+      html: wrapEnquiryEmailHtmlForPreview(compiled.html),
+    };
+  }, [selectedCampaignTemplate, emailSubject, compileTemplateStrings]);
+
   useEffect(() => {
     if (isEmailSubjectEdited || !selectedCampaignTemplateId) return;
     const tpl = campaignTemplates.find((t) => t.id === selectedCampaignTemplateId);
     if (tpl) {
-      setEmailSubject(tpl.subject || '');
+      setEmailSubject(compileTemplateStrings(tpl.subject || '', '').subject);
     }
-  }, [selectedCampaignTemplateId, campaignTemplates, isEmailSubjectEdited]);
+  }, [
+    selectedCampaignTemplateId,
+    campaignTemplates,
+    isEmailSubjectEdited,
+    compileTemplateStrings,
+  ]);
 
   const parsedNewRate = useMemo(() => {
     if (newRateInput.trim() === '') return NaN;
@@ -482,9 +551,17 @@ export function EnquiryDetailPanel({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...body, actor }),
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || 'Action failed');
+      const rawText = await res.text();
+      let data: any = null;
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          data = null;
+        }
+      }
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || `Action failed (${res.status})`);
       }
       toast({ title: successTitle });
       onUpdated(data.enquiry);
@@ -1644,11 +1721,14 @@ export function EnquiryDetailPanel({
                         onValueChange={(val) => {
                           setSelectedCampaignTemplateId(val);
                           setIsEmailSubjectEdited(false);
+                          setShowEmailPreview(true);
                         }}
                         options={campaignTemplates.map((t) => ({
                           value: t.id,
                           label: t.name,
-                          sublabel: t.subject || 'No subject',
+                          sublabel: t.subject
+                            ? compileTemplateStrings(t.subject, '').subject
+                            : 'No subject',
                         }))}
                         placeholder="Select a template from Fuel Surcharge Templates..."
                       />
@@ -1762,21 +1842,26 @@ export function EnquiryDetailPanel({
                   )}
 
                   {showEmailPreview && selectedCampaignTemplateId && (
-                    <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-slate-50/80 p-3 text-xs space-y-1">
-                      <div className="font-semibold text-slate-800">
-                        Subject:{' '}
-                        {emailSubject ||
-                          campaignTemplates.find((t) => t.id === selectedCampaignTemplateId)
-                            ?.subject ||
-                          'No subject'}
+                    <div className="sm:col-span-2 rounded-lg border border-slate-200 bg-white overflow-hidden">
+                      <div className="bg-slate-50 border-b border-slate-200 px-3 py-2 text-xs flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-semibold text-slate-500 uppercase tracking-wider text-[10px] mr-2">
+                            Subject:
+                          </span>
+                          <span className="font-semibold text-slate-900 break-words">
+                            {compiledEmailPreview.subject}
+                          </span>
+                        </div>
+                        <span className="shrink-0 text-[10px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">
+                          Live Preview
+                        </span>
                       </div>
-                      <p className="text-slate-600 whitespace-pre-wrap max-h-36 overflow-y-auto">
-                        {campaignTemplates
-                          .find((t) => t.id === selectedCampaignTemplateId)
-                          ?.body?.replace(/<[^>]+>/g, ' ')
-                          .replace(/\s+/g, ' ')
-                          .trim() || 'HTML template'}
-                      </p>
+                      <iframe
+                        title="Email Template Preview"
+                        srcDoc={compiledEmailPreview.html}
+                        sandbox="allow-same-origin"
+                        className="w-full h-[320px] border-0 bg-white"
+                      />
                     </div>
                   )}
 

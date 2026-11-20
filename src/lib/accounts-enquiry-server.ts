@@ -27,6 +27,7 @@ import {
 } from './accounts-enquiry-types';
 import {
   calculateWeeklyEnquiryMetrics,
+  compileEnquiryEmailContent,
   DEFAULT_CURRENT_FUEL_SURCHARGE_RATE,
   DEFAULT_ENQUIRY_TYPE_CONFIGS,
   DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
@@ -802,12 +803,16 @@ async function compileMarketingTemplateForEnquiry(
   params: {
     companyName: string;
     contactName: string;
+    contactEmail?: string;
     franchisee: string;
     currentRate: number;
     offeredRate: number;
     invoiceNumber?: string;
     customMessage?: string;
     senderName: string;
+    accountManagerName?: string;
+    accountManagerEmail?: string;
+    leadId?: string;
     acceptUrl?: string;
     declineUrl?: string;
   }
@@ -821,29 +826,29 @@ async function compileMarketingTemplateForEnquiry(
   const rawSubject = String(data.subject || `Fuel Surcharge Enquiry — ${params.companyName}`);
   const rawBody = String(data.body || data.html || data.htmlContent || '');
 
-  const applyVars = (input: string) =>
-    input
-      .replace(/\{\{companyName\}\}|\{\{Company\.Name\}\}/gi, params.companyName)
-      .replace(/\{\{contactName\}\}|\{\{Contact\.Name\}\}|\{\{FirstName\}\}/gi, params.contactName || 'there')
-      .replace(/\{\{franchisee\}\}|\{\{Franchisee\.Name\}\}/gi, params.franchisee || 'MailPlus')
-      .replace(/\{\{currentRate\}\}/gi, String(params.currentRate))
-      .replace(/\{\{offeredRate\}\}/gi, String(params.offeredRate))
-      .replace(/\{\{invoiceNumber\}\}/gi, params.invoiceNumber || '')
-      .replace(/\{\{senderName\}\}/gi, params.senderName)
-      .replace(/\{\{acceptUrl\}\}/gi, params.acceptUrl || '')
-      .replace(/\{\{declineUrl\}\}/gi, params.declineUrl || '')
-      .replace(/\{\{customMessage\}\}/gi, params.customMessage?.trim() || '');
-
-  let html = applyVars(rawBody);
-  const hasCustomMsgPlaceholder = /\{\{customMessage\}\}/i.test(rawBody);
-  if (params.customMessage?.trim() && !hasCustomMsgPlaceholder) {
-    html = `${html}<div style="margin-top:16px;padding:12px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-family:Inter,system-ui,sans-serif;font-size:14px;color:#1e293b;">${params.customMessage.trim()}</div>`;
-  }
+  const compiled = compileEnquiryEmailContent({
+    subject: rawSubject,
+    body: rawBody,
+    companyName: params.companyName,
+    contactName: params.contactName,
+    contactEmail: params.contactEmail,
+    franchisee: params.franchisee,
+    currentRate: params.currentRate,
+    offeredRate: params.offeredRate,
+    invoiceNumber: params.invoiceNumber,
+    customMessage: params.customMessage,
+    senderName: params.senderName,
+    accountManagerName: params.accountManagerName,
+    accountManagerEmail: params.accountManagerEmail,
+    leadId: params.leadId,
+    acceptUrl: params.acceptUrl,
+    declineUrl: params.declineUrl,
+  });
 
   return {
     name: rawName,
-    subject: applyVars(rawSubject),
-    html,
+    subject: compiled.subject,
+    html: compiled.html,
   };
 }
 
@@ -916,7 +921,11 @@ export async function sendEnquiryTemplateEmail(
   if (campaignTemplateId) {
     const compiled = await compileMarketingTemplateForEnquiry(campaignTemplateId, {
       ...emailParams,
+      contactEmail: enquiry.contactEmail,
       franchisee: enquiry.franchisee,
+      accountManagerName: enquiry.accountManager,
+      accountManagerEmail: enquiry.accountManagerEmail,
+      leadId: enquiry.leadId,
     });
     html = compiled.html;
     compiledTemplateName = compiled.name;
@@ -929,8 +938,27 @@ export async function sendEnquiryTemplateEmail(
     html = buildOfferAcceptedConfirmationEmailHtml(emailParams);
   }
 
+  const rawCustomSubject = input.subject?.trim();
+  const resolvedCustomSubject = rawCustomSubject
+    ? compileEnquiryEmailContent({
+        subject: rawCustomSubject,
+        companyName: enquiry.companyName,
+        contactName: enquiry.contactName,
+        contactEmail: enquiry.contactEmail,
+        franchisee: enquiry.franchisee,
+        currentRate: enquiry.currentFuelSurchargeRate,
+        offeredRate: effectiveOfferedRate,
+        invoiceNumber: enquiry.invoiceNumber,
+        customMessage: input.customMessage,
+        senderName: input.actor,
+        accountManagerName: enquiry.accountManager,
+        accountManagerEmail: enquiry.accountManagerEmail,
+        leadId: enquiry.leadId,
+      }).subject
+    : '';
+
   const subject =
-    input.subject?.trim() ||
+    resolvedCustomSubject ||
     compiledTemplateSubject ||
     getDefaultEmailSubject(
       (isBuiltin ? input.template : 'standard_explanation') as

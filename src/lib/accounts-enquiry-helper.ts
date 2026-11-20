@@ -9,6 +9,7 @@ import {
   StraightToSarahReason,
   WeeklyEnquiryReportMetrics,
 } from './accounts-enquiry-types';
+import { replaceTemplatePlaceholders } from './template-replacer';
 
 export const DEFAULT_OFFERED_FUEL_SURCHARGE_RATE = 22.8;
 export const DEFAULT_CURRENT_FUEL_SURCHARGE_RATE = 32.8;
@@ -970,4 +971,152 @@ export function calculateWeeklyEnquiryMetrics(
     totalEmailsSent,
     totalCallsMade: 0,
   };
+}
+
+export interface CompileEnquiryEmailParams {
+  subject?: string;
+  body?: string;
+  companyName?: string;
+  contactName?: string;
+  contactEmail?: string;
+  franchisee?: string;
+  currentRate?: number | string | null;
+  offeredRate?: number | string | null;
+  invoiceNumber?: string;
+  customMessage?: string;
+  senderName?: string;
+  senderEmail?: string;
+  accountManagerName?: string;
+  accountManagerEmail?: string;
+  acceptUrl?: string;
+  declineUrl?: string;
+  leadId?: string;
+}
+
+/**
+ * Resolves all dynamic placeholders in an accounts enquiry email subject and body.
+ * Shared by both the client-side live preview and server-side email compiler.
+ */
+export function compileEnquiryEmailContent(params: CompileEnquiryEmailParams): {
+  subject: string;
+  html: string;
+} {
+  const companyName = (params.companyName || '').trim() || 'Customer';
+  const contactName = (params.contactName || '').trim() || 'there';
+  const franchisee = (params.franchisee || '').trim() || 'MailPlus';
+  const senderName = (params.senderName || '').trim() || 'MailPlus Accounts';
+  const currentRateStr =
+    params.currentRate !== undefined && params.currentRate !== null && String(params.currentRate).trim() !== ''
+      ? String(params.currentRate).trim().replace(/%+$/, '')
+      : String(DEFAULT_CURRENT_FUEL_SURCHARGE_RATE);
+  const offeredRateStr =
+    params.offeredRate !== undefined && params.offeredRate !== null && String(params.offeredRate).trim() !== ''
+      ? String(params.offeredRate).trim().replace(/%+$/, '')
+      : String(DEFAULT_OFFERED_FUEL_SURCHARGE_RATE);
+  const customNote = (params.customMessage || '').trim();
+
+  const applyVars = (input: string): string => {
+    if (!input) return '';
+    // First apply enquiry-specific variables
+    const withEnquiryVars = input
+      .replace(/%7B%7B/gi, '{{')
+      .replace(/%7D%7D/gi, '}}')
+      .replace(/\{\{\s*companyName\s*\}\}|\{\{\s*Company\.Name\s*\}\}/gi, companyName)
+      .replace(
+        /\{\{\s*contactName\s*\}\}|\{\{\s*Contact\.Name\s*\}\}|\{\{\s*FirstName\s*\}\}/gi,
+        contactName
+      )
+      .replace(/\{\{\s*franchisee\s*\}\}|\{\{\s*Franchisee\.Name\s*\}\}/gi, franchisee)
+      .replace(/\{\{\s*currentRate\s*\}\}|\{\{\s*CurrentRate\s*\}\}/gi, currentRateStr)
+      .replace(
+        /\{\{\s*offeredRate\s*\}\}|\{\{\s*OfferedRate\s*\}\}|\{\{\s*OfferedFuelSurchargeRate\s*\}\}|\{\{\s*FuelSurcharge\.OfferedRate\s*\}\}/gi,
+        offeredRateStr
+      )
+      .replace(/\{\{\s*invoiceNumber\s*\}\}|\{\{\s*Invoice\.Number\s*\}\}/gi, params.invoiceNumber || '')
+      .replace(/\{\{\s*senderName\s*\}\}/gi, senderName)
+      .replace(/\{\{\s*acceptUrl\s*\}\}/gi, params.acceptUrl || '')
+      .replace(/\{\{\s*declineUrl\s*\}\}/gi, params.declineUrl || '')
+      .replace(/\{\{\s*customMessage\s*\}\}/gi, customNote);
+
+    // Then run the shared marketing template replacer for any remaining standard placeholders
+    return replaceTemplatePlaceholders(withEnquiryVars, {
+      lead: {
+        id: params.leadId,
+        companyName,
+        contactName,
+        contactPersonName: contactName,
+        customerServiceEmail: params.contactEmail || '',
+        franchisee,
+        accountManagerAssigned: params.accountManagerName || '',
+        accountManagerEmail: params.accountManagerEmail || '',
+      },
+      contact: {
+        name: contactName,
+        firstName: contactName === 'there' ? 'there' : contactName.split(' ')[0] || 'there',
+        email: params.contactEmail || '',
+      },
+      accountManager: {
+        name: params.accountManagerName,
+        email: params.accountManagerEmail,
+      },
+      currentUser: {
+        name: senderName,
+        email: params.senderEmail,
+      },
+      franchisee: {
+        name: franchisee,
+      },
+      fuelSurchargeRate: currentRateStr,
+      senderEmail: params.senderEmail,
+      customLinks: {
+        acceptUrl: params.acceptUrl,
+      },
+    });
+  };
+
+  const rawBody = params.body || '';
+  let html = applyVars(rawBody);
+  const hasCustomMsgPlaceholder = /\{\{\s*customMessage\s*\}\}/i.test(rawBody);
+  if (customNote && !hasCustomMsgPlaceholder) {
+    html = `${html}<div style="margin-top:16px;padding:12px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-family:Inter,system-ui,sans-serif;font-size:14px;color:#1e293b;">${customNote}</div>`;
+  }
+
+  return {
+    subject: applyVars(params.subject || ''),
+    html,
+  };
+}
+
+/**
+ * Wraps an email HTML body (fragment or full document) in a clean HTML shell for iframe preview.
+ */
+export function wrapEnquiryEmailHtmlForPreview(html: string): string {
+  const trimmed = (html || '').trim();
+  if (!trimmed) {
+    return '<!DOCTYPE html><html><body style="font-family:Inter,system-ui,sans-serif;color:#64748b;font-size:13px;padding:16px;">No email body content in this template.</body></html>';
+  }
+  if (/<!doctype\s+html|<html[\s>]/i.test(trimmed)) {
+    return trimmed;
+  }
+  return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        color: #1e293b;
+        font-size: 14px;
+        line-height: 1.6;
+        margin: 0;
+        padding: 16px;
+        background-color: #ffffff;
+      }
+      p { margin: 0 0 12px; }
+      a { color: #095c7b; }
+      table { border-collapse: collapse; max-width: 100%; }
+    </style>
+  </head>
+  <body>${trimmed}</body>
+</html>`;
 }
