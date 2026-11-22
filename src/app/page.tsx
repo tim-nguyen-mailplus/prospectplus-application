@@ -68,35 +68,18 @@ export default function HomePage() {
       }
 
       switch (activeRole) {
-        case 'admin':
-        case 'super user':
-        case 'Sales Manager':
-        case 'Marketing Manager':
-          router.replace('/account-lookup');
-          break;
-        case 'Field Sales':
-        case 'Field Sales Admin':
-          router.replace('/capture-visit');
-          break;
         case 'Franchisee':
         case 'franchisee':
           router.replace('/franchisee-home');
           break;
-        case 'Lead Gen Admin':
-        case 'Dashback':
-          router.replace('/visit-notes');
-          break;
-        case 'Lead Gen':
-          router.replace('/leads/new');
-          break;
         default:
-          router.replace('/leads');
+          router.replace('/account-lookup');
           break;
       }
     } else {
       // If user is logged in but profile is not loaded for some reason,
       // go to a safe default. This can be a temporary state.
-      router.replace('/leads');
+      router.replace('/account-lookup');
     }
   }, [user, userProfile, loading, router]);
 

@@ -95,6 +95,34 @@ export function AdminMimicBanner({
   );
 }
 
+export function getTimeOfDayGreeting(name: string, date: Date = new Date()): string {
+  const hour = date.getHours();
+  const day = date.getDay();
+  if (hour >= 5 && hour < 12) {
+    return day === 1 ? `Happy Monday, ${name}` : `Good morning, ${name}`;
+  }
+  if (hour >= 12 && hour < 17) {
+    return day === 5 ? `Happy Friday, ${name}` : `Good afternoon, ${name}`;
+  }
+  if (hour >= 17 && hour < 21) {
+    return `Good evening, ${name}`;
+  }
+  return `Working late, ${name}?`;
+}
+
+export function useTimeOfDayGreeting(name: string): string {
+  const [greeting, setGreeting] = React.useState<string>(`Good morning, ${name}`);
+
+  React.useEffect(() => {
+    const updateGreeting = () => setGreeting(getTimeOfDayGreeting(name));
+    updateGreeting();
+    const intervalId = window.setInterval(updateGreeting, 60_000);
+    return () => window.clearInterval(intervalId);
+  }, [name]);
+
+  return greeting;
+}
+
 interface OverviewHeaderProps {
   greetingName: string;
   subtitle: React.ReactNode;
@@ -102,11 +130,13 @@ interface OverviewHeaderProps {
 }
 
 export function OverviewHeader({ greetingName, subtitle, actions }: OverviewHeaderProps) {
+  const greeting = useTimeOfDayGreeting(greetingName);
+
   return (
     <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pt-1">
       <div>
         <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
-          Good morning, {greetingName}
+          {greeting}
         </h1>
         <p className="text-sm text-[#2A4E43] mt-1.5">{subtitle}</p>
       </div>

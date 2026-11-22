@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { useOnboarding } from '@/components/onboarding/onboarding-provider';
 import { useAuth } from '@/hooks/use-auth';
+import { useTimeOfDayGreeting } from '@/components/overview/overview-primitives';
 
 interface Site {
   id: string;
@@ -91,6 +92,12 @@ interface Ticket {
 
 export default function AccountLookupPage() {
   const { user, userProfile } = useAuth();
+  const greetingName =
+    userProfile?.firstName?.trim() ||
+    userProfile?.displayName?.trim().split(/\s+/)[0] ||
+    user?.displayName?.trim().split(/\s+/)[0] ||
+    'there';
+  const greeting = useTimeOfDayGreeting(greetingName);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [searchType, setSearchType] = useState<'all' | 'company' | 'id' | 'aircall' | 'invoice' | 'address' | 'email' | 'phone' | 'package' | 'ticket'>('all');
@@ -296,10 +303,10 @@ export default function AccountLookupPage() {
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-            Universal Lookup
+            {greeting}
           </h1>
           <p className="text-sm text-slate-500 mt-1 max-w-2xl">
-            Query across multi-site groups, signed accounts, leads, AirCall interactions, parcels, and tickets in one unified search.
+            Universal Lookup — query across multi-site groups, signed accounts, leads, AirCall interactions, parcels, and tickets in one unified search.
           </p>
         </div>
 
