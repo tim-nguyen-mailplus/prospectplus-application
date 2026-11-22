@@ -713,6 +713,7 @@ export interface UserProfile {
   };
   microsoftAccessToken?: string;
   microsoftRefreshToken?: string;
+  monthlyMrrTarget?: number;
   microsoftTokenExpiresAt?: number;
   workingHours?: {
     [dayOfWeek: string]: { start: string; end: string; enabled: boolean };
@@ -1072,6 +1073,7 @@ export interface Lead {
   };
   providedShipMateOnboarding?: boolean;
   followUpDate?: string;
+  expectedCloseDate?: string;
   prospectPlusId?: string;
   chosenPremiumPlan?: string;
   chosenExpressPlan?: string;

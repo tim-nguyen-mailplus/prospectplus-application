@@ -39,7 +39,7 @@ export default function HomePage() {
         lowerRole === 'customer_service' ||
         lowerRole === 'customer-service'
       ) {
-        router.replace('/admin/tickets');
+        router.replace('/admin/tickets/overview');
         return;
       }
 
@@ -50,7 +50,7 @@ export default function HomePage() {
         lowerRole === 'customer-success' ||
         lowerRole === 'cs'
       ) {
-        router.replace('/customer-success/pipeline');
+        router.replace('/customer-success/overview');
         return;
       }
 
@@ -63,7 +63,7 @@ export default function HomePage() {
         lowerRole === 'account_managers' ||
         lowerRole === 'am'
       ) {
-        router.replace('/account-manager/pipeline');
+        router.replace('/account-manager/overview');
         return;
       }
 

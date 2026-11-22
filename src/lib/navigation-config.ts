@@ -206,10 +206,12 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'inReviewLeads', label: 'In Review Leads', category: 'Sales & CRM', route: '/admin/in-review-leads' },
   { id: 'unassignedLeads', label: 'Unassigned Leads', category: 'Sales & CRM', route: '/admin/unassigned-leads' },
   { id: 'archivedLeads', label: 'Archived Leads', category: 'Sales & CRM', route: '/leads/archive' },
+  { id: 'accountManagerOverview', label: 'AM Overview', category: 'Sales & CRM', route: '/account-manager/overview' },
   { id: 'accountManagerPipeline', label: 'AM Pipeline', category: 'Sales & CRM', route: '/account-manager/pipeline' },
   { id: 'signedCustomers', label: 'Signed & Lost Customers', category: 'Sales & CRM', route: '/signed-customers, /lost-customers' },
 
   // Customer Success
+  { id: 'customerSuccessOverview', label: 'CS Overview', category: 'Customer Success', route: '/customer-success/overview' },
   { id: 'customerSuccessOnboarding', label: 'Onboarding Requests', category: 'Customer Success', route: '/customer-success/onboarding' },
   { id: 'customerSuccessPipeline', label: 'CS Pipeline, Requests & Reporting', category: 'Customer Success', route: '/customer-success/pipeline' },
   { id: 'cancellationReporting', label: 'Cancellation Reporting', category: 'Customer Success', route: '/customer-success/cancellation-reporting' },
@@ -230,6 +232,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'topBarcodesUsers', label: 'Top Users & Contact Report', category: 'Products & Usage', route: '/scans/top-users' },
 
   // Service Desk
+  { id: 'serviceDeskOverview', label: 'Service Desk Overview', category: 'Service Desk', route: '/admin/tickets/overview' },
   { id: 'tickets', label: 'Service Desk Tickets', category: 'Service Desk', route: '/admin/tickets/*' },
 
   // Operations & History
@@ -300,12 +303,14 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/admin/all-leads', defaultLabel: 'Master Leads Directory', defaultHref: '/admin/all-leads', defaultGroup: 'sales-crm', iconName: 'Layers' },
   { id: '/admin/unassigned-leads', defaultLabel: 'Unassigned Leads', defaultHref: '/admin/unassigned-leads', defaultGroup: 'sales-crm', iconName: 'ListTodo', featureId: 'unassignedLeads' },
   { id: '/leads/archive', defaultLabel: 'Archived Leads', defaultHref: '/leads/archive', defaultGroup: 'sales-crm', iconName: 'Archive', featureId: 'archivedLeads' },
+  { id: '/account-manager/overview', defaultLabel: 'AM Overview', defaultHref: '/account-manager/overview', defaultGroup: 'sales-crm', iconName: 'LayoutDashboard', featureId: 'accountManagerPipeline' },
   { id: '/account-manager/pipeline', defaultLabel: 'AM Pipeline', defaultHref: '/account-manager/pipeline', defaultGroup: 'sales-crm', iconName: 'ListTodo', featureId: 'accountManagerPipeline' },
   { id: '/multisites', defaultLabel: 'MultiSites', defaultHref: '/multisites', defaultGroup: 'sales-crm', iconName: 'Network', featureId: 'multisiteReporting' },
   { id: '/signed-customers', defaultLabel: 'Signed Customers', defaultHref: '/signed-customers', defaultGroup: 'sales-crm', iconName: 'Star', featureId: 'signedCustomers' },
   { id: '/lost-customers', defaultLabel: 'Lost Customers', defaultHref: '/lost-customers', defaultGroup: 'sales-crm', iconName: 'UserX', featureId: 'signedCustomers' },
 
   // Customer Success
+  { id: '/customer-success/overview', defaultLabel: 'CS Overview', defaultHref: '/customer-success/overview', defaultGroup: 'customer-success-group', iconName: 'LayoutDashboard', featureId: 'customerSuccessPipeline' },
   { id: '/customer-success/onboarding', defaultLabel: 'Onboarding Requests', defaultHref: '/customer-success/onboarding', defaultGroup: 'customer-success-group', iconName: 'CalendarCheck', featureId: 'customerSuccessOnboarding' },
   { id: '/customer-success/pipeline', defaultLabel: 'CS Pipeline', defaultHref: '/customer-success/pipeline', defaultGroup: 'customer-success-group', iconName: 'ListTodo', featureId: 'customerSuccessPipeline' },
   { id: '/customer-success/requests', defaultLabel: 'CS Requests', defaultHref: '/customer-success/requests', defaultGroup: 'customer-success-group', iconName: 'ListTodo', featureId: 'customerSuccessPipeline' },
@@ -344,6 +349,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/scans/top-users/contact-report', defaultLabel: 'Top Users Contact Report', defaultHref: '/scans/top-users/contact-report', defaultGroup: 'products-usage', iconName: 'Phone', featureId: 'topBarcodesUsers' },
 
   // Service Desk
+  { id: '/admin/tickets/overview', defaultLabel: 'Service Desk Overview', defaultHref: '/admin/tickets/overview', defaultGroup: 'service-desk', iconName: 'LayoutDashboard', featureId: 'tickets' },
   { id: '/admin/tickets', defaultLabel: 'All Tickets', defaultHref: '/admin/tickets', defaultGroup: 'service-desk', iconName: 'Ticket', featureId: 'tickets' },
   { id: '/admin/tickets/create', defaultLabel: 'Create Ticket', defaultHref: '/admin/tickets/create', defaultGroup: 'service-desk', iconName: 'PlusCircle', featureId: 'tickets' },
   { id: '/admin/tickets/extract', defaultLabel: 'Barcode & Notes Extractor', defaultHref: '/admin/tickets/extract', defaultGroup: 'service-desk', iconName: 'Barcode', featureId: 'tickets' },

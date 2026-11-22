@@ -242,7 +242,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       return 'search-ai';
     }
     if (path === '/leads/map') return 'field-logistics';
-    if (path.startsWith('/leads') || path.startsWith('/inbound-leads') || path.startsWith('/franchisee-leads') || path.startsWith('/admin/marketing/import-leads') || path.startsWith('/franchisee-lead-verification') || path.startsWith('/admin/in-review-leads') || path.startsWith('/admin/mass-link-customers') || path.startsWith('/admin/all-leads') || path.startsWith('/admin/unassigned-leads') || path.startsWith('/account-manager/pipeline') || path.startsWith('/multisites') || path.startsWith('/account-manager/multisites') || path.startsWith('/signed-customers') || path.startsWith('/lost-customers')) {
+    if (path.startsWith('/leads') || path.startsWith('/inbound-leads') || path.startsWith('/franchisee-leads') || path.startsWith('/admin/marketing/import-leads') || path.startsWith('/franchisee-lead-verification') || path.startsWith('/admin/in-review-leads') || path.startsWith('/admin/mass-link-customers') || path.startsWith('/admin/all-leads') || path.startsWith('/admin/unassigned-leads') || path.startsWith('/account-manager/overview') || path.startsWith('/account-manager/pipeline') || path.startsWith('/multisites') || path.startsWith('/account-manager/multisites') || path.startsWith('/signed-customers') || path.startsWith('/lost-customers')) {
       return 'sales-crm';
     }
     if (path.startsWith('/customer-success') && !path.includes('/reporting')) {
@@ -563,6 +563,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/admin/all-leads': { label: 'Master Leads Directory', category: 'Sales & CRM', icon: Layers, href: '/admin/all-leads' },
     '/admin/unassigned-leads': { label: 'Unassigned Leads', category: 'Sales & CRM', icon: ListTodo, href: '/admin/unassigned-leads' },
     '/leads/archive': { label: 'Archived Leads', category: 'Sales & CRM', icon: Archive, href: '/leads/archive' },
+    '/account-manager/overview': { label: 'AM Overview', category: 'Sales & CRM', icon: LayoutDashboard, href: '/account-manager/overview' },
     '/account-manager/pipeline': { label: 'AM Pipeline', category: 'Sales & CRM', icon: ListTodo, href: '/account-manager/pipeline' },
     '/multisites': { label: 'MultiSites', category: 'Sales & CRM', icon: Network, href: '/multisites' },
     '/account-manager/multisites': { label: 'MultiSites', category: 'Sales & CRM', icon: Network, href: '/account-manager/multisites' },
@@ -570,6 +571,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/lost-customers': { label: 'Lost Customers', category: 'Sales & CRM', icon: UserX, href: '/lost-customers' },
 
     // Customer Success
+    '/customer-success/overview': { label: 'CS Overview', category: 'Customer Success', icon: LayoutDashboard, href: '/customer-success/overview' },
     '/customer-success/onboarding': { label: 'Onboarding Requests', category: 'Customer Success', icon: CalendarCheck, href: '/customer-success/onboarding' },
     '/customer-success/pipeline': { label: 'CS Pipeline', category: 'Customer Success', icon: ListTodo, href: '/customer-success/pipeline' },
     '/customer-success/requests': { label: 'CS Requests', category: 'Customer Success', icon: ListTodo, href: '/customer-success/requests' },
@@ -611,6 +613,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/scans/top-users/contact-report': { label: 'Top Users Contact Report', category: 'Products & Usage', icon: Phone, href: '/scans/top-users/contact-report' },
 
     // Service Desk
+    '/admin/tickets/overview': { label: 'Service Desk Overview', category: 'Service Desk', icon: LayoutDashboard, href: '/admin/tickets/overview' },
     '/admin/tickets': { label: 'All Tickets', category: 'Service Desk', icon: Ticket, href: '/admin/tickets' },
     '/admin/tickets/create': { label: 'Create Ticket', category: 'Service Desk', icon: PlusCircle, href: '/admin/tickets/create' },
     '/admin/tickets/extract': { label: 'Barcode & Notes Extractor', category: 'Service Desk', icon: Barcode, href: '/admin/tickets/extract' },
@@ -1229,6 +1232,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canViewMasterLeadsDirectory) items.push({ href: '/admin/all-leads', label: 'Master Leads Directory', icon: Layers });
         if (canView('unassignedLeads')) items.push({ href: '/admin/unassigned-leads', label: 'Unassigned Leads', icon: ListTodo });
         if (canViewLeadManagementArchive) items.push({ href: '/leads/archive', label: 'Archived Leads', icon: Archive });
+        if (canViewAccountManagerPipeline) items.push({ href: '/account-manager/overview', label: 'AM Overview', icon: LayoutDashboard });
         if (canViewAccountManagerPipeline) items.push({ href: '/account-manager/pipeline', label: 'AM Pipeline', icon: ListTodo });
         if (canViewAccountManagerPipeline || canViewMultisite) items.push({ href: '/multisites', label: 'MultiSites', icon: Network });
         if (canViewCustomers) {
@@ -1240,6 +1244,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       case 'customer-success-group': {
         if (!canViewCustomerSuccessPipeline) return [];
         const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        items.push({ href: '/customer-success/overview', label: 'CS Overview', icon: LayoutDashboard });
         if (canViewCustomerSuccessOnboarding) items.push({ href: '/customer-success/onboarding', label: 'Onboarding Requests', icon: CalendarCheck });
         items.push({ href: '/customer-success/pipeline', label: 'CS Pipeline', icon: ListTodo });
         items.push({ href: '/customer-success/requests', label: 'CS Requests', icon: ListTodo });
@@ -1310,6 +1315,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       }
       case 'service-desk':
         return canViewTickets ? [
+          { href: '/admin/tickets/overview', label: 'Service Desk Overview', icon: LayoutDashboard },
           { href: '/admin/tickets', label: 'All Tickets', icon: Ticket },
           { href: '/admin/tickets/create', label: 'Create Ticket', icon: PlusCircle },
           { href: '/admin/tickets/extract', label: 'Barcode & Notes Extractor', icon: Barcode },
@@ -3128,7 +3134,10 @@ const CUSTOM_TIMER_PATHS = [
   '/leads',
   '/inbound-leads',
   '/sales-snapshot',
+  '/account-manager/overview',
   '/account-manager/pipeline',
+  '/customer-success/overview',
+  '/admin/tickets/overview',
   '/account-manager/reports',
   '/franchisee-home',
   '/franchisee-leads'
