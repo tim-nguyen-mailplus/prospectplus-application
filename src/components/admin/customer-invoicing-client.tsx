@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
+import { PageHeader } from '@/components/ui/page-header';
 import {
   Building2,
   Search,
@@ -1982,108 +1983,108 @@ export function CustomerInvoicingClient() {
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
       {/* Top Banner & Heading */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 bg-gradient-to-r from-[#095c7b] to-[#127fa8] p-6 rounded-2xl text-white shadow-lg shadow-[#095c7b]/10 border border-[#095c7b]/20">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2">
+      <PageHeader
+        eyebrow={
+          <>
             <Badge className="bg-[#eaf143] text-[#095c7b] font-bold text-xs hover:bg-[#eaf143]/90">
               {isFranchisee ? 'Franchisee Invoicing Portal' : 'Customer Invoicing Hub'}
             </Badge>
-            <Badge className="bg-white/15 text-white border-white/20 text-xs font-medium">
+            <Badge className="bg-white text-[#1A3D33] border border-[#1A3D33]/10 text-xs font-medium">
               Billing Period: {selectedMonthLabel}
             </Badge>
             {defaultMonthInfo.isFirstTwoWeeksRule &&
               selectedMonth === defaultMonthInfo.yearMonth && (
-                <Badge className="bg-amber-400/20 text-amber-100 border border-amber-300/30 text-[11px] font-medium">
+                <Badge className="bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-medium">
                   <Clock className="h-3 w-3 mr-1" />
                   Auto-selected previous month (1st 2 weeks of month)
                 </Badge>
               )}
-          </div>
-          <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">
-            Customer Invoicing — {selectedMonthLabel}
-          </h1>
-          <p className="text-white/85 text-sm max-w-2xl">
+          </>
+        }
+        title={`Customer Invoicing — ${selectedMonthLabel}`}
+        description={
+          <>
             Review signed customers requiring invoicing for <strong>{selectedMonthLabel}</strong>.
             Once an invoice is submitted for a customer, it is locked. When finished, click{' '}
             <strong>Complete Invoicing</strong> to reconcile uninvoiced accounts and notify Accounts.
-          </p>
-        </div>
+          </>
+        }
+        actions={
+          <>
+            {firstUninvoicedCustomer && (
+              <Button
+                size="sm"
+                onClick={() =>
+                  navigateToCustomerInvoiceWorkbench(
+                    firstUninvoicedCustomer,
+                    franchiseeScopedCompanies
+                  )
+                }
+                className="bg-white text-[#095c7b] hover:bg-sky-50 border border-[#1A3D33]/15 font-bold text-xs h-9 px-3.5 shadow-xs"
+              >
+                <Play className="h-3.5 w-3.5 mr-1.5 fill-[#095c7b]" />
+                {monthlyStats.invoicedCount > 0
+                  ? 'Continue Invoicing Queue'
+                  : 'Start Invoicing Queue'}
+              </Button>
+            )}
 
-        {/* Right Controls: Start / Complete Actions */}
-        <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-center">
-          {firstUninvoicedCustomer && (
             <Button
               size="sm"
-              onClick={() =>
-                navigateToCustomerInvoiceWorkbench(
-                  firstUninvoicedCustomer,
-                  franchiseeScopedCompanies
-                )
-              }
-              className="bg-white text-[#095c7b] hover:bg-sky-50 font-bold text-xs h-9 px-3.5 shadow-sm"
+              onClick={() => setIsCompleteDialogOpen(true)}
+              disabled={loading || loadingInvoices || franchiseeScopedCompanies.length === 0}
+              className="bg-[#095c7b] hover:bg-[#07465e] text-white font-bold text-xs h-9 px-4 shadow-xs"
             >
-              <Play className="h-3.5 w-3.5 mr-1.5 fill-[#095c7b]" />
-              {monthlyStats.invoicedCount > 0
-                ? 'Continue Invoicing Queue'
-                : 'Start Invoicing Queue'}
+              <MailCheck className="h-4 w-4 mr-1.5" />
+              {monthCompletion
+                ? `Completed (${selectedMonthLabel})`
+                : `Complete Invoicing for ${selectedMonthLabel}`}
             </Button>
-          )}
 
-          <Button
-            size="sm"
-            onClick={() => setIsCompleteDialogOpen(true)}
-            disabled={loading || loadingInvoices || franchiseeScopedCompanies.length === 0}
-            className="bg-[#eaf143] hover:bg-[#dce336] text-[#095c7b] font-bold text-xs h-9 px-4 shadow-md"
-          >
-            <MailCheck className="h-4 w-4 mr-1.5" />
-            {monthCompletion
-              ? `Completed (${selectedMonthLabel})`
-              : `Complete Invoicing for ${selectedMonthLabel}`}
-          </Button>
+            {canImportTemplates && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsImportTemplatesDialogOpen(true)}
+                disabled={loading || loadingInvoices}
+                className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 font-semibold h-9"
+                title="Bulk import customer invoicing templates via CSV (Admin, SuperAdmin, Finance Manager only)"
+              >
+                <Bookmark className="h-4 w-4 mr-1.5 text-[#095c7b]" aria-hidden="true" />
+                Import Templates
+              </Button>
+            )}
 
-          {canImportTemplates && (
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setIsImportTemplatesDialogOpen(true)}
-              disabled={loading || loadingInvoices}
-              className="bg-white/15 hover:bg-white/25 text-white border-white/25 font-bold h-9"
-              title="Bulk import customer invoicing templates via CSV (Admin, SuperAdmin, Finance Manager only)"
+              onClick={handleExportCsv}
+              disabled={loading || loadingInvoices || filteredCompanies.length === 0}
+              className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 font-medium h-9"
+              title="Export filtered customer invoicing records to CSV"
             >
-              <Bookmark className="h-4 w-4 mr-1.5 text-[#eaf143] fill-[#eaf143]" aria-hidden="true" />
-              Import Templates
+              <Download className="h-4 w-4 mr-1.5" />
+              Export CSV
             </Button>
-          )}
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportCsv}
-            disabled={loading || loadingInvoices || filteredCompanies.length === 0}
-            className="bg-white/10 hover:bg-white/20 text-white border-white/20 font-medium h-9"
-            title="Export filtered customer invoicing records to CSV"
-          >
-            <Download className="h-4 w-4 mr-1.5" />
-            Export CSV
-          </Button>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              fetchCompanies();
-              fetchMonthCompletionStatus();
-            }}
-            disabled={loading || loadingInvoices}
-            className="bg-white/10 hover:bg-white/20 text-white border-white/20 font-medium h-9"
-          >
-            <RefreshCw
-              className={`h-4 w-4 mr-1.5 ${loading || loadingInvoices ? 'animate-spin' : ''}`}
-            />
-            Refresh
-          </Button>
-        </div>
-      </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                fetchCompanies();
+                fetchMonthCompletionStatus();
+              }}
+              disabled={loading || loadingInvoices}
+              className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 font-medium h-9"
+            >
+              <RefreshCw
+                className={`h-4 w-4 mr-1.5 ${loading || loadingInvoices ? 'animate-spin' : ''}`}
+              />
+              Refresh
+            </Button>
+          </>
+        }
+      />
 
       {/* Completion Status Banner if Month Already Completed */}
       {monthCompletion && (

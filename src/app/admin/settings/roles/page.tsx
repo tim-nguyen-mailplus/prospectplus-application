@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { useRouter } from 'next/navigation';
+import { PageHeader } from '@/components/ui/page-header';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { Button } from '@/components/ui/button';
@@ -354,36 +355,29 @@ export default function RoleSettingsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header Card */}
-      <Card className="bg-white border-slate-200 shadow-xs">
-        <CardHeader className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => router.push('/admin/settings')}
-                className="h-8 px-2 text-slate-600 hover:text-slate-900"
-              >
-                <ArrowLeft className="h-4 w-4 mr-1" />
-                Admin Settings
-              </Button>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-              Menu Links &amp; Page Access
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              Control which roles can access each page/feature, and customize sidebar menu labels, links, groups, visibility, and custom shortcuts.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-xl self-start md:self-center">
+      {/* Header */}
+      <PageHeader
+        eyebrow={
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => router.push('/admin/settings')}
+            className="h-7 px-2 text-[#095c7b] hover:bg-white/60"
+          >
+            <ArrowLeft className="h-4 w-4 mr-1" />
+            Admin Settings
+          </Button>
+        }
+        title="Menu Links & Page Access"
+        description="Control which roles can access each page/feature, and customize sidebar menu labels, links, groups, visibility, and custom shortcuts."
+        actions={
+          <div className="flex items-center gap-2 bg-white/80 p-1 rounded-xl border border-[#1A3D33]/10">
             <button
               type="button"
               onClick={() => setActiveTab('access')}
               className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
                 activeTab === 'access'
-                  ? 'bg-white text-[#095c7b] shadow-xs'
+                  ? 'bg-[#095c7b] text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -395,7 +389,7 @@ export default function RoleSettingsPage() {
               onClick={() => setActiveTab('menu')}
               className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${
                 activeTab === 'menu'
-                  ? 'bg-white text-[#095c7b] shadow-xs'
+                  ? 'bg-[#095c7b] text-white shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -403,8 +397,8 @@ export default function RoleSettingsPage() {
               Menu Links &amp; Navigation
             </button>
           </div>
-        </CardHeader>
-      </Card>
+        }
+      />
 
       {activeTab === 'access' ? (
         <Card className="bg-white border-slate-200 shadow-xs">

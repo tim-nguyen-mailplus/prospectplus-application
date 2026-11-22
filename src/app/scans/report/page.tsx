@@ -4,14 +4,11 @@ import { ScansReportingClient } from "@/components/scans/scans-reporting-client"
 import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
 import { isFranchiseeRole } from '@/lib/lead-permissions';
-import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
-import { Loader, FullScreenLoader } from '@/components/ui/loader';
+import { FullScreenLoader } from '@/components/ui/loader';
 
 export default function ScansReportPage() {
   const { userProfile, loading } = useAuth();
   const { canView } = usePermissions();
-  const router = useRouter();
 
   const hasAccess = canView('scans') || isFranchiseeRole(userProfile);
   if (loading) {

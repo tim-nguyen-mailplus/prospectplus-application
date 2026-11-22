@@ -5,6 +5,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
+import { PageHeader } from '@/components/ui/page-header';
 
 export default function TerritoryMapPage() {
   const { userProfile, isSuperAdmin, loading } = useAuth();
@@ -28,10 +29,10 @@ export default function TerritoryMapPage() {
 
   return (
     <div className="flex flex-col gap-6 h-full">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight">Route Planner Map</h1>
-        <p className="text-muted-foreground">Plan sales routes and visualize leads and signed customers on the map.</p>
-      </header>
+      <PageHeader
+        title="Route Planner Map"
+        description="Plan sales routes and visualize leads and signed customers on the map."
+      />
       <LeadsMapClient />
     </div>
   );

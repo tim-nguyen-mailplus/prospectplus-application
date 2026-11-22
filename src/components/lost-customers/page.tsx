@@ -432,17 +432,16 @@ export default function LostCustomersComponent() {
 
   return (
     <div className="space-y-4 sm:space-y-6 p-3 sm:p-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#095c7b] flex items-center gap-2">
-            <XCircle className="h-7 w-7 sm:h-8 sm:w-8 text-destructive" />
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
             Lost Customers
           </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground">
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
             A comprehensive list of signed customers who have cancelled their services.
           </p>
         </div>
-      </div>
+      </header>
 
       {/* Monthly Cancellation Report */}
       <Card className="border border-sky-100 bg-[#095c7b]/5 overflow-hidden shadow-sm">

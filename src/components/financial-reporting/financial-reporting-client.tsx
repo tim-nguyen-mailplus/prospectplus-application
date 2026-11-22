@@ -1865,15 +1865,9 @@ export default function FinancialReportingClient() {
       {/* Unified Executive Command Header & Filter Surface */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden print:border-none print:shadow-none">
         {/* Top Header & Global Controls */}
-        <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 print:p-0 print:border-none">
+        <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[#1A3D33]/10 print:p-0 print:border-none">
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="inline-flex items-center justify-center p-2.5 rounded-xl bg-[#095c7b] text-white shadow-xs">
-                <DollarSign className="w-5 h-5" />
-              </span>
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-                Financial Management Report
-              </h1>
+            <div className="flex items-center gap-2 flex-wrap">
               <Badge variant="outline" className="font-semibold bg-emerald-50 text-emerald-800 border-emerald-200">
                 {isFranchiseeView ? franchiseeScopeLabel : 'National Network'}
               </Badge>
@@ -1883,10 +1877,13 @@ export default function FinancialReportingClient() {
                 </Badge>
               )}
             </div>
-            <p className="text-sm text-slate-600 max-w-3xl leading-relaxed">
+            <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+              Financial Management Report
+            </h1>
+            <p className="text-sm text-[#2A4E43] max-w-2xl leading-relaxed">
               {isFranchiseeView
-                ? `Monthly breakdown of customer invoicing, earnings, and service line margins for ${franchiseeScopeLabel}.`
-                : 'National billing reconciliation, franchisee payouts, retained margin performance, and holiday-adjusted working-day velocity.'}
+                ? `Review monthly customer billing, earnings, and service margins for ${franchiseeScopeLabel}.`
+                : 'Review monthly customer billing, franchisee payouts, and service margins.'}
             </p>
           </div>
 
@@ -6084,49 +6081,49 @@ export default function FinancialReportingClient() {
                     const effectivePageSize =
                       invoicePageSize >= 999999 ? remoteInvoicesEffectivePageSize : invoicePageSize;
                     return (
-                    <div className="flex flex-col sm:flex-row items-center justify-between p-4 border-t border-slate-100 gap-3 no-print bg-slate-50/50">
-                      <p className="text-xs text-slate-500">
-                        Showing{' '}
-                        <span className="font-semibold text-slate-800">
-                          {((invoicePage - 1) * effectivePageSize + 1).toLocaleString()}
-                        </span>{' '}
-                        to{' '}
-                        <span className="font-semibold text-slate-800">
-                          {Math.min(invoicePage * effectivePageSize, totalInvoicesMatchingCount).toLocaleString()}
-                        </span>{' '}
-                        of{' '}
-                        <span className="font-semibold text-slate-800">
-                          {totalInvoicesMatchingCount.toLocaleString()}
-                        </span>{' '}
-                        ledger entries
-                      </p>
+                      <div className="flex flex-col sm:flex-row items-center justify-between p-4 border-t border-slate-100 gap-3 no-print bg-slate-50/50">
+                        <p className="text-xs text-slate-500">
+                          Showing{' '}
+                          <span className="font-semibold text-slate-800">
+                            {((invoicePage - 1) * effectivePageSize + 1).toLocaleString()}
+                          </span>{' '}
+                          to{' '}
+                          <span className="font-semibold text-slate-800">
+                            {Math.min(invoicePage * effectivePageSize, totalInvoicesMatchingCount).toLocaleString()}
+                          </span>{' '}
+                          of{' '}
+                          <span className="font-semibold text-slate-800">
+                            {totalInvoicesMatchingCount.toLocaleString()}
+                          </span>{' '}
+                          ledger entries
+                        </p>
 
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setInvoicePage((p) => Math.max(1, p - 1))}
-                          disabled={invoicePage <= 1}
-                          className="h-8 text-xs bg-white text-slate-700 border-slate-200"
-                        >
-                          <ChevronLeft className="w-3.5 h-3.5 mr-1" />
-                          Previous
-                        </Button>
-                        <span className="text-xs text-slate-600 px-2 font-medium">
-                          Page {invoicePage} of {totalInvoicePages}
-                        </span>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setInvoicePage((p) => Math.min(totalInvoicePages, p + 1))}
-                          disabled={invoicePage >= totalInvoicePages}
-                          className="h-8 text-xs bg-white text-slate-700 border-slate-200"
-                        >
-                          Next
-                          <ChevronRight className="w-3.5 h-3.5 ml-1" />
-                        </Button>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setInvoicePage((p) => Math.max(1, p - 1))}
+                            disabled={invoicePage <= 1}
+                            className="h-8 text-xs bg-white text-slate-700 border-slate-200"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5 mr-1" />
+                            Previous
+                          </Button>
+                          <span className="text-xs text-slate-600 px-2 font-medium">
+                            Page {invoicePage} of {totalInvoicePages}
+                          </span>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setInvoicePage((p) => Math.min(totalInvoicePages, p + 1))}
+                            disabled={invoicePage >= totalInvoicePages}
+                            className="h-8 text-xs bg-white text-slate-700 border-slate-200"
+                          >
+                            Next
+                            <ChevronRight className="w-3.5 h-3.5 ml-1" />
+                          </Button>
+                        </div>
                       </div>
-                    </div>
                     );
                   })()}
                 </CardContent>

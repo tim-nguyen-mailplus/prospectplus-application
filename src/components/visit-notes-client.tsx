@@ -423,9 +423,11 @@ export default function VisitNotesClient() {
   return (
     <>
       <div className="flex flex-col gap-6">
-        <header>
-          <h1 className="text-3xl font-bold tracking-tight">Visit Notes Queue</h1>
-          <p className="text-muted-foreground">Review and process notes captured by the Field Sales team.</p>
+        <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
+          <div>
+            <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">Visit Notes Queue</h1>
+            <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">Review and process notes captured by the Field Sales team.</p>
+          </div>
         </header>
 
         <Collapsible>

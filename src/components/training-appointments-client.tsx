@@ -329,35 +329,33 @@ export function TrainingAppointmentsClient() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       {/* BRAND BANNER HEADER */}
-      <div className="bg-gradient-to-r from-[#095c7b] via-[#0b6a8e] to-[#095c7b] rounded-2xl p-6 sm:p-8 text-white shadow-xl relative overflow-hidden">
-        <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-white/5 skew-x-12 pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <Badge className="bg-[#eaf143] text-[#095c7b] font-extrabold text-xs px-2.5 py-0.5 uppercase tracking-wider">
-                Aleyna's Training Portal
-              </Badge>
-              <span className="text-xs font-medium text-slate-200 flex items-center gap-1">
-                <Clock className="h-3.5 w-3.5 text-[#eaf143]" /> Sydney Time (AEST/AEDT)
-              </span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Franchisee Training Sessions
-            </h1>
-            <p className="text-sm text-slate-200 max-w-2xl">
-              Track 1-on-1 Teams training bookings, manage session outcomes (Completed, Rescheduled, Cancelled, No Show), and review franchisee engagement analytics.
-            </p>
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
+        <div>
+          <div className="mb-1.5 flex items-center gap-2">
+            <Badge className="bg-white text-[#095c7b] border border-[#095c7b]/20 font-bold text-xs px-2.5 py-0.5 uppercase tracking-wider shadow-2xs">
+              Aleyna&apos;s Training Portal
+            </Badge>
+            <span className="text-xs font-medium text-[#2A4E43] flex items-center gap-1">
+              <Clock className="h-3.5 w-3.5 text-[#095c7b]" /> Sydney Time (AEST/AEDT)
+            </span>
           </div>
-
-          <Button
-            onClick={fetchTrainingAppointments}
-            disabled={loading}
-            className="bg-white/10 hover:bg-white/20 text-white border border-white/20 font-semibold text-xs shrink-0 flex items-center gap-2 shadow-sm"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            Refresh Data
-          </Button>
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+            Franchisee Training Sessions
+          </h1>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+            Track 1-on-1 Teams training bookings, manage session outcomes (Completed, Rescheduled, Cancelled, No Show), and review franchisee engagement analytics.
+          </p>
         </div>
+
+        <Button
+          onClick={fetchTrainingAppointments}
+          disabled={loading}
+          variant="outline"
+          className="bg-white hover:bg-slate-50 text-[#1A3D33] border border-[#1A3D33]/15 font-semibold text-xs shrink-0 flex items-center gap-2 shadow-xs"
+        >
+          <RefreshCw className={`h-4 w-4 text-[#095c7b] ${loading ? 'animate-spin' : ''}`} />
+          Refresh Data
+        </Button>
       </div>
 
       {/* KPI METRIC CARDS */}

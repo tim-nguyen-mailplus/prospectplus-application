@@ -195,11 +195,11 @@ export function getLeadAccountType(lead: Lead): 'Secure Cash' | 'NeoPost' | 'Cor
     return 'BAU';
   }
 
-  const isOutbound = 
-    lead.wasOutbound === true || 
-    lead.originalBucket?.toLowerCase() === 'outbound' || 
-    lead.bucket?.toLowerCase() === 'outbound' || 
-    !!lead.dialerAssigned || 
+  const isOutbound =
+    lead.wasOutbound === true ||
+    lead.originalBucket?.toLowerCase() === 'outbound' ||
+    lead.bucket?.toLowerCase() === 'outbound' ||
+    !!lead.dialerAssigned ||
     getLeadInitialBucket(lead) === 'Outbound';
 
   if (isOutbound) {
@@ -388,8 +388,8 @@ export function deduplicateRevenueLeads(leads: Lead[]): Lead[] {
 const SectionHelp = ({ content }: { content: React.ReactNode }) => (
   <Popover>
     <PopoverTrigger asChild>
-      <button 
-        type="button" 
+      <button
+        type="button"
         className="inline-flex items-center justify-center rounded-full w-4.5 h-4.5 text-muted-foreground hover:text-[#095c7b] hover:bg-[#095c7b]/10 transition-colors focus:outline-none shrink-0"
       >
         <Info className="w-3.5 h-3.5" />
@@ -477,35 +477,35 @@ const variantStyles: Record<StatCardVariant, {
   }
 };
 
-const StatCard = ({ 
-  title, 
-  value, 
-  icon: Icon, 
-  description, 
-  onClick, 
-  helpContent, 
+const StatCard = ({
+  title,
+  value,
+  icon: Icon,
+  description,
+  onClick,
+  helpContent,
   variant = 'default',
-  className 
-}: { 
-  title: string; 
-  value: string | number | React.ReactNode; 
-  icon: React.ElementType; 
-  description?: React.ReactNode; 
-  onClick?: () => void; 
-  helpContent?: React.ReactNode; 
+  className
+}: {
+  title: string;
+  value: string | number | React.ReactNode;
+  icon: React.ElementType;
+  description?: React.ReactNode;
+  onClick?: () => void;
+  helpContent?: React.ReactNode;
   variant?: StatCardVariant;
-  className?: string; 
+  className?: string;
 }) => {
   const styles = variantStyles[variant] || variantStyles.default;
 
   return (
-    <Card 
+    <Card
       className={cn(
         "group relative overflow-hidden rounded-2xl shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md",
         styles.card,
-        onClick && "cursor-pointer active:scale-[0.99]", 
+        onClick && "cursor-pointer active:scale-[0.99]",
         className
-      )} 
+      )}
       onClick={onClick}
     >
       <div className={cn("absolute top-0 left-0 right-0 h-1 transition-all duration-500 group-hover:h-1.5 opacity-95 group-hover:opacity-100", styles.topBar)} />
@@ -732,11 +732,11 @@ export default function RevenueAnalysisClient() {
         const q1 = query(usersRef, where('assignedRoles', 'array-contains', 'Account Managers'));
         const q2 = query(usersRef, where('assignedRoles', 'array-contains', 'Account Manager'));
         const q3 = query(usersRef, where('assignedRoles', 'array-contains', 'account managers'));
-        
+
         const leadsRef = collection(firestore, 'leads');
         const companiesRef = collection(firestore, 'companies');
         const buckets = ['account_manager', 'inbound', 'customer_success', 'marketing', 'nurture', 'multisite'];
-        
+
         const qLeads = query(leadsRef, where('bucket', 'in', buckets));
         const qCompanies = query(companiesRef);
 
@@ -748,7 +748,7 @@ export default function RevenueAnalysisClient() {
           getDocs(qCompanies),
           getDocs(collectionGroup(firestore, 'scfs')).catch(() => ({ docs: [] }))
         ]);
-        
+
         const amMap = new Map<string, UserProfile>();
         [snap1, snap2, snap3].forEach(snap => {
           snap.docs.forEach(doc => {
@@ -876,7 +876,7 @@ export default function RevenueAnalysisClient() {
       const signedAct = lead.activity.find(act => {
         const notes = act.notes || '';
         return /Status changed to (Won|Signed)/i.test(notes) ||
-               /Signed customer|Converted to Signed|Contract Signed|SCF Signed|SCF Accepted/i.test(notes);
+          /Signed customer|Converted to Signed|Contract Signed|SCF Signed|SCF Accepted/i.test(notes);
       });
       if (signedAct?.date) {
         const d = parseDateString(signedAct.date);
@@ -1063,23 +1063,23 @@ export default function RevenueAnalysisClient() {
         const origB = ((lead as any).originalBucket || '').toLowerCase();
         const match = appliedBucket.some(target => {
           const t = target.toLowerCase().replace(/_/g, ' ');
-          return currentB === target.toLowerCase() || 
-                 currentB.replace(/_/g, ' ') === t || 
-                 initialB === target.toLowerCase() || 
-                 initialB.replace(/_/g, ' ') === t || 
-                 origB === target.toLowerCase() || 
-                 origB.replace(/_/g, ' ') === t;
+          return currentB === target.toLowerCase() ||
+            currentB.replace(/_/g, ' ') === t ||
+            initialB === target.toLowerCase() ||
+            initialB.replace(/_/g, ' ') === t ||
+            origB === target.toLowerCase() ||
+            origB.replace(/_/g, ' ') === t;
         });
         if (!match) return false;
       }
       if (appliedLeadType.length > 0 && (lead.leadType || 'Unknown') && !appliedLeadType.includes(lead.leadType || 'Unknown')) return false;
       if (appliedAccountType.length > 0 && !appliedAccountType.includes(getLeadAccountType(lead))) return false;
-      
+
       if (appliedCampaign !== 'all' && (lead.campaign || (lead as any).customerCampaign) !== appliedCampaign) return false;
-      
+
       const status = getLeadStatusForAnalysis(lead);
       if (appliedStatus.length > 0 && status && !appliedStatus.includes(status)) return false;
-      
+
       // Main Date Filters with OR / AND Matching Mode
       const hasSignedFilter = !!appliedSignedUpDateRange?.from;
       const hasQuoteFilter = !!appliedQuoteSentDateRange?.from;
@@ -1245,9 +1245,9 @@ export default function RevenueAnalysisClient() {
       status,
       value: item.value,
       leadCount: item.leadCount,
-      fill: status === 'Won' || status === 'Signed' ? '#10b981' : 
-            status === 'Quote Sent' ? '#095c7b' : 
-            status.includes('LocalMile') ? '#0284c7' : '#64748b'
+      fill: status === 'Won' || status === 'Signed' ? '#10b981' :
+        status === 'Quote Sent' ? '#095c7b' :
+          status.includes('LocalMile') ? '#0284c7' : '#64748b'
     })).sort((a, b) => b.value - a.value);
   }, [metrics.valueByStatus]);
 
@@ -1256,8 +1256,8 @@ export default function RevenueAnalysisClient() {
       type,
       value: item.value,
       leadCount: item.leadCount,
-      fill: type === 'B2B' ? '#095c7b' : 
-            type === 'B2C' ? '#0284c7' : '#0d9488'
+      fill: type === 'B2B' ? '#095c7b' :
+        type === 'B2C' ? '#0284c7' : '#0d9488'
     })).sort((a, b) => b.value - a.value);
   }, [metrics.valueByLeadType]);
 
@@ -1307,7 +1307,7 @@ export default function RevenueAnalysisClient() {
       const quoteSentDate = getLeadQuoteSentDate(l);
       const quoteDateMatches = !appliedQuoteSentDateRange?.from || isDateInRange(quoteSentDate, appliedQuoteSentDateRange);
       const hasQuoteSent = isQuoteSentStatus || !!quoteSentDate || !!l.quoteSentAt || !!(l as any).dateQuoteSent;
-      
+
       if (hasQuoteSent && quoteDateMatches) {
         const quotedMrr = calculateRawLeadValue(l);
         const bucketRaw = l.bucket || 'Unassigned';
@@ -1667,7 +1667,7 @@ export default function RevenueAnalysisClient() {
     }
     if (drillDownSearchQuery.trim()) {
       const q = drillDownSearchQuery.trim().toLowerCase();
-      list = list.filter(l => 
+      list = list.filter(l =>
         (l.companyName || '').toLowerCase().includes(q) ||
         (l.contacts?.[0]?.name || (l as any).contactPerson || '').toLowerCase().includes(q) ||
         (l.prospectPlusId || '').toLowerCase().includes(q) ||
@@ -1702,9 +1702,9 @@ export default function RevenueAnalysisClient() {
   }, [leads]);
 
   const bucketOptions: Option[] = useMemo(() => {
-    return uniqueBuckets.map(b => ({ 
-      label: b.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()), 
-      value: b 
+    return uniqueBuckets.map(b => ({
+      label: b.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+      value: b
     }));
   }, [uniqueBuckets]);
 
@@ -1733,28 +1733,23 @@ export default function RevenueAnalysisClient() {
   return (
     <div className="p-4 md:p-6 space-y-6 max-w-[1600px] mx-auto min-h-screen">
       {/* Executive Hero Header Banner */}
-      <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-[#095c7b] to-slate-900 text-white p-5 sm:p-6 rounded-2xl shadow-xl border border-white/10">
-        <div className="flex items-start sm:items-center gap-3.5">
-          <div className="p-3 bg-white/10 rounded-xl backdrop-blur-md border border-white/15 shadow-inner shrink-0">
-            <DollarSign className="h-6 w-6 text-emerald-300" />
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
+        <div>
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-white text-[#095c7b] border border-[#095c7b]/20">
+              Pipeline &amp; Realized MRR Intelligence
+            </span>
           </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Revenue Analysis</h1>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-emerald-400/20 text-emerald-200 border border-emerald-400/30">
-                Pipeline &amp; Realized MRR Intelligence
-              </span>
-            </div>
-            <p className="text-xs sm:text-sm text-sky-100/80 mt-1">
-              Comprehensive pipeline MRR distributions, high-value deals, signed customer realizations, and lost revenue diagnostics.
-            </p>
-          </div>
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">Revenue Analysis</h1>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+            Explore pipeline deal values, signed customer revenue, and lost revenue trends.
+          </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap shrink-0">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" className="bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-sm text-xs h-9 font-semibold shadow-sm rounded-xl cursor-pointer">
-                <Download className="mr-2 h-3.5 w-3.5 text-sky-300" /> Export CSV Reports <ChevronDown className="ml-1.5 h-3.5 w-3.5 text-sky-200" />
+              <Button variant="outline" className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 text-xs h-9 font-semibold shadow-xs rounded-xl cursor-pointer">
+                <Download className="mr-2 h-3.5 w-3.5 text-[#095c7b]" /> Export CSV Reports <ChevronDown className="ml-1.5 h-3.5 w-3.5 text-slate-500" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-64 rounded-xl border-slate-200 shadow-lg">
@@ -1822,8 +1817,8 @@ export default function RevenueAnalysisClient() {
               <Label className="text-xs text-slate-500">Search Company / ID</Label>
               <div className="relative">
                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                <Input 
-                  placeholder="Search company or ID..." 
+                <Input
+                  placeholder="Search company or ID..."
                   value={selectedCompanyName}
                   onChange={(e) => setSelectedCompanyName(e.target.value)}
                   onKeyDown={(e) => {
@@ -1846,33 +1841,33 @@ export default function RevenueAnalysisClient() {
             {/* AM User Multi-select */}
             <div className="space-y-1.5">
               <Label className="text-xs text-slate-500">Account Manager</Label>
-              <MultiSelectCombobox 
-                options={amOptions} 
-                selected={selectedAm} 
-                onSelectedChange={setSelectedAm} 
-                placeholder="All Account Managers..." 
+              <MultiSelectCombobox
+                options={amOptions}
+                selected={selectedAm}
+                onSelectedChange={setSelectedAm}
+                placeholder="All Account Managers..."
               />
             </div>
 
             {/* Bucket Multi-select */}
             <div className="space-y-1.5">
               <Label className="text-xs text-slate-500">Bucket</Label>
-              <MultiSelectCombobox 
-                options={bucketOptions} 
-                selected={selectedBucket} 
-                onSelectedChange={setSelectedBucket} 
-                placeholder="All Buckets..." 
+              <MultiSelectCombobox
+                options={bucketOptions}
+                selected={selectedBucket}
+                onSelectedChange={setSelectedBucket}
+                placeholder="All Buckets..."
               />
             </div>
 
             {/* Status Multi-select */}
             <div className="space-y-1.5">
               <Label className="text-xs text-slate-500">Status</Label>
-              <MultiSelectCombobox 
-                options={statusOptions} 
-                selected={selectedStatus} 
-                onSelectedChange={setSelectedStatus} 
-                placeholder="All Statuses..." 
+              <MultiSelectCombobox
+                options={statusOptions}
+                selected={selectedStatus}
+                onSelectedChange={setSelectedStatus}
+                placeholder="All Statuses..."
               />
             </div>
 
@@ -1905,7 +1900,7 @@ export default function RevenueAnalysisClient() {
                   </PopoverContent>
                 </Popover>
                 {signedUpDateRange && (
-                  <button 
+                  <button
                     onClick={(e) => {
                       e.stopPropagation();
                       setSignedUpDateRange(undefined);
@@ -1936,8 +1931,8 @@ export default function RevenueAnalysisClient() {
                   onClick={() => setDateMatchMode('OR')}
                   className={cn(
                     "flex-1 h-full text-xs font-semibold rounded flex items-center justify-center transition-all",
-                    dateMatchMode === 'OR' 
-                      ? "bg-[#095c7b] text-white shadow-xs" 
+                    dateMatchMode === 'OR'
+                      ? "bg-[#095c7b] text-white shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
                   )}
                 >
@@ -1948,8 +1943,8 @@ export default function RevenueAnalysisClient() {
                   onClick={() => setDateMatchMode('AND')}
                   className={cn(
                     "flex-1 h-full text-xs font-semibold rounded flex items-center justify-center transition-all",
-                    dateMatchMode === 'AND' 
-                      ? "bg-[#095c7b] text-white shadow-xs" 
+                    dateMatchMode === 'AND'
+                      ? "bg-[#095c7b] text-white shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
                   )}
                 >
@@ -1987,7 +1982,7 @@ export default function RevenueAnalysisClient() {
                   </PopoverContent>
                 </Popover>
                 {quoteSentDateRange && (
-                  <button 
+                  <button
                     onClick={(e) => {
                       e.stopPropagation();
                       setQuoteSentDateRange(undefined);
@@ -2030,7 +2025,7 @@ export default function RevenueAnalysisClient() {
                   </PopoverContent>
                 </Popover>
                 {scfAcceptedDateRange && (
-                  <button 
+                  <button
                     onClick={(e) => {
                       e.stopPropagation();
                       setScfAcceptedDateRange(undefined);
@@ -2047,33 +2042,33 @@ export default function RevenueAnalysisClient() {
             {/* Lead Type Multi-select */}
             <div className="space-y-1.5">
               <Label className="text-xs text-slate-500">Lead Type</Label>
-              <MultiSelectCombobox 
-                options={leadTypeOptions} 
-                selected={selectedLeadType} 
-                onSelectedChange={setSelectedLeadType} 
-                placeholder="All Lead Types..." 
+              <MultiSelectCombobox
+                options={leadTypeOptions}
+                selected={selectedLeadType}
+                onSelectedChange={setSelectedLeadType}
+                placeholder="All Lead Types..."
               />
             </div>
 
             {/* Account Type Multi-select */}
             <div className="space-y-1.5">
               <Label className="text-xs text-slate-500">Account Type</Label>
-              <MultiSelectCombobox 
-                options={accountTypeOptions} 
-                selected={selectedAccountType} 
-                onSelectedChange={setSelectedAccountType} 
-                placeholder="All Account Types..." 
+              <MultiSelectCombobox
+                options={accountTypeOptions}
+                selected={selectedAccountType}
+                onSelectedChange={setSelectedAccountType}
+                placeholder="All Account Types..."
               />
             </div>
 
             {/* Franchisee Multi-select */}
             <div className="space-y-1.5">
               <Label className="text-xs text-slate-500">Franchisee</Label>
-              <MultiSelectCombobox 
-                options={franchiseeOptions} 
-                selected={selectedFranchisee} 
-                onSelectedChange={setSelectedFranchisee} 
-                placeholder="All Franchisees..." 
+              <MultiSelectCombobox
+                options={franchiseeOptions}
+                selected={selectedFranchisee}
+                onSelectedChange={setSelectedFranchisee}
+                placeholder="All Franchisees..."
               />
             </div>
 
@@ -2106,12 +2101,12 @@ export default function RevenueAnalysisClient() {
                   Pending changes...
                 </span>
               )}
-              <Button 
-                onClick={applyFilters} 
+              <Button
+                onClick={applyFilters}
                 className={cn(
                   "h-9 text-xs font-semibold px-4 transition-all duration-200",
-                  hasUnappliedFilters 
-                    ? "bg-amber-500 hover:bg-amber-600 text-white shadow-md scale-105" 
+                  hasUnappliedFilters
+                    ? "bg-amber-500 hover:bg-amber-600 text-white shadow-md scale-105"
                     : "bg-[#095c7b] hover:bg-[#095c7b]/90 text-white"
                 )}
               >
@@ -2125,11 +2120,11 @@ export default function RevenueAnalysisClient() {
       {/* KPI Stat Cards */}
       <div className="stagger-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
         {/* Total Analyzed MRR (Signed + Pipeline) */}
-        <StatCard 
+        <StatCard
           variant="primary"
-          title="Total Revenue & Pipeline" 
+          title="Total Revenue & Pipeline"
           value={`$${(metrics.totalSignedMrr + metrics.totalPipelineValue).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-          icon={DollarSign} 
+          icon={DollarSign}
           description={`${metrics.totalSignedLeadsCount + metrics.activeLeadsWithMrrCount} revenue deal${(metrics.totalSignedLeadsCount + metrics.activeLeadsWithMrrCount) === 1 ? '' : 's'}`}
           onClick={() => {
             const mrrLeads = displayedLeads.filter(l => !isLostLead(l) && calculateRawLeadValue(l) > 0);
@@ -2139,11 +2134,11 @@ export default function RevenueAnalysisClient() {
         />
 
         {/* Total Signed MRR (Positive / Won) */}
-        <StatCard 
+        <StatCard
           variant="positive"
-          title="Total Signed MRR" 
+          title="Total Signed MRR"
           value={`$${metrics.totalSignedMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-          icon={CheckCircle} 
+          icon={CheckCircle}
           description={`${metrics.totalSignedLeadsCount} signed customer${metrics.totalSignedLeadsCount === 1 ? '' : 's'}`}
           onClick={() => {
             const signedLeads = displayedLeads.filter(l => isSignedLeadInPeriod(l));
@@ -2153,11 +2148,11 @@ export default function RevenueAnalysisClient() {
         />
 
         {/* Open Pipeline MRR (In Progress / Active Pipeline) */}
-        <StatCard 
+        <StatCard
           variant="in-progress"
-          title="Open Pipeline MRR" 
+          title="Open Pipeline MRR"
           value={`$${metrics.totalPipelineValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-          icon={Layers} 
+          icon={Layers}
           description={`${metrics.totalActivePipelineLeadsCount} active in-progress lead${metrics.totalActivePipelineLeadsCount === 1 ? '' : 's'}`}
           onClick={() => {
             const openLeads = displayedLeads.filter(l => !isLostLead(l) && !isSignedLeadInPeriod(l));
@@ -2167,11 +2162,11 @@ export default function RevenueAnalysisClient() {
         />
 
         {/* Total Lost MRR (Negative / Lost) */}
-        <StatCard 
+        <StatCard
           variant="negative"
-          title="Total Lost MRR" 
+          title="Total Lost MRR"
           value={`$${metrics.totalLostMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-          icon={TrendingDown} 
+          icon={TrendingDown}
           description={`${metrics.totalLostCount} lost lead${metrics.totalLostCount === 1 ? '' : 's'}`}
           onClick={() => {
             const lostLeads = displayedLeads.filter(isLostLead);
@@ -2181,21 +2176,21 @@ export default function RevenueAnalysisClient() {
         />
 
         {/* Average Deal MRR */}
-        <StatCard 
+        <StatCard
           variant="metric"
-          title="Average Deal Size" 
+          title="Average Deal Size"
           value={`$${metrics.avgDealSize.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-          icon={ActivityIcon} 
+          icon={ActivityIcon}
           description="Avg MRR per active opportunity"
           helpContent="Average potential monthly recurring revenue across all active pipeline opportunities with MRR > $0."
         />
 
         {/* Win / Realization Ratio */}
-        <StatCard 
+        <StatCard
           variant="ratio"
-          title="Win / Closed Ratio" 
+          title="Win / Closed Ratio"
           value={`${metrics.winRatio.toFixed(1)}%`}
-          icon={TrendingUp} 
+          icon={TrendingUp}
           description="Signed vs total closed MRR"
           helpContent="Percentage of closed revenue that converted to Signed (Signed MRR / [Signed MRR + Lost MRR])."
         />
@@ -2208,8 +2203,8 @@ export default function RevenueAnalysisClient() {
           <Badge variant="secondary" className="text-xs font-bold tabular-nums bg-slate-100 text-slate-700">{displayedLeads.length} total leads</Badge>
         </div>
         {/* Status Breakdown */}
-        <StatusBreakdownBar 
-          items={displayedLeads} 
+        <StatusBreakdownBar
+          items={displayedLeads}
           selectedStatus={appliedStatus.length === 1 ? appliedStatus[0] : null}
           onSelectStatus={(st) => {
             if (st) {
@@ -2224,8 +2219,8 @@ export default function RevenueAnalysisClient() {
           getOriginBucket={(l) => getLeadInitialBucket(l)}
         />
         {/* Origin Bucket Breakdown (where the lead came from) */}
-        <BucketBreakdownBar 
-          items={displayedLeads} 
+        <BucketBreakdownBar
+          items={displayedLeads}
           selectedBucket={appliedBucket.length === 1 ? appliedBucket[0] : null}
           onSelectBucket={(b) => {
             if (b) {
@@ -2270,9 +2265,9 @@ export default function RevenueAnalysisClient() {
               </CardTitle>
               <CardDescription className="text-xs text-slate-500 mt-0.5">Distribution of active pipeline MRR across lead statuses.</CardDescription>
             </div>
-            <Button 
-              variant="outline" 
-              size="sm" 
+            <Button
+              variant="outline"
+              size="sm"
               className="text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 h-8 rounded-xl bg-white cursor-pointer"
               onClick={() => exportCustomDataToCsv(statusChartData.map(d => ({ 'Status': d.status, 'Lead Count': d.leadCount, 'Pipeline MRR ($)': d.value.toFixed(2) })), 'pipeline_value_by_status')}
             >
@@ -2306,8 +2301,8 @@ export default function RevenueAnalysisClient() {
                       return null;
                     }}
                   />
-                  <Bar 
-                    dataKey="value" 
+                  <Bar
+                    dataKey="value"
                     radius={[4, 4, 0, 0]}
                     className="cursor-pointer"
                     onClick={(data) => {
@@ -2346,9 +2341,9 @@ export default function RevenueAnalysisClient() {
               </CardTitle>
               <CardDescription className="text-xs text-slate-500 mt-0.5">Distribution of active pipeline MRR across lead types.</CardDescription>
             </div>
-            <Button 
-              variant="outline" 
-              size="sm" 
+            <Button
+              variant="outline"
+              size="sm"
               className="text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 h-8 rounded-xl bg-white cursor-pointer"
               onClick={() => exportCustomDataToCsv(leadTypeChartData.map(d => ({ 'Lead Type': d.type, 'Lead Count': d.leadCount, 'Pipeline MRR ($)': d.value.toFixed(2) })), 'pipeline_value_by_lead_type')}
             >
@@ -2382,8 +2377,8 @@ export default function RevenueAnalysisClient() {
                       return null;
                     }}
                   />
-                  <Bar 
-                    dataKey="value" 
+                  <Bar
+                    dataKey="value"
                     radius={[4, 4, 0, 0]}
                     className="cursor-pointer"
                     onClick={(data) => {
@@ -2418,9 +2413,9 @@ export default function RevenueAnalysisClient() {
               </CardTitle>
               <CardDescription className="text-xs text-slate-500 mt-0.5">Distribution of active pipeline MRR across lead buckets.</CardDescription>
             </div>
-            <Button 
-              variant="outline" 
-              size="sm" 
+            <Button
+              variant="outline"
+              size="sm"
               className="text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 h-8 rounded-xl bg-white cursor-pointer"
               onClick={() => exportCustomDataToCsv(bucketChartData.map(d => ({ 'Bucket': d.bucket, 'Lead Count': d.leadCount, 'Pipeline MRR ($)': d.value.toFixed(2) })), 'pipeline_value_by_bucket')}
             >
@@ -2454,8 +2449,8 @@ export default function RevenueAnalysisClient() {
                       return null;
                     }}
                   />
-                  <Bar 
-                    dataKey="value" 
+                  <Bar
+                    dataKey="value"
                     radius={[4, 4, 0, 0]}
                     className="cursor-pointer"
                     onClick={(data) => {
@@ -2495,9 +2490,9 @@ export default function RevenueAnalysisClient() {
               </CardTitle>
               <CardDescription className="text-xs text-slate-500 mt-0.5">Distribution of active pipeline MRR across assigned Account Managers.</CardDescription>
             </div>
-            <Button 
-              variant="outline" 
-              size="sm" 
+            <Button
+              variant="outline"
+              size="sm"
               className="text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 h-8 rounded-xl bg-white cursor-pointer"
               onClick={() => exportCustomDataToCsv(amChartData.map(d => ({ 'Account Manager': d.am, 'Lead Count': d.leadCount, 'Pipeline MRR ($)': d.value.toFixed(2) })), 'pipeline_value_by_am')}
             >
@@ -2531,8 +2526,8 @@ export default function RevenueAnalysisClient() {
                       return null;
                     }}
                   />
-                  <Bar 
-                    dataKey="value" 
+                  <Bar
+                    dataKey="value"
                     radius={[4, 4, 0, 0]}
                     className="cursor-pointer"
                     onClick={(data) => {
@@ -2577,9 +2572,9 @@ export default function RevenueAnalysisClient() {
               </CardDescription>
             </div>
             <div className="flex items-center gap-3 shrink-0 flex-wrap">
-              <Button 
-                variant="outline" 
-                size="sm" 
+              <Button
+                variant="outline"
+                size="sm"
                 className="text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 h-8 rounded-xl bg-white cursor-pointer"
                 onClick={() => exportCustomDataToCsv(quotesSentLeadsData.quoteList.map(q => ({ 'Company': q.companyName, 'Status': q.status, 'Account Type': q.accountType, 'Origin Bucket': q.originBucket, 'AM': q.accountManager, 'Lead Type': q.leadType, 'Quoted MRR ($)': q.quotedMrr.toFixed(2), 'Date Quote Sent': q.dateQuoteSent })), 'quote_sent_revenue_analysis')}
               >
@@ -2627,10 +2622,10 @@ export default function RevenueAnalysisClient() {
                           return null;
                         }}
                       />
-                      <Bar 
-                        dataKey="quotedMrr" 
-                        fill="#095c7b" 
-                        radius={[4, 4, 0, 0]} 
+                      <Bar
+                        dataKey="quotedMrr"
+                        fill="#095c7b"
+                        radius={[4, 4, 0, 0]}
                         className="cursor-pointer"
                         onClick={(data) => {
                           if (data && data.bucket) {
@@ -2675,10 +2670,10 @@ export default function RevenueAnalysisClient() {
                           return null;
                         }}
                       />
-                      <Bar 
-                        dataKey="quotedMrr" 
-                        fill="#0284c7" 
-                        radius={[4, 4, 0, 0]} 
+                      <Bar
+                        dataKey="quotedMrr"
+                        fill="#0284c7"
+                        radius={[4, 4, 0, 0]}
                         className="cursor-pointer"
                         onClick={(data) => {
                           if (data && data.type) {
@@ -2723,10 +2718,10 @@ export default function RevenueAnalysisClient() {
                           return null;
                         }}
                       />
-                      <Bar 
-                        dataKey="quotedMrr" 
-                        fill="#0369a1" 
-                        radius={[4, 4, 0, 0]} 
+                      <Bar
+                        dataKey="quotedMrr"
+                        fill="#0369a1"
+                        radius={[4, 4, 0, 0]}
                         className="cursor-pointer"
                         onClick={(data) => {
                           if (data && data.am) {
@@ -2784,9 +2779,9 @@ export default function RevenueAnalysisClient() {
                           ${item.quotedMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </TableCell>
                         <TableCell className="text-center">
-                          <Button 
-                            variant="ghost" 
-                            size="sm" 
+                          <Button
+                            variant="ghost"
+                            size="sm"
                             className="h-6 px-2 text-xs text-[#095c7b] hover:bg-[#095c7b]/10"
                             onClick={() => window.open((item.lead as any).isCompany ? `/companies/${item.id}` : `/leads/${item.id}`, '_blank')}
                           >
@@ -2820,9 +2815,9 @@ export default function RevenueAnalysisClient() {
               </CardDescription>
             </div>
             <div className="flex items-center gap-3 shrink-0 flex-wrap">
-              <Button 
-                variant="outline" 
-                size="sm" 
+              <Button
+                variant="outline"
+                size="sm"
                 className="text-xs font-semibold text-emerald-800 border-emerald-200 hover:bg-emerald-50 h-8 rounded-xl bg-white cursor-pointer"
                 onClick={() => exportCustomDataToCsv(signedLeadsData.signedList.map(s => ({ 'Company': s.companyName, 'Status': s.status, 'Account Type': s.accountType, 'Origin Bucket': s.originBucket, 'AM': s.accountManager, 'Lead Type': s.leadType, 'Date SCF Accepted': s.dateScfAccepted, 'Date Signed Up': s.dateSignedUp, 'Signed MRR ($)': s.signedMrr.toFixed(2) })), 'signed_revenue_analysis')}
               >
@@ -2870,10 +2865,10 @@ export default function RevenueAnalysisClient() {
                           return null;
                         }}
                       />
-                      <Bar 
-                        dataKey="signedMrr" 
-                        fill="#059669" 
-                        radius={[4, 4, 0, 0]} 
+                      <Bar
+                        dataKey="signedMrr"
+                        fill="#059669"
+                        radius={[4, 4, 0, 0]}
                         className="cursor-pointer"
                         onClick={(data) => {
                           if (data && data.bucket) {
@@ -2918,10 +2913,10 @@ export default function RevenueAnalysisClient() {
                           return null;
                         }}
                       />
-                      <Bar 
-                        dataKey="signedMrr" 
-                        fill="#10b981" 
-                        radius={[4, 4, 0, 0]} 
+                      <Bar
+                        dataKey="signedMrr"
+                        fill="#10b981"
+                        radius={[4, 4, 0, 0]}
                         className="cursor-pointer"
                         onClick={(data) => {
                           if (data && data.type) {
@@ -2966,10 +2961,10 @@ export default function RevenueAnalysisClient() {
                           return null;
                         }}
                       />
-                      <Bar 
-                        dataKey="signedMrr" 
-                        fill="#047857" 
-                        radius={[4, 4, 0, 0]} 
+                      <Bar
+                        dataKey="signedMrr"
+                        fill="#047857"
+                        radius={[4, 4, 0, 0]}
                         className="cursor-pointer"
                         onClick={(data) => {
                           if (data && data.am) {
@@ -3018,12 +3013,12 @@ export default function RevenueAnalysisClient() {
                     {signedLeadsData.signedList.map((item) => {
                       const isScfPending = !item.isScfAccepted;
                       return (
-                        <TableRow 
-                          key={item.id} 
+                        <TableRow
+                          key={item.id}
                           className={cn(
                             "text-xs transition-colors",
-                            isScfPending 
-                              ? "bg-rose-50/50 hover:bg-rose-100/60" 
+                            isScfPending
+                              ? "bg-rose-50/50 hover:bg-rose-100/60"
                               : "hover:bg-emerald-50/20"
                           )}
                         >
@@ -3056,9 +3051,9 @@ export default function RevenueAnalysisClient() {
                             ${item.signedMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </TableCell>
                           <TableCell className="text-center">
-                            <Button 
-                              variant="ghost" 
-                              size="sm" 
+                            <Button
+                              variant="ghost"
+                              size="sm"
                               className="h-6 px-2 text-xs text-[#095c7b] hover:bg-[#095c7b]/10"
                               onClick={() => window.open((item.lead as any).isCompany ? `/companies/${item.id}` : `/leads/${item.id}`, '_blank')}
                             >
@@ -3093,9 +3088,9 @@ export default function RevenueAnalysisClient() {
               </CardDescription>
             </div>
             <div className="flex items-center gap-3 shrink-0 flex-wrap">
-              <Button 
-                variant="outline" 
-                size="sm" 
+              <Button
+                variant="outline"
+                size="sm"
                 className="text-xs font-semibold text-rose-800 border-rose-200 hover:bg-rose-50 h-8 rounded-xl bg-white cursor-pointer"
                 onClick={() => exportCustomDataToCsv(lostLeadsData.lostList.map(l => ({ 'Company': l.companyName, 'AM': l.accountManager, 'Bucket': l.bucket, 'Lead Type': l.leadType, 'Status': l.status, 'Lost MRR ($)': l.lostMrr.toFixed(2), 'Date Entered': l.dateEntered })), 'lost_revenue_analysis')}
               >
@@ -3143,10 +3138,10 @@ export default function RevenueAnalysisClient() {
                           return null;
                         }}
                       />
-                      <Bar 
-                        dataKey="lostMrr" 
-                        fill="#e11d48" 
-                        radius={[4, 4, 0, 0]} 
+                      <Bar
+                        dataKey="lostMrr"
+                        fill="#e11d48"
+                        radius={[4, 4, 0, 0]}
                         className="cursor-pointer"
                         onClick={(data) => {
                           if (data && data.bucket) {
@@ -3191,10 +3186,10 @@ export default function RevenueAnalysisClient() {
                           return null;
                         }}
                       />
-                      <Bar 
-                        dataKey="lostMrr" 
-                        fill="#f43f5e" 
-                        radius={[4, 4, 0, 0]} 
+                      <Bar
+                        dataKey="lostMrr"
+                        fill="#f43f5e"
+                        radius={[4, 4, 0, 0]}
                         className="cursor-pointer"
                         onClick={(data) => {
                           if (data && data.type) {
@@ -3239,10 +3234,10 @@ export default function RevenueAnalysisClient() {
                           return null;
                         }}
                       />
-                      <Bar 
-                        dataKey="lostMrr" 
-                        fill="#be123c" 
-                        radius={[4, 4, 0, 0]} 
+                      <Bar
+                        dataKey="lostMrr"
+                        fill="#be123c"
+                        radius={[4, 4, 0, 0]}
                         className="cursor-pointer"
                         onClick={(data) => {
                           if (data && data.am) {
@@ -3298,9 +3293,9 @@ export default function RevenueAnalysisClient() {
                           ${item.lostMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </TableCell>
                         <TableCell className="text-center">
-                          <Button 
-                            variant="ghost" 
-                            size="sm" 
+                          <Button
+                            variant="ghost"
+                            size="sm"
                             className="h-6 px-2 text-xs text-[#095c7b] hover:bg-[#095c7b]/10"
                             onClick={() => window.open((item.lead as any).isCompany ? `/companies/${item.id}` : `/leads/${item.id}`, '_blank')}
                           >
@@ -3335,9 +3330,9 @@ export default function RevenueAnalysisClient() {
                   Showing {filteredDrillDownLeads.length} matching leads &amp; opportunities.
                 </DialogDescription>
               </div>
-              <Button 
-                variant="outline" 
-                size="sm" 
+              <Button
+                variant="outline"
+                size="sm"
                 className="text-xs border-[#095c7b]/20 text-[#095c7b] hover:bg-[#095c7b]/10"
                 onClick={() => exportCustomDataToCsv(filteredDrillDownLeads.map(l => ({
                   'Company Name': l.companyName,
@@ -3356,8 +3351,8 @@ export default function RevenueAnalysisClient() {
               <div className="flex items-center gap-3 pt-3 flex-wrap">
                 <div className="relative flex-1 min-w-[200px]">
                   <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                  <Input 
-                    placeholder="Search in drilldown..." 
+                  <Input
+                    placeholder="Search in drilldown..."
                     value={drillDownSearchQuery}
                     onChange={(e) => setDrillDownSearchQuery(e.target.value)}
                     className="h-8 pl-8 text-xs bg-white"
@@ -3432,9 +3427,9 @@ export default function RevenueAnalysisClient() {
                         ${leadMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </TableCell>
                       <TableCell className="text-center">
-                        <Button 
-                          variant="ghost" 
-                          size="sm" 
+                        <Button
+                          variant="ghost"
+                          size="sm"
                           className="h-6 px-2 text-xs text-[#095c7b] hover:bg-[#095c7b]/10"
                           onClick={() => window.open((lead as any).isCompany ? `/companies/${lead.id}` : `/leads/${lead.id}`, '_blank')}
                         >

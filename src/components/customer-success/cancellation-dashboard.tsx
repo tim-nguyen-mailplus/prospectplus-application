@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
+import { PageHeader } from '@/components/ui/page-header';
 import { collection, query, getDocs, updateDoc, doc, addDoc, limit, getDoc } from 'firebase/firestore';
 import { firestore, storage } from '@/lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -22,14 +23,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
-import { 
-  ShieldAlert, 
-  Smile, 
-  Trash2, 
-  HelpCircle, 
-  TrendingUp, 
-  Users, 
-  DollarSign, 
+import {
+  ShieldAlert,
+  Smile,
+  Trash2,
+  HelpCircle,
+  TrendingUp,
+  Users,
+  DollarSign,
   AlertTriangle,
   Sparkles,
   Calendar,
@@ -75,7 +76,7 @@ export default function CancellationDashboard() {
   const { toast } = useToast();
   const [requests, setRequests] = useState<CancellationRequest[]>([]);
   const [loading, setLoading] = useState(true);
-  
+
   // Modal states
   const [selectedRequest, setSelectedRequest] = useState<CancellationRequest | null>(null);
   const [processModalOpen, setProcessModalOpen] = useState(false);
@@ -302,7 +303,7 @@ export default function CancellationDashboard() {
           const dNsId = String(dData.netsuiteId || '');
           const dPpId = String(dData.prospectPlusId || '');
           return (targetLeadId && (dLeadId === targetLeadId || dNsId === targetLeadId || dPpId === targetLeadId)) ||
-                 (targetNsId && (dLeadId === targetNsId || dNsId === targetNsId || dPpId === targetNsId));
+            (targetNsId && (dLeadId === targetNsId || dNsId === targetNsId || dPpId === targetNsId));
         });
 
         for (const csDoc of matchingCs) {
@@ -313,7 +314,7 @@ export default function CancellationDashboard() {
             processedBy: userDisplayName,
             processedAt,
             updatedAt: processedAt
-          }).catch(() => {});
+          }).catch(() => { });
         }
       } catch (csErr) {
         console.warn('[CancellationDashboard] Error resolving mirrored cs_requests:', csErr);
@@ -407,7 +408,7 @@ export default function CancellationDashboard() {
       const leadData = (compDoc.exists() ? compDoc.data() : leadDoc.data()) || {};
       const statusStr = leadData.customerStatus || leadData.status || '';
       const isSigned = ['Won', 'Signed', 'Customer', 'Lost Customer'].includes(statusStr) || compDoc.exists() || !!leadData.signedUpAt;
-      
+
       setIsSignedCustomer(isSigned);
 
       // Pre-fill contact details from lead/company if available
@@ -458,15 +459,15 @@ export default function CancellationDashboard() {
     try {
       initiateOutboundCall(phoneNumber, userProfile);
       const newCallsCount = (req.callsCount || 0) + 1;
-      
+
       // Update local state
       setRequests(prev => prev.map(r => r.id === req.id ? { ...r, callsCount: newCallsCount } : r));
-      
+
       // Update firestore request document
       await updateDoc(doc(firestore, 'cancellations', req.id), {
         callsCount: newCallsCount
       });
-      
+
       // Log activity to company/lead profile
       const userDisplayName = userProfile?.displayName || userProfile?.email || 'System';
       await logActivity(
@@ -732,7 +733,7 @@ export default function CancellationDashboard() {
           const dNsId = String(dData.netsuiteId || '');
           const dPpId = String(dData.prospectPlusId || '');
           return (targetLeadId && (dLeadId === targetLeadId || dNsId === targetLeadId || dPpId === targetLeadId)) ||
-                 (targetNsId && (dLeadId === targetNsId || dNsId === targetNsId || dPpId === targetNsId));
+            (targetNsId && (dLeadId === targetNsId || dNsId === targetNsId || dPpId === targetNsId));
         });
 
         for (const csDoc of matchingCs) {
@@ -748,7 +749,7 @@ export default function CancellationDashboard() {
               acceptanceDocumentUrl: uploadedFileUrl,
               acceptanceDocumentName: uploadedFileName,
             } : {})
-          }).catch(() => {});
+          }).catch(() => { });
         }
       } catch (csErr) {
         console.warn('[CancellationDashboard] Error resolving mirrored cs_requests:', csErr);
@@ -767,11 +768,10 @@ export default function CancellationDashboard() {
             saveStrategy,
             savedDate: effectiveSavedDate,
             services: finalServices,
-            saveNotes: `${saveNotes ? saveNotes + '\n' : ''}${
-              retentionAcceptanceMode === 'offline_upload'
-                ? `[Customer Acceptance On File]: Verified via ${retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed Manual SCF'} from ${retentionSignerName} on ${retentionAcceptedDate || effectiveSavedDate}.`
-                : ''
-            }`,
+            saveNotes: `${saveNotes ? saveNotes + '\n' : ''}${retentionAcceptanceMode === 'offline_upload'
+              ? `[Customer Acceptance On File]: Verified via ${retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed Manual SCF'} from ${retentionSignerName} on ${retentionAcceptedDate || effectiveSavedDate}.`
+              : ''
+              }`,
             processedBy: userDisplayName,
             processedByEmail: userProfile?.email || '',
             customFrom: userProfile?.email ? `${userDisplayName} <${userProfile.email}>` : undefined,
@@ -781,8 +781,8 @@ export default function CancellationDashboard() {
 
       toast({
         title: 'Customer Retained & Saved',
-        description: retentionAcceptanceMode === 'offline_upload' 
-          ? `${selectedRequest.companyName} saved successfully with verified ${retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Manual SCF'} proof.` 
+        description: retentionAcceptanceMode === 'offline_upload'
+          ? `${selectedRequest.companyName} saved successfully with verified ${retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Manual SCF'} proof.`
           : `${selectedRequest.companyName} saved successfully.`,
       });
 
@@ -834,30 +834,30 @@ export default function CancellationDashboard() {
       const cancellationUpdates: Record<string, any> = {
         ...(isFutureCancellation
           ? {
-              scheduledCancellation: {
-                cancellationDate: normalizedCancelDate,
-                netsuiteId: resolvedNsId,
-                companyName: selectedRequest.companyName,
-                linkedSalesRep: leadData?.salesRepAssigned || leadData?.accountManagerAssigned || 'Unassigned',
-                cancellationReason: selectedReasonObj?.name || cancelReason,
-                cancellationReasonId: selectedReasonId,
-                cancellationTheme: selectedThemeObj?.name || '',
-                cancellationThemeId: selectedThemeId,
-                cancellationCategory: selectedWhyObj?.name || '',
-                cancellationWhyId: selectedWhyId,
-                cancelledByFranchisee,
-                isFranchiseeCancelled: cancelledByFranchisee,
-                notes: cancelNotes,
-                processedBy: userDisplayName,
-                processedAt,
-              },
-            }
+            scheduledCancellation: {
+              cancellationDate: normalizedCancelDate,
+              netsuiteId: resolvedNsId,
+              companyName: selectedRequest.companyName,
+              linkedSalesRep: leadData?.salesRepAssigned || leadData?.accountManagerAssigned || 'Unassigned',
+              cancellationReason: selectedReasonObj?.name || cancelReason,
+              cancellationReasonId: selectedReasonId,
+              cancellationTheme: selectedThemeObj?.name || '',
+              cancellationThemeId: selectedThemeId,
+              cancellationCategory: selectedWhyObj?.name || '',
+              cancellationWhyId: selectedWhyId,
+              cancelledByFranchisee,
+              isFranchiseeCancelled: cancelledByFranchisee,
+              notes: cancelNotes,
+              processedBy: userDisplayName,
+              processedAt,
+            },
+          }
           : {
-              customerStatus: 'Lost Customer',
-              netsuiteLeadStatus: 'Customer - Lost',
-              status: 'Lost Customer',
-              scheduledCancellation: null,
-            }),
+            customerStatus: 'Lost Customer',
+            netsuiteLeadStatus: 'Customer - Lost',
+            status: 'Lost Customer',
+            scheduledCancellation: null,
+          }),
         cancellationReason: selectedReasonObj?.name || cancelReason,
         cancellationReasonId: selectedReasonId,
         cancellationTheme: selectedThemeObj?.name || '',
@@ -1062,7 +1062,7 @@ export default function CancellationDashboard() {
       const reqDate = r.requestedDate?.substring(0, 7) || 'N/A'; // YYYY-MM
       if (!dateMap[reqDate]) dateMap[reqDate] = { requested: 0, cancelled: 0 };
       dateMap[reqDate].requested += 1;
-      
+
       if (r.status === 'Cancelled' && r.trueServiceCancellationDate) {
         const cancelDate = r.trueServiceCancellationDate.substring(0, 7);
         if (!dateMap[cancelDate]) dateMap[cancelDate] = { requested: 0, cancelled: 0 };
@@ -1091,14 +1091,13 @@ export default function CancellationDashboard() {
 
   return (
     <div className="p-6 h-full flex flex-col bg-[#d0dfcd] min-h-screen sidebar-nav-theme">
-      
+
       {/* Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-[#095c7b] tracking-tight">Customer Retention Center</h1>
-          <p className="text-[#095c7b]/80 mt-1">Manage cancellation requests, apply save strategies, and track retention health.</p>
-        </div>
-      </div>
+      <PageHeader
+        className="mb-6"
+        title="Customer Retention Center"
+        description="Manage cancellation requests, apply save strategies, and track retention health."
+      />
 
       {/* KPI Section */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
@@ -1113,7 +1112,7 @@ export default function CancellationDashboard() {
             </div>
           </CardContent>
         </Card>
-        
+
         <Card className="bg-white/90 border-[#095c7b]/20 shadow-sm hover:shadow-md transition-shadow">
           <CardContent className="p-4 flex items-center justify-between">
             <div>
@@ -1184,9 +1183,9 @@ export default function CancellationDashboard() {
                   <TableRow key={req.id}>
                     <TableCell className="font-semibold text-slate-800">
                       <div>
-                        <a 
-                          href={`/companies/${req.leadId}`} 
-                          target="_blank" 
+                        <a
+                          href={`/companies/${req.leadId}`}
+                          target="_blank"
                           rel="noopener noreferrer"
                           className="hover:underline text-[#095c7b] font-bold inline-block"
                         >
@@ -1240,8 +1239,8 @@ export default function CancellationDashboard() {
                     <TableCell>
                       <Badge className={
                         req.status === 'Pending' ? 'bg-amber-500 text-white' :
-                        req.status === 'Saved' ? 'bg-emerald-500 text-white' :
-                        'bg-rose-500 text-white'
+                          req.status === 'Saved' ? 'bg-emerald-500 text-white' :
+                            'bg-rose-500 text-white'
                       }>
                         {req.status}
                       </Badge>
@@ -1260,8 +1259,8 @@ export default function CancellationDashboard() {
                     </TableCell>
                     <TableCell className="text-right">
                       {req.status === 'Pending' ? (
-                        <Button 
-                          onClick={() => handleOpenProcess(req)} 
+                        <Button
+                          onClick={() => handleOpenProcess(req)}
                           className="bg-[#095c7b] text-white hover:bg-[#074760] size-sm rounded-full gap-1"
                         >
                           Process Request <ChevronRight className="h-4 w-4" />
@@ -1281,7 +1280,7 @@ export default function CancellationDashboard() {
 
         <TabsContent value="reports" className="m-0 flex-1 bg-white/70 rounded-b-xl border border-t-0 border-white/60 p-4 overflow-y-auto space-y-6">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            
+
             {/* Cancellation Reason Chart */}
             <Card className="bg-white/95 shadow-sm border-[#095c7b]/10">
               <CardHeader>
@@ -1468,11 +1467,10 @@ export default function CancellationDashboard() {
                   <button
                     type="button"
                     onClick={() => setRetentionAcceptanceMode('offline_upload')}
-                    className={`flex items-start gap-2.5 p-3 rounded-lg border text-left transition-all ${
-                      retentionAcceptanceMode === 'offline_upload'
-                        ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-2xs ring-1 ring-[#095c7b]'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
+                    className={`flex items-start gap-2.5 p-3 rounded-lg border text-left transition-all ${retentionAcceptanceMode === 'offline_upload'
+                      ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-2xs ring-1 ring-[#095c7b]'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
                   >
                     <div className={`mt-0.5 rounded-full p-1 ${retentionAcceptanceMode === 'offline_upload' ? 'bg-[#095c7b] text-white' : 'bg-slate-100 text-slate-400'}`}>
                       <Check className="w-3 h-3" />
@@ -1488,11 +1486,10 @@ export default function CancellationDashboard() {
                   <button
                     type="button"
                     onClick={() => setRetentionAcceptanceMode('electronic_scf')}
-                    className={`flex items-start gap-2.5 p-3 rounded-lg border text-left transition-all ${
-                      retentionAcceptanceMode === 'electronic_scf'
-                        ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-2xs ring-1 ring-[#095c7b]'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
-                    }`}
+                    className={`flex items-start gap-2.5 p-3 rounded-lg border text-left transition-all ${retentionAcceptanceMode === 'electronic_scf'
+                      ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-2xs ring-1 ring-[#095c7b]'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
+                      }`}
                   >
                     <div className={`mt-0.5 rounded-full p-1 ${retentionAcceptanceMode === 'electronic_scf' ? 'bg-[#095c7b] text-white' : 'bg-slate-100 text-slate-400'}`}>
                       <Check className="w-3 h-3" />
@@ -1518,24 +1515,21 @@ export default function CancellationDashboard() {
                         <button
                           type="button"
                           onClick={() => setRetentionAcceptanceType('email_acceptance')}
-                          className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
-                            retentionAcceptanceType === 'email_acceptance'
-                              ? 'bg-[#095c7b]/5 border-[#095c7b] ring-2 ring-[#095c7b]/15 shadow-2xs'
-                              : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70 text-slate-700'
-                          }`}
+                          className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${retentionAcceptanceType === 'email_acceptance'
+                            ? 'bg-[#095c7b]/5 border-[#095c7b] ring-2 ring-[#095c7b]/15 shadow-2xs'
+                            : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70 text-slate-700'
+                            }`}
                         >
-                          <div className={`p-2 rounded-lg shrink-0 transition-colors ${
-                            retentionAcceptanceType === 'email_acceptance'
-                              ? 'bg-[#095c7b] text-white shadow-2xs'
-                              : 'bg-slate-100 text-slate-500'
-                          }`}>
+                          <div className={`p-2 rounded-lg shrink-0 transition-colors ${retentionAcceptanceType === 'email_acceptance'
+                            ? 'bg-[#095c7b] text-white shadow-2xs'
+                            : 'bg-slate-100 text-slate-500'
+                            }`}>
                             <Mail className="w-4 h-4" />
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between gap-1">
-                              <span className={`text-xs font-bold ${
-                                retentionAcceptanceType === 'email_acceptance' ? 'text-[#095c7b]' : 'text-slate-800'
-                              }`}>
+                              <span className={`text-xs font-bold ${retentionAcceptanceType === 'email_acceptance' ? 'text-[#095c7b]' : 'text-slate-800'
+                                }`}>
                                 Email Acceptance
                               </span>
                               {retentionAcceptanceType === 'email_acceptance' && (
@@ -1551,24 +1545,21 @@ export default function CancellationDashboard() {
                         <button
                           type="button"
                           onClick={() => setRetentionAcceptanceType('manual_scf')}
-                          className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
-                            retentionAcceptanceType === 'manual_scf'
-                              ? 'bg-[#095c7b]/5 border-[#095c7b] ring-2 ring-[#095c7b]/15 shadow-2xs'
-                              : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70 text-slate-700'
-                          }`}
+                          className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${retentionAcceptanceType === 'manual_scf'
+                            ? 'bg-[#095c7b]/5 border-[#095c7b] ring-2 ring-[#095c7b]/15 shadow-2xs'
+                            : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70 text-slate-700'
+                            }`}
                         >
-                          <div className={`p-2 rounded-lg shrink-0 transition-colors ${
-                            retentionAcceptanceType === 'manual_scf'
-                              ? 'bg-[#095c7b] text-white shadow-2xs'
-                              : 'bg-slate-100 text-slate-500'
-                          }`}>
+                          <div className={`p-2 rounded-lg shrink-0 transition-colors ${retentionAcceptanceType === 'manual_scf'
+                            ? 'bg-[#095c7b] text-white shadow-2xs'
+                            : 'bg-slate-100 text-slate-500'
+                            }`}>
                             <FileCheck className="w-4 h-4" />
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between gap-1">
-                              <span className={`text-xs font-bold ${
-                                retentionAcceptanceType === 'manual_scf' ? 'text-[#095c7b]' : 'text-slate-800'
-                              }`}>
+                              <span className={`text-xs font-bold ${retentionAcceptanceType === 'manual_scf' ? 'text-[#095c7b]' : 'text-slate-800'
+                                }`}>
                                 Signed Manual SCF
                               </span>
                               {retentionAcceptanceType === 'manual_scf' && (
@@ -1811,9 +1802,8 @@ export default function CancellationDashboard() {
                                               key={day}
                                               type="button"
                                               onClick={() => handleToggleServiceDay(idx, day)}
-                                              className={`h-6 px-2 text-[11px] font-bold rounded transition-all ${
-                                                isSelected ? 'bg-[#095c7b] text-white shadow-2xs' : 'bg-slate-50 text-slate-600 border border-slate-200'
-                                              }`}
+                                              className={`h-6 px-2 text-[11px] font-bold rounded transition-all ${isSelected ? 'bg-[#095c7b] text-white shadow-2xs' : 'bg-slate-50 text-slate-600 border border-slate-200'
+                                                }`}
                                             >
                                               {day}
                                             </button>
@@ -1829,9 +1819,8 @@ export default function CancellationDashboard() {
                                         <button
                                           type="button"
                                           onClick={() => handleSetAdhoc(idx)}
-                                          className={`h-6 px-1.5 text-[10px] rounded border transition-all ${
-                                            isAdhoc ? 'bg-amber-100 text-amber-900 border-amber-300 font-bold' : 'bg-white text-slate-600'
-                                          }`}
+                                          className={`h-6 px-1.5 text-[10px] rounded border transition-all ${isAdhoc ? 'bg-amber-100 text-amber-900 border-amber-300 font-bold' : 'bg-white text-slate-600'
+                                            }`}
                                         >
                                           Adhoc
                                         </button>
@@ -1910,8 +1899,8 @@ export default function CancellationDashboard() {
                     <Label htmlFor="saveStrategy" className="font-bold text-slate-700 text-xs uppercase tracking-wider">
                       Retention Strategy
                     </Label>
-                    <Select 
-                      value={saveStrategy} 
+                    <Select
+                      value={saveStrategy}
                       onValueChange={(val: any) => setSaveStrategy(val)}
                     >
                       <SelectTrigger id="saveStrategy">
@@ -1942,8 +1931,8 @@ export default function CancellationDashboard() {
                 </div>
 
                 <div className="flex items-center space-x-2 bg-amber-50/70 border border-amber-200/80 p-3 rounded-lg">
-                  <Checkbox 
-                    id="reductionSave" 
+                  <Checkbox
+                    id="reductionSave"
                     checked={isReductionTurnedCancellation}
                     onCheckedChange={(checked) => setIsReductionTurnedCancellation(Boolean(checked))}
                   />
@@ -1986,8 +1975,8 @@ export default function CancellationDashboard() {
                     )}
                   </Button>
                 ) : (
-                  <Button 
-                    onClick={handleSaveCustomer} 
+                  <Button
+                    onClick={handleSaveCustomer}
                     className="bg-[#095c7b] text-white hover:bg-[#074760] flex items-center gap-1.5"
                     disabled={submitting || (retentionAcceptanceMode === 'offline_upload' && (!acceptanceFile || !retentionSignerName || !complianceAffirmed))}
                   >
@@ -2011,8 +2000,8 @@ export default function CancellationDashboard() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="cancelTheme" className="font-bold text-rose-700">Theme</Label>
-                  <Select 
-                    value={selectedThemeId} 
+                  <Select
+                    value={selectedThemeId}
                     onValueChange={(val) => {
                       setSelectedThemeId(val);
                       setSelectedWhyId('');
@@ -2046,8 +2035,8 @@ export default function CancellationDashboard() {
                 {selectedThemeId && (
                   <div className="space-y-2">
                     <Label htmlFor="cancelWhy" className="font-bold text-rose-700">Why</Label>
-                    <Select 
-                      value={selectedWhyId} 
+                    <Select
+                      value={selectedWhyId}
                       onValueChange={(val) => {
                         setSelectedWhyId(val);
                         setSelectedReasonId('');
@@ -2068,8 +2057,8 @@ export default function CancellationDashboard() {
                 {selectedWhyId && (
                   <div className="space-y-2">
                     <Label htmlFor="cancelReason" className="font-bold text-rose-700">Reason</Label>
-                    <Select 
-                      value={selectedReasonId} 
+                    <Select
+                      value={selectedReasonId}
                       onValueChange={setSelectedReasonId}
                     >
                       <SelectTrigger id="cancelReason">
@@ -2086,8 +2075,8 @@ export default function CancellationDashboard() {
               </div>
 
               <div className="flex items-center space-x-2 bg-amber-50/90 border border-amber-200 p-3 rounded-lg">
-                <Checkbox 
-                  id="franchiseeCancel" 
+                <Checkbox
+                  id="franchiseeCancel"
                   checked={cancelledByFranchisee}
                   onCheckedChange={(checked) => setCancelledByFranchisee(Boolean(checked))}
                 />
@@ -2122,8 +2111,8 @@ export default function CancellationDashboard() {
 
               <DialogFooter>
                 <Button variant="outline" onClick={() => setProcessModalOpen(false)} disabled={submitting}>Cancel</Button>
-                <Button 
-                  onClick={handleCancelCustomer} 
+                <Button
+                  onClick={handleCancelCustomer}
                   className="bg-rose-600 text-white hover:bg-rose-700"
                   disabled={submitting}
                 >

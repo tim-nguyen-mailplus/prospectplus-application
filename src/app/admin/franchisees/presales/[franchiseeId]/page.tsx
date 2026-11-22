@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { PageHeader } from '@/components/ui/page-header';
 import {
   Dialog,
   DialogContent,
@@ -829,48 +830,46 @@ export default function DedicatedTerritoryPresalePage() {
         </div>
 
         {/* Page Main Header Banner */}
-        <div className="bg-[#095c7b] text-white p-4 sm:p-6 rounded-xl sm:rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold flex items-center gap-3 text-white">
-              <Building2 className="h-6 w-6 sm:h-7 sm:w-7 text-[#eaf143] shrink-0" />
-              <span>Mark Territory For Sale - Presales Process</span>
-            </h1>
-            <p className="text-xs text-slate-200 mt-1">
-              Territory: <strong className="text-white font-semibold">{mainDetails.tradingEntity || franchiseeId}</strong>
-            </p>
-          </div>
+        <PageHeader
+          title="Mark Territory For Sale - Presales Process"
+          description={
+            <>
+              Territory: <strong className="text-[#1A3D33] font-semibold">{mainDetails.tradingEntity || franchiseeId}</strong>
+            </>
+          }
+          actions={
+            <>
+              {status === 'Cancelled' ? (
+                <Button
+                  onClick={handleReactivatePresale}
+                  disabled={saving}
+                  className="bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs gap-2 shrink-0"
+                >
+                  {saving ? <Loader className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />}
+                  Re-open Presale Process
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  onClick={() => setCancelDialogOpen(true)}
+                  className="bg-white hover:bg-rose-50 text-rose-700 border-rose-200 font-semibold text-xs gap-2 shrink-0"
+                >
+                  <UserX className="h-4 w-4 text-rose-600" />
+                  Remove from Presales (Not Selling)
+                </Button>
+              )}
 
-          <div className="flex items-center gap-2 flex-wrap shrink-0">
-            {status === 'Cancelled' ? (
               <Button
-                onClick={handleReactivatePresale}
+                onClick={() => handleSave()}
                 disabled={saving}
-                className="bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs gap-2 shrink-0"
+                className="bg-[#095c7b] hover:bg-[#074760] text-white font-bold text-xs gap-2 shrink-0"
               >
-                {saving ? <Loader className="h-4 w-4" /> : <RotateCcw className="h-4 w-4" />}
-                Re-open Presale Process
+                {saving ? <Loader className="h-4 w-4" /> : <Save className="h-4 w-4" />}
+                Save Presale Process
               </Button>
-            ) : (
-              <Button
-                variant="outline"
-                onClick={() => setCancelDialogOpen(true)}
-                className="bg-white/10 hover:bg-white/20 text-white border-white/30 font-semibold text-xs gap-2 shrink-0"
-              >
-                <UserX className="h-4 w-4 text-red-300" />
-                Remove from Presales (Not Selling)
-              </Button>
-            )}
-
-            <Button
-              onClick={() => handleSave()}
-              disabled={saving}
-              className="bg-[#eaf143] hover:bg-[#d6dc3d] text-slate-900 font-bold text-xs gap-2 shrink-0"
-            >
-              {saving ? <Loader className="h-4 w-4" /> : <Save className="h-4 w-4" />}
-              Save Presale Process
-            </Button>
-          </div>
-        </div>
+            </>
+          }
+        />
 
         {/* CANCELLED / REMOVED PRESALE BANNER */}
         {status === 'Cancelled' && (

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { PageHeader } from '@/components/ui/page-header';
 import { usePermissions } from '@/hooks/use-permissions';
 import {
   Card,
@@ -268,40 +269,37 @@ export function OnboardingRequestsClient() {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       {/* Page Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">Customer Onboarding Requests</h1>
-            {isLiam && (
-              <Badge className="bg-primary/10 text-primary border-primary/20">Assigned Rep: Liam</Badge>
-            )}
-          </div>
-          <p className="text-sm text-muted-foreground mt-1">
-            Track signed customer onboarding requests and schedule onboarding appointments.
-          </p>
-        </div>
+      <PageHeader
+        eyebrow={
+          isLiam ? (
+            <Badge className="bg-white text-[#095c7b] border-[#095c7b]/20">Assigned Rep: Liam</Badge>
+          ) : undefined
+        }
+        title="Customer Onboarding Requests"
+        description="Track signed customer onboarding requests and schedule onboarding appointments."
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={fetchRequests}
+              disabled={refreshing}
+              className="gap-2 bg-white"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+              Refresh
+            </Button>
 
-        <div className="flex items-center gap-3">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={fetchRequests}
-            disabled={refreshing}
-            className="gap-2"
-          >
-            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-
-          <Button
-            onClick={() => setIsOrganiseOpen(true)}
-            className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground font-semibold shadow-sm"
-          >
-            <PlusCircle className="w-4 h-4" />
-            Organise Onboarding Request
-          </Button>
-        </div>
-      </div>
+            <Button
+              onClick={() => setIsOrganiseOpen(true)}
+              className="gap-2 bg-[#095c7b] hover:bg-[#074760] text-white font-semibold shadow-sm"
+            >
+              <PlusCircle className="w-4 h-4" />
+              Organise Onboarding Request
+            </Button>
+          </>
+        }
+      />
 
       {/* TOP REPORTING SECTION */}
       <Card className="bg-card border-border shadow-sm">

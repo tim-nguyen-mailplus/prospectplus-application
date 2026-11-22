@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { FullScreenLoader } from '@/components/ui/loader';
+import { PageHeader } from '@/components/ui/page-header';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { OpenTrackingTips } from '@/components/ui/open-tracking-tips';
 import { firestore, storage } from '@/lib/firebase';
@@ -82,9 +83,9 @@ export default function MailboxPage() {
     'Account Manager',
     'account managers'
   ];
-  const hasAccess = isSuperAdmin || 
-                    userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' || 
-                    (userProfile?.activeRole && allowedMailboxRoles.includes(userProfile.activeRole));
+  const hasAccess = isSuperAdmin ||
+    userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' ||
+    (userProfile?.activeRole && allowedMailboxRoles.includes(userProfile.activeRole));
 
   const [logs, setLogs] = useState<EmailLog[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -406,37 +407,34 @@ export default function MailboxPage() {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-56px)] bg-slate-50/50 relative">
+    <div className="flex flex-col h-[calc(100vh-56px)] bg-[#d0dfcd] relative">
       {/* Top Header */}
-      <div className="bg-white border-b border-slate-200 px-6 py-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 shrink-0 shadow-sm">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-[#095c7b] fill-[#095c7b]/20" />
-            AI Mailbox & Outbox Intelligence
-          </h1>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            Audit incoming and sent lead emails, check Gemini intent classifications, and send custom messages.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            onClick={() => setIsComposeOpen(true)}
-            className="text-xs bg-[#095c7b] hover:bg-[#0b6d91] text-white font-semibold gap-1.5 h-9"
-          >
-            <Plus className="h-4 w-4" />
-            Compose Email
-          </Button>
-          <Button
-            onClick={fetchLogs}
-            disabled={loading}
-            variant="outline"
-            size="sm"
-            className="text-xs text-[#095c7b] border-slate-200 hover:bg-slate-50 gap-1.5 h-9"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-        </div>
+      <div className="px-6 pt-4 pb-2 shrink-0">
+        <PageHeader
+          title="AI Mailbox & Outbox Intelligence"
+          description="Read incoming and sent lead emails, check AI intent tags, and reply from one inbox."
+          actions={
+            <>
+              <Button
+                onClick={() => setIsComposeOpen(true)}
+                className="text-xs bg-[#095c7b] hover:bg-[#0b6d91] text-white font-semibold gap-1.5 h-9"
+              >
+                <Plus className="h-4 w-4" />
+                Compose Email
+              </Button>
+              <Button
+                onClick={fetchLogs}
+                disabled={loading}
+                variant="outline"
+                size="sm"
+                className="text-xs text-[#095c7b] bg-white border-slate-200 hover:bg-slate-50 gap-1.5 h-9"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+                Refresh
+              </Button>
+            </>
+          }
+        />
       </div>
 
       {/* Main Inbox Workspace */}
@@ -465,11 +463,10 @@ export default function MailboxPage() {
                 <button
                   key={tab.value}
                   onClick={() => setFilterIntent(tab.value)}
-                  className={`px-3 py-1.5 rounded-full text-[10px] font-semibold whitespace-nowrap transition-all border ${
-                    filterIntent === tab.value
+                  className={`px-3 py-1.5 rounded-full text-[10px] font-semibold whitespace-nowrap transition-all border ${filterIntent === tab.value
                       ? 'bg-[#095c7b] text-white border-[#095c7b]'
                       : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                  }`}
+                    }`}
                 >
                   {tab.label}
                 </button>
@@ -496,11 +493,10 @@ export default function MailboxPage() {
                   <div
                     key={log.id}
                     onClick={() => setSelectedLog(log)}
-                    className={`p-4 cursor-pointer transition-colors relative ${
-                      selectedLog?.id === log.id
+                    className={`p-4 cursor-pointer transition-colors relative ${selectedLog?.id === log.id
                         ? 'bg-slate-50 border-l-4 border-l-[#095c7b]'
                         : 'hover:bg-slate-50/50 border-l-4 border-l-transparent'
-                    }`}
+                      }`}
                   >
                     <div className="flex justify-between items-start gap-2">
                       <span className="font-semibold text-slate-800 text-xs truncate max-w-[200px] flex items-center gap-1.5">
@@ -638,13 +634,12 @@ export default function MailboxPage() {
 
                           <div>
                             <span className="text-[10px] font-bold text-slate-400 block mb-1">PROCESSING STATUS</span>
-                            <span className={`px-2.5 py-0.5 rounded text-[10px] font-bold inline-block ${
-                              selectedLog.status === 'success'
+                            <span className={`px-2.5 py-0.5 rounded text-[10px] font-bold inline-block ${selectedLog.status === 'success'
                                 ? 'bg-emerald-100 text-emerald-800'
                                 : selectedLog.status === 'error'
-                                ? 'bg-rose-100 text-rose-800'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}>
+                                  ? 'bg-rose-100 text-rose-800'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}>
                               {selectedLog.status.toUpperCase()}
                             </span>
                           </div>
@@ -837,9 +832,9 @@ export default function MailboxPage() {
               {/* Open Tracking Notification Checkbox */}
               <div className="flex flex-col gap-2">
                 <div className="flex items-center space-x-2 bg-slate-50 border border-slate-200 rounded-md p-3">
-                  <Checkbox 
-                    id="composeNotifyOnOpenMailbox" 
-                    checked={composeNotifyOnOpen} 
+                  <Checkbox
+                    id="composeNotifyOnOpenMailbox"
+                    checked={composeNotifyOnOpen}
                     onCheckedChange={(checked) => setComposeNotifyOnOpen(!!checked)}
                   />
                   <div className="grid gap-1 leading-none">
@@ -876,10 +871,10 @@ export default function MailboxPage() {
                   <label className="text-xs font-semibold text-[#095c7b] hover:text-[#053647] cursor-pointer flex items-center gap-1">
                     {isUploadingAttachment ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Paperclip className="h-3.5 w-3.5" />}
                     <span>{isUploadingAttachment ? 'Uploading...' : 'Attach File'}</span>
-                    <input 
-                      type="file" 
-                      onChange={handleFileUpload} 
-                      className="hidden" 
+                    <input
+                      type="file"
+                      onChange={handleFileUpload}
+                      className="hidden"
                       disabled={isUploadingAttachment}
                     />
                   </label>
@@ -889,7 +884,7 @@ export default function MailboxPage() {
                     {composeAttachments.map((file, idx) => (
                       <div key={idx} className="flex justify-between items-center text-xs text-slate-700 py-0.5">
                         <span className="truncate max-w-[85%]">{file.name}</span>
-                        <button 
+                        <button
                           type="button"
                           onClick={() => removeAttachment(file.url)}
                           className="text-slate-400 hover:text-red-500 p-0.5"

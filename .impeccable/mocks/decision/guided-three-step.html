@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Guided 3-Step Intake — Create Ticket</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1440px; height: 900px; overflow: hidden;
+    background: #d0dfcd; color: #0f172a;
+    font-family: Inter, system-ui, -apple-system, sans-serif;
+    padding: 28px 40px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  .header { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 14px; border-bottom: 1px solid rgba(26,61,51,0.12); }
+  .back { font-size: 13px; font-weight: 600; color: #095c7b; text-decoration: none; margin-bottom: 6px; display: inline-block; }
+  h1 { font-size: 32px; font-weight: 800; letter-spacing: -0.02em; color: #0f172a; line-height: 1.15; }
+  .sub { font-size: 14px; color: #334155; margin-top: 4px; }
+  .pinned-bar { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+  .input { height: 40px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 0 14px; font-size: 14px; display: flex; align-items: center; min-width: 280px; }
+  .btn-primary { background: #095c7b; color: #fff; border: none; border-radius: 10px; padding: 0 22px; height: 40px; font-weight: 600; font-size: 14px; }
+  .stepper { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .step { background: rgba(255,255,255,0.65); border: 1px solid #cbd5e1; border-radius: 12px; padding: 14px 18px; font-size: 14px; font-weight: 600; color: #475569; }
+  .step.active { background: #095c7b; border-color: #095c7b; color: #ffffff; }
+  .card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 28px; box-shadow: 0 2px 6px rgba(15,23,42,0.05); }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  .label { font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 6px; display: block; }
+  .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; }
+  .footer { display: flex; justify-content: space-between; margin-top: 24px; padding-top: 16px; border-top: 1px solid #e2e8f0; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div>
+        <a class="back" href="#">← Back to Tickets</a>
+        <h1>Create Ticket</h1>
+        <p class="sub">Step-by-step consignment verification and ticket creation.</p>
+      </div>
+    </div>
+
+    <div class="pinned-bar">
+      <div style="display:flex;gap:10px;align-items:center;">
+        <div class="input">MP994827104AU</div>
+        <button class="btn-primary">Lookup</button>
+      </div>
+      <div style="font-size:13px;color:#047857;font-weight:700;background:#ecfdf5;padding:8px 14px;border-radius:10px;">
+        In Transit • Acme Logistics (AC-4092)
+      </div>
+    </div>
+
+    <div class="stepper">
+      <div class="step active">1. Shipment &amp; Receiver Verification</div>
+      <div class="step">2. Enquiry &amp; Routing</div>
+      <div class="step">3. Narrative &amp; Attachments</div>
+    </div>
+
+    <div class="card">
+      <div class="grid-2">
+        <div class="box">
+          <div style="font-size:15px;font-weight:700;margin-bottom:12px;">Receiver Contact</div>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div><span class="label">Receiver Name</span><div class="input" style="background:#fff;">Elena Vance</div></div>
+            <div><span class="label">Delivery Address</span><div class="input" style="background:#fff;">Level 4, 88 Phillip St, Parramatta NSW</div></div>
+            <div><span class="label">Receiver Phone</span><div class="input" style="background:#fff;">0412 889 340</div></div>
+          </div>
+        </div>
+        <div class="box">
+          <div style="font-size:15px;font-weight:700;margin-bottom:12px;">Lodgement &amp; Carrier Status</div>
+          <div style="display:flex;flex-direction:column;gap:10px;font-size:13px;">
+            <div><strong>Current Depot:</strong> Chullora NSW</div>
+            <div><strong>Lodgement Hub:</strong> Alexandria Hub (Run #14)</div>
+            <div><strong>Service Type:</strong> MailPlus Premium</div>
+            <div><strong>Latest Scan:</strong> Onboard for Delivery (07:14 AM)</div>
+          </div>
+        </div>
+      </div>
+      <div class="footer">
+        <span style="font-size:13px;color:#64748b;align-self:center;">Step 1 of 3</span>
+        <button class="btn-primary">Continue to Enquiry &amp; Routing →</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

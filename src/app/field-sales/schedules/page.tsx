@@ -3,6 +3,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
+import { PageHeader } from '@/components/ui/page-header';
 import { getAllUsers, getFieldSalesSchedules, saveFieldSalesSchedule, deleteFieldSalesSchedule } from '@/services/firebase';
 import type { UserProfile, FieldSalesSchedule, DaySchedule } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
@@ -239,10 +240,10 @@ export default function TeamSchedulesPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight">Team Schedules</h1>
-        <p className="text-muted-foreground">Manage granular daily working hours for Field Sales representatives.</p>
-      </header>
+      <PageHeader
+        title="Team Schedules"
+        description="Manage granular daily working hours for Field Sales representatives."
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <Card className="lg:col-span-1">

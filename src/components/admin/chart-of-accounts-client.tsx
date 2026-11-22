@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import { PageHeader } from '@/components/ui/page-header';
 import {
   RefreshCw,
   BookOpen,
@@ -578,39 +579,27 @@ export default function ChartOfAccountsClient() {
 
   return (
     <div className="flex flex-col gap-5 w-full max-w-7xl mx-auto pb-16 bg-[#d0dfcd]">
-      {/* Top Hero Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs p-5 sm:p-6 space-y-4">
-        {/* Hero Title & Actions */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="flex items-start gap-4 flex-1 min-w-0">
-            <div className="h-12 w-12 rounded-xl bg-[#095c7b]/10 border border-[#095c7b]/20 flex items-center justify-center shrink-0 mt-0.5">
-              <BookOpen className="h-6 w-6 text-[#095c7b]" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
-                  Chart of Accounts &amp; General Ledger
-                </h1>
-                <Badge
-                  variant="outline"
-                  className="bg-emerald-50 text-emerald-800 border-emerald-200 text-xs font-semibold px-2.5 py-0.5 rounded-full"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 mr-1 text-emerald-600 inline" />
-                  Double-Entry Ledger
-                </Badge>
-                {lastUpdated && (
-                  <span className="text-[11px] text-slate-500 font-mono hidden sm:inline">
-                    &bull; Synced {lastUpdated}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs sm:text-sm text-slate-600 mt-1.5 max-w-3xl leading-relaxed">
-                Official double-entry trial balance, account classifications, and journal audit ledger for MailPlus Australia.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0 self-start lg:self-center">
+      <PageHeader
+        eyebrow={
+          <>
+            <Badge
+              variant="outline"
+              className="bg-white text-emerald-800 border-emerald-200 text-xs font-semibold px-2.5 py-0.5 rounded-full"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 mr-1 text-emerald-600 inline" />
+              Double-Entry Ledger
+            </Badge>
+            {lastUpdated && (
+              <span className="text-[11px] text-[#2A4E43] font-mono hidden sm:inline">
+                &bull; Synced {lastUpdated}
+              </span>
+            )}
+          </>
+        }
+        title="Chart of Accounts & General Ledger"
+        description="Manage account codes, trial balances, and journal entries for MailPlus Australia."
+        actions={
+          <>
             <Button
               variant="outline"
               size="sm"
@@ -619,8 +608,7 @@ export default function ChartOfAccountsClient() {
               className="h-9 bg-white border-slate-200 text-slate-700 hover:bg-slate-50 text-xs gap-1.5 cursor-pointer font-medium"
             >
               <RefreshCw
-                className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin text-[#095c7b]' : 'text-slate-500'
-                  }`}
+                className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin text-[#095c7b]' : 'text-slate-500'}`}
               />
               Refresh
             </Button>
@@ -658,9 +646,9 @@ export default function ChartOfAccountsClient() {
               <Download className="h-3.5 w-3.5" />
               Export CSV
             </Button>
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* Error Banner with Retry */}
       {loadError && (
@@ -768,8 +756,8 @@ export default function ChartOfAccountsClient() {
             </span>
             <div
               className={`h-8 w-8 rounded-lg flex items-center justify-center ${glSummary.isBalanced
-                  ? 'bg-emerald-50 border border-emerald-200/60 text-emerald-700'
-                  : 'bg-rose-50 border border-rose-200/60 text-rose-700'
+                ? 'bg-emerald-50 border border-emerald-200/60 text-emerald-700'
+                : 'bg-rose-50 border border-rose-200/60 text-rose-700'
                 }`}
             >
               <CheckCircle2 className="h-4 w-4" />
@@ -808,16 +796,16 @@ export default function ChartOfAccountsClient() {
               type="button"
               onClick={() => setActiveTab('coa')}
               className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${activeTab === 'coa'
-                  ? 'bg-[#095c7b] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                ? 'bg-[#095c7b] text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
                 }`}
             >
               <BookOpen className="h-3.5 w-3.5" />
               <span>Chart of Accounts &amp; Trial Balance</span>
               <span
                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${activeTab === 'coa'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-slate-200/80 text-slate-700'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-200/80 text-slate-700'
                   }`}
               >
                 {filteredAccountBalances.length}
@@ -833,16 +821,16 @@ export default function ChartOfAccountsClient() {
                 }
               }}
               className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${activeTab === 'gl'
-                  ? 'bg-[#095c7b] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                ? 'bg-[#095c7b] text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
                 }`}
             >
               <Layers className="h-3.5 w-3.5" />
               <span>General Ledger Journal Entries</span>
               <span
                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${activeTab === 'gl'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-slate-200/80 text-slate-700'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-200/80 text-slate-700'
                   }`}
               >
                 {filteredJournalEntries.length}
@@ -983,8 +971,8 @@ export default function ChartOfAccountsClient() {
                           key={acc.code}
                           onClick={() => handleDrilldownAccount(acc.code)}
                           className={`cursor-pointer transition-colors group ${isDrilldown
-                              ? 'bg-[#095c7b]/10 font-semibold'
-                              : 'hover:bg-slate-50/80'
+                            ? 'bg-[#095c7b]/10 font-semibold'
+                            : 'hover:bg-slate-50/80'
                             }`}
                         >
                           <td className="py-3 px-4 font-mono font-bold text-[#095c7b]">
@@ -1063,8 +1051,8 @@ export default function ChartOfAccountsClient() {
                     <td className="py-3.5 px-4 text-right font-mono tabular-nums">
                       <span
                         className={`inline-flex items-center px-2 py-0.5 rounded text-xs ${glSummary.isBalanced
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-rose-100 text-rose-800'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-rose-100 text-rose-800'
                           }`}
                       >
                         {glSummary.isBalanced ? 'Balanced ($0.00 Variance)' : `$${glSummary.trialBalanceVariance.toFixed(2)} Variance`}
@@ -1193,8 +1181,8 @@ export default function ChartOfAccountsClient() {
                             <tr
                               key={idx}
                               className={`transition-colors ${isHighlighted
-                                  ? 'bg-[#095c7b]/10 font-semibold'
-                                  : 'hover:bg-slate-50/60'
+                                ? 'bg-[#095c7b]/10 font-semibold'
+                                : 'hover:bg-slate-50/60'
                                 }`}
                             >
                               <td className="py-2 px-4 font-mono font-bold text-[#095c7b]">

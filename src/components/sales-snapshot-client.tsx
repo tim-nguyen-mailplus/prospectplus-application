@@ -11,18 +11,18 @@ import { PrevMonthCohortWidget } from './prev-month-cohort-widget';
 import { LeadCampaign, getLeadCampaigns } from '@/services/lead-campaigns';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
-import { 
+import {
   ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend, BarChart, Bar, XAxis, YAxis, CartesianGrid, LineChart, Line, AreaChart, Area, LabelList
 } from 'recharts';
-import { 
-  Phone, Percent, Filter, SlidersHorizontal, X, Star, Calendar as CalendarIcon, Goal, TrendingUp, BarChart3, RefreshCw, 
+import {
+  Phone, Percent, Filter, SlidersHorizontal, X, Star, Calendar as CalendarIcon, Goal, TrendingUp, BarChart3, RefreshCw,
   Flame, AlertCircle, ExternalLink, Layers, Send, User, Download, FileSpreadsheet, ClipboardCheck, CalendarCheck, Clock, ArrowRight, Info, Briefcase, DollarSign, BookOpen
 } from 'lucide-react';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { DateRangePicker } from '@/components/ui/date-range-picker';
-import { 
+import {
   format, startOfDay, endOfDay, isValid, parseISO,
   startOfMonth, endOfMonth, subDays, startOfWeek, endOfWeek,
   subMonths, subWeeks, isWeekend
@@ -55,17 +55,17 @@ import * as XLSX from 'xlsx';
 const COLORS = ['#095c7b', '#38bdf8', '#fbbf24', '#f87171', '#a78bfa', '#f472b6', '#34d399', '#2dd4bf'];
 
 const leadStatuses: LeadStatus[] = [
-    'New', 'Priority Lead', 'Priority Field Lead', 'Contacted', 'Qualified', 'Appointment Booked', 'Unqualified', 
-    'Lost', 'Lost Customer', 'Won', 'LPO Review', 'In Progress', 'Connected', 'High Touch', 
-    'Pre Qualified', 'Trialing ShipMate', 'Reschedule', 'LocalMile Pending', 'LocalMile Opportunity', 
-    'Free Trial', 'Prospect Opportunity', 'Customer Opportunity', 'Email Brush Off', 'In Qualification', 'Quote Sent', 'Out of Territory', 'Future Follow-up', 'LocalMile Trial Stopped', 'ShipMate Trial Stopped'
+  'New', 'Priority Lead', 'Priority Field Lead', 'Contacted', 'Qualified', 'Appointment Booked', 'Unqualified',
+  'Lost', 'Lost Customer', 'Won', 'LPO Review', 'In Progress', 'Connected', 'High Touch',
+  'Pre Qualified', 'Trialing ShipMate', 'Reschedule', 'LocalMile Pending', 'LocalMile Opportunity',
+  'Free Trial', 'Prospect Opportunity', 'Customer Opportunity', 'Email Brush Off', 'In Qualification', 'Quote Sent', 'Out of Territory', 'Future Follow-up', 'LocalMile Trial Stopped', 'ShipMate Trial Stopped'
 ];
 
 const SectionHelp = ({ content }: { content: React.ReactNode }) => (
   <Popover>
     <PopoverTrigger asChild>
-      <button 
-        type="button" 
+      <button
+        type="button"
         className="inline-flex items-center justify-center rounded-full w-4 h-4 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus:outline-none shrink-0"
         onClick={(e) => e.stopPropagation()}
       >
@@ -143,8 +143,8 @@ const getStageHelpContent = (stageName: string, count: number, totalLeads: numbe
 
 // Helper to check if status is Signed/Won/Customer
 const isSignedStatus = (status: string): boolean => {
-    const s = status || '';
-    return ['Won', 'Signed', 'Customer'].includes(s);
+  const s = status || '';
+  return ['Won', 'Signed', 'Customer'].includes(s);
 };
 
 // Helper to verify if a signed lead signed up within the active date filter range
@@ -329,7 +329,7 @@ const STAGE_COLOR_STYLES: Record<string, {
 
 const getUserInCharge = (lead: Lead): string => {
   const b = (lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound')).toLowerCase();
-  
+
   if (b === 'outbound' || b === 'inbound') {
     return lead.dialerAssigned || lead.salesRepAssigned || lead.accountManagerAssigned || 'Unassigned';
   }
@@ -361,7 +361,7 @@ export default function SalesSnapshotClient() {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   useEffect(() => {
-    getAllFranchisees().then(frans => setAllFranchisees(frans || [])).catch(() => {});
+    getAllFranchisees().then(frans => setAllFranchisees(frans || [])).catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -370,7 +370,7 @@ export default function SalesSnapshotClient() {
   }, [setIsCustom, setPageName]);
   const [progressMsg, setProgressMsg] = useState("");
   const [error, setError] = useState<string | null>(null);
-  
+
   // Drilldown & Franchisee states
   const [drilldownType, setDrilldownType] = useState<'mrr' | 'appointments' | 'quotes' | 'scfs' | 'trials' | 'signed' | 'signed_mrr' | 'stage' | null>(null);
   const [selectedStage, setSelectedStage] = useState<string | null>(null);
@@ -380,7 +380,7 @@ export default function SalesSnapshotClient() {
   const [franchiseeLeadSearch, setFranchiseeLeadSearch] = useState('');
   const [pipelineValueGroupBy, setPipelineValueGroupBy] = useState<'leadType' | 'bucket'>('bucket');
   const [isExportingExcel, setIsExportingExcel] = useState(false);
-  
+
   const cacheRef = useRef<{ [key: string]: { leads: Lead[], activities: (Activity & { leadId: string })[], appointments: Appointment[], invoices?: ExtendedInvoice[] } }>({});
   const { userProfile } = useAuth();
   const { toast } = useToast();
@@ -427,15 +427,15 @@ export default function SalesSnapshotClient() {
 
   const hasUnappliedFilters = useMemo(() => {
     return filters.dateFilterType !== appliedFilters.dateFilterType ||
-           filters.dateRange?.from?.getTime() !== appliedFilters.dateRange?.from?.getTime() ||
-           filters.dateRange?.to?.getTime() !== appliedFilters.dateRange?.to?.getTime() ||
-           filters.cohortMonthsCount !== appliedFilters.cohortMonthsCount ||
-           filters.campaign !== appliedFilters.campaign ||
-           JSON.stringify(filters.franchisee) !== JSON.stringify(appliedFilters.franchisee) ||
-           JSON.stringify(filters.status) !== JSON.stringify(appliedFilters.status) ||
-           JSON.stringify(filters.bucket) !== JSON.stringify(appliedFilters.bucket) ||
-           JSON.stringify(filters.accountManager) !== JSON.stringify(appliedFilters.accountManager) ||
-           JSON.stringify(filters.dialer) !== JSON.stringify(appliedFilters.dialer);
+      filters.dateRange?.from?.getTime() !== appliedFilters.dateRange?.from?.getTime() ||
+      filters.dateRange?.to?.getTime() !== appliedFilters.dateRange?.to?.getTime() ||
+      filters.cohortMonthsCount !== appliedFilters.cohortMonthsCount ||
+      filters.campaign !== appliedFilters.campaign ||
+      JSON.stringify(filters.franchisee) !== JSON.stringify(appliedFilters.franchisee) ||
+      JSON.stringify(filters.status) !== JSON.stringify(appliedFilters.status) ||
+      JSON.stringify(filters.bucket) !== JSON.stringify(appliedFilters.bucket) ||
+      JSON.stringify(filters.accountManager) !== JSON.stringify(appliedFilters.accountManager) ||
+      JSON.stringify(filters.dialer) !== JSON.stringify(appliedFilters.dialer);
   }, [filters, appliedFilters]);
 
   const applyFilters = () => {
@@ -467,372 +467,372 @@ export default function SalesSnapshotClient() {
     setProgressMsg("Connecting to Firestore...");
 
     try {
-        let startISO = '';
-        if (appliedFilters.dateRange?.from) {
-            startISO = startOfDay(appliedFilters.dateRange.from).toISOString();
-        } else {
-            // Optimized default rolling window: Default fallback to past 30 days for maximum speed
-            startISO = subDays(new Date(), 30).toISOString();
+      let startISO = '';
+      if (appliedFilters.dateRange?.from) {
+        startISO = startOfDay(appliedFilters.dateRange.from).toISOString();
+      } else {
+        // Optimized default rolling window: Default fallback to past 30 days for maximum speed
+        startISO = subDays(new Date(), 30).toISOString();
+      }
+      const endISO = appliedFilters.dateRange?.to
+        ? endOfDay(appliedFilters.dateRange.to).toISOString()
+        : endOfDay(new Date()).toISOString();
+
+      const dateFilterType = appliedFilters.dateFilterType;
+      const cacheKey = `${dateFilterType}_${startISO}_${endISO}_${appliedFilters.franchisee.join(',')}_${userProfile?.franchisee || ''}`;
+
+      if (cacheRef.current[cacheKey]) {
+        setProgressMsg("Loading from local cache...");
+        const cached = cacheRef.current[cacheKey];
+        setAllLeads(cached.leads);
+        setActivities(cached.activities);
+        setAppointments(cached.appointments);
+        setInvoices(cached.invoices || []);
+        setLoading(false);
+        return;
+      }
+
+      // 1. Primary Strategy: Server-side reporting API (direct gRPC, lean projection, server memory cached)
+      try {
+        setProgressMsg("Fetching snapshot metrics from server...");
+        const queryParams = new URLSearchParams();
+        if (startISO) queryParams.set('startDate', startISO);
+        if (endISO) queryParams.set('endDate', endISO);
+        if (dateFilterType) queryParams.set('dateFilterType', dateFilterType);
+        if (isFranchisee && userProfile?.franchisee) {
+          queryParams.set('franchisee', userProfile.franchisee);
+        } else if (appliedFilters.franchisee && appliedFilters.franchisee.length > 0) {
+          queryParams.set('franchisee', appliedFilters.franchisee.join(','));
         }
-        const endISO = appliedFilters.dateRange?.to 
-            ? endOfDay(appliedFilters.dateRange.to).toISOString() 
-            : endOfDay(new Date()).toISOString();
-
-        const dateFilterType = appliedFilters.dateFilterType;
-        const cacheKey = `${dateFilterType}_${startISO}_${endISO}_${appliedFilters.franchisee.join(',')}_${userProfile?.franchisee || ''}`;
-
-        if (cacheRef.current[cacheKey]) {
-            setProgressMsg("Loading from local cache...");
-            const cached = cacheRef.current[cacheKey];
-            setAllLeads(cached.leads);
-            setActivities(cached.activities);
-            setAppointments(cached.appointments);
-            setInvoices(cached.invoices || []);
-            setLoading(false);
-            return;
+        if (isRefreshing) {
+          queryParams.set('refresh', 'true');
         }
-
-        // 1. Primary Strategy: Server-side reporting API (direct gRPC, lean projection, server memory cached)
-        try {
-            setProgressMsg("Fetching snapshot metrics from server...");
-            const queryParams = new URLSearchParams();
-            if (startISO) queryParams.set('startDate', startISO);
-            if (endISO) queryParams.set('endDate', endISO);
-            if (dateFilterType) queryParams.set('dateFilterType', dateFilterType);
-            if (isFranchisee && userProfile?.franchisee) {
-                queryParams.set('franchisee', userProfile.franchisee);
-            } else if (appliedFilters.franchisee && appliedFilters.franchisee.length > 0) {
-                queryParams.set('franchisee', appliedFilters.franchisee.join(','));
-            }
-            if (isRefreshing) {
-                queryParams.set('refresh', 'true');
-            }
-            if (appliedFilters.cohortMonthsCount) {
-                queryParams.set('cohortMonthsCount', String(appliedFilters.cohortMonthsCount));
-            }
-
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 90000);
-            const apiRes = await fetch(`/api/reporting/sales-snapshot?${queryParams.toString()}`, {
-                signal: controller.signal
-            });
-            clearTimeout(timeoutId);
-
-            if (apiRes.ok) {
-                const json = await apiRes.json();
-                if (json && json.success && json.data) {
-                    const { leads = [], activities = [], appointments = [], invoices = [] } = json.data;
-                    cacheRef.current[cacheKey] = { leads, activities, appointments, invoices };
-                    setAllLeads(leads);
-                    setActivities(activities);
-                    setAppointments(appointments);
-                    setInvoices(invoices);
-                    setLoading(false);
-                    setIsRefreshing(false);
-                    console.timeEnd("Sales Snapshot - Load Time");
-                    setLoadTime(Math.round(performance.now() - startTimePerf));
-                    return;
-                }
-            } else {
-                console.warn(`Sales Snapshot API returned status ${apiRes.status}, falling back to client queries`);
-            }
-        } catch (apiErr: any) {
-            console.warn("Sales Snapshot API fetch failed or timed out, executing optimized client fallback:", apiErr);
+        if (appliedFilters.cohortMonthsCount) {
+          queryParams.set('cohortMonthsCount', String(appliedFilters.cohortMonthsCount));
         }
 
-        // 2. Fallback: Optimized client queries with safe bounds and limits
-        const targetFranchisees = (isFranchisee && userProfile?.franchisee)
-            ? [userProfile.franchisee]
-            : (appliedFilters.franchisee && appliedFilters.franchisee.length > 0 ? appliedFilters.franchisee : []);
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 90000);
+        const apiRes = await fetch(`/api/reporting/sales-snapshot?${queryParams.toString()}`, {
+          signal: controller.signal
+        });
+        clearTimeout(timeoutId);
 
-        if (targetFranchisees.length > 0) {
-            setProgressMsg("Retrieving franchisee leads & activities...");
-            const leadQuery = targetFranchisees.length === 1
-                ? query(collection(firestore, 'leads'), where('franchisee', '==', targetFranchisees[0]))
-                : query(collection(firestore, 'leads'), where('franchisee', 'in', targetFranchisees.slice(0, 30)));
-
-            const compQuery = targetFranchisees.length === 1
-                ? query(collection(firestore, 'companies'), where('franchisee', '==', targetFranchisees[0]))
-                : query(collection(firestore, 'companies'), where('franchisee', 'in', targetFranchisees.slice(0, 30)));
-
-            const [fLeadsSnap, fCompSnap] = await Promise.all([
-                getDocs(leadQuery),
-                getDocs(compQuery)
-            ]);
-            const zeeLeads: Lead[] = [];
-            const zeeLeadItems: { id: string; coll: string }[] = [];
-            fLeadsSnap.docs.forEach(doc => {
-                zeeLeads.push({ id: doc.id, isFromCompaniesCollection: false, ...doc.data() } as unknown as Lead);
-                zeeLeadItems.push({ id: doc.id, coll: 'leads' });
-            });
-            fCompSnap.docs.forEach(doc => {
-                zeeLeads.push({ id: doc.id, isFromCompaniesCollection: true, ...doc.data() } as unknown as Lead);
-                zeeLeadItems.push({ id: doc.id, coll: 'companies' });
-            });
-
-            // Fetch subcollections in parallel chunks for franchisee leads
-            const actList: (Activity & { leadId: string })[] = [];
-            const apptList: Appointment[] = [];
-            const chunkSize = 25;
-            for (let i = 0; i < zeeLeadItems.length; i += chunkSize) {
-                const chunk = zeeLeadItems.slice(i, i + chunkSize);
-                const chunkRes = await Promise.all(chunk.map(async item => {
-                    const [actSnap, apptSnap] = await Promise.all([
-                        getDocs(collection(firestore, item.coll, item.id, 'activity')).catch(() => ({ docs: [] })),
-                        getDocs(collection(firestore, item.coll, item.id, 'appointments')).catch(() => ({ docs: [] })),
-                    ]);
-                    const acts = actSnap.docs
-                        .map(doc => ({ id: doc.id, leadId: item.id, ...doc.data() } as unknown as (Activity & { leadId: string })))
-                        .filter(act => {
-                            if (!act.date || act.date < startISO || act.date > endISO) return false;
-                            return isManualActivity(act);
-                        });
-                    const appts = apptSnap.docs
-                        .map(doc => ({ id: doc.id, leadId: item.id, ...doc.data() } as unknown as Appointment))
-                        .filter(appt => {
-                            const dStr = appt.duedate || (appt as any).starttime || (appt as any).date || '';
-                            return dStr && dStr >= startISO && dStr <= endISO;
-                        });
-                    return { acts, appts };
-                }));
-                chunkRes.forEach(r => {
-                    actList.push(...r.acts);
-                    apptList.push(...r.appts);
-                });
-            }
-
-            cacheRef.current[cacheKey] = { leads: zeeLeads, activities: actList, appointments: apptList, invoices: [] };
-            setAllLeads(zeeLeads);
-            setActivities(actList);
-            setAppointments(apptList);
-            setInvoices([]);
+        if (apiRes.ok) {
+          const json = await apiRes.json();
+          if (json && json.success && json.data) {
+            const { leads = [], activities = [], appointments = [], invoices = [] } = json.data;
+            cacheRef.current[cacheKey] = { leads, activities, appointments, invoices };
+            setAllLeads(leads);
+            setActivities(activities);
+            setAppointments(appointments);
+            setInvoices(invoices);
             setLoading(false);
             setIsRefreshing(false);
             console.timeEnd("Sales Snapshot - Load Time");
             setLoadTime(Math.round(performance.now() - startTimePerf));
             return;
-        }
-
-        setProgressMsg("Retrieving activities...");
-        
-        // Retrieve activities and appointments matching window
-        const activityQuery = query(
-            collectionGroup(firestore, 'activity'),
-            where('date', '>=', startISO),
-            where('date', '<=', endISO),
-            limit(2500)
-        );
-        const apptQuery = query(
-            collectionGroup(firestore, 'appointments'),
-            where('duedate', '>=', startISO),
-            where('duedate', '<=', endISO),
-            limit(1500)
-        );
-
-        // Safe bounded query for invoices with safe limits and NO unbounded fallback
-        const invoiceDateMin = startISO.slice(0, 10);
-        const boundedInvoiceQuery = query(
-            collectionGroup(firestore, 'invoices'),
-            where('invoiceDate', '>=', invoiceDateMin),
-            limit(300)
-        );
-
-        // Retrieve users with module-level caching (15 min TTL)
-        const fetchAMUsersPromise = (async () => {
-            const now = Date.now();
-            if (amUsersCache && (now - amUsersCacheTime < USER_CACHE_TTL_MS)) {
-                return amUsersCache;
-            }
-            const usersSnap = await getDocs(collection(firestore, 'users')).catch(() => ({ docs: [] }));
-            const set = new Set<string>();
-            usersSnap.docs.forEach(doc => {
-                const u = doc.data() || {};
-                if (!u.disabled) {
-                    if (u.email) set.add(u.email.toLowerCase().trim());
-                    const firstName = u.firstName || '';
-                    const lastName = u.lastName || '';
-                    const fullName = `${firstName} ${lastName}`.trim().toLowerCase();
-                    if (fullName) set.add(fullName);
-                    if (u.displayName) set.add(u.displayName.toLowerCase().trim());
-                }
-            });
-            amUsersCache = set;
-            amUsersCacheTime = now;
-            return set;
-        })();
-
-        const [activitiesSnap, apptsSnap, amUserIdentifiers, invoicesSnap] = await Promise.all([
-            getDocs(activityQuery).catch(() => ({ docs: [] })),
-            getDocs(apptQuery).catch(() => ({ docs: [] })),
-            fetchAMUsersPromise,
-            getDocs(boundedInvoiceQuery).catch(() => ({ docs: [] }))
-        ]);
-
-        const actList = activitiesSnap.docs.map(doc => {
-            const leadId = doc.ref.parent?.parent?.id || '';
-            return { id: doc.id, leadId, ...doc.data() } as unknown as (Activity & { leadId: string });
-        }).filter(act => {
-            if (!isManualActivity(act)) return false;
-            const author = (act.author || '').trim().toLowerCase();
-            if (!author || author === 'system' || author === 'api' || author === 'prospectplus' || author.includes('automated')) {
-                return false;
-            }
-            return amUserIdentifiers.size === 0 || amUserIdentifiers.has(author) || (!author.includes('system') && !author.includes('bot') && !author.includes('cron'));
-        });
-
-        const apptList = apptsSnap.docs.map(doc => {
-            const leadId = doc.ref.parent?.parent?.id || '';
-            return { id: doc.id, leadId, ...doc.data() } as unknown as Appointment;
-        });
-
-        const invoiceList: ExtendedInvoice[] = invoicesSnap.docs.map(doc => ({
-            id: doc.id,
-            parentId: doc.ref.parent?.parent?.id,
-            ...doc.data()
-        } as unknown as ExtendedInvoice));
-        setInvoices(invoiceList);
-
-        const activeLeadIds = new Set<string>();
-        actList.forEach(act => { if (act.leadId) activeLeadIds.add(act.leadId); });
-        apptList.forEach(appt => { if (appt.leadId) activeLeadIds.add(appt.leadId); });
-
-        let leadsList: Lead[] = [];
-        const leadMap = new Map<string, Lead>();
-
-        if (dateFilterType === 'activityDate') {
-            const leadIdArray = Array.from(activeLeadIds);
-            if (leadIdArray.length > 0) {
-                setProgressMsg(`Fetching ${leadIdArray.length} active leads...`);
-                const chunks: string[][] = [];
-                for (let i = 0; i < leadIdArray.length; i += 30) {
-                    chunks.push(leadIdArray.slice(i, i + 30));
-                }
-
-                // Throttle chunk queries in batches of 6 to avoid WebChannel socket saturation
-                const concurrencyLimit = 6;
-                for (let i = 0; i < chunks.length; i += concurrencyLimit) {
-                    const chunkBatch = chunks.slice(i, i + concurrencyLimit);
-                    const leadQueries = chunkBatch.map(chunk => 
-                        getDocs(query(collection(firestore, 'leads'), where(documentId(), 'in', chunk)))
-                    );
-                    const companyQueries = chunkBatch.map(chunk => 
-                        getDocs(query(collection(firestore, 'companies'), where(documentId(), 'in', chunk)))
-                    );
-
-                    const querySnaps = await Promise.all([...leadQueries, ...companyQueries]);
-
-                    querySnaps.forEach((snap, idx) => {
-                        const isCompany = idx >= chunkBatch.length;
-                        snap.docs.forEach(doc => {
-                            leadMap.set(doc.id, {
-                                id: doc.id,
-                                isFromCompaniesCollection: isCompany,
-                                ...doc.data()
-                            } as unknown as Lead);
-                        });
-                    });
-                }
-            }
-
-            // Also fetch leads created/entered within the selected date range
-            setProgressMsg("Retrieving newly entered leads...");
-            const [leadsCreatedSnap, companiesCreatedSnap] = await Promise.all([
-                getDocs(query(
-                    collection(firestore, 'leads'), 
-                    where('dateLeadEntered', '>=', startISO),
-                    where('dateLeadEntered', '<=', endISO),
-                    limit(1500)
-                )).catch(() => ({ docs: [] })),
-                getDocs(query(
-                    collection(firestore, 'companies'), 
-                    where('dateLeadEntered', '>=', startISO),
-                    where('dateLeadEntered', '<=', endISO),
-                    limit(1500)
-                )).catch(() => ({ docs: [] }))
-            ]);
-            leadsCreatedSnap.docs.forEach(doc => {
-                if (!leadMap.has(doc.id)) {
-                    leadMap.set(doc.id, { id: doc.id, isFromCompaniesCollection: false, ...doc.data() } as unknown as Lead);
-                }
-            });
-            companiesCreatedSnap.docs.forEach(doc => {
-                if (!leadMap.has(doc.id)) {
-                    leadMap.set(doc.id, { id: doc.id, isFromCompaniesCollection: true, ...doc.data() } as unknown as Lead);
-                }
-            });
-
-            // If logged in user is a Franchisee, also retrieve all leads for their franchisee directly
-            if (userProfile?.franchisee) {
-                const [fLeadsSnap, fCompSnap] = await Promise.all([
-                    getDocs(query(collection(firestore, 'leads'), where('franchisee', '==', userProfile.franchisee))),
-                    getDocs(query(collection(firestore, 'companies'), where('franchisee', '==', userProfile.franchisee)))
-                ]);
-                fLeadsSnap.docs.forEach(doc => {
-                    if (!leadMap.has(doc.id)) {
-                        leadMap.set(doc.id, { id: doc.id, isFromCompaniesCollection: false, ...doc.data() } as unknown as Lead);
-                    }
-                });
-                fCompSnap.docs.forEach(doc => {
-                    if (!leadMap.has(doc.id)) {
-                        leadMap.set(doc.id, { id: doc.id, isFromCompaniesCollection: true, ...doc.data() } as unknown as Lead);
-                    }
-                });
-            }
-
-            leadsList = Array.from(leadMap.values());
+          }
         } else {
-            setProgressMsg("Retrieving leads by status date...");
-            const leadsQuery = query(
-                collection(firestore, 'leads'),
-                where(dateFilterType, '>=', startISO),
-                where(dateFilterType, '<=', endISO),
-                limit(2000)
-            );
-            const companiesQuery = query(
-                collection(firestore, 'companies'),
-                where(dateFilterType, '>=', startISO),
-                where(dateFilterType, '<=', endISO),
-                limit(2000)
-            );
+          console.warn(`Sales Snapshot API returned status ${apiRes.status}, falling back to client queries`);
+        }
+      } catch (apiErr: any) {
+        console.warn("Sales Snapshot API fetch failed or timed out, executing optimized client fallback:", apiErr);
+      }
 
-            const [leadsSnap, companiesSnap] = await Promise.all([
-                getDocs(leadsQuery).catch(() => ({ docs: [] })),
-                getDocs(companiesQuery).catch(() => ({ docs: [] }))
+      // 2. Fallback: Optimized client queries with safe bounds and limits
+      const targetFranchisees = (isFranchisee && userProfile?.franchisee)
+        ? [userProfile.franchisee]
+        : (appliedFilters.franchisee && appliedFilters.franchisee.length > 0 ? appliedFilters.franchisee : []);
+
+      if (targetFranchisees.length > 0) {
+        setProgressMsg("Retrieving franchisee leads & activities...");
+        const leadQuery = targetFranchisees.length === 1
+          ? query(collection(firestore, 'leads'), where('franchisee', '==', targetFranchisees[0]))
+          : query(collection(firestore, 'leads'), where('franchisee', 'in', targetFranchisees.slice(0, 30)));
+
+        const compQuery = targetFranchisees.length === 1
+          ? query(collection(firestore, 'companies'), where('franchisee', '==', targetFranchisees[0]))
+          : query(collection(firestore, 'companies'), where('franchisee', 'in', targetFranchisees.slice(0, 30)));
+
+        const [fLeadsSnap, fCompSnap] = await Promise.all([
+          getDocs(leadQuery),
+          getDocs(compQuery)
+        ]);
+        const zeeLeads: Lead[] = [];
+        const zeeLeadItems: { id: string; coll: string }[] = [];
+        fLeadsSnap.docs.forEach(doc => {
+          zeeLeads.push({ id: doc.id, isFromCompaniesCollection: false, ...doc.data() } as unknown as Lead);
+          zeeLeadItems.push({ id: doc.id, coll: 'leads' });
+        });
+        fCompSnap.docs.forEach(doc => {
+          zeeLeads.push({ id: doc.id, isFromCompaniesCollection: true, ...doc.data() } as unknown as Lead);
+          zeeLeadItems.push({ id: doc.id, coll: 'companies' });
+        });
+
+        // Fetch subcollections in parallel chunks for franchisee leads
+        const actList: (Activity & { leadId: string })[] = [];
+        const apptList: Appointment[] = [];
+        const chunkSize = 25;
+        for (let i = 0; i < zeeLeadItems.length; i += chunkSize) {
+          const chunk = zeeLeadItems.slice(i, i + chunkSize);
+          const chunkRes = await Promise.all(chunk.map(async item => {
+            const [actSnap, apptSnap] = await Promise.all([
+              getDocs(collection(firestore, item.coll, item.id, 'activity')).catch(() => ({ docs: [] })),
+              getDocs(collection(firestore, item.coll, item.id, 'appointments')).catch(() => ({ docs: [] })),
             ]);
-
-            const mapDocs = (snap: any, isCompany: boolean) => {
-                return snap.docs.map((doc: any) => ({
-                    id: doc.id,
-                    isFromCompaniesCollection: isCompany,
-                    ...doc.data()
-                } as unknown as Lead));
-            };
-
-            const rawLeads = mapDocs(leadsSnap, false);
-            const rawCompanies = mapDocs(companiesSnap, true);
-
-            for (const item of [...rawLeads, ...rawCompanies]) {
-                leadMap.set(item.id, item);
-            }
+            const acts = actSnap.docs
+              .map(doc => ({ id: doc.id, leadId: item.id, ...doc.data() } as unknown as (Activity & { leadId: string })))
+              .filter(act => {
+                if (!act.date || act.date < startISO || act.date > endISO) return false;
+                return isManualActivity(act);
+              });
+            const appts = apptSnap.docs
+              .map(doc => ({ id: doc.id, leadId: item.id, ...doc.data() } as unknown as Appointment))
+              .filter(appt => {
+                const dStr = appt.duedate || (appt as any).starttime || (appt as any).date || '';
+                return dStr && dStr >= startISO && dStr <= endISO;
+              });
+            return { acts, appts };
+          }));
+          chunkRes.forEach(r => {
+            actList.push(...r.acts);
+            apptList.push(...r.appts);
+          });
         }
 
-        leadsList = Array.from(leadMap.values());
-
-        // Cache the result
-        cacheRef.current[cacheKey] = { leads: leadsList, activities: actList, appointments: apptList, invoices: invoiceList };
-        setAllLeads(leadsList);
+        cacheRef.current[cacheKey] = { leads: zeeLeads, activities: actList, appointments: apptList, invoices: [] };
+        setAllLeads(zeeLeads);
         setActivities(actList);
         setAppointments(apptList);
-        setInvoices(invoiceList);
-    } catch (e: any) {
-        console.error("Sales snapshot load error:", e);
-        setError(e.message || "Failed to retrieve reporting data.");
-        toast({ variant: 'destructive', title: 'Loading Error', description: 'Could not retrieve sales process data.' });
-    } finally {
+        setInvoices([]);
         setLoading(false);
         setIsRefreshing(false);
         console.timeEnd("Sales Snapshot - Load Time");
         setLoadTime(Math.round(performance.now() - startTimePerf));
+        return;
+      }
+
+      setProgressMsg("Retrieving activities...");
+
+      // Retrieve activities and appointments matching window
+      const activityQuery = query(
+        collectionGroup(firestore, 'activity'),
+        where('date', '>=', startISO),
+        where('date', '<=', endISO),
+        limit(2500)
+      );
+      const apptQuery = query(
+        collectionGroup(firestore, 'appointments'),
+        where('duedate', '>=', startISO),
+        where('duedate', '<=', endISO),
+        limit(1500)
+      );
+
+      // Safe bounded query for invoices with safe limits and NO unbounded fallback
+      const invoiceDateMin = startISO.slice(0, 10);
+      const boundedInvoiceQuery = query(
+        collectionGroup(firestore, 'invoices'),
+        where('invoiceDate', '>=', invoiceDateMin),
+        limit(300)
+      );
+
+      // Retrieve users with module-level caching (15 min TTL)
+      const fetchAMUsersPromise = (async () => {
+        const now = Date.now();
+        if (amUsersCache && (now - amUsersCacheTime < USER_CACHE_TTL_MS)) {
+          return amUsersCache;
+        }
+        const usersSnap = await getDocs(collection(firestore, 'users')).catch(() => ({ docs: [] }));
+        const set = new Set<string>();
+        usersSnap.docs.forEach(doc => {
+          const u = doc.data() || {};
+          if (!u.disabled) {
+            if (u.email) set.add(u.email.toLowerCase().trim());
+            const firstName = u.firstName || '';
+            const lastName = u.lastName || '';
+            const fullName = `${firstName} ${lastName}`.trim().toLowerCase();
+            if (fullName) set.add(fullName);
+            if (u.displayName) set.add(u.displayName.toLowerCase().trim());
+          }
+        });
+        amUsersCache = set;
+        amUsersCacheTime = now;
+        return set;
+      })();
+
+      const [activitiesSnap, apptsSnap, amUserIdentifiers, invoicesSnap] = await Promise.all([
+        getDocs(activityQuery).catch(() => ({ docs: [] })),
+        getDocs(apptQuery).catch(() => ({ docs: [] })),
+        fetchAMUsersPromise,
+        getDocs(boundedInvoiceQuery).catch(() => ({ docs: [] }))
+      ]);
+
+      const actList = activitiesSnap.docs.map(doc => {
+        const leadId = doc.ref.parent?.parent?.id || '';
+        return { id: doc.id, leadId, ...doc.data() } as unknown as (Activity & { leadId: string });
+      }).filter(act => {
+        if (!isManualActivity(act)) return false;
+        const author = (act.author || '').trim().toLowerCase();
+        if (!author || author === 'system' || author === 'api' || author === 'prospectplus' || author.includes('automated')) {
+          return false;
+        }
+        return amUserIdentifiers.size === 0 || amUserIdentifiers.has(author) || (!author.includes('system') && !author.includes('bot') && !author.includes('cron'));
+      });
+
+      const apptList = apptsSnap.docs.map(doc => {
+        const leadId = doc.ref.parent?.parent?.id || '';
+        return { id: doc.id, leadId, ...doc.data() } as unknown as Appointment;
+      });
+
+      const invoiceList: ExtendedInvoice[] = invoicesSnap.docs.map(doc => ({
+        id: doc.id,
+        parentId: doc.ref.parent?.parent?.id,
+        ...doc.data()
+      } as unknown as ExtendedInvoice));
+      setInvoices(invoiceList);
+
+      const activeLeadIds = new Set<string>();
+      actList.forEach(act => { if (act.leadId) activeLeadIds.add(act.leadId); });
+      apptList.forEach(appt => { if (appt.leadId) activeLeadIds.add(appt.leadId); });
+
+      let leadsList: Lead[] = [];
+      const leadMap = new Map<string, Lead>();
+
+      if (dateFilterType === 'activityDate') {
+        const leadIdArray = Array.from(activeLeadIds);
+        if (leadIdArray.length > 0) {
+          setProgressMsg(`Fetching ${leadIdArray.length} active leads...`);
+          const chunks: string[][] = [];
+          for (let i = 0; i < leadIdArray.length; i += 30) {
+            chunks.push(leadIdArray.slice(i, i + 30));
+          }
+
+          // Throttle chunk queries in batches of 6 to avoid WebChannel socket saturation
+          const concurrencyLimit = 6;
+          for (let i = 0; i < chunks.length; i += concurrencyLimit) {
+            const chunkBatch = chunks.slice(i, i + concurrencyLimit);
+            const leadQueries = chunkBatch.map(chunk =>
+              getDocs(query(collection(firestore, 'leads'), where(documentId(), 'in', chunk)))
+            );
+            const companyQueries = chunkBatch.map(chunk =>
+              getDocs(query(collection(firestore, 'companies'), where(documentId(), 'in', chunk)))
+            );
+
+            const querySnaps = await Promise.all([...leadQueries, ...companyQueries]);
+
+            querySnaps.forEach((snap, idx) => {
+              const isCompany = idx >= chunkBatch.length;
+              snap.docs.forEach(doc => {
+                leadMap.set(doc.id, {
+                  id: doc.id,
+                  isFromCompaniesCollection: isCompany,
+                  ...doc.data()
+                } as unknown as Lead);
+              });
+            });
+          }
+        }
+
+        // Also fetch leads created/entered within the selected date range
+        setProgressMsg("Retrieving newly entered leads...");
+        const [leadsCreatedSnap, companiesCreatedSnap] = await Promise.all([
+          getDocs(query(
+            collection(firestore, 'leads'),
+            where('dateLeadEntered', '>=', startISO),
+            where('dateLeadEntered', '<=', endISO),
+            limit(1500)
+          )).catch(() => ({ docs: [] })),
+          getDocs(query(
+            collection(firestore, 'companies'),
+            where('dateLeadEntered', '>=', startISO),
+            where('dateLeadEntered', '<=', endISO),
+            limit(1500)
+          )).catch(() => ({ docs: [] }))
+        ]);
+        leadsCreatedSnap.docs.forEach(doc => {
+          if (!leadMap.has(doc.id)) {
+            leadMap.set(doc.id, { id: doc.id, isFromCompaniesCollection: false, ...doc.data() } as unknown as Lead);
+          }
+        });
+        companiesCreatedSnap.docs.forEach(doc => {
+          if (!leadMap.has(doc.id)) {
+            leadMap.set(doc.id, { id: doc.id, isFromCompaniesCollection: true, ...doc.data() } as unknown as Lead);
+          }
+        });
+
+        // If logged in user is a Franchisee, also retrieve all leads for their franchisee directly
+        if (userProfile?.franchisee) {
+          const [fLeadsSnap, fCompSnap] = await Promise.all([
+            getDocs(query(collection(firestore, 'leads'), where('franchisee', '==', userProfile.franchisee))),
+            getDocs(query(collection(firestore, 'companies'), where('franchisee', '==', userProfile.franchisee)))
+          ]);
+          fLeadsSnap.docs.forEach(doc => {
+            if (!leadMap.has(doc.id)) {
+              leadMap.set(doc.id, { id: doc.id, isFromCompaniesCollection: false, ...doc.data() } as unknown as Lead);
+            }
+          });
+          fCompSnap.docs.forEach(doc => {
+            if (!leadMap.has(doc.id)) {
+              leadMap.set(doc.id, { id: doc.id, isFromCompaniesCollection: true, ...doc.data() } as unknown as Lead);
+            }
+          });
+        }
+
+        leadsList = Array.from(leadMap.values());
+      } else {
+        setProgressMsg("Retrieving leads by status date...");
+        const leadsQuery = query(
+          collection(firestore, 'leads'),
+          where(dateFilterType, '>=', startISO),
+          where(dateFilterType, '<=', endISO),
+          limit(2000)
+        );
+        const companiesQuery = query(
+          collection(firestore, 'companies'),
+          where(dateFilterType, '>=', startISO),
+          where(dateFilterType, '<=', endISO),
+          limit(2000)
+        );
+
+        const [leadsSnap, companiesSnap] = await Promise.all([
+          getDocs(leadsQuery).catch(() => ({ docs: [] })),
+          getDocs(companiesQuery).catch(() => ({ docs: [] }))
+        ]);
+
+        const mapDocs = (snap: any, isCompany: boolean) => {
+          return snap.docs.map((doc: any) => ({
+            id: doc.id,
+            isFromCompaniesCollection: isCompany,
+            ...doc.data()
+          } as unknown as Lead));
+        };
+
+        const rawLeads = mapDocs(leadsSnap, false);
+        const rawCompanies = mapDocs(companiesSnap, true);
+
+        for (const item of [...rawLeads, ...rawCompanies]) {
+          leadMap.set(item.id, item);
+        }
+      }
+
+      leadsList = Array.from(leadMap.values());
+
+      // Cache the result
+      cacheRef.current[cacheKey] = { leads: leadsList, activities: actList, appointments: apptList, invoices: invoiceList };
+      setAllLeads(leadsList);
+      setActivities(actList);
+      setAppointments(apptList);
+      setInvoices(invoiceList);
+    } catch (e: any) {
+      console.error("Sales snapshot load error:", e);
+      setError(e.message || "Failed to retrieve reporting data.");
+      toast({ variant: 'destructive', title: 'Loading Error', description: 'Could not retrieve sales process data.' });
+    } finally {
+      setLoading(false);
+      setIsRefreshing(false);
+      console.timeEnd("Sales Snapshot - Load Time");
+      setLoadTime(Math.round(performance.now() - startTimePerf));
     }
   }, [userProfile, appliedFilters, toast]);
 
@@ -847,62 +847,62 @@ export default function SalesSnapshotClient() {
   // Client Side Filtering & Aggregation
   const filteredLeads = useMemo(() => {
     return allLeads.filter(lead => {
-        if (lead.isDuplicate && !lead.parentLeadId && lead.bucket !== 'multisite') return false;
+      if (lead.isDuplicate && !lead.parentLeadId && lead.bucket !== 'multisite') return false;
 
-        // Franchisee role override
-        if ((userProfile?.activeRole === 'Franchisee' || userProfile?.role?.toLowerCase() === 'franchisee') && userProfile.franchisee) {
-            if (lead.franchisee !== userProfile.franchisee) return false;
+      // Franchisee role override
+      if ((userProfile?.activeRole === 'Franchisee' || userProfile?.role?.toLowerCase() === 'franchisee') && userProfile.franchisee) {
+        if (lead.franchisee !== userProfile.franchisee) return false;
+      }
+
+      // Status filter
+      const statusMatch = appliedFilters.status.length === 0 ||
+        appliedFilters.status.includes(lead.customerStatus || lead.status);
+
+      // Franchisee filter
+      const franchiseeMatch = franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee);
+
+      // Bucket filter
+      const resolvedBucket = lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound');
+      const bucketMatch = appliedFilters.bucket.length === 0 || appliedFilters.bucket.includes(resolvedBucket);
+
+      // Account Manager filter
+      const amMatch = appliedFilters.accountManager.length === 0 ||
+        (lead.accountManagerAssigned && appliedFilters.accountManager.includes(lead.accountManagerAssigned));
+
+      // Dialer filter
+      const dialerMatch = appliedFilters.dialer.length === 0 ||
+        (lead.dialerAssigned && appliedFilters.dialer.includes(lead.dialerAssigned));
+
+      // Date Range match
+      let dateMatch = true;
+      if (appliedFilters.dateRange?.from) {
+        const fromDateVal = appliedFilters.dateRange.from;
+        const toDateVal = appliedFilters.dateRange.to || appliedFilters.dateRange.from;
+        const fromDate = startOfDay(fromDateVal);
+        const toDate = endOfDay(toDateVal);
+
+        if (appliedFilters.dateFilterType === 'activityDate') {
+          const leadActivities = activities.filter(act => act.leadId === lead.id);
+          const hasActivityInWindow = leadActivities.some(act => {
+            const date = new Date(act.date);
+            return date >= fromDate && date <= toDate;
+          });
+          const parsedEntered = parseDateString(lead.dateLeadEntered);
+          const isEnteredInWindow = parsedEntered ? (parsedEntered >= fromDate && parsedEntered <= toDate) : false;
+
+          dateMatch = hasActivityInWindow || isEnteredInWindow;
+        } else {
+          const dateVal = lead[appliedFilters.dateFilterType];
+          const parsedDate = parseDateString(dateVal);
+          if (!parsedDate) return false;
+
+          dateMatch = parsedDate >= fromDate && parsedDate <= toDate;
         }
+      }
 
-        // Status filter
-        const statusMatch = appliedFilters.status.length === 0 || 
-                            appliedFilters.status.includes(lead.customerStatus || lead.status);
+      const campaignMatch = !appliedFilters.campaign || appliedFilters.campaign === 'all' || (lead.campaign || (lead as any).customerCampaign) === appliedFilters.campaign;
 
-        // Franchisee filter
-        const franchiseeMatch = franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee);
-
-        // Bucket filter
-        const resolvedBucket = lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound');
-        const bucketMatch = appliedFilters.bucket.length === 0 || appliedFilters.bucket.includes(resolvedBucket);
-
-        // Account Manager filter
-        const amMatch = appliedFilters.accountManager.length === 0 ||
-                        (lead.accountManagerAssigned && appliedFilters.accountManager.includes(lead.accountManagerAssigned));
-
-        // Dialer filter
-        const dialerMatch = appliedFilters.dialer.length === 0 ||
-                            (lead.dialerAssigned && appliedFilters.dialer.includes(lead.dialerAssigned));
-
-        // Date Range match
-        let dateMatch = true;
-        if (appliedFilters.dateRange?.from) {
-            const fromDateVal = appliedFilters.dateRange.from;
-            const toDateVal = appliedFilters.dateRange.to || appliedFilters.dateRange.from;
-            const fromDate = startOfDay(fromDateVal);
-            const toDate = endOfDay(toDateVal);
-
-            if (appliedFilters.dateFilterType === 'activityDate') {
-                const leadActivities = activities.filter(act => act.leadId === lead.id);
-                const hasActivityInWindow = leadActivities.some(act => {
-                    const date = new Date(act.date);
-                    return date >= fromDate && date <= toDate;
-                });
-                const parsedEntered = parseDateString(lead.dateLeadEntered);
-                const isEnteredInWindow = parsedEntered ? (parsedEntered >= fromDate && parsedEntered <= toDate) : false;
-
-                dateMatch = hasActivityInWindow || isEnteredInWindow;
-            } else {
-                const dateVal = lead[appliedFilters.dateFilterType];
-                const parsedDate = parseDateString(dateVal);
-                if (!parsedDate) return false;
-                
-                dateMatch = parsedDate >= fromDate && parsedDate <= toDate;
-            }
-        }
-
-        const campaignMatch = !appliedFilters.campaign || appliedFilters.campaign === 'all' || (lead.campaign || (lead as any).customerCampaign) === appliedFilters.campaign;
-
-        return statusMatch && franchiseeMatch && bucketMatch && amMatch && dialerMatch && dateMatch && campaignMatch;
+      return statusMatch && franchiseeMatch && bucketMatch && amMatch && dialerMatch && dateMatch && campaignMatch;
     });
   }, [allLeads, appliedFilters, userProfile]);
 
@@ -911,35 +911,35 @@ export default function SalesSnapshotClient() {
   // Filter activities and appointments based on filtered leads and selected date window
   const filteredActivities = useMemo(() => {
     return activities.filter(act => {
-        if (!isManualActivity(act)) return false;
-        if (!filteredLeadIds.has(act.leadId)) return false;
-        if (appliedFilters.dateRange?.from) {
-            const date = new Date(act.date);
-            const fromDate = startOfDay(appliedFilters.dateRange.from);
-            const toDate = appliedFilters.dateRange.to ? endOfDay(appliedFilters.dateRange.to) : endOfDay(appliedFilters.dateRange.from);
-            return date >= fromDate && date <= toDate;
-        }
-        return true;
+      if (!isManualActivity(act)) return false;
+      if (!filteredLeadIds.has(act.leadId)) return false;
+      if (appliedFilters.dateRange?.from) {
+        const date = new Date(act.date);
+        const fromDate = startOfDay(appliedFilters.dateRange.from);
+        const toDate = appliedFilters.dateRange.to ? endOfDay(appliedFilters.dateRange.to) : endOfDay(appliedFilters.dateRange.from);
+        return date >= fromDate && date <= toDate;
+      }
+      return true;
     });
   }, [activities, filteredLeadIds, appliedFilters]);
 
   const filteredAppointments = useMemo(() => {
     return appointments.filter(appt => {
-        if (!filteredLeadIds.has(appt.leadId)) return false;
-        if (appliedFilters.dateRange?.from) {
-            const date = new Date(appt.duedate);
-            const fromDate = startOfDay(appliedFilters.dateRange.from);
-            const toDate = appliedFilters.dateRange.to ? endOfDay(appliedFilters.dateRange.to) : endOfDay(appliedFilters.dateRange.from);
-            return date >= fromDate && date <= toDate;
-        }
-        return true;
+      if (!filteredLeadIds.has(appt.leadId)) return false;
+      if (appliedFilters.dateRange?.from) {
+        const date = new Date(appt.duedate);
+        const fromDate = startOfDay(appliedFilters.dateRange.from);
+        const toDate = appliedFilters.dateRange.to ? endOfDay(appliedFilters.dateRange.to) : endOfDay(appliedFilters.dateRange.from);
+        return date >= fromDate && date <= toDate;
+      }
+      return true;
     });
   }, [appointments, filteredLeadIds, appliedFilters]);
 
   // Comprehensive Metrics Calculations
   const metrics = useMemo(() => {
     const totalLeads = filteredLeads.length;
-    
+
     let quotesCount = 0;
     let scfsCount = 0;
     let trialsCount = 0;
@@ -948,7 +948,7 @@ export default function SalesSnapshotClient() {
 
     // 1. Source distribution
     const sourceMap: Record<string, { total: number; won: number }> = {};
-    
+
     // 2. Bucket and User assignment breakdown
     // Structure: bucket -> user -> count
     const assignmentMap: Record<string, Record<string, number>> = {
@@ -987,138 +987,138 @@ export default function SalesSnapshotClient() {
     const leadApptCounts: Record<string, number> = {};
 
     filteredLeads.forEach(lead => {
-        const status = lead.customerStatus || lead.status;
+      const status = lead.customerStatus || lead.status;
+      const leadActivities = filteredActivities.filter(act => act.leadId === lead.id);
+      const isSignedUp = isRecentlySignedUp(lead, leadActivities, appliedFilters.dateRange, appliedFilters.dateFilterType);
+      const isSigned = isSignedStatus(status);
+
+      if (status === 'Quote Sent') quotesCount++;
+      if ((lead.scfAcceptedAt || (lead.scfLinks && lead.scfLinks.some(s => s.status === 'Accepted'))) && !isSigned) scfsCount++;
+      if (lead.trialStartedAt || ['Trialing ShipMate', 'Trialing LocalMile', 'Free Trial', 'LocalMile Opportunity'].includes(status)) trialsCount++;
+      if (isSignedUp) wonCount++;
+      if (status === 'Lost') lostCount++;
+
+      // Lead source
+      const src = lead.customerSource || lead.inboundDetails?.utmSource || 'Other / Direct';
+      if (!sourceMap[src]) sourceMap[src] = { total: 0, won: 0 };
+      sourceMap[src].total++;
+      if (isSignedUp) sourceMap[src].won++;
+
+      // Bucket & User Assignment
+      const b = lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound');
+      const assignedUser = b === 'customer_success'
+        ? (lead.customerSuccessAssigned || 'Unassigned')
+        : (lead.dialerAssigned || lead.salesRepAssigned || lead.accountManagerAssigned || 'Unassigned');
+      if (assignmentMap[b]) {
+        assignmentMap[b][assignedUser] = (assignmentMap[b][assignedUser] || 0) + 1;
+      }
+
+      // Volume over time (based on Date Lead Created/Entered)
+      const createdDateVal = lead.dateLeadEntered || (lead as any).createdAt || (lead as any).created_at || (lead as any).dateCreated;
+      const parsedCreated = parseDateString(createdDateVal);
+      if (parsedCreated) {
+        const dateStr = format(parsedCreated, 'yyyy-MM-dd');
+        volumeMap[dateStr] = (volumeMap[dateStr] || 0) + 1;
+      }
+
+      // Average Days in Status calculations (timeline trace from activities + explicit fields)
+      const enteredDate = parseDateString(lead.dateLeadEntered);
+      if (enteredDate) {
         const leadActivities = filteredActivities.filter(act => act.leadId === lead.id);
-        const isSignedUp = isRecentlySignedUp(lead, leadActivities, appliedFilters.dateRange, appliedFilters.dateFilterType);
-        const isSigned = isSignedStatus(status);
 
-        if (status === 'Quote Sent') quotesCount++;
-        if ((lead.scfAcceptedAt || (lead.scfLinks && lead.scfLinks.some(s => s.status === 'Accepted'))) && !isSigned) scfsCount++;
-        if (lead.trialStartedAt || ['Trialing ShipMate', 'Trialing LocalMile', 'Free Trial', 'LocalMile Opportunity'].includes(status)) trialsCount++;
-        if (isSignedUp) wonCount++;
-        if (status === 'Lost') lostCount++;
+        // Find all status changes in activities
+        const statusChanges = leadActivities
+          .map(act => {
+            if (!act.notes) return null;
+            const match = act.notes.match(/Status changed to ([^(]+)/i);
+            const dateVal = parseDateString(act.date);
+            if (!match || !match[1] || !dateVal) return null;
+            const cleanStage = match[1].replace(/\s+via\s+.*$/i, '').trim();
+            return { stage: cleanStage, date: dateVal };
+          })
+          .filter((x): x is { stage: string; date: Date } => x !== null);
 
-        // Lead source
-        const src = lead.customerSource || lead.inboundDetails?.utmSource || 'Other / Direct';
-        if (!sourceMap[src]) sourceMap[src] = { total: 0, won: 0 };
-        sourceMap[src].total++;
-        if (isSignedUp) sourceMap[src].won++;
+        // Seed the timeline with explicit fields if they are set
+        const explicitTransitions = [
+          { stage: 'New', date: enteredDate },
+          { stage: 'Quote Sent', date: parseDateString(lead.quoteSentAt) },
+          { stage: 'SCF Accepted', date: parseDateString(lead.scfAcceptedAt) },
+          { stage: 'Trial Started', date: parseDateString(lead.trialStartedAt) },
+          { stage: 'Won', date: parseDateString(lead.signedUpAt) }
+        ].filter(t => t.date !== null) as { stage: string; date: Date }[];
 
-        // Bucket & User Assignment
-        const b = lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound');
-        const assignedUser = b === 'customer_success' 
-          ? (lead.customerSuccessAssigned || 'Unassigned') 
-          : (lead.dialerAssigned || lead.salesRepAssigned || lead.accountManagerAssigned || 'Unassigned');
-        if (assignmentMap[b]) {
-          assignmentMap[b][assignedUser] = (assignmentMap[b][assignedUser] || 0) + 1;
-        }
-
-        // Volume over time (based on Date Lead Created/Entered)
-        const createdDateVal = lead.dateLeadEntered || (lead as any).createdAt || (lead as any).created_at || (lead as any).dateCreated;
-        const parsedCreated = parseDateString(createdDateVal);
-        if (parsedCreated) {
-          const dateStr = format(parsedCreated, 'yyyy-MM-dd');
-          volumeMap[dateStr] = (volumeMap[dateStr] || 0) + 1;
-        }
-
-        // Average Days in Status calculations (timeline trace from activities + explicit fields)
-        const enteredDate = parseDateString(lead.dateLeadEntered);
-        if (enteredDate) {
-          const leadActivities = filteredActivities.filter(act => act.leadId === lead.id);
-          
-          // Find all status changes in activities
-          const statusChanges = leadActivities
-            .map(act => {
-              if (!act.notes) return null;
-              const match = act.notes.match(/Status changed to ([^(]+)/i);
-              const dateVal = parseDateString(act.date);
-              if (!match || !match[1] || !dateVal) return null;
-              const cleanStage = match[1].replace(/\s+via\s+.*$/i, '').trim();
-              return { stage: cleanStage, date: dateVal };
-            })
-            .filter((x): x is { stage: string; date: Date } => x !== null);
-
-          // Seed the timeline with explicit fields if they are set
-          const explicitTransitions = [
-            { stage: 'New', date: enteredDate },
-            { stage: 'Quote Sent', date: parseDateString(lead.quoteSentAt) },
-            { stage: 'SCF Accepted', date: parseDateString(lead.scfAcceptedAt) },
-            { stage: 'Trial Started', date: parseDateString(lead.trialStartedAt) },
-            { stage: 'Won', date: parseDateString(lead.signedUpAt) }
-          ].filter(t => t.date !== null) as { stage: string; date: Date }[];
-
-          // Combine both and sort chronologically
-          const timelineMap = new Map<string, Date>();
-          [...explicitTransitions, ...statusChanges].forEach(t => {
-            const existing = timelineMap.get(t.stage);
-            if (!existing || t.date < existing) {
-              timelineMap.set(t.stage, t.date);
-            }
-          });
-
-          const timeline = Array.from(timelineMap.entries())
-            .map(([stage, date]) => ({ stage, date }))
-            .sort((a, b) => a.date.getTime() - b.date.getTime());
-
-          for (let i = 0; i < timeline.length; i++) {
-            const start = timeline[i];
-            const end = timeline[i + 1] ? timeline[i + 1] : { date: new Date() };
-            const diffMs = end.date.getTime() - start.date.getTime();
-            const diffDays = Math.max(0, diffMs / (1000 * 3600 * 24));
-            
-            if (!statusDurations[start.stage]) {
-              statusDurations[start.stage] = { totalDays: 0, count: 0 };
-            }
-            statusDurations[start.stage].totalDays += diffDays;
-            statusDurations[start.stage].count++;
+        // Combine both and sort chronologically
+        const timelineMap = new Map<string, Date>();
+        [...explicitTransitions, ...statusChanges].forEach(t => {
+          const existing = timelineMap.get(t.stage);
+          if (!existing || t.date < existing) {
+            timelineMap.set(t.stage, t.date);
           }
+        });
+
+        const timeline = Array.from(timelineMap.entries())
+          .map(([stage, date]) => ({ stage, date }))
+          .sort((a, b) => a.date.getTime() - b.date.getTime());
+
+        for (let i = 0; i < timeline.length; i++) {
+          const start = timeline[i];
+          const end = timeline[i + 1] ? timeline[i + 1] : { date: new Date() };
+          const diffMs = end.date.getTime() - start.date.getTime();
+          const diffDays = Math.max(0, diffMs / (1000 * 3600 * 24));
+
+          if (!statusDurations[start.stage]) {
+            statusDurations[start.stage] = { totalDays: 0, count: 0 };
+          }
+          statusDurations[start.stage].totalDays += diffDays;
+          statusDurations[start.stage].count++;
+        }
+      }
+
+      // Pipeline MRR & Signed MRR
+      const mrr = calculateMonthlyValue(lead);
+      if (mrr > 0) {
+        if (isSigned) {
+          totalSignedMRR += mrr;
+          signedMrrLeadsList.push(lead);
+        } else {
+          totalPipelineMRR += mrr;
+          mrrStatusMap[status] = (mrrStatusMap[status] || 0) + mrr;
+          mrrLeadsList.push(lead);
         }
 
-        // Pipeline MRR & Signed MRR
-        const mrr = calculateMonthlyValue(lead);
-        if (mrr > 0) {
+        const bucketLabel = getLeadBucketLabel(lead);
+        const leadType = lead.leadType || 'Standard';
+        bucketValueMap[bucketLabel] = (bucketValueMap[bucketLabel] || 0) + mrr;
+        typeValueMap[leadType] = (typeValueMap[leadType] || 0) + mrr;
+
+        // Weekly MRR Pipeline Breakdown
+        const targetDateVal = isSigned
+          ? (lead.signedUpAt || lead.dateLeadEntered || (lead as any).createdAt)
+          : (lead.quoteSentAt || lead.scfAcceptedAt || lead.trialStartedAt || lead.dateLeadEntered || (lead as any).createdAt);
+
+        const parsedDate = parseDateString(targetDateVal);
+        if (parsedDate) {
+          const weekMon = startOfWeek(parsedDate, { weekStartsOn: 1 });
+          const sortDate = format(weekMon, 'yyyy-MM-dd');
+          const weekLabel = `w/c ${format(weekMon, 'dd MMM')}`;
+
+          if (!weeklyMrrMap[sortDate]) {
+            weeklyMrrMap[sortDate] = {
+              weekKey: sortDate,
+              weekLabel,
+              sortDate,
+              pipelineMRR: 0,
+              signedMRR: 0
+            };
+          }
+
           if (isSigned) {
-            totalSignedMRR += mrr;
-            signedMrrLeadsList.push(lead);
+            weeklyMrrMap[sortDate].signedMRR += mrr;
           } else {
-            totalPipelineMRR += mrr;
-            mrrStatusMap[status] = (mrrStatusMap[status] || 0) + mrr;
-            mrrLeadsList.push(lead);
-          }
-
-          const bucketLabel = getLeadBucketLabel(lead);
-          const leadType = lead.leadType || 'Standard';
-          bucketValueMap[bucketLabel] = (bucketValueMap[bucketLabel] || 0) + mrr;
-          typeValueMap[leadType] = (typeValueMap[leadType] || 0) + mrr;
-
-          // Weekly MRR Pipeline Breakdown
-          const targetDateVal = isSigned 
-            ? (lead.signedUpAt || lead.dateLeadEntered || (lead as any).createdAt) 
-            : (lead.quoteSentAt || lead.scfAcceptedAt || lead.trialStartedAt || lead.dateLeadEntered || (lead as any).createdAt);
-          
-          const parsedDate = parseDateString(targetDateVal);
-          if (parsedDate) {
-            const weekMon = startOfWeek(parsedDate, { weekStartsOn: 1 });
-            const sortDate = format(weekMon, 'yyyy-MM-dd');
-            const weekLabel = `w/c ${format(weekMon, 'dd MMM')}`;
-
-            if (!weeklyMrrMap[sortDate]) {
-              weeklyMrrMap[sortDate] = {
-                weekKey: sortDate,
-                weekLabel,
-                sortDate,
-                pipelineMRR: 0,
-                signedMRR: 0
-              };
-            }
-
-            if (isSigned) {
-              weeklyMrrMap[sortDate].signedMRR += mrr;
-            } else {
-              weeklyMrrMap[sortDate].pipelineMRR += mrr;
-            }
+            weeklyMrrMap[sortDate].pipelineMRR += mrr;
           }
         }
+      }
     });
 
     const quoteRate = totalLeads > 0 ? (quotesCount / totalLeads) * 100 : 0;
@@ -1243,19 +1243,19 @@ export default function SalesSnapshotClient() {
 
     // Franchisee performance table data
     const franchiseePerf = filteredLeads.reduce((acc, lead) => {
-        const f = franchiseeLookup.resolveName(lead.franchisee, lead) || 'Unassigned';
-        if (!acc[f]) {
-            acc[f] = { name: f, total: 0, quotes: 0, trials: 0, wins: 0 };
-        }
-        acc[f].total++;
-        const status = lead.customerStatus || lead.status;
-        const leadActivities = filteredActivities.filter(act => act.leadId === lead.id);
-        const isSignedUp = isRecentlySignedUp(lead, leadActivities, appliedFilters.dateRange, appliedFilters.dateFilterType);
+      const f = franchiseeLookup.resolveName(lead.franchisee, lead) || 'Unassigned';
+      if (!acc[f]) {
+        acc[f] = { name: f, total: 0, quotes: 0, trials: 0, wins: 0 };
+      }
+      acc[f].total++;
+      const status = lead.customerStatus || lead.status;
+      const leadActivities = filteredActivities.filter(act => act.leadId === lead.id);
+      const isSignedUp = isRecentlySignedUp(lead, leadActivities, appliedFilters.dateRange, appliedFilters.dateFilterType);
 
-        if (status === 'Quote Sent') acc[f].quotes++;
-        if (lead.trialStartedAt || ['Trialing ShipMate', 'Trialing LocalMile', 'Free Trial', 'LocalMile Opportunity'].includes(status)) acc[f].trials++;
-        if (isSignedUp) acc[f].wins++;
-        return acc;
+      if (status === 'Quote Sent') acc[f].quotes++;
+      if (lead.trialStartedAt || ['Trialing ShipMate', 'Trialing LocalMile', 'Free Trial', 'LocalMile Opportunity'].includes(status)) acc[f].trials++;
+      if (isSignedUp) acc[f].wins++;
+      return acc;
     }, {} as Record<string, { name: string; total: number; quotes: number; trials: number; wins: number }>);
 
     const franchiseeData = Object.values(franchiseePerf).sort((a, b) => b.total - a.total);
@@ -1264,74 +1264,74 @@ export default function SalesSnapshotClient() {
     const weeklyMrrData = Object.values(weeklyMrrMap).sort((a, b) => a.sortDate.localeCompare(b.sortDate));
 
     return {
-        totalLeads,
-        quotesCount,
-        scfsCount,
-        trialsCount,
-        wonCount,
-        quoteRate,
-        winRate,
-        sourceData,
-        assignmentMap,
-        volumeData,
-        avgDaysData,
-        typeValueData,
-        bucketValueData,
-        weeklyMrrData,
-        totalPipelineMRR,
-        totalSignedMRR,
-        mrrStatusData,
-        mrrLeadsList,
-        signedMrrLeadsList,
-        activityLeaderboard,
-        uniqueLeadsWithAppointments,
-        totalAppointments,
-        leadApptCounts,
-        appointmentEfficiency,
-        pipelineStagesData,
-        franchiseeData
+      totalLeads,
+      quotesCount,
+      scfsCount,
+      trialsCount,
+      wonCount,
+      quoteRate,
+      winRate,
+      sourceData,
+      assignmentMap,
+      volumeData,
+      avgDaysData,
+      typeValueData,
+      bucketValueData,
+      weeklyMrrData,
+      totalPipelineMRR,
+      totalSignedMRR,
+      mrrStatusData,
+      mrrLeadsList,
+      signedMrrLeadsList,
+      activityLeaderboard,
+      uniqueLeadsWithAppointments,
+      totalAppointments,
+      leadApptCounts,
+      appointmentEfficiency,
+      pipelineStagesData,
+      franchiseeData
     };
   }, [filteredLeads, filteredActivities, filteredAppointments, appliedFilters.dateFilterType, appliedFilters.dateRange]);
 
   const cohortFilteredLeads = useMemo(() => {
     return allLeads.filter(lead => {
-        if (lead.isDuplicate && !lead.parentLeadId && lead.bucket !== 'multisite') return false;
+      if (lead.isDuplicate && !lead.parentLeadId && lead.bucket !== 'multisite') return false;
 
-        // Franchisee role override
-        if ((userProfile?.activeRole === 'Franchisee' || userProfile?.role?.toLowerCase() === 'franchisee') && userProfile.franchisee) {
-            if (lead.franchisee !== userProfile.franchisee) return false;
-        }
+      // Franchisee role override
+      if ((userProfile?.activeRole === 'Franchisee' || userProfile?.role?.toLowerCase() === 'franchisee') && userProfile.franchisee) {
+        if (lead.franchisee !== userProfile.franchisee) return false;
+      }
 
-        // Status filter
-        const statusMatch = appliedFilters.status.length === 0 || 
-                            appliedFilters.status.includes(lead.customerStatus || lead.status);
+      // Status filter
+      const statusMatch = appliedFilters.status.length === 0 ||
+        appliedFilters.status.includes(lead.customerStatus || lead.status);
 
-        // Franchisee filter
-        const franchiseeMatch = franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee);
+      // Franchisee filter
+      const franchiseeMatch = franchiseeLookup.matchesFilter(lead, appliedFilters.franchisee);
 
-        // Bucket filter
-        const resolvedBucket = lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound');
-        const bucketMatch = appliedFilters.bucket.length === 0 || appliedFilters.bucket.includes(resolvedBucket);
+      // Bucket filter
+      const resolvedBucket = lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound');
+      const bucketMatch = appliedFilters.bucket.length === 0 || appliedFilters.bucket.includes(resolvedBucket);
 
-        // Account Manager filter
-        const amMatch = appliedFilters.accountManager.length === 0 ||
-                        (lead.accountManagerAssigned && appliedFilters.accountManager.includes(lead.accountManagerAssigned));
+      // Account Manager filter
+      const amMatch = appliedFilters.accountManager.length === 0 ||
+        (lead.accountManagerAssigned && appliedFilters.accountManager.includes(lead.accountManagerAssigned));
 
-        // Dialer filter
-        const dialerMatch = appliedFilters.dialer.length === 0 ||
-                            (lead.dialerAssigned && appliedFilters.dialer.includes(lead.dialerAssigned));
+      // Dialer filter
+      const dialerMatch = appliedFilters.dialer.length === 0 ||
+        (lead.dialerAssigned && appliedFilters.dialer.includes(lead.dialerAssigned));
 
-        const campaignMatch = !appliedFilters.campaign || appliedFilters.campaign === 'all' || (lead.campaign || (lead as any).customerCampaign) === appliedFilters.campaign;
+      const campaignMatch = !appliedFilters.campaign || appliedFilters.campaign === 'all' || (lead.campaign || (lead as any).customerCampaign) === appliedFilters.campaign;
 
-        return statusMatch && franchiseeMatch && bucketMatch && amMatch && dialerMatch && campaignMatch;
+      return statusMatch && franchiseeMatch && bucketMatch && amMatch && dialerMatch && campaignMatch;
     });
   }, [allLeads, appliedFilters, userProfile]);
 
   const prevMonthSummary = useMemo(() => {
     return calculatePrevMonthRealizationCohort(
-      cohortFilteredLeads, 
-      invoices, 
-      appliedFilters.dateRange, 
+      cohortFilteredLeads,
+      invoices,
+      appliedFilters.dateRange,
       appliedFilters.cohortMonthsCount || 1
     );
   }, [cohortFilteredLeads, invoices, appliedFilters.dateRange, appliedFilters.cohortMonthsCount]);
@@ -1379,7 +1379,7 @@ export default function SalesSnapshotClient() {
     const zeeGeneratedLeads = filteredLeads.filter(l => isFranchiseeGeneratedLead(l, userProfile));
     if (!franchiseeLeadSearch.trim()) return zeeGeneratedLeads;
     const q = franchiseeLeadSearch.toLowerCase();
-    return zeeGeneratedLeads.filter(l => 
+    return zeeGeneratedLeads.filter(l =>
       (l.companyName || '').toLowerCase().includes(q) ||
       (l.status || '').toLowerCase().includes(q) ||
       (l.customerStatus || '').toLowerCase().includes(q) ||
@@ -1456,8 +1456,8 @@ export default function SalesSnapshotClient() {
   // Helper to trigger browser download of XLSX workbook
   const triggerExcelDownload = (wb: XLSX.WorkBook, filename: string) => {
     const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-    const blob = new Blob([excelBuffer], { 
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8' 
+    const blob = new Blob([excelBuffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=UTF-8'
     });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1496,8 +1496,8 @@ export default function SalesSnapshotClient() {
       const dateRangeStr = appliedFilters.dateRange?.from && appliedFilters.dateRange?.to
         ? `${format(appliedFilters.dateRange.from, 'dd MMM yyyy')} - ${format(appliedFilters.dateRange.to, 'dd MMM yyyy')}`
         : 'All Time';
-      const franchiseeFilterStr = appliedFilters.franchisee.length > 0 
-        ? appliedFilters.franchisee.join(', ') 
+      const franchiseeFilterStr = appliedFilters.franchisee.length > 0
+        ? appliedFilters.franchisee.join(', ')
         : (isFranchisee && userProfile?.franchisee ? userProfile.franchisee : 'All Franchisees');
       const amFilterStr = appliedFilters.accountManager.length > 0 ? appliedFilters.accountManager.join(', ') : 'All Account Managers';
       const dialerFilterStr = appliedFilters.dialer.length > 0 ? appliedFilters.dialer.join(', ') : 'All Dialers';
@@ -1767,8 +1767,8 @@ export default function SalesSnapshotClient() {
       // Trigger File Download
       // -------------------------------------------------------------
       const fileDate = format(new Date(), 'yyyyMMdd');
-      const franchiseeSuffix = appliedFilters.franchisee.length === 1 
-        ? `_${appliedFilters.franchisee[0].toLowerCase().replace(/[^a-z0-9]+/g, '_')}` 
+      const franchiseeSuffix = appliedFilters.franchisee.length === 1
+        ? `_${appliedFilters.franchisee[0].toLowerCase().replace(/[^a-z0-9]+/g, '_')}`
         : '';
       const filename = `pipeline_stage_breakdown_${fileDate}${franchiseeSuffix}`;
 
@@ -1924,37 +1924,32 @@ export default function SalesSnapshotClient() {
 
       <div id="print-area" className="space-y-6 max-w-full overflow-x-hidden">
         {/* Executive Hero Header Banner */}
-        <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-[#095c7b] to-slate-900 text-white p-5 sm:p-6 rounded-2xl shadow-xl border border-white/10 no-print">
-          <div className="flex items-start sm:items-center gap-3.5">
-            <div className="p-3 bg-white/10 rounded-xl backdrop-blur-md border border-white/15 shadow-inner shrink-0">
-              <Layers className="h-6 w-6 text-sky-300" />
+        <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10 no-print">
+          <div>
+            <div className="mb-1.5 flex flex-wrap items-center gap-2">
+              {isFranchisee && userProfile?.franchisee ? (
+                <Badge className="bg-white text-[#095c7b] border border-[#095c7b]/20 font-semibold text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-full">
+                  {userProfile.franchisee} Franchise
+                </Badge>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-white text-[#095c7b] border border-[#095c7b]/20">
+                  Unified Pipeline Intelligence
+                </span>
+              )}
             </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Sales Process Snapshot</h1>
-                {isFranchisee && userProfile?.franchisee ? (
-                  <Badge className="bg-teal-400/20 text-teal-200 border border-teal-400/30 font-semibold text-[10px] uppercase tracking-wider px-2.5 py-0.5 rounded-full">
-                    {userProfile.franchisee} Franchise
-                  </Badge>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-sky-400/20 text-sky-200 border border-sky-400/30">
-                    Unified Pipeline Intelligence
-                  </span>
-                )}
-              </div>
-              <p className="text-xs sm:text-sm text-sky-100/80 mt-1">
-                {isFranchisee && userProfile?.franchisee
-                  ? `Unified conversion metrics and pipeline analysis for ${userProfile.franchisee}.`
-                  : 'Unified conversion metrics across Inbound, Outbound, Field Sales, and Account Management.'}
-              </p>
-            </div>
+            <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">Sales Process Snapshot</h1>
+            <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+              {isFranchisee && userProfile?.franchisee
+                ? `See conversion rates and pipeline progress for ${userProfile.franchisee}.`
+                : 'See conversion rates and pipeline progress across Inbound, Outbound, Field Sales, and Account Management.'}
+            </p>
           </div>
-          <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap w-full sm:w-auto justify-end">
-            <Button onClick={triggerPdfExport} variant="outline" size="sm" className="bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-sm text-xs font-semibold h-9 rounded-xl transition-all cursor-pointer">
-              <Download className="mr-1.5 h-3.5 w-3.5 text-sky-300" /> Download Report
+          <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap shrink-0">
+            <Button onClick={triggerPdfExport} variant="outline" size="sm" className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 text-xs font-semibold h-9 rounded-xl transition-all cursor-pointer">
+              <Download className="mr-1.5 h-3.5 w-3.5 text-[#095c7b]" /> Download Report
             </Button>
-            <Button onClick={fetchData} variant="outline" size="sm" disabled={loading || isRefreshing} className="bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-sm text-xs font-semibold h-9 rounded-xl transition-all cursor-pointer">
-              <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5 text-sky-200", (loading || isRefreshing) && "animate-spin")} />
+            <Button onClick={fetchData} variant="outline" size="sm" disabled={loading || isRefreshing} className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 text-xs font-semibold h-9 rounded-xl transition-all cursor-pointer">
+              <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5 text-[#095c7b]", (loading || isRefreshing) && "animate-spin")} />
               {isRefreshing ? 'Refreshing...' : 'Refresh'}
             </Button>
           </div>
@@ -2090,8 +2085,8 @@ export default function SalesSnapshotClient() {
                       <span>Commencement Cohort</span>
                       <SectionHelp content="Selects the calendar months window for evaluating the Service Commencement Realization Cohort widget based on service commencement dates." />
                     </Label>
-                    <SearchableSelect 
-                      value={String(filters.cohortMonthsCount)} 
+                    <SearchableSelect
+                      value={String(filters.cohortMonthsCount)}
                       onValueChange={(val) => setFilters(prev => ({ ...prev, cohortMonthsCount: parseInt(val, 10) }))}
                       placeholder="Last Month (Default)"
                       searchPlaceholder="Search cohort..."
@@ -2163,7 +2158,7 @@ export default function SalesSnapshotClient() {
           </Card>
         ) : (
           <div className="space-y-6">
-            
+
             {/* Previous Month Realization Cohort Hero Widget (Hidden for Franchisees) */}
             {!isFranchisee && <PrevMonthCohortWidget summary={prevMonthSummary} />}
 
@@ -2211,8 +2206,8 @@ export default function SalesSnapshotClient() {
                   };
 
                   return (
-                    <div 
-                      key={idx} 
+                    <div
+                      key={idx}
                       className={cn("relative p-3.5 pt-4 border rounded-xl flex flex-col justify-between min-h-[235px] min-w-0 max-w-full overflow-hidden cursor-pointer transition-all duration-200 group shadow-xs hover:shadow-md hover:-translate-y-0.5", style.cardBg, style.cardBorder)}
                       onClick={() => {
                         setDrilldownType('stage');
@@ -2254,7 +2249,7 @@ export default function SalesSnapshotClient() {
                           )}
 
                           {stage.name === 'Active Engagement' && !isFranchisee && (
-                            <div 
+                            <div
                               className="text-[10px] font-semibold text-indigo-900 bg-indigo-100/70 p-1.5 rounded border border-indigo-200/60 hover:bg-indigo-200/80 flex items-center justify-between transition-colors cursor-pointer"
                               onClick={(e) => { e.stopPropagation(); setDrilldownType('appointments'); }}
                             >
@@ -2265,28 +2260,28 @@ export default function SalesSnapshotClient() {
 
                           {stage.name === 'High-Intent / Opportunity' && (
                             <div className="space-y-1 text-[10px]">
-                              <div 
+                              <div
                                 className="bg-purple-100/80 text-purple-900 p-1.5 rounded border border-purple-200/70 hover:bg-purple-200 flex items-center justify-between font-semibold transition-colors cursor-pointer"
                                 onClick={(e) => { e.stopPropagation(); setDrilldownType('quotes'); }}
                               >
                                 <span>Quotes Sent:</span>
                                 <span className="font-extrabold flex items-center gap-0.5"><AnimatedNumber value={metrics.quotesCount} /> (<AnimatedNumber value={metrics.quoteRate} decimals={1} suffix="%" />) <ExternalLink className="h-2.5 w-2.5" /></span>
                               </div>
-                              <div 
+                              <div
                                 className="bg-purple-100/80 text-purple-900 p-1.5 rounded border border-purple-200/70 hover:bg-purple-200 flex items-center justify-between font-semibold transition-colors cursor-pointer"
                                 onClick={(e) => { e.stopPropagation(); setDrilldownType('scfs'); }}
                               >
                                 <span>Quotes Accepted:</span>
                                 <span className="font-extrabold flex items-center gap-0.5"><AnimatedNumber value={metrics.scfsCount} /> <ExternalLink className="h-2.5 w-2.5" /></span>
                               </div>
-                              <div 
+                              <div
                                 className="bg-purple-100/80 text-purple-900 p-1.5 rounded border border-purple-200/70 hover:bg-purple-200 flex items-center justify-between font-semibold transition-colors cursor-pointer"
                                 onClick={(e) => { e.stopPropagation(); setDrilldownType('trials'); }}
                               >
                                 <span>Free Trials:</span>
                                 <span className="font-extrabold flex items-center gap-0.5"><AnimatedNumber value={metrics.trialsCount} /> <ExternalLink className="h-2.5 w-2.5" /></span>
                               </div>
-                              <div 
+                              <div
                                 className="bg-purple-200/90 text-purple-950 p-1.5 rounded border border-purple-300 hover:bg-purple-300 flex items-center justify-between font-bold transition-colors cursor-pointer"
                                 onClick={(e) => { e.stopPropagation(); setDrilldownType('mrr'); }}
                               >
@@ -2298,14 +2293,14 @@ export default function SalesSnapshotClient() {
 
                           {stage.name === 'Converted' && (
                             <div className="space-y-1 text-[10px]">
-                              <div 
+                              <div
                                 className="bg-emerald-100/80 text-emerald-900 p-1.5 rounded border border-emerald-200/80 hover:bg-emerald-200 flex items-center justify-between font-semibold transition-colors cursor-pointer"
                                 onClick={(e) => { e.stopPropagation(); setDrilldownType('signed'); }}
                               >
                                 <span>Signed Win Rate:</span>
                                 <span className="font-extrabold flex items-center gap-0.5"><AnimatedNumber value={metrics.winRate} decimals={1} suffix="%" /> <ExternalLink className="h-2.5 w-2.5" /></span>
                               </div>
-                              <div 
+                              <div
                                 className="bg-emerald-200/90 text-emerald-950 p-1.5 rounded border border-emerald-300 hover:bg-emerald-300 flex items-center justify-between font-bold transition-colors cursor-pointer"
                                 onClick={(e) => { e.stopPropagation(); setDrilldownType('signed_mrr'); }}
                               >
@@ -2329,7 +2324,7 @@ export default function SalesSnapshotClient() {
                         </div>
 
                         <span className={cn("text-[9px] text-muted-foreground block leading-tight mt-2 p-1.5 rounded border transition-colors", style.badgeBg)}>
-                          <strong>Includes:</strong> <br/>
+                          <strong>Includes:</strong> <br />
                           {stage.name === 'New / Prospecting' && 'New, Unqualified'}
                           {stage.name === 'Priority & Hot Leads' && 'Priority Lead, Priority Field Lead, Hot Lead'}
                           {stage.name === 'Active Engagement' && 'Contacted, Connected, In Progress, Reschedule...'}
@@ -2376,9 +2371,9 @@ export default function SalesSnapshotClient() {
                       onChange={(e) => setFranchiseeLeadSearch(e.target.value)}
                       className="h-8 text-xs w-full sm:w-64 bg-white rounded-lg"
                     />
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
+                    <Button
+                      variant="outline"
+                      size="sm"
                       className="h-8 text-xs shrink-0 rounded-lg bg-white"
                       onClick={() => handleExportDrilldown(franchiseeLeadsList, `${userProfile?.franchisee || 'Franchisee'}_Leads_Progress`)}
                     >
@@ -2390,74 +2385,74 @@ export default function SalesSnapshotClient() {
                   <ScrollArea className="h-[380px] rounded-xl border border-slate-200/80">
                     <div className="w-full overflow-x-auto">
                       <Table className="w-full min-w-[600px]">
-                      <TableHeader className="bg-slate-50 sticky top-0 z-10">
-                        <TableRow>
-                          <TableHead className="font-semibold text-xs">Company / Business</TableHead>
-                          <TableHead className="font-semibold text-xs">Status &amp; Progress</TableHead>
-                          <TableHead className="font-semibold text-xs">Pipeline Stage</TableHead>
-                          <TableHead className="font-semibold text-xs">Date Entered</TableHead>
-                          <TableHead className="font-semibold text-xs">User / Rep in Charge</TableHead>
-                          <TableHead className="text-right font-semibold text-xs">MRR Value</TableHead>
-                          <TableHead className="text-right font-semibold text-xs">Action</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {franchiseeLeadsList.length > 0 ? (
-                          franchiseeLeadsList.map((lead) => {
-                            const currentStatus = (lead.customerStatus || lead.status || 'New') as LeadStatus;
-                            const phase = getPipelinePhase(currentStatus);
-                            const mrr = calculateMonthlyValue(lead);
-                            const dateVal = getLeadDisplayDateValue(lead);
-                            const parsedDate = dateVal ? parseDateString(dateVal) : null;
-                            const formattedDate = parsedDate ? format(parsedDate, 'dd MMM yyyy') : (dateVal || '-');
-                            const repInCharge = getUserInCharge(lead);
-
-                            return (
-                              <TableRow key={lead.id} className="hover:bg-muted/50">
-                                <TableCell className="font-medium text-xs py-3">
-                                  <div className="flex flex-col">
-                                    <span className="font-bold text-slate-800">{lead.companyName}</span>
-                                    {(lead.city || lead.address?.city) && <span className="text-[10px] text-muted-foreground">{lead.city || lead.address?.city}{lead.state ? `, ${lead.state}` : ''}</span>}
-                                  </div>
-                                </TableCell>
-                                <TableCell className="py-3">
-                                  <LeadStatusBadge status={currentStatus} />
-                                </TableCell>
-                                <TableCell className="text-xs text-muted-foreground py-3">
-                                  <Badge variant="outline" className="text-[10px] font-normal bg-slate-50">
-                                    {phase}
-                                  </Badge>
-                                </TableCell>
-                                <TableCell className="text-xs text-muted-foreground py-3">
-                                  {formattedDate}
-                                </TableCell>
-                                <TableCell className="text-xs text-slate-700 py-3">
-                                  {repInCharge}
-                                </TableCell>
-                                <TableCell className="text-right text-xs font-semibold tabular-nums text-emerald-700 py-3">
-                                  {mrr > 0 ? `$${mrr.toLocaleString(undefined, { maximumFractionDigits: 0 })}/mo` : '-'}
-                                </TableCell>
-                                <TableCell className="text-right py-3">
-                                  <Link href={`/leads?search=${encodeURIComponent(lead.companyName)}`} passHref>
-                                    <Button variant="ghost" size="sm" className="h-7 px-2 text-[11px] text-[#095c7b] hover:text-[#095c7b] hover:bg-[#095c7b]/10">
-                                      View Lead <ArrowRight className="h-3 w-3 ml-1" />
-                                    </Button>
-                                  </Link>
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })
-                        ) : (
+                        <TableHeader className="bg-slate-50 sticky top-0 z-10">
                           <TableRow>
-                            <TableCell colSpan={7} className="text-center py-8 text-xs text-muted-foreground">
-                              {franchiseeLeadSearch ? 'No leads matching search terms.' : 'No leads entered for this franchisee in the selected date range.'}
-                            </TableCell>
+                            <TableHead className="font-semibold text-xs">Company / Business</TableHead>
+                            <TableHead className="font-semibold text-xs">Status &amp; Progress</TableHead>
+                            <TableHead className="font-semibold text-xs">Pipeline Stage</TableHead>
+                            <TableHead className="font-semibold text-xs">Date Entered</TableHead>
+                            <TableHead className="font-semibold text-xs">User / Rep in Charge</TableHead>
+                            <TableHead className="text-right font-semibold text-xs">MRR Value</TableHead>
+                            <TableHead className="text-right font-semibold text-xs">Action</TableHead>
                           </TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </ScrollArea>
+                        </TableHeader>
+                        <TableBody>
+                          {franchiseeLeadsList.length > 0 ? (
+                            franchiseeLeadsList.map((lead) => {
+                              const currentStatus = (lead.customerStatus || lead.status || 'New') as LeadStatus;
+                              const phase = getPipelinePhase(currentStatus);
+                              const mrr = calculateMonthlyValue(lead);
+                              const dateVal = getLeadDisplayDateValue(lead);
+                              const parsedDate = dateVal ? parseDateString(dateVal) : null;
+                              const formattedDate = parsedDate ? format(parsedDate, 'dd MMM yyyy') : (dateVal || '-');
+                              const repInCharge = getUserInCharge(lead);
+
+                              return (
+                                <TableRow key={lead.id} className="hover:bg-muted/50">
+                                  <TableCell className="font-medium text-xs py-3">
+                                    <div className="flex flex-col">
+                                      <span className="font-bold text-slate-800">{lead.companyName}</span>
+                                      {(lead.city || lead.address?.city) && <span className="text-[10px] text-muted-foreground">{lead.city || lead.address?.city}{lead.state ? `, ${lead.state}` : ''}</span>}
+                                    </div>
+                                  </TableCell>
+                                  <TableCell className="py-3">
+                                    <LeadStatusBadge status={currentStatus} />
+                                  </TableCell>
+                                  <TableCell className="text-xs text-muted-foreground py-3">
+                                    <Badge variant="outline" className="text-[10px] font-normal bg-slate-50">
+                                      {phase}
+                                    </Badge>
+                                  </TableCell>
+                                  <TableCell className="text-xs text-muted-foreground py-3">
+                                    {formattedDate}
+                                  </TableCell>
+                                  <TableCell className="text-xs text-slate-700 py-3">
+                                    {repInCharge}
+                                  </TableCell>
+                                  <TableCell className="text-right text-xs font-semibold tabular-nums text-emerald-700 py-3">
+                                    {mrr > 0 ? `$${mrr.toLocaleString(undefined, { maximumFractionDigits: 0 })}/mo` : '-'}
+                                  </TableCell>
+                                  <TableCell className="text-right py-3">
+                                    <Link href={`/leads?search=${encodeURIComponent(lead.companyName)}`} passHref>
+                                      <Button variant="ghost" size="sm" className="h-7 px-2 text-[11px] text-[#095c7b] hover:text-[#095c7b] hover:bg-[#095c7b]/10">
+                                        View Lead <ArrowRight className="h-3 w-3 ml-1" />
+                                      </Button>
+                                    </Link>
+                                  </TableCell>
+                                </TableRow>
+                              );
+                            })
+                          ) : (
+                            <TableRow>
+                              <TableCell colSpan={7} className="text-center py-8 text-xs text-muted-foreground">
+                                {franchiseeLeadSearch ? 'No leads matching search terms.' : 'No leads entered for this franchisee in the selected date range.'}
+                              </TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </ScrollArea>
                 </CardContent>
               </Card>
             )}
@@ -2467,7 +2462,7 @@ export default function SalesSnapshotClient() {
               <>
                 {/* Visualisations Grid 1 */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 min-w-0 max-w-full overflow-hidden">
-                  
+
                   {/* Leads Volume Over Time */}
                   <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl card min-w-0 max-w-full overflow-hidden">
                     <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100">
@@ -2485,8 +2480,8 @@ export default function SalesSnapshotClient() {
                           <AreaChart data={metrics.volumeData}>
                             <defs>
                               <linearGradient id="colorCount" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="5%" stopColor="#095c7b" stopOpacity={0.6}/>
-                                <stop offset="95%" stopColor="#095c7b" stopOpacity={0}/>
+                                <stop offset="5%" stopColor="#095c7b" stopOpacity={0.6} />
+                                <stop offset="95%" stopColor="#095c7b" stopOpacity={0} />
                               </linearGradient>
                             </defs>
                             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
@@ -2537,7 +2532,7 @@ export default function SalesSnapshotClient() {
 
                 {/* Visualisations Grid 2 */}
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 min-w-0 max-w-full overflow-hidden">
-                  
+
                   {/* Average Days in Status */}
                   <Card className="shadow-sm border-slate-200/80 bg-white rounded-2xl card min-w-0 max-w-full overflow-hidden">
                     <CardHeader className="flex flex-row items-center justify-between py-4 px-5 bg-slate-50/50 border-b border-slate-100">
@@ -2606,7 +2601,7 @@ export default function SalesSnapshotClient() {
                     <CardContent className="h-[260px] pt-4">
                       {((pipelineValueGroupBy === 'bucket' ? metrics.bucketValueData : metrics.typeValueData) || []).length > 0 ? (
                         <ResponsiveContainer width="100%" height="100%">
-                          <BarChart 
+                          <BarChart
                             data={pipelineValueGroupBy === 'bucket' ? metrics.bucketValueData : metrics.typeValueData}
                             margin={{ top: 22, right: 10, left: 10, bottom: 0 }}
                           >
@@ -2615,13 +2610,13 @@ export default function SalesSnapshotClient() {
                             <YAxis tickLine={false} axisLine={false} style={{ fontSize: '10px', fill: '#64748b' }} />
                             <Tooltip formatter={(value) => [`$${Number(value).toLocaleString()}`, 'Pipeline Value']} />
                             <Bar dataKey="value" fill="#0ea5e9" radius={[4, 4, 0, 0]} maxBarSize={45}>
-                              <LabelList 
-                                dataKey="value" 
-                                position="top" 
-                                formatter={(val: any) => val ? `$${Number(val).toLocaleString(undefined, { maximumFractionDigits: 2 })}` : ''} 
-                                fill="#095c7b" 
-                                fontSize={10} 
-                                fontWeight={700} 
+                              <LabelList
+                                dataKey="value"
+                                position="top"
+                                formatter={(val: any) => val ? `$${Number(val).toLocaleString(undefined, { maximumFractionDigits: 2 })}` : ''}
+                                fill="#095c7b"
+                                fontSize={10}
+                                fontWeight={700}
                               />
                             </Bar>
                           </BarChart>
@@ -2656,23 +2651,23 @@ export default function SalesSnapshotClient() {
                           <Tooltip formatter={(value, name) => [`$${Number(value).toLocaleString()}`, name === 'pipelineMRR' ? 'In-Pipeline MRR' : 'Signed MRR']} />
                           <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '6px' }} />
                           <Bar dataKey="pipelineMRR" name="In-Pipeline MRR (Quotes &amp; Trials)" fill="#38bdf8" radius={[4, 4, 0, 0]} maxBarSize={40}>
-                            <LabelList 
-                              dataKey="pipelineMRR" 
-                              position="top" 
-                              formatter={(val: any) => val ? `$${Number(val).toLocaleString(undefined, { maximumFractionDigits: 0 })}` : ''} 
-                              fill="#0284c7" 
-                              fontSize={9} 
-                              fontWeight={700} 
+                            <LabelList
+                              dataKey="pipelineMRR"
+                              position="top"
+                              formatter={(val: any) => val ? `$${Number(val).toLocaleString(undefined, { maximumFractionDigits: 0 })}` : ''}
+                              fill="#0284c7"
+                              fontSize={9}
+                              fontWeight={700}
                             />
                           </Bar>
                           <Bar dataKey="signedMRR" name="Signed (Won) MRR" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={40}>
-                            <LabelList 
-                              dataKey="signedMRR" 
-                              position="top" 
-                              formatter={(val: any) => val ? `$${Number(val).toLocaleString(undefined, { maximumFractionDigits: 0 })}` : ''} 
-                              fill="#047857" 
-                              fontSize={9} 
-                              fontWeight={700} 
+                            <LabelList
+                              dataKey="signedMRR"
+                              position="top"
+                              formatter={(val: any) => val ? `$${Number(val).toLocaleString(undefined, { maximumFractionDigits: 0 })}` : ''}
+                              fill="#047857"
+                              fontSize={9}
+                              fontWeight={700}
                             />
                           </Bar>
                         </BarChart>
@@ -2704,30 +2699,30 @@ export default function SalesSnapshotClient() {
                   <CardContent className="flex flex-col justify-center p-5">
                     <div className="w-full overflow-x-auto rounded-xl border border-slate-200/80">
                       <Table className="w-full min-w-[280px]">
-                      <TableHeader className="bg-slate-50">
-                        <TableRow>
-                          <TableHead className="text-xs font-semibold">Transition Stage</TableHead>
-                          <TableHead className="text-right text-xs font-semibold">Efficiency Rate (%)</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        <TableRow>
-                          <TableCell className="text-xs py-3 font-medium">Appointment to Win (Signed)</TableCell>
-                          <TableCell className="text-right text-xs py-3 font-bold tabular-nums text-emerald-600">{metrics.appointmentEfficiency.won.toFixed(1)}%</TableCell>
-                        </TableRow>
-                        <TableRow>
-                          <TableCell className="text-xs py-3 font-medium">Appointment to Free Trial</TableCell>
-                          <TableCell className="text-right text-xs py-3 font-bold tabular-nums text-[#095c7b]">{metrics.appointmentEfficiency.trial.toFixed(1)}%</TableCell>
-                        </TableRow>
-                        <TableRow>
-                          <TableCell className="text-xs py-3 font-medium">Appointment to Quote Sent</TableCell>
-                          <TableCell className="text-right text-xs py-3 font-bold tabular-nums text-amber-600">{metrics.appointmentEfficiency.quote.toFixed(1)}%</TableCell>
-                        </TableRow>
-                        <TableRow>
-                          <TableCell className="text-xs py-3 font-medium">Appointment to Lost</TableCell>
-                          <TableCell className="text-right text-xs py-3 font-bold tabular-nums text-rose-600">{metrics.appointmentEfficiency.lost.toFixed(1)}%</TableCell>
-                        </TableRow>
-                      </TableBody>
+                        <TableHeader className="bg-slate-50">
+                          <TableRow>
+                            <TableHead className="text-xs font-semibold">Transition Stage</TableHead>
+                            <TableHead className="text-right text-xs font-semibold">Efficiency Rate (%)</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          <TableRow>
+                            <TableCell className="text-xs py-3 font-medium">Appointment to Win (Signed)</TableCell>
+                            <TableCell className="text-right text-xs py-3 font-bold tabular-nums text-emerald-600">{metrics.appointmentEfficiency.won.toFixed(1)}%</TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell className="text-xs py-3 font-medium">Appointment to Free Trial</TableCell>
+                            <TableCell className="text-right text-xs py-3 font-bold tabular-nums text-[#095c7b]">{metrics.appointmentEfficiency.trial.toFixed(1)}%</TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell className="text-xs py-3 font-medium">Appointment to Quote Sent</TableCell>
+                            <TableCell className="text-right text-xs py-3 font-bold tabular-nums text-amber-600">{metrics.appointmentEfficiency.quote.toFixed(1)}%</TableCell>
+                          </TableRow>
+                          <TableRow>
+                            <TableCell className="text-xs py-3 font-medium">Appointment to Lost</TableCell>
+                            <TableCell className="text-right text-xs py-3 font-bold tabular-nums text-rose-600">{metrics.appointmentEfficiency.lost.toFixed(1)}%</TableCell>
+                          </TableRow>
+                        </TableBody>
                       </Table>
                     </div>
                   </CardContent>
@@ -2751,14 +2746,14 @@ export default function SalesSnapshotClient() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-4 min-w-0 max-w-full overflow-hidden">
                     {Object.entries(metrics.assignmentMap).map(([bucket, users]) => {
                       const displayName = bucket === 'outbound' ? 'Outbound' :
-                                          bucket === 'inbound' ? 'Inbound' :
-                                          bucket === 'field_sales' ? 'Field Sales' :
-                                          bucket === 'account_manager' ? 'Account Manager' :
-                                          bucket === 'customer_success' ? 'Customer Success' :
-                                          bucket === 'nurture' ? 'Nurture' :
-                                          bucket === 'multisite' ? 'Multisite' :
-                                          bucket === 'marketing' ? 'Marketing' :
-                                          (BUCKET_DISPLAY_NAMES[bucket] || bucket.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()));
+                        bucket === 'inbound' ? 'Inbound' :
+                          bucket === 'field_sales' ? 'Field Sales' :
+                            bucket === 'account_manager' ? 'Account Manager' :
+                              bucket === 'customer_success' ? 'Customer Success' :
+                                bucket === 'nurture' ? 'Nurture' :
+                                  bucket === 'multisite' ? 'Multisite' :
+                                    bucket === 'marketing' ? 'Marketing' :
+                                      (BUCKET_DISPLAY_NAMES[bucket] || bucket.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()));
                       return (
                         <div key={bucket} className="relative border border-slate-200/80 rounded-xl p-3.5 pt-4 bg-slate-50/40 hover:bg-white transition-all flex flex-col justify-between min-h-[180px] min-w-0 max-w-full overflow-hidden shadow-2xs">
                           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] to-sky-500" />
@@ -2766,7 +2761,7 @@ export default function SalesSnapshotClient() {
                             <h3 className="text-[11px] font-bold text-[#095c7b] border-b border-slate-200/70 pb-1.5 mb-2.5 uppercase tracking-wider">{displayName}</h3>
                             <div className="space-y-1.5 max-h-[180px] overflow-y-auto pr-1">
                               {Object.entries(users).length > 0 ? (
-                                Object.entries(users).sort((a,b)=>b[1]-a[1]).map(([user, count]) => (
+                                Object.entries(users).sort((a, b) => b[1] - a[1]).map(([user, count]) => (
                                   <div key={user} className="flex justify-between items-center text-[11px]">
                                     <span className="text-slate-600 font-medium truncate max-w-[100px]">{user}</span>
                                     <Badge variant="secondary" className="font-bold tabular-nums text-[10px] px-1.5 py-0 bg-white border border-slate-200 text-slate-700">{count}</Badge>
@@ -2801,40 +2796,40 @@ export default function SalesSnapshotClient() {
                   <ScrollArea className="h-[300px] rounded-xl border border-slate-200/80">
                     <div className="w-full overflow-x-auto">
                       <Table className="w-full min-w-[500px]">
-                      <TableHeader className="bg-slate-50 sticky top-0 z-10">
-                        <TableRow>
-                          <TableHead className="font-semibold text-xs">Franchisee</TableHead>
-                          <TableHead className="text-right font-semibold text-xs">Total Sourced</TableHead>
-                          <TableHead className="text-right font-semibold text-xs">Quotes Dispatched</TableHead>
-                          <TableHead className="text-right font-semibold text-xs">Trials Initiated</TableHead>
-                          <TableHead className="text-right font-semibold text-xs text-emerald-700">Signed (Won)</TableHead>
-                          <TableHead className="text-right font-semibold text-xs">Conv. %</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {metrics.franchiseeData.length > 0 ? (
-                          metrics.franchiseeData.map((f) => {
-                            const rate = f.total > 0 ? (f.wins / f.total) * 100 : 0;
-                            return (
-                              <TableRow key={f.name} className="hover:bg-slate-50/80">
-                                <TableCell className="font-semibold text-slate-800 text-xs py-2.5">{f.name}</TableCell>
-                                <TableCell className="text-right text-xs tabular-nums py-2.5">{f.total}</TableCell>
-                                <TableCell className="text-right text-xs tabular-nums py-2.5">{f.quotes}</TableCell>
-                                <TableCell className="text-right text-xs tabular-nums py-2.5">{f.trials}</TableCell>
-                                <TableCell className="text-right text-xs tabular-nums py-2.5 font-bold text-emerald-600">{f.wins}</TableCell>
-                                <TableCell className="text-right text-xs tabular-nums py-2.5 font-semibold text-slate-700">{rate.toFixed(1)}%</TableCell>
-                              </TableRow>
-                            );
-                          })
-                        ) : (
+                        <TableHeader className="bg-slate-50 sticky top-0 z-10">
                           <TableRow>
-                            <TableCell colSpan={6} className="text-center py-8 text-xs text-muted-foreground">No franchisee records found matching filter criteria</TableCell>
+                            <TableHead className="font-semibold text-xs">Franchisee</TableHead>
+                            <TableHead className="text-right font-semibold text-xs">Total Sourced</TableHead>
+                            <TableHead className="text-right font-semibold text-xs">Quotes Dispatched</TableHead>
+                            <TableHead className="text-right font-semibold text-xs">Trials Initiated</TableHead>
+                            <TableHead className="text-right font-semibold text-xs text-emerald-700">Signed (Won)</TableHead>
+                            <TableHead className="text-right font-semibold text-xs">Conv. %</TableHead>
                           </TableRow>
-                        )}
-                      </TableBody>
-                    </Table>
-                  </div>
-                </ScrollArea>
+                        </TableHeader>
+                        <TableBody>
+                          {metrics.franchiseeData.length > 0 ? (
+                            metrics.franchiseeData.map((f) => {
+                              const rate = f.total > 0 ? (f.wins / f.total) * 100 : 0;
+                              return (
+                                <TableRow key={f.name} className="hover:bg-slate-50/80">
+                                  <TableCell className="font-semibold text-slate-800 text-xs py-2.5">{f.name}</TableCell>
+                                  <TableCell className="text-right text-xs tabular-nums py-2.5">{f.total}</TableCell>
+                                  <TableCell className="text-right text-xs tabular-nums py-2.5">{f.quotes}</TableCell>
+                                  <TableCell className="text-right text-xs tabular-nums py-2.5">{f.trials}</TableCell>
+                                  <TableCell className="text-right text-xs tabular-nums py-2.5 font-bold text-emerald-600">{f.wins}</TableCell>
+                                  <TableCell className="text-right text-xs tabular-nums py-2.5 font-semibold text-slate-700">{rate.toFixed(1)}%</TableCell>
+                                </TableRow>
+                              );
+                            })
+                          ) : (
+                            <TableRow>
+                              <TableCell colSpan={6} className="text-center py-8 text-xs text-muted-foreground">No franchisee records found matching filter criteria</TableCell>
+                            </TableRow>
+                          )}
+                        </TableBody>
+                      </Table>
+                    </div>
+                  </ScrollArea>
                 </CardContent>
               </Card>
             )}
@@ -2843,15 +2838,15 @@ export default function SalesSnapshotClient() {
       </div>
 
       {/* Drilldown Dialog Modal */}
-      <Dialog 
-        open={drilldownType !== null} 
-        onOpenChange={(open) => { 
-          if (!open) { 
-            setDrilldownType(null); 
-            setSelectedStage(null); 
+      <Dialog
+        open={drilldownType !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDrilldownType(null);
+            setSelectedStage(null);
             setDrilldownStatusFilter(null);
-          } 
-          setDrilldownSearch(''); 
+          }
+          setDrilldownSearch('');
         }}
       >
         <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-5xl max-h-[85vh] flex flex-col p-4 sm:p-6 overflow-hidden">
@@ -2923,8 +2918,8 @@ export default function SalesSnapshotClient() {
                         onClick={() => setDrilldownStatusFilter(isSelected ? null : status)}
                         className={cn(
                           "flex items-center gap-2 rounded-md px-2.5 py-1 text-xs border transition-all cursor-pointer shadow-2xs",
-                          isSelected 
-                            ? "bg-[#095c7b]/10 border-[#095c7b] ring-1 ring-[#095c7b]" 
+                          isSelected
+                            ? "bg-[#095c7b]/10 border-[#095c7b] ring-1 ring-[#095c7b]"
                             : "bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-100/70"
                         )}
                         title={`Click to filter list by status: ${status}`}
@@ -2950,15 +2945,15 @@ export default function SalesSnapshotClient() {
           </div>
 
           <div className="flex items-center justify-between gap-4 my-2 shrink-0">
-            <Input 
-              placeholder="Search by Company, Status, Bucket, or User..." 
+            <Input
+              placeholder="Search by Company, Status, Bucket, or User..."
               value={drilldownSearch}
               onChange={(e) => setDrilldownSearch(e.target.value)}
               className="max-w-sm text-xs"
             />
-            <Button 
-              size="sm" 
-              variant="outline" 
+            <Button
+              size="sm"
+              variant="outline"
               className="bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100 font-semibold"
               onClick={() => {
                 let listToExport: Lead[] = activeDrilldownLeads;
@@ -2970,7 +2965,7 @@ export default function SalesSnapshotClient() {
                 }
                 if (drilldownSearch.trim()) {
                   const q = drilldownSearch.toLowerCase();
-                  listToExport = listToExport.filter(l => 
+                  listToExport = listToExport.filter(l =>
                     l.companyName.toLowerCase().includes(q) ||
                     (l.customerStatus || l.status || '').toLowerCase().includes(q) ||
                     getLeadBucketLabel(l).toLowerCase().includes(q) ||
@@ -2980,8 +2975,8 @@ export default function SalesSnapshotClient() {
                 if (drilldownType === 'mrr' || drilldownType === 'signed_mrr') {
                   listToExport = [...listToExport].sort((a, b) => calculateMonthlyValue(b) - calculateMonthlyValue(a));
                 }
-                const filename = drilldownType === 'stage' && selectedStage 
-                  ? `pipeline_stage_${selectedStage.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_report` 
+                const filename = drilldownType === 'stage' && selectedStage
+                  ? `pipeline_stage_${selectedStage.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_report`
                   : `${drilldownType}_report`;
                 handleExportDrilldown(listToExport, filename);
               }}
@@ -3002,7 +2997,7 @@ export default function SalesSnapshotClient() {
                 }
                 if (drilldownSearch.trim()) {
                   const q = drilldownSearch.toLowerCase();
-                  listToExport = listToExport.filter(l => 
+                  listToExport = listToExport.filter(l =>
                     l.companyName.toLowerCase().includes(q) ||
                     (l.customerStatus || l.status || '').toLowerCase().includes(q) ||
                     getLeadBucketLabel(l).toLowerCase().includes(q) ||
@@ -3012,8 +3007,8 @@ export default function SalesSnapshotClient() {
                 if (drilldownType === 'mrr' || drilldownType === 'signed_mrr') {
                   listToExport = [...listToExport].sort((a, b) => calculateMonthlyValue(b) - calculateMonthlyValue(a));
                 }
-                const filename = drilldownType === 'stage' && selectedStage 
-                  ? `pipeline_stage_${selectedStage.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_report` 
+                const filename = drilldownType === 'stage' && selectedStage
+                  ? `pipeline_stage_${selectedStage.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_report`
                   : `${drilldownType}_report`;
                 handleExportDrilldownExcel(listToExport, filename);
               }}
@@ -3053,7 +3048,7 @@ export default function SalesSnapshotClient() {
 
                   if (drilldownSearch.trim()) {
                     const q = drilldownSearch.toLowerCase();
-                    filteredList = filteredList.filter(l => 
+                    filteredList = filteredList.filter(l =>
                       l.companyName.toLowerCase().includes(q) ||
                       (l.customerStatus || l.status || '').toLowerCase().includes(q) ||
                       getLeadBucketLabel(l).toLowerCase().includes(q) ||
@@ -3065,9 +3060,9 @@ export default function SalesSnapshotClient() {
                     return filteredList.map(lead => (
                       <TableRow key={lead.id} className="hover:bg-slate-50">
                         <TableCell className="text-xs py-2 font-medium">
-                          <Link 
-                            href={(lead as any).isCompany || isSignedStatus(lead.customerStatus || lead.status) ? `/companies/${lead.id}` : `/leads/${lead.id}`} 
-                            target="_blank" 
+                          <Link
+                            href={(lead as any).isCompany || isSignedStatus(lead.customerStatus || lead.status) ? `/companies/${lead.id}` : `/leads/${lead.id}`}
+                            target="_blank"
                             className="hover:underline text-primary font-medium"
                           >
                             {lead.companyName}

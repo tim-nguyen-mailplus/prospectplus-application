@@ -316,16 +316,16 @@ export default function PostHogReportingClient() {
   return (
     <div className="p-6 space-y-6 max-w-[1600px] mx-auto">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-4">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">PostHog & Campaign Analytics</h1>
-            <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20">
+          <div className="mb-1.5 flex items-center gap-2">
+            <Badge variant="outline" className="bg-white text-[#095c7b] border-[#095c7b]/20 shadow-2xs">
               Live PostHog Integration
             </Badge>
           </div>
-          <p className="text-sm text-muted-foreground mt-1">
-            Real-time PostHog dashboard embedding, web analytics, social ad campaign metrics, and user session recording links.
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">PostHog &amp; Campaign Analytics</h1>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+            View PostHog web analytics, ad campaign performance, and session recordings.
           </p>
         </div>
 
@@ -454,11 +454,10 @@ export default function PostHogReportingClient() {
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
         <Button
           variant={activeTab === "posthog-dashboard" ? "default" : "outline"}
-          className={`justify-between h-auto py-2.5 px-3 border text-xs font-semibold transition-all ${
-            activeTab === "posthog-dashboard"
-              ? "bg-[#095c7b] text-white border-[#095c7b] shadow-sm"
-              : "border-amber-200 bg-amber-50/40 hover:bg-amber-100/60 dark:bg-amber-950/20 text-foreground"
-          }`}
+          className={`justify-between h-auto py-2.5 px-3 border text-xs font-semibold transition-all ${activeTab === "posthog-dashboard"
+            ? "bg-[#095c7b] text-white border-[#095c7b] shadow-sm"
+            : "border-amber-200 bg-amber-50/40 hover:bg-amber-100/60 dark:bg-amber-950/20 text-foreground"
+            }`}
           onClick={() => setActiveTab("posthog-dashboard")}
         >
           <span className="flex items-center gap-2">
@@ -469,11 +468,10 @@ export default function PostHogReportingClient() {
 
         <Button
           variant={activeTab === "web-analytics" ? "default" : "outline"}
-          className={`justify-between h-auto py-2.5 px-3 border text-xs font-semibold transition-all ${
-            activeTab === "web-analytics"
-              ? "bg-[#095c7b] text-white border-[#095c7b] shadow-sm"
-              : "border-teal-200 bg-teal-50/40 hover:bg-teal-100/60 dark:bg-teal-950/20 text-foreground"
-          }`}
+          className={`justify-between h-auto py-2.5 px-3 border text-xs font-semibold transition-all ${activeTab === "web-analytics"
+            ? "bg-[#095c7b] text-white border-[#095c7b] shadow-sm"
+            : "border-teal-200 bg-teal-50/40 hover:bg-teal-100/60 dark:bg-teal-950/20 text-foreground"
+            }`}
           onClick={() => setActiveTab("web-analytics")}
         >
           <span className="flex items-center gap-2">
@@ -484,11 +482,10 @@ export default function PostHogReportingClient() {
 
         <Button
           variant={activeTab === "session-replays" ? "default" : "outline"}
-          className={`justify-between h-auto py-2.5 px-3 border text-xs font-semibold transition-all ${
-            activeTab === "session-replays"
-              ? "bg-[#095c7b] text-white border-[#095c7b] shadow-sm"
-              : "border-purple-200 bg-purple-50/40 hover:bg-purple-100/60 dark:bg-purple-950/20 text-foreground"
-          }`}
+          className={`justify-between h-auto py-2.5 px-3 border text-xs font-semibold transition-all ${activeTab === "session-replays"
+            ? "bg-[#095c7b] text-white border-[#095c7b] shadow-sm"
+            : "border-purple-200 bg-purple-50/40 hover:bg-purple-100/60 dark:bg-purple-950/20 text-foreground"
+            }`}
           onClick={() => setActiveTab("session-replays")}
         >
           <span className="flex items-center gap-2">
@@ -499,11 +496,10 @@ export default function PostHogReportingClient() {
 
         <Button
           variant={activeTab === "insights" ? "default" : "outline"}
-          className={`justify-between h-auto py-2.5 px-3 border text-xs font-semibold transition-all ${
-            activeTab === "insights"
-              ? "bg-[#095c7b] text-white border-[#095c7b] shadow-sm"
-              : "border-blue-200 bg-blue-50/40 hover:bg-blue-100/60 dark:bg-blue-950/20 text-foreground"
-          }`}
+          className={`justify-between h-auto py-2.5 px-3 border text-xs font-semibold transition-all ${activeTab === "insights"
+            ? "bg-[#095c7b] text-white border-[#095c7b] shadow-sm"
+            : "border-blue-200 bg-blue-50/40 hover:bg-blue-100/60 dark:bg-blue-950/20 text-foreground"
+            }`}
           onClick={() => setActiveTab("insights")}
         >
           <span className="flex items-center gap-2">
@@ -514,11 +510,10 @@ export default function PostHogReportingClient() {
 
         <Button
           variant={activeTab === "campaign-leads" ? "default" : "outline"}
-          className={`justify-between h-auto py-2.5 px-3 border text-xs font-semibold transition-all ${
-            activeTab === "campaign-leads"
-              ? "bg-[#095c7b] text-white border-[#095c7b] shadow-sm"
-              : "border-emerald-200 bg-emerald-50/40 hover:bg-emerald-100/60 dark:bg-emerald-950/20 text-foreground"
-          }`}
+          className={`justify-between h-auto py-2.5 px-3 border text-xs font-semibold transition-all ${activeTab === "campaign-leads"
+            ? "bg-[#095c7b] text-white border-[#095c7b] shadow-sm"
+            : "border-emerald-200 bg-emerald-50/40 hover:bg-emerald-100/60 dark:bg-emerald-950/20 text-foreground"
+            }`}
           onClick={() => setActiveTab("campaign-leads")}
         >
           <span className="flex items-center gap-2">
@@ -931,12 +926,12 @@ export default function PostHogReportingClient() {
                         l.attribution?.posthogSessionUrl ||
                         l.attribution?.posthogSessionId
                     ).length === 0 && (
-                      <tr>
-                        <td colSpan={4} className="p-6 text-center text-muted-foreground text-xs">
-                          No active session replay links detected on leads yet. Ensure PostHog Session Recording snippet is active on landing pages.
-                        </td>
-                      </tr>
-                    )}
+                        <tr>
+                          <td colSpan={4} className="p-6 text-center text-muted-foreground text-xs">
+                            No active session replay links detected on leads yet. Ensure PostHog Session Recording snippet is active on landing pages.
+                          </td>
+                        </tr>
+                      )}
                   </tbody>
                 </table>
               </div>

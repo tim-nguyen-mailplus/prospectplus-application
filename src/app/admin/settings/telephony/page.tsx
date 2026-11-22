@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { PageHeader } from '@/components/ui/page-header';
 import { useAuth } from '@/hooks/use-auth';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
@@ -179,25 +180,20 @@ export default function TelephonySettingsPage() {
   return (
     <div className="flex flex-col gap-6 max-w-6xl mx-auto py-4 px-2">
       {/* Header */}
-      <header className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b pb-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <Button variant="ghost" size="sm" onClick={() => router.push('/admin/settings')} className="gap-1 pl-1">
-              <ChevronLeft className="h-4 w-4" /> Admin Settings
-            </Button>
-          </div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <PhoneCall className="h-7 w-7 text-[#095c7b] dark:text-[#38bdf8]" />
-            Telephony & Phone System Switch
-          </h1>
-          <p className="text-muted-foreground text-sm">
-            Control which telephony provider is active throughout ProspectPlus (Dialer, Webhooks, Reports & Transcripts).
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={refreshAll} disabled={loadingSettings || loadingUsers} className="gap-2">
-          <RefreshCw className={`h-4 w-4 ${loadingSettings || loadingUsers ? 'animate-spin' : ''}`} /> Refresh Status
-        </Button>
-      </header>
+      <PageHeader
+        eyebrow={
+          <Button variant="ghost" size="sm" onClick={() => router.push('/admin/settings')} className="gap-1 pl-1 h-7 text-[#095c7b]">
+            <ChevronLeft className="h-4 w-4" /> Admin Settings
+          </Button>
+        }
+        title="Telephony & Phone System Switch"
+        description="Control which telephony provider is active throughout ProspectPlus (Dialer, Webhooks, Reports & Transcripts)."
+        actions={
+          <Button variant="outline" size="sm" onClick={refreshAll} disabled={loadingSettings || loadingUsers} className="gap-2 bg-white">
+            <RefreshCw className={`h-4 w-4 ${loadingSettings || loadingUsers ? 'animate-spin' : ''}`} /> Refresh Status
+          </Button>
+        }
+      />
 
       {/* Per-User Routing Status Banner / Card */}
       <Card className="border border-purple-200 dark:border-purple-900/50 bg-gradient-to-r from-purple-50/50 via-background to-teal-50/30 dark:from-purple-950/20 dark:via-background dark:to-teal-950/20 shadow-sm">

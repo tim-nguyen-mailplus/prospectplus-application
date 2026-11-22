@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import { PageHeader } from '@/components/ui/page-header';
 import {
   Table,
   TableBody,
@@ -198,18 +199,10 @@ export default function TerritoryPresalesPage() {
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-            <Tag className="h-7 w-7 text-[#095c7b]" />
-            Territory Presales & Exit Program Management
-          </h1>
-          <p className="text-xs text-slate-500 mt-1">
-            Manage franchisees marking their territories for sale, Deed of Variation digital signatures, and presale valuations.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
+      <PageHeader
+        title="Territory Presales & Exit Program Management"
+        description="Manage franchisees marking their territories for sale, Deed of Variation digital signatures, and presale valuations."
+        actions={
           <SearchableSelect
             value={selectedFranchiseeId || ''}
             onValueChange={(val) => {
@@ -226,10 +219,10 @@ export default function TerritoryPresalesPage() {
                 sublabel: String(idVal),
               };
             })}
-            triggerClassName="w-[280px] text-xs"
+            triggerClassName="w-[280px] text-xs bg-white"
           />
-        </div>
-      </div>
+        }
+      />
 
       {/* Filters Bar */}
       <div className="flex flex-col sm:flex-row items-center gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">

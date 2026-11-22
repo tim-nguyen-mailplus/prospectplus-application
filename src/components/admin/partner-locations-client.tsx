@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import { PageHeader } from '@/components/ui/page-header';
 import { 
   MapPin, Plus, Search, Filter, Download, RefreshCw, Upload, Edit, Trash2, 
   Building2, Landmark, Store, CheckCircle2, AlertCircle, Phone, Key
@@ -411,70 +412,63 @@ export function PartnerLocationsClient() {
     <div className="flex flex-col gap-6 max-w-7xl mx-auto p-4 md:p-6 min-h-screen">
       
       {/* Page Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 pb-4 border-b border-slate-200">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-slate-800 flex items-center gap-2.5">
-              <MapPin className="h-7 w-7 text-[#095c7b]" />
-              Partner Locations Directory
-            </h1>
-            <Badge variant="outline" className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20 font-bold">
-              {stats.total} Total
-            </Badge>
-          </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Superadmin directory to manage, create, edit, and delete partner locations (AusPost, Banks, Depots, Hubs).
-          </p>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2">
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={() => fetchLocations(true)} 
-            disabled={refreshing}
-            className="h-9 gap-1.5"
-          >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-
-          <Button 
-            variant="outline" 
-            size="sm" 
-            onClick={handleExportCsv}
-            disabled={filteredLocations.length === 0}
-            className="h-9 gap-1.5"
-          >
-            <Download className="h-4 w-4" />
-            Export CSV
-          </Button>
-
-          <Button 
-            variant="outline" 
-            size="sm" 
-            asChild
-            className="h-9 gap-1.5 text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/5"
-          >
-            <Link href="/admin/locations/import">
-              <Upload className="h-4 w-4" />
-              Bulk CSV Import
-            </Link>
-          </Button>
-
-          {isSuperAdmin && (
-            <Button 
-              size="sm" 
-              onClick={handleOpenCreate}
-              className="h-9 gap-1.5 bg-[#095c7b] hover:bg-[#07465e] text-white shadow-sm font-semibold"
+      <PageHeader
+        eyebrow={
+          <Badge variant="outline" className="bg-white text-[#095c7b] border-[#095c7b]/20 font-bold">
+            {stats.total} Total
+          </Badge>
+        }
+        title="Partner Locations Directory"
+        description="Superadmin directory to manage, create, edit, and delete partner locations (AusPost, Banks, Depots, Hubs)."
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => fetchLocations(true)}
+              disabled={refreshing}
+              className="h-9 gap-1.5 bg-white"
             >
-              <Plus className="h-4 w-4" />
-              Add Partner Location
+              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+              Refresh
             </Button>
-          )}
-        </div>
-      </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={filteredLocations.length === 0}
+              className="h-9 gap-1.5 bg-white"
+            >
+              <Download className="h-4 w-4" />
+              Export CSV
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              asChild
+              className="h-9 gap-1.5 bg-white text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/5"
+            >
+              <Link href="/admin/locations/import">
+                <Upload className="h-4 w-4" />
+                Bulk CSV Import
+              </Link>
+            </Button>
+
+            {isSuperAdmin && (
+              <Button
+                size="sm"
+                onClick={handleOpenCreate}
+                className="h-9 gap-1.5 bg-[#095c7b] hover:bg-[#07465e] text-white shadow-sm font-semibold"
+              >
+                <Plus className="h-4 w-4" />
+                Add Partner Location
+              </Button>
+            )}
+          </>
+        }
+      />
 
       {/* Summary Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

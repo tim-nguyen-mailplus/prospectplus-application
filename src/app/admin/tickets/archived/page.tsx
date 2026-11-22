@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
+import { PageHeader } from "@/components/ui/page-header";
 import { useAuth } from "@/hooks/use-auth";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useRouter } from "next/navigation";
@@ -334,16 +335,15 @@ export default function ArchivedTicketsListPage() {
   return (
     <div className="min-h-screen bg-[#D7E3D2] text-[#0E3D3B] font-sans p-6 md:p-8 animate-in fade-in duration-300">
       {/* HEADER */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-[#C3D2C2] pb-6 gap-4">
-        <div>
-          <div className="text-[10px] font-mono tracking-wider text-[#5E706A] uppercase mb-1">
+      <PageHeader
+        eyebrow={
+          <span className="text-[10px] font-mono tracking-wider text-[#2A4E43] uppercase">
             HOME / TICKETS
-          </div>
-          <h1 className="text-3xl font-bold font-serif tracking-tight text-[#0E3D3B]">
-            Archived tickets
-          </h1>
-        </div>
-      </div>
+          </span>
+        }
+        title="Archived tickets"
+        description="Browse closed and resolved support tickets by outcome."
+      />
 
       {/* OUTCOME TAB FILTERS */}
       <div className="flex flex-wrap gap-2 mt-6">

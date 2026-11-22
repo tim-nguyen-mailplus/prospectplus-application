@@ -28,8 +28,8 @@ import { isFranchiseeRole, getActiveFranchiseeForUser } from '@/lib/lead-permiss
 const SectionHelp = ({ content }: { content: React.ReactNode }) => (
   <Popover>
     <PopoverTrigger asChild>
-      <button 
-        type="button" 
+      <button
+        type="button"
         className="inline-flex items-center justify-center rounded-full w-4.5 h-4.5 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors focus:outline-none shrink-0"
         onClick={(e) => e.stopPropagation()}
       >
@@ -133,11 +133,10 @@ const ChartPeriodToggle = ({
             e.stopPropagation();
             onChange(opt.value);
           }}
-          className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${
-            active
-              ? 'bg-[#095c7b] text-white shadow-sm'
-              : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
-          }`}
+          className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-all ${active
+            ? 'bg-[#095c7b] text-white shadow-sm'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+            }`}
         >
           {opt.label}
         </button>
@@ -183,12 +182,12 @@ const AU_HOLIDAYS = [
 const parseDateString = (dateStr: string) => {
   if (!dateStr) return new Date(NaN);
   if (typeof dateStr !== 'string') return new Date(dateStr);
-  
+
   if (dateStr.match(/^\d{2}-\d{2}-\d{4}/)) {
     const [dd, mm, yyyy] = dateStr.split('T')[0].split(' ')[0].split('-');
     return new Date(`${yyyy}-${mm}-${dd}T00:00:00`);
   }
-  
+
   if (dateStr.match(/^\d{2}\/\d{2}\/\d{4}/)) {
     const [dd, mm, yyyy] = dateStr.split(' ')[0].split('/');
     return new Date(`${yyyy}-${mm}-${dd}T00:00:00`);
@@ -258,31 +257,31 @@ const getSortableTime = (str: string) => {
 const normalizeStatus = (status: string) => {
   if (!status) return 'Unknown';
   const lower = status.toLowerCase();
-  
+
   if (lower.includes('in transit') || lower.includes('in_transit')) {
     return 'In Transit';
   }
-  
+
   if (lower.includes('awaiting collection') || lower.includes('collection at') || lower.includes('ready for collection')) {
     return 'Awaiting Collection';
   }
-  
+
   if (lower.includes('delivered') || lower.includes('collected')) {
     return 'Delivered / Collected';
   }
-  
+
   if (lower.includes('onboard for delivery') || lower.includes('out for delivery')) {
     return 'Out for Delivery';
   }
-  
+
   if (lower.includes('arrived at depot') || lower.includes('at depot') || lower.includes('facility')) {
     return 'At Facility / Depot';
   }
-  
+
   if (lower.includes('exception') || lower.includes('delay') || lower.includes('lost') || lower.includes('alert') || lower.includes('attempt') || lower.includes('futile')) {
     return 'Exception / Delayed';
   }
-  
+
   // Clean up any remaining underscores
   return status.replace(/_/g, ' ');
 };
@@ -290,7 +289,7 @@ const normalizeStatus = (status: string) => {
 const getPeriods = (filterDateRange: string, customStartDate: string, customEndDate: string) => {
   const today = new Date();
   today.setHours(23, 59, 59, 999);
-  
+
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
 
@@ -307,7 +306,7 @@ const getPeriods = (filterDateRange: string, customStartDate: string, customEndD
     currentStart.setHours(0, 0, 0, 0);
     currentEnd = new Date(range.to);
     currentEnd.setHours(23, 59, 59, 999);
-    
+
     const prevRange = getQuickDateRange('lastmonth');
     prevStart = new Date(prevRange.from);
     prevStart.setHours(0, 0, 0, 0);
@@ -319,7 +318,7 @@ const getPeriods = (filterDateRange: string, customStartDate: string, customEndD
     currentStart.setHours(0, 0, 0, 0);
     currentEnd = new Date(range.to);
     currentEnd.setHours(23, 59, 59, 999);
-    
+
     const twoMonthsAgo = new Date(currentStart);
     twoMonthsAgo.setMonth(twoMonthsAgo.getMonth() - 1);
     prevStart = new Date(twoMonthsAgo.getFullYear(), twoMonthsAgo.getMonth(), 1, 0, 0, 0, 0);
@@ -330,7 +329,7 @@ const getPeriods = (filterDateRange: string, customStartDate: string, customEndD
     currentStart.setHours(0, 0, 0, 0);
     currentEnd = new Date(range.to);
     currentEnd.setHours(23, 59, 59, 999);
-    
+
     const prevRange = getQuickDateRange('lastweek');
     prevStart = new Date(prevRange.from);
     prevStart.setHours(0, 0, 0, 0);
@@ -343,20 +342,20 @@ const getPeriods = (filterDateRange: string, customStartDate: string, customEndD
     currentStart.setHours(0, 0, 0, 0);
     currentEnd = new Date(range.to || range.from);
     currentEnd.setHours(23, 59, 59, 999);
-    
+
     const diffTime = currentEnd.getTime() - currentStart.getTime();
     prevEnd = new Date(currentStart.getTime() - 1);
     prevStart = new Date(prevEnd.getTime() - diffTime);
   } else if (filterDateRange === 'custom') {
     if (customStartDate) {
       currentStart = new Date(customStartDate);
-      currentStart.setHours(0,0,0,0);
+      currentStart.setHours(0, 0, 0, 0);
     } else {
       currentStart = new Date(0);
     }
     if (customEndDate) {
       currentEnd = new Date(customEndDate);
-      currentEnd.setHours(23,59,59,999);
+      currentEnd.setHours(23, 59, 59, 999);
     }
     const diffTime = currentEnd.getTime() - currentStart.getTime();
     prevEnd = new Date(currentStart.getTime() - 1);
@@ -411,10 +410,10 @@ export function ScansReportingClient({
   const [reportData, setReportData] = useState<{
     metrics: any;
     filtersOptions: {
-      uniqueScanTypes: {label: string, value: string}[];
-      uniqueCouriers: {label: string, value: string}[];
-      uniqueSpeeds: {label: string, value: string}[];
-      uniqueFranchisees: {label: string, value: string}[];
+      uniqueScanTypes: { label: string, value: string }[];
+      uniqueCouriers: { label: string, value: string }[];
+      uniqueSpeeds: { label: string, value: string }[];
+      uniqueFranchisees: { label: string, value: string }[];
     }
   } | null>(null)
   const [fetchError, setFetchError] = useState<string | null>(null)
@@ -455,10 +454,10 @@ export function ScansReportingClient({
 
   // Filter options accumulator state
   const [filterOptions, setFilterOptions] = useState<{
-    uniqueScanTypes: {label: string, value: string}[];
-    uniqueCouriers: {label: string, value: string}[];
-    uniqueSpeeds: {label: string, value: string}[];
-    uniqueFranchisees: {label: string, value: string}[];
+    uniqueScanTypes: { label: string, value: string }[];
+    uniqueCouriers: { label: string, value: string }[];
+    uniqueSpeeds: { label: string, value: string }[];
+    uniqueFranchisees: { label: string, value: string }[];
   }>({
     uniqueScanTypes: [],
     uniqueCouriers: [],
@@ -539,14 +538,14 @@ export function ScansReportingClient({
     let hasHydratedFromCache = false
 
     const applyFilterOptions = (incomingOptions?: {
-      uniqueScanTypes?: {label: string, value: string}[];
-      uniqueCouriers?: {label: string, value: string}[];
-      uniqueSpeeds?: {label: string, value: string}[];
-      uniqueFranchisees?: {label: string, value: string}[];
+      uniqueScanTypes?: { label: string, value: string }[];
+      uniqueCouriers?: { label: string, value: string }[];
+      uniqueSpeeds?: { label: string, value: string }[];
+      uniqueFranchisees?: { label: string, value: string }[];
     }) => {
       if (!incomingOptions) return
       setFilterOptions(prev => {
-        const merge = (existing: {label: string, value: string}[], incoming?: {label: string, value: string}[]) => {
+        const merge = (existing: { label: string, value: string }[], incoming?: { label: string, value: string }[]) => {
           const map = new Map<string, string>();
           existing.forEach(o => map.set(o.value, o.label));
           incoming?.forEach(o => map.set(o.value, o.label));
@@ -663,10 +662,10 @@ export function ScansReportingClient({
       )
     }
     return (
-      <PercentageLoader 
-        label="Aggregating Scan Reports" 
-        sublabel="Analyzing and aggregating package scan events..." 
-        minHeight="min-h-[220px]" 
+      <PercentageLoader
+        label="Aggregating Scan Reports"
+        sublabel="Analyzing and aggregating package scan events..."
+        minHeight="min-h-[220px]"
       />
     )
   }
@@ -680,7 +679,7 @@ export function ScansReportingClient({
         <h3 className="text-lg font-semibold text-slate-900 mb-1">Failed to Load Scan Report</h3>
         <p className="text-sm text-slate-600 max-w-md mb-6">{fetchError}</p>
         <div className="flex items-center gap-3">
-          <Button 
+          <Button
             onClick={() => {
               setFetchError(null)
               setIsRefreshing(true)
@@ -690,8 +689,8 @@ export function ScansReportingClient({
             <RotateCcw className="h-4 w-4 mr-2" />
             Retry
           </Button>
-          <Button 
-            variant="outline" 
+          <Button
+            variant="outline"
             onClick={handleResetFilters}
           >
             Reset Filters
@@ -713,24 +712,19 @@ export function ScansReportingClient({
   return (
     <div className="space-y-6 animate-in fade-in duration-500 pb-12 max-w-[1700px] mx-auto">
       {!hideFilters && (
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-[#095c7b] to-slate-900 text-white p-5 sm:p-6 rounded-2xl shadow-xl border border-white/10">
-          <div className="flex items-start sm:items-center gap-3.5">
-            <div className="p-2.5 rounded-xl bg-white/10 backdrop-blur-sm border border-white/20 shadow-inner shrink-0">
-              <Scan className="h-6 w-6 text-cyan-300" />
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
+          <div>
+            <div className="mb-1.5 flex flex-wrap items-center gap-2">
+              <Badge className="bg-white text-[#095c7b] border border-[#095c7b]/20 text-xs font-semibold px-2.5 py-0.5 shadow-2xs">
+                Courier &amp; Freight Telemetry
+              </Badge>
             </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">Scan Reporting</h1>
-                <Badge className="bg-cyan-400/20 text-cyan-200 border-cyan-400/30 text-xs font-semibold px-2.5 py-0.5">
-                  Courier &amp; Freight Telemetry
-                </Badge>
-              </div>
-              <p className="text-xs sm:text-sm text-cyan-100/80 mt-0.5">
-                Real-time package scan analytics, transit velocity, courier exceptions, and customer retention health.
-              </p>
-            </div>
+            <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">Scan Reporting</h1>
+            <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+              See live parcel scan volume, transit times, courier exceptions, and customer trends.
+            </p>
           </div>
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 shrink-0">
             <Button
               variant="outline"
               size="sm"
@@ -739,9 +733,9 @@ export function ScansReportingClient({
                 setIsRefreshing(true)
               }}
               disabled={loading}
-              className="bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-sm transition-all text-xs font-semibold h-9 gap-2"
+              className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 transition-all text-xs font-semibold h-9 gap-2"
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`h-4 w-4 text-[#095c7b] ${loading ? 'animate-spin' : ''}`} />
               Refresh Data
             </Button>
           </div>
@@ -764,20 +758,20 @@ export function ScansReportingClient({
                 </CardDescription>
               </div>
               <div className="flex items-center gap-2.5 self-end sm:self-auto shrink-0">
-                <Button 
+                <Button
                   type="button"
-                  variant="ghost" 
-                  size="sm" 
+                  variant="ghost"
+                  size="sm"
                   onClick={handleResetFilters}
                   className="h-9 text-xs text-slate-600 hover:text-slate-900 flex items-center gap-1.5"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
                   Reset
                 </Button>
-                <Button 
+                <Button
                   type="button"
-                  variant="default" 
-                  size="sm" 
+                  variant="default"
+                  size="sm"
                   onClick={handleApplyFilters}
                   className="h-9 text-xs bg-[#095c7b] hover:bg-[#074760] text-white font-semibold flex items-center gap-1.5 px-4 shadow-sm"
                 >
@@ -791,20 +785,20 @@ export function ScansReportingClient({
             <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-600 block">Search Barcode</label>
-                <Input 
-                  placeholder="E.g. MP123456" 
-                  value={filterBarcode} 
-                  onChange={e => setFilterBarcode(e.target.value)} 
+                <Input
+                  placeholder="E.g. MP123456"
+                  value={filterBarcode}
+                  onChange={e => setFilterBarcode(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && handleApplyFilters()}
                   className="h-9 text-xs bg-white"
                 />
               </div>
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-600 block">Connote Number</label>
-                <Input 
-                  placeholder="E.g. CON-123" 
-                  value={filterConnoteNumber} 
-                  onChange={e => setFilterConnoteNumber(e.target.value)} 
+                <Input
+                  placeholder="E.g. CON-123"
+                  value={filterConnoteNumber}
+                  onChange={e => setFilterConnoteNumber(e.target.value)}
                   onKeyDown={e => e.key === 'Enter' && handleApplyFilters()}
                   className="h-9 text-xs bg-white"
                 />
@@ -819,12 +813,12 @@ export function ScansReportingClient({
                     </div>
                   )}
                 </div>
-                <Input 
-                  placeholder="E.g. Acme Corp" 
-                  value={filterCustomer} 
-                  onChange={e => setFilterCustomer(e.target.value)} 
-                  disabled={!isFranchisee && filterUnlinked} 
-                  className={!isFranchisee && filterUnlinked ? "h-9 text-xs opacity-50 bg-slate-50" : "h-9 text-xs bg-white"} 
+                <Input
+                  placeholder="E.g. Acme Corp"
+                  value={filterCustomer}
+                  onChange={e => setFilterCustomer(e.target.value)}
+                  disabled={!isFranchisee && filterUnlinked}
+                  className={!isFranchisee && filterUnlinked ? "h-9 text-xs opacity-50 bg-slate-50" : "h-9 text-xs bg-white"}
                   onKeyDown={e => e.key === 'Enter' && handleApplyFilters()}
                 />
               </div>
@@ -890,628 +884,628 @@ export function ScansReportingClient({
 
       {!onlyTimelineCharts && (
         <>
-      {/* KPI Stats */}
-      <div id="step-report-metrics" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] via-sky-500 to-[#103d39]" />
-          <CardContent className="p-5 flex flex-row items-start justify-between">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Filtered Packages</p>
-                <SectionHelp content="Total number of scanned packages that match your active filter criteria." />
-              </div>
-              <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums tracking-tight">{metrics.totalPackages.toLocaleString()}</div>
-              <p className="text-[11px] font-medium text-slate-500">Matched scan records</p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-[#095c7b]/10 text-[#095c7b] group-hover:bg-[#095c7b] group-hover:text-white transition-colors">
-              <Package className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 via-orange-400 to-yellow-500" />
-          <CardContent className="p-5 flex flex-row items-start justify-between">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Missing Real-time Status</p>
-                <SectionHelp content="Packages that have scan records but lack a real-time status update from the courier service." />
-              </div>
-              <div className="text-2xl sm:text-3xl font-black text-amber-600 tabular-nums tracking-tight">{metrics.missingRealTimeStatusCount.toLocaleString()}</div>
-              <p className="text-[11px] font-medium text-slate-500">Awaiting courier telemetry</p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600 group-hover:bg-amber-500 group-hover:text-white transition-colors">
-              <RefreshCw className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-rose-500 via-red-400 to-pink-600" />
-          <CardContent className="p-5 flex flex-row items-start justify-between">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Status: Not Delivered</p>
-                <SectionHelp content="Packages that are currently in transit, delayed, or otherwise not yet delivered to the destination." />
-              </div>
-              <div className="text-2xl sm:text-3xl font-black text-rose-600 tabular-nums tracking-tight">{metrics.notDeliveredCount.toLocaleString()}</div>
-              <p className="text-[11px] font-medium text-slate-500">In transit or pending</p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 group-hover:bg-rose-600 group-hover:text-white transition-colors">
-              <Clock className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 via-teal-400 to-green-600" />
-          <CardContent className="p-5 flex flex-row items-start justify-between">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Avg Transit Time</p>
-                <SectionHelp content="Average business days elapsed from the first scan to delivery. Excludes weekends and Australian public holidays." />
-              </div>
-              <div className="text-2xl sm:text-3xl font-black text-emerald-600 tabular-nums tracking-tight">{metrics.avgTransitDays} {metrics.avgTransitDays !== 'N/A' && <span className="text-base font-bold">days</span>}</div>
-              <p className="text-[11px] font-medium text-slate-500">First scan to delivered</p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-colors">
-              <Clock className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-teal-500 via-[#103d39] to-emerald-600" />
-          <CardContent className="p-5 flex flex-row items-start justify-between">
-            <div className="space-y-1.5">
-              <div className="flex items-center gap-1.5">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500">On-Time Delivery Rate</p>
-                <SectionHelp content="Percentage of delivered packages that arrived within the courier's estimated delivery speed timeframe." />
-              </div>
-              <div className="text-2xl sm:text-3xl font-black text-teal-700 tabular-nums tracking-tight">{metrics.onTimeRate !== 'N/A' ? `${metrics.onTimeRate}%` : 'N/A'}</div>
-              <p className="text-[11px] font-medium text-slate-500">Within speed benchmark</p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-teal-500/10 text-teal-600 group-hover:bg-teal-600 group-hover:text-white transition-colors">
-              <CheckCircle className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Dialog>
-          <DialogTrigger asChild>
-            <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white cursor-pointer hover:shadow-lg hover:-translate-y-0.5 hover:border-rose-300 transition-all duration-200">
-              <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-rose-500 via-red-500 to-pink-600" />
+          {/* KPI Stats */}
+          <div id="step-report-metrics" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
+              <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] via-sky-500 to-[#103d39]" />
               <CardContent className="p-5 flex flex-row items-start justify-between">
                 <div className="space-y-1.5">
                   <div className="flex items-center gap-1.5">
-                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Active Exceptions</p>
-                    <SectionHelp content="Count of packages flagged by the courier with status exceptions (such as returned to sender, damaged, or delayed)." />
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Filtered Packages</p>
+                    <SectionHelp content="Total number of scanned packages that match your active filter criteria." />
                   </div>
-                  <div className="text-2xl sm:text-3xl font-black text-rose-600 tabular-nums tracking-tight">{metrics.exceptionCount}</div>
-                  <p className="text-[11px] font-semibold text-rose-600/80 group-hover:underline">Click to inspect exceptions →</p>
+                  <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums tracking-tight">{metrics.totalPackages.toLocaleString()}</div>
+                  <p className="text-[11px] font-medium text-slate-500">Matched scan records</p>
                 </div>
-                <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 group-hover:bg-rose-600 group-hover:text-white transition-colors">
-                  <AlertTriangle className="h-5 w-5" />
+                <div className="p-2.5 rounded-xl bg-[#095c7b]/10 text-[#095c7b] group-hover:bg-[#095c7b] group-hover:text-white transition-colors">
+                  <Package className="h-5 w-5" />
                 </div>
               </CardContent>
             </Card>
-          </DialogTrigger>
-          <DialogContent className="max-w-5xl max-h-[80vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle className="text-[#095c7b] font-bold">Active Exceptions ({metrics.activeExceptions.length})</DialogTitle>
-            </DialogHeader>
-            <Table>
-              <TableHeader className="bg-slate-50">
-                <TableRow>
-                  <TableHead>Package</TableHead>
-                  <TableHead>Customer</TableHead>
-                  <TableHead>Status &amp; Location</TableHead>
-                  <TableHead>Last Updated</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {metrics.activeExceptions.map((item: any, idx: number) => (
-                  <TableRow key={idx}>
-                    <TableCell>
-                      <Link href={`/scans?barcode=${item.barcode}`} className="text-[#095c7b] hover:underline font-bold block">
-                        {item.barcode}
-                      </Link>
-                      {item.order_number && item.order_number !== 'N/A' && (
-                        <span className="text-xs text-muted-foreground">Ord: {item.order_number}</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="max-w-[150px] truncate" title={item.customer}>
-                      {item.companyId ? (
-                        <Link href={`/companies/${item.companyId}`} className="text-[#095c7b] hover:underline font-medium">
-                          {item.customer}
-                        </Link>
-                      ) : (
-                        item.customer
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col">
-                        <span className="font-medium text-sm truncate max-w-[250px]" title={item.status}>{item.status}</span>
-                        {item.last_location && item.last_location !== 'Unknown' && (
-                          <span className="text-xs text-slate-500 truncate max-w-[250px]" title={item.last_location}>{item.last_location}</span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="text-sm whitespace-nowrap">{item.updated_at}</TableCell>
-                  </TableRow>
-                ))}
-                {metrics.activeExceptions.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={4} className="text-center text-muted-foreground h-24">No active exceptions found.</TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </DialogContent>
-        </Dialog>
 
-        <Dialog>
-          <DialogTrigger asChild>
-            <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white cursor-pointer hover:shadow-lg hover:-translate-y-0.5 hover:border-amber-300 transition-all duration-200">
+            <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
               <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 via-orange-400 to-yellow-500" />
               <CardContent className="p-5 flex flex-row items-start justify-between">
                 <div className="space-y-1.5">
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Late Deliveries {"&gt;"} 2 Days</p>
-                  <div className="text-2xl sm:text-3xl font-black text-amber-600 tabular-nums tracking-tight">{metrics.lateDeliveries.length}</div>
-                  <p className="text-[11px] font-semibold text-amber-600/80 group-hover:underline">Click to view delayed →</p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Missing Real-time Status</p>
+                    <SectionHelp content="Packages that have scan records but lack a real-time status update from the courier service." />
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-black text-amber-600 tabular-nums tracking-tight">{metrics.missingRealTimeStatusCount.toLocaleString()}</div>
+                  <p className="text-[11px] font-medium text-slate-500">Awaiting courier telemetry</p>
                 </div>
                 <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600 group-hover:bg-amber-500 group-hover:text-white transition-colors">
-                  <Scan className="h-5 w-5" />
+                  <RefreshCw className="h-5 w-5" />
                 </div>
               </CardContent>
             </Card>
-          </DialogTrigger>
-          <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
-            <DialogHeader>
-              <DialogTitle className="text-[#095c7b] font-bold">Late Deliveries ({metrics.lateDeliveries.length})</DialogTitle>
-            </DialogHeader>
-            <Table>
-              <TableHeader className="bg-slate-50">
-                <TableRow>
-                  <TableHead>Package</TableHead>
-                  <TableHead>Customer</TableHead>
-                  <TableHead>Status &amp; Location</TableHead>
-                  <TableHead>Timeline</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {metrics.lateDeliveries.map((item: any, idx: number) => (
-                  <TableRow key={idx}>
-                    <TableCell>
-                      <Link href={`/scans?barcode=${item.barcode}`} className="text-[#095c7b] hover:underline font-bold block">
-                        {item.barcode}
-                      </Link>
-                      {item.order_number && item.order_number !== 'N/A' && (
-                        <span className="text-xs text-muted-foreground">Ord: {item.order_number}</span>
-                      )}
-                    </TableCell>
-                    <TableCell className="max-w-[150px] truncate" title={item.customer}>
-                      {item.companyId ? (
-                        <Link href={`/companies/${item.companyId}`} className="text-[#095c7b] hover:underline font-medium">
-                          {item.customer}
-                        </Link>
-                      ) : (
-                        item.customer
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-col">
-                        <span className="font-medium text-sm truncate max-w-[250px]" title={item.status}>{item.status}</span>
-                        {item.last_location && item.last_location !== 'Unknown' && (
-                          <span className="text-xs text-slate-500 truncate max-w-[250px]" title={item.last_location}>{item.last_location}</span>
-                        )}
-                      </div>
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <div className="flex flex-col text-xs">
-                        <span><span className="text-slate-500">Sync:</span> {item.sync_date}</span>
-                        <span><span className="text-slate-500">Delivered:</span> {item.delivered_date}</span>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-                {metrics.lateDeliveries.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={4} className="text-center text-muted-foreground h-24">No late deliveries found.</TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </DialogContent>
-        </Dialog>
 
-        <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 via-sky-400 to-cyan-600" />
-          <CardContent className="p-5 flex flex-row items-start justify-between">
-            <div className="space-y-1.5">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Unique Customers</p>
-              <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums tracking-tight">{metrics.totalUniqueCustomers}</div>
-              <p className="text-[11px] font-medium text-slate-500">
-                {isFranchisee ? 'Active scanning customers' : `${metrics.totalUniqueFranchisees} Franchisees involved`}
-              </p>
-            </div>
-            <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-colors">
-              <Users className="h-5 w-5" />
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Customer Health Stats */}
-      <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
-        <CardHeader className="py-4 px-6 border-b border-slate-100 bg-slate-50/50">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
-                <Activity className="h-4 w-4 text-[#095c7b]" />
-                Customer Health &amp; Retention
-              </CardTitle>
-              <CardDescription className="text-xs text-slate-500 mt-0.5">
-                Cohort comparison based on selected date range ({metrics.currentPeriodString} vs {metrics.prevPeriodString})
-              </CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="p-5">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-            <Dialog>
-              <DialogTrigger asChild>
-                <Card className="group relative overflow-hidden border border-slate-200/80 rounded-xl cursor-pointer hover:shadow-md hover:border-blue-300 transition-all bg-slate-50/40 hover:bg-white">
-                  <div className="absolute top-0 left-0 right-0 h-1 bg-blue-500" />
-                  <CardContent className="p-4 flex flex-col justify-center items-center space-y-1.5 h-full">
-                    <div className="p-2 rounded-lg bg-blue-500/10 text-blue-600 mb-0.5">
-                      <Activity className="h-5 w-5" />
-                    </div>
-                    <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums">{metrics.activeCustomersList.length}</div>
-                    <p className="text-xs font-bold text-slate-600 text-center">Active Customers</p>
-                  </CardContent>
-                </Card>
-              </DialogTrigger>
-              <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
-                <DialogHeader>
-                  <DialogTitle className="text-[#095c7b] font-bold">Active Customers ({metrics.activeCustomersList.length})</DialogTitle>
-                </DialogHeader>
-                <Table>
-                  <TableHeader className="bg-slate-50">
-                    <TableRow>
-                      <TableHead>Customer</TableHead>
-                      <TableHead>Scans (Current Period) <span className="font-normal text-xs text-muted-foreground ml-1">{metrics.currentPeriodString}</span></TableHead>
-                      <TableHead>Scans (Previous Period) <span className="font-normal text-xs text-muted-foreground ml-1">{metrics.prevPeriodString}</span></TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {metrics.activeCustomersList.map((c: any, i: number) => (
-                      <TableRow key={i}>
-                        <TableCell className="font-medium">
-                          {c.companyId ? (
-                            <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
-                              {c.name}
-                            </Link>
-                          ) : (
-                            c.name
-                          )}
-                        </TableCell>
-                        <TableCell className="tabular-nums font-semibold">{c.currentPeriodScans}</TableCell>
-                        <TableCell className="tabular-nums">{c.prevPeriodScans}</TableCell>
-                      </TableRow>
-                    ))}
-                    {metrics.activeCustomersList.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={3} className="text-center text-muted-foreground h-24">No active customers found for this period.</TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </DialogContent>
-            </Dialog>
-            
-            <Dialog>
-              <DialogTrigger asChild>
-                <Card className="group relative overflow-hidden border border-slate-200/80 rounded-xl cursor-pointer hover:shadow-md hover:border-emerald-300 transition-all bg-slate-50/40 hover:bg-white">
-                  <div className="absolute top-0 left-0 right-0 h-1 bg-emerald-500" />
-                  <CardContent className="p-4 flex flex-col justify-center items-center space-y-1.5 h-full">
-                    <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-600 mb-0.5">
-                      <UserPlus className="h-5 w-5" />
-                    </div>
-                    <div className="text-2xl sm:text-3xl font-black text-emerald-600 tabular-nums">{metrics.newCustomersList.length}</div>
-                    <p className="text-xs font-bold text-slate-600 text-center">New Customers</p>
-                  </CardContent>
-                </Card>
-              </DialogTrigger>
-              <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
-                <DialogHeader>
-                  <DialogTitle className="text-[#095c7b] font-bold">New Customers ({metrics.newCustomersList.length})</DialogTitle>
-                </DialogHeader>
-                <Table>
-                  <TableHeader className="bg-slate-50">
-                    <TableRow>
-                      <TableHead>Customer</TableHead>
-                      <TableHead>First Scan</TableHead>
-                      <TableHead>Scans (Current Period) <span className="font-normal text-xs text-muted-foreground ml-1">{metrics.currentPeriodString}</span></TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {metrics.newCustomersList.map((c: any, i: number) => (
-                      <TableRow key={i}>
-                        <TableCell className="font-medium">
-                          {c.companyId ? (
-                            <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
-                              {c.name}
-                            </Link>
-                          ) : (
-                            c.name
-                          )}
-                        </TableCell>
-                        <TableCell>{c.firstScanDate ? getFormattedDateDDMMYYYY(toYMD(c.firstScanDate)) : 'Unknown'}</TableCell>
-                        <TableCell className="tabular-nums font-semibold">{c.currentPeriodScans}</TableCell>
-                      </TableRow>
-                    ))}
-                    {metrics.newCustomersList.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={3} className="text-center text-muted-foreground h-24">No new customers found for this period.</TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </DialogContent>
-            </Dialog>
-
-            <Dialog>
-              <DialogTrigger asChild>
-                <Card className="group relative overflow-hidden border border-slate-200/80 rounded-xl cursor-pointer hover:shadow-md hover:border-rose-300 transition-all bg-slate-50/40 hover:bg-white">
-                  <div className="absolute top-0 left-0 right-0 h-1 bg-rose-500" />
-                  <CardContent className="p-4 flex flex-col justify-center items-center space-y-1.5 h-full">
-                    <div className="p-2 rounded-lg bg-rose-500/10 text-rose-600 mb-0.5">
-                      <UserMinus className="h-5 w-5" />
-                    </div>
-                    <div className="text-2xl sm:text-3xl font-black text-rose-600 tabular-nums">{metrics.droppedCustomersList.length}</div>
-                    <p className="text-xs font-bold text-slate-600 text-center">Dropped Customers</p>
-                  </CardContent>
-                </Card>
-              </DialogTrigger>
-              <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
-                <DialogHeader>
-                  <DialogTitle className="text-[#095c7b] font-bold">Dropped Customers ({metrics.droppedCustomersList.length})</DialogTitle>
-                </DialogHeader>
-                <Table>
-                  <TableHeader className="bg-slate-50">
-                    <TableRow>
-                      <TableHead>Customer</TableHead>
-                      <TableHead>Scans (Current Period) <span className="font-normal text-xs text-muted-foreground ml-1">{metrics.currentPeriodString}</span></TableHead>
-                      <TableHead>Scans (Previous Period) <span className="font-normal text-xs text-muted-foreground ml-1">{metrics.prevPeriodString}</span></TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {metrics.droppedCustomersList.map((c: any, i: number) => (
-                      <TableRow key={i}>
-                        <TableCell className="font-medium">
-                          {c.companyId ? (
-                            <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
-                              {c.name}
-                            </Link>
-                          ) : (
-                            c.name
-                          )}
-                        </TableCell>
-                        <TableCell className="text-rose-600 font-bold tabular-nums">{c.currentPeriodScans}</TableCell>
-                        <TableCell className="tabular-nums">{c.prevPeriodScans}</TableCell>
-                      </TableRow>
-                    ))}
-                    {metrics.droppedCustomersList.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={3} className="text-center text-muted-foreground h-24">No dropped customers found for this period.</TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </DialogContent>
-            </Dialog>
-            
-            <Dialog>
-              <DialogTrigger asChild>
-                <Card className="group relative overflow-hidden border border-slate-200/80 rounded-xl cursor-pointer hover:shadow-md hover:border-amber-300 transition-all bg-slate-50/40 hover:bg-white">
-                  <div className="absolute top-0 left-0 right-0 h-1 bg-amber-500" />
-                  <CardContent className="p-4 flex flex-col justify-center items-center space-y-1.5 h-full">
-                    <div className="p-2 rounded-lg bg-amber-500/10 text-amber-600 mb-0.5">
-                      <TrendingDown className="h-5 w-5" />
-                    </div>
-                    <div className="text-2xl sm:text-3xl font-black text-amber-600 tabular-nums">{metrics.atRiskCustomersList.length}</div>
-                    <p className="text-xs font-bold text-slate-600 text-center">At-Risk Customers</p>
-                  </CardContent>
-                </Card>
-              </DialogTrigger>
-              <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
-                <DialogHeader>
-                  <DialogTitle className="text-[#095c7b] font-bold">At-Risk Customers ({metrics.atRiskCustomersList.length})</DialogTitle>
-                  <DialogDescription>Customers whose scan volume dropped by more than 50% compared to the previous period.</DialogDescription>
-                </DialogHeader>
-                <Table>
-                  <TableHeader className="bg-slate-50">
-                    <TableRow>
-                      <TableHead>Customer</TableHead>
-                      <TableHead>Scans (Current Period) <span className="font-normal text-xs text-muted-foreground ml-1">{metrics.currentPeriodString}</span></TableHead>
-                      <TableHead>Scans (Previous Period) <span className="font-normal text-xs text-muted-foreground ml-1">{metrics.prevPeriodString}</span></TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {metrics.atRiskCustomersList.map((c: any, i: number) => (
-                      <TableRow key={i}>
-                        <TableCell className="font-medium">
-                          {c.companyId ? (
-                            <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
-                              {c.name}
-                            </Link>
-                          ) : (
-                            c.name
-                          )}
-                        </TableCell>
-                        <TableCell className="text-amber-600 font-bold tabular-nums">{c.currentPeriodScans}</TableCell>
-                        <TableCell className="tabular-nums">{c.prevPeriodScans}</TableCell>
-                      </TableRow>
-                    ))}
-                    {metrics.atRiskCustomersList.length === 0 && (
-                      <TableRow>
-                        <TableCell colSpan={3} className="text-center text-muted-foreground h-24">No at-risk customers found.</TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </DialogContent>
-            </Dialog>
-            
-            <Card className="relative overflow-hidden border border-slate-200/80 rounded-xl bg-slate-50/40">
-              <div className="absolute top-0 left-0 right-0 h-1 bg-[#095c7b]" />
-              <CardContent className="p-4 flex flex-col justify-center items-center space-y-1.5 h-full">
-                <div className="p-2 rounded-lg bg-[#095c7b]/10 text-[#095c7b] mb-0.5">
-                  <TrendingUp className="h-5 w-5" />
-                </div>
-                <div className="text-2xl sm:text-3xl font-black text-[#095c7b] tabular-nums">{metrics.retentionRate !== 'N/A' ? `${metrics.retentionRate}%` : 'N/A'}</div>
-                <p className="text-xs font-bold text-slate-600 text-center">Retention Rate</p>
-              </CardContent>
-            </Card>
-            
-            <Card className="relative overflow-hidden border border-slate-200/80 rounded-xl bg-slate-50/40">
-              <div className="absolute top-0 left-0 right-0 h-1 bg-teal-500" />
-              <CardContent className="p-4 flex flex-col justify-center items-center space-y-1.5 h-full">
-                <div className="p-2 rounded-lg bg-teal-500/10 text-teal-600 mb-0.5">
-                  <Package className="h-5 w-5" />
-                </div>
-                <div className="text-2xl sm:text-3xl font-black text-teal-700 tabular-nums">{metrics.avgUniqueBarcodesPerActive}</div>
-                <p className="text-xs font-bold text-slate-600 text-center">Avg Barcodes / Active</p>
-              </CardContent>
-            </Card>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Rolling Customers Retention Metric (Week / Month / Quarter / Year) */}
-      <div className="grid gap-4 md:grid-cols-1 lg:grid-cols-1">
-        <Dialog>
-          <DialogTrigger asChild>
-            <Card className="cursor-pointer border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-md hover:border-[#095c7b]/40 transition-all overflow-hidden">
-              <CardHeader className="py-4 px-6 border-b border-slate-100 bg-slate-50/50">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <CardTitle className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-1.5">
-                      <span>New Customers vs Lost Customers — {RETENTION_PERIOD_META[retentionPeriod].titleSuffix}</span>
-                      <SectionHelp content="Compares newly acquired customers (first scan seen in selected period) against lost customers (no scans seen for 8 weeks after previously scanning)." />
-                    </CardTitle>
-                    <CardDescription className="text-xs text-slate-500 mt-0.5">Click chart to view the detailed list of new and lost customers.</CardDescription>
+            <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
+              <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-rose-500 via-red-400 to-pink-600" />
+              <CardContent className="p-5 flex flex-row items-start justify-between">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Status: Not Delivered</p>
+                    <SectionHelp content="Packages that are currently in transit, delayed, or otherwise not yet delivered to the destination." />
                   </div>
-                  <ChartPeriodToggle value={retentionPeriod} onChange={setRetentionPeriod} />
+                  <div className="text-2xl sm:text-3xl font-black text-rose-600 tabular-nums tracking-tight">{metrics.notDeliveredCount.toLocaleString()}</div>
+                  <p className="text-[11px] font-medium text-slate-500">In transit or pending</p>
                 </div>
-              </CardHeader>
-              <CardContent className="p-6">
-                <div className="h-[260px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart
-                      data={metrics.customerRetentionByPeriod?.[retentionPeriod]?.chartData ?? metrics.twelveWeeksData}
-                      margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
-                      stackOffset="sign"
-                    >
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                      <XAxis dataKey="weekLabel" tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
-                      <YAxis tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
-                      <Tooltip />
-                      <Legend verticalAlign="bottom" height={36} />
-                      <Bar dataKey="newCount" name="New customers" fill="#10b981" radius={[4, 4, 0, 0]} stackId="stack" />
-                      <Bar dataKey="lostCount" name="Lost customers (shown negative)" fill="#ef4444" radius={[0, 0, 4, 4]} stackId="stack" />
-                    </BarChart>
-                  </ResponsiveContainer>
+                <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 group-hover:bg-rose-600 group-hover:text-white transition-colors">
+                  <Clock className="h-5 w-5" />
                 </div>
               </CardContent>
             </Card>
-          </DialogTrigger>
-          <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
-            <DialogHeader>
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pr-6">
+
+            <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
+              <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 via-teal-400 to-green-600" />
+              <CardContent className="p-5 flex flex-row items-start justify-between">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Avg Transit Time</p>
+                    <SectionHelp content="Average business days elapsed from the first scan to delivery. Excludes weekends and Australian public holidays." />
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-black text-emerald-600 tabular-nums tracking-tight">{metrics.avgTransitDays} {metrics.avgTransitDays !== 'N/A' && <span className="text-base font-bold">days</span>}</div>
+                  <p className="text-[11px] font-medium text-slate-500">First scan to delivered</p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white transition-colors">
+                  <Clock className="h-5 w-5" />
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
+              <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-teal-500 via-[#103d39] to-emerald-600" />
+              <CardContent className="p-5 flex flex-row items-start justify-between">
+                <div className="space-y-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500">On-Time Delivery Rate</p>
+                    <SectionHelp content="Percentage of delivered packages that arrived within the courier's estimated delivery speed timeframe." />
+                  </div>
+                  <div className="text-2xl sm:text-3xl font-black text-teal-700 tabular-nums tracking-tight">{metrics.onTimeRate !== 'N/A' ? `${metrics.onTimeRate}%` : 'N/A'}</div>
+                  <p className="text-[11px] font-medium text-slate-500">Within speed benchmark</p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-teal-500/10 text-teal-600 group-hover:bg-teal-600 group-hover:text-white transition-colors">
+                  <CheckCircle className="h-5 w-5" />
+                </div>
+              </CardContent>
+            </Card>
+
+            <Dialog>
+              <DialogTrigger asChild>
+                <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white cursor-pointer hover:shadow-lg hover:-translate-y-0.5 hover:border-rose-300 transition-all duration-200">
+                  <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-rose-500 via-red-500 to-pink-600" />
+                  <CardContent className="p-5 flex flex-row items-start justify-between">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Active Exceptions</p>
+                        <SectionHelp content="Count of packages flagged by the courier with status exceptions (such as returned to sender, damaged, or delayed)." />
+                      </div>
+                      <div className="text-2xl sm:text-3xl font-black text-rose-600 tabular-nums tracking-tight">{metrics.exceptionCount}</div>
+                      <p className="text-[11px] font-semibold text-rose-600/80 group-hover:underline">Click to inspect exceptions →</p>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 group-hover:bg-rose-600 group-hover:text-white transition-colors">
+                      <AlertTriangle className="h-5 w-5" />
+                    </div>
+                  </CardContent>
+                </Card>
+              </DialogTrigger>
+              <DialogContent className="max-w-5xl max-h-[80vh] overflow-y-auto">
+                <DialogHeader>
+                  <DialogTitle className="text-[#095c7b] font-bold">Active Exceptions ({metrics.activeExceptions.length})</DialogTitle>
+                </DialogHeader>
+                <Table>
+                  <TableHeader className="bg-slate-50">
+                    <TableRow>
+                      <TableHead>Package</TableHead>
+                      <TableHead>Customer</TableHead>
+                      <TableHead>Status &amp; Location</TableHead>
+                      <TableHead>Last Updated</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {metrics.activeExceptions.map((item: any, idx: number) => (
+                      <TableRow key={idx}>
+                        <TableCell>
+                          <Link href={`/scans?barcode=${item.barcode}`} className="text-[#095c7b] hover:underline font-bold block">
+                            {item.barcode}
+                          </Link>
+                          {item.order_number && item.order_number !== 'N/A' && (
+                            <span className="text-xs text-muted-foreground">Ord: {item.order_number}</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="max-w-[150px] truncate" title={item.customer}>
+                          {item.companyId ? (
+                            <Link href={`/companies/${item.companyId}`} className="text-[#095c7b] hover:underline font-medium">
+                              {item.customer}
+                            </Link>
+                          ) : (
+                            item.customer
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-col">
+                            <span className="font-medium text-sm truncate max-w-[250px]" title={item.status}>{item.status}</span>
+                            {item.last_location && item.last_location !== 'Unknown' && (
+                              <span className="text-xs text-slate-500 truncate max-w-[250px]" title={item.last_location}>{item.last_location}</span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-sm whitespace-nowrap">{item.updated_at}</TableCell>
+                      </TableRow>
+                    ))}
+                    {metrics.activeExceptions.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={4} className="text-center text-muted-foreground h-24">No active exceptions found.</TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </DialogContent>
+            </Dialog>
+
+            <Dialog>
+              <DialogTrigger asChild>
+                <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white cursor-pointer hover:shadow-lg hover:-translate-y-0.5 hover:border-amber-300 transition-all duration-200">
+                  <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 via-orange-400 to-yellow-500" />
+                  <CardContent className="p-5 flex flex-row items-start justify-between">
+                    <div className="space-y-1.5">
+                      <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Late Deliveries {"&gt;"} 2 Days</p>
+                      <div className="text-2xl sm:text-3xl font-black text-amber-600 tabular-nums tracking-tight">{metrics.lateDeliveries.length}</div>
+                      <p className="text-[11px] font-semibold text-amber-600/80 group-hover:underline">Click to view delayed →</p>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600 group-hover:bg-amber-500 group-hover:text-white transition-colors">
+                      <Scan className="h-5 w-5" />
+                    </div>
+                  </CardContent>
+                </Card>
+              </DialogTrigger>
+              <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
+                <DialogHeader>
+                  <DialogTitle className="text-[#095c7b] font-bold">Late Deliveries ({metrics.lateDeliveries.length})</DialogTitle>
+                </DialogHeader>
+                <Table>
+                  <TableHeader className="bg-slate-50">
+                    <TableRow>
+                      <TableHead>Package</TableHead>
+                      <TableHead>Customer</TableHead>
+                      <TableHead>Status &amp; Location</TableHead>
+                      <TableHead>Timeline</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {metrics.lateDeliveries.map((item: any, idx: number) => (
+                      <TableRow key={idx}>
+                        <TableCell>
+                          <Link href={`/scans?barcode=${item.barcode}`} className="text-[#095c7b] hover:underline font-bold block">
+                            {item.barcode}
+                          </Link>
+                          {item.order_number && item.order_number !== 'N/A' && (
+                            <span className="text-xs text-muted-foreground">Ord: {item.order_number}</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="max-w-[150px] truncate" title={item.customer}>
+                          {item.companyId ? (
+                            <Link href={`/companies/${item.companyId}`} className="text-[#095c7b] hover:underline font-medium">
+                              {item.customer}
+                            </Link>
+                          ) : (
+                            item.customer
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-col">
+                            <span className="font-medium text-sm truncate max-w-[250px]" title={item.status}>{item.status}</span>
+                            {item.last_location && item.last_location !== 'Unknown' && (
+                              <span className="text-xs text-slate-500 truncate max-w-[250px]" title={item.last_location}>{item.last_location}</span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          <div className="flex flex-col text-xs">
+                            <span><span className="text-slate-500">Sync:</span> {item.sync_date}</span>
+                            <span><span className="text-slate-500">Delivered:</span> {item.delivered_date}</span>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {metrics.lateDeliveries.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={4} className="text-center text-muted-foreground h-24">No late deliveries found.</TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </DialogContent>
+            </Dialog>
+
+            <Card className="group relative overflow-hidden border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-lg hover:-translate-y-0.5 transition-all duration-200">
+              <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 via-sky-400 to-cyan-600" />
+              <CardContent className="p-5 flex flex-row items-start justify-between">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Unique Customers</p>
+                  <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums tracking-tight">{metrics.totalUniqueCustomers}</div>
+                  <p className="text-[11px] font-medium text-slate-500">
+                    {isFranchisee ? 'Active scanning customers' : `${metrics.totalUniqueFranchisees} Franchisees involved`}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-600 group-hover:bg-blue-600 group-hover:text-white transition-colors">
+                  <Users className="h-5 w-5" />
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Customer Health Stats */}
+          <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
+            <CardHeader className="py-4 px-6 border-b border-slate-100 bg-slate-50/50">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
-                  <DialogTitle className="text-[#095c7b] font-bold">{RETENTION_PERIOD_META[retentionPeriod].dialogTitle}</DialogTitle>
-                  <DialogDescription>{RETENTION_PERIOD_META[retentionPeriod].dialogDescription}</DialogDescription>
+                  <CardTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                    <Activity className="h-4 w-4 text-[#095c7b]" />
+                    Customer Health &amp; Retention
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500 mt-0.5">
+                    Cohort comparison based on selected date range ({metrics.currentPeriodString} vs {metrics.prevPeriodString})
+                  </CardDescription>
                 </div>
-                <ChartPeriodToggle value={retentionPeriod} onChange={setRetentionPeriod} />
               </div>
-            </DialogHeader>
-            {(() => {
-              const periodNewList = metrics.customerRetentionByPeriod?.[retentionPeriod]?.newCustomers ?? metrics.newCustomersLast12Weeks ?? [];
-              const periodLostList = metrics.customerRetentionByPeriod?.[retentionPeriod]?.lostCustomers ?? metrics.lostCustomersLast12Weeks ?? [];
-              return (
-                <div className="grid gap-6 md:grid-cols-2 mt-4">
-                  <div>
-                    <h3 className="font-bold text-slate-900 mb-2 text-sm">New Customers ({periodNewList.length})</h3>
-                    <div className="border rounded-xl overflow-hidden">
-                      <Table>
-                        <TableHeader className="bg-slate-50">
-                          <TableRow>
-                            <TableHead>Customer</TableHead>
-                            <TableHead>First Seen</TableHead>
+            </CardHeader>
+            <CardContent className="p-5">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <Card className="group relative overflow-hidden border border-slate-200/80 rounded-xl cursor-pointer hover:shadow-md hover:border-blue-300 transition-all bg-slate-50/40 hover:bg-white">
+                      <div className="absolute top-0 left-0 right-0 h-1 bg-blue-500" />
+                      <CardContent className="p-4 flex flex-col justify-center items-center space-y-1.5 h-full">
+                        <div className="p-2 rounded-lg bg-blue-500/10 text-blue-600 mb-0.5">
+                          <Activity className="h-5 w-5" />
+                        </div>
+                        <div className="text-2xl sm:text-3xl font-black text-slate-900 tabular-nums">{metrics.activeCustomersList.length}</div>
+                        <p className="text-xs font-bold text-slate-600 text-center">Active Customers</p>
+                      </CardContent>
+                    </Card>
+                  </DialogTrigger>
+                  <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
+                    <DialogHeader>
+                      <DialogTitle className="text-[#095c7b] font-bold">Active Customers ({metrics.activeCustomersList.length})</DialogTitle>
+                    </DialogHeader>
+                    <Table>
+                      <TableHeader className="bg-slate-50">
+                        <TableRow>
+                          <TableHead>Customer</TableHead>
+                          <TableHead>Scans (Current Period) <span className="font-normal text-xs text-muted-foreground ml-1">{metrics.currentPeriodString}</span></TableHead>
+                          <TableHead>Scans (Previous Period) <span className="font-normal text-xs text-muted-foreground ml-1">{metrics.prevPeriodString}</span></TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {metrics.activeCustomersList.map((c: any, i: number) => (
+                          <TableRow key={i}>
+                            <TableCell className="font-medium">
+                              {c.companyId ? (
+                                <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
+                                  {c.name}
+                                </Link>
+                              ) : (
+                                c.name
+                              )}
+                            </TableCell>
+                            <TableCell className="tabular-nums font-semibold">{c.currentPeriodScans}</TableCell>
+                            <TableCell className="tabular-nums">{c.prevPeriodScans}</TableCell>
                           </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {periodNewList.map((c: any, i: number) => (
-                            <TableRow key={i}>
-                              <TableCell className="font-medium">
-                                {c.companyId ? (
-                                  <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
-                                    {c.name}
-                                  </Link>
-                                ) : c.name}
-                              </TableCell>
-                              <TableCell>{c.firstScanDate ? getFormattedDateDDMMYYYY(toYMD(c.firstScanDate)) : 'Unknown'}</TableCell>
-                            </TableRow>
-                          ))}
-                          {periodNewList.length === 0 && (
-                            <TableRow>
-                              <TableCell colSpan={2} className="text-center text-muted-foreground h-16">No new customers found.</TableCell>
-                            </TableRow>
-                          )}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-slate-900 mb-2 text-sm">Lost Customers ({periodLostList.length})</h3>
-                    <div className="border rounded-xl overflow-hidden">
-                      <Table>
-                        <TableHeader className="bg-slate-50">
+                        ))}
+                        {metrics.activeCustomersList.length === 0 && (
                           <TableRow>
-                            <TableHead>Customer</TableHead>
-                            <TableHead>Last Seen</TableHead>
+                            <TableCell colSpan={3} className="text-center text-muted-foreground h-24">No active customers found for this period.</TableCell>
                           </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {periodLostList.map((c: any, i: number) => (
-                            <TableRow key={i}>
-                              <TableCell className="font-medium">
-                                {c.companyId ? (
-                                  <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
-                                    {c.name}
-                                  </Link>
-                                ) : c.name}
-                              </TableCell>
-                              <TableCell>{c.lastScanDate ? getFormattedDateDDMMYYYY(toYMD(c.lastScanDate)) : 'Unknown'}</TableCell>
-                            </TableRow>
-                          ))}
-                          {periodLostList.length === 0 && (
-                            <TableRow>
-                              <TableCell colSpan={2} className="text-center text-muted-foreground h-16">No lost customers found.</TableCell>
-                            </TableRow>
-                          )}
-                        </TableBody>
-                      </Table>
+                        )}
+                      </TableBody>
+                    </Table>
+                  </DialogContent>
+                </Dialog>
+
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <Card className="group relative overflow-hidden border border-slate-200/80 rounded-xl cursor-pointer hover:shadow-md hover:border-emerald-300 transition-all bg-slate-50/40 hover:bg-white">
+                      <div className="absolute top-0 left-0 right-0 h-1 bg-emerald-500" />
+                      <CardContent className="p-4 flex flex-col justify-center items-center space-y-1.5 h-full">
+                        <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-600 mb-0.5">
+                          <UserPlus className="h-5 w-5" />
+                        </div>
+                        <div className="text-2xl sm:text-3xl font-black text-emerald-600 tabular-nums">{metrics.newCustomersList.length}</div>
+                        <p className="text-xs font-bold text-slate-600 text-center">New Customers</p>
+                      </CardContent>
+                    </Card>
+                  </DialogTrigger>
+                  <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
+                    <DialogHeader>
+                      <DialogTitle className="text-[#095c7b] font-bold">New Customers ({metrics.newCustomersList.length})</DialogTitle>
+                    </DialogHeader>
+                    <Table>
+                      <TableHeader className="bg-slate-50">
+                        <TableRow>
+                          <TableHead>Customer</TableHead>
+                          <TableHead>First Scan</TableHead>
+                          <TableHead>Scans (Current Period) <span className="font-normal text-xs text-muted-foreground ml-1">{metrics.currentPeriodString}</span></TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {metrics.newCustomersList.map((c: any, i: number) => (
+                          <TableRow key={i}>
+                            <TableCell className="font-medium">
+                              {c.companyId ? (
+                                <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
+                                  {c.name}
+                                </Link>
+                              ) : (
+                                c.name
+                              )}
+                            </TableCell>
+                            <TableCell>{c.firstScanDate ? getFormattedDateDDMMYYYY(toYMD(c.firstScanDate)) : 'Unknown'}</TableCell>
+                            <TableCell className="tabular-nums font-semibold">{c.currentPeriodScans}</TableCell>
+                          </TableRow>
+                        ))}
+                        {metrics.newCustomersList.length === 0 && (
+                          <TableRow>
+                            <TableCell colSpan={3} className="text-center text-muted-foreground h-24">No new customers found for this period.</TableCell>
+                          </TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
+                  </DialogContent>
+                </Dialog>
+
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <Card className="group relative overflow-hidden border border-slate-200/80 rounded-xl cursor-pointer hover:shadow-md hover:border-rose-300 transition-all bg-slate-50/40 hover:bg-white">
+                      <div className="absolute top-0 left-0 right-0 h-1 bg-rose-500" />
+                      <CardContent className="p-4 flex flex-col justify-center items-center space-y-1.5 h-full">
+                        <div className="p-2 rounded-lg bg-rose-500/10 text-rose-600 mb-0.5">
+                          <UserMinus className="h-5 w-5" />
+                        </div>
+                        <div className="text-2xl sm:text-3xl font-black text-rose-600 tabular-nums">{metrics.droppedCustomersList.length}</div>
+                        <p className="text-xs font-bold text-slate-600 text-center">Dropped Customers</p>
+                      </CardContent>
+                    </Card>
+                  </DialogTrigger>
+                  <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
+                    <DialogHeader>
+                      <DialogTitle className="text-[#095c7b] font-bold">Dropped Customers ({metrics.droppedCustomersList.length})</DialogTitle>
+                    </DialogHeader>
+                    <Table>
+                      <TableHeader className="bg-slate-50">
+                        <TableRow>
+                          <TableHead>Customer</TableHead>
+                          <TableHead>Scans (Current Period) <span className="font-normal text-xs text-muted-foreground ml-1">{metrics.currentPeriodString}</span></TableHead>
+                          <TableHead>Scans (Previous Period) <span className="font-normal text-xs text-muted-foreground ml-1">{metrics.prevPeriodString}</span></TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {metrics.droppedCustomersList.map((c: any, i: number) => (
+                          <TableRow key={i}>
+                            <TableCell className="font-medium">
+                              {c.companyId ? (
+                                <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
+                                  {c.name}
+                                </Link>
+                              ) : (
+                                c.name
+                              )}
+                            </TableCell>
+                            <TableCell className="text-rose-600 font-bold tabular-nums">{c.currentPeriodScans}</TableCell>
+                            <TableCell className="tabular-nums">{c.prevPeriodScans}</TableCell>
+                          </TableRow>
+                        ))}
+                        {metrics.droppedCustomersList.length === 0 && (
+                          <TableRow>
+                            <TableCell colSpan={3} className="text-center text-muted-foreground h-24">No dropped customers found for this period.</TableCell>
+                          </TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
+                  </DialogContent>
+                </Dialog>
+
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <Card className="group relative overflow-hidden border border-slate-200/80 rounded-xl cursor-pointer hover:shadow-md hover:border-amber-300 transition-all bg-slate-50/40 hover:bg-white">
+                      <div className="absolute top-0 left-0 right-0 h-1 bg-amber-500" />
+                      <CardContent className="p-4 flex flex-col justify-center items-center space-y-1.5 h-full">
+                        <div className="p-2 rounded-lg bg-amber-500/10 text-amber-600 mb-0.5">
+                          <TrendingDown className="h-5 w-5" />
+                        </div>
+                        <div className="text-2xl sm:text-3xl font-black text-amber-600 tabular-nums">{metrics.atRiskCustomersList.length}</div>
+                        <p className="text-xs font-bold text-slate-600 text-center">At-Risk Customers</p>
+                      </CardContent>
+                    </Card>
+                  </DialogTrigger>
+                  <DialogContent className="max-w-3xl max-h-[80vh] overflow-y-auto">
+                    <DialogHeader>
+                      <DialogTitle className="text-[#095c7b] font-bold">At-Risk Customers ({metrics.atRiskCustomersList.length})</DialogTitle>
+                      <DialogDescription>Customers whose scan volume dropped by more than 50% compared to the previous period.</DialogDescription>
+                    </DialogHeader>
+                    <Table>
+                      <TableHeader className="bg-slate-50">
+                        <TableRow>
+                          <TableHead>Customer</TableHead>
+                          <TableHead>Scans (Current Period) <span className="font-normal text-xs text-muted-foreground ml-1">{metrics.currentPeriodString}</span></TableHead>
+                          <TableHead>Scans (Previous Period) <span className="font-normal text-xs text-muted-foreground ml-1">{metrics.prevPeriodString}</span></TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {metrics.atRiskCustomersList.map((c: any, i: number) => (
+                          <TableRow key={i}>
+                            <TableCell className="font-medium">
+                              {c.companyId ? (
+                                <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
+                                  {c.name}
+                                </Link>
+                              ) : (
+                                c.name
+                              )}
+                            </TableCell>
+                            <TableCell className="text-amber-600 font-bold tabular-nums">{c.currentPeriodScans}</TableCell>
+                            <TableCell className="tabular-nums">{c.prevPeriodScans}</TableCell>
+                          </TableRow>
+                        ))}
+                        {metrics.atRiskCustomersList.length === 0 && (
+                          <TableRow>
+                            <TableCell colSpan={3} className="text-center text-muted-foreground h-24">No at-risk customers found.</TableCell>
+                          </TableRow>
+                        )}
+                      </TableBody>
+                    </Table>
+                  </DialogContent>
+                </Dialog>
+
+                <Card className="relative overflow-hidden border border-slate-200/80 rounded-xl bg-slate-50/40">
+                  <div className="absolute top-0 left-0 right-0 h-1 bg-[#095c7b]" />
+                  <CardContent className="p-4 flex flex-col justify-center items-center space-y-1.5 h-full">
+                    <div className="p-2 rounded-lg bg-[#095c7b]/10 text-[#095c7b] mb-0.5">
+                      <TrendingUp className="h-5 w-5" />
                     </div>
+                    <div className="text-2xl sm:text-3xl font-black text-[#095c7b] tabular-nums">{metrics.retentionRate !== 'N/A' ? `${metrics.retentionRate}%` : 'N/A'}</div>
+                    <p className="text-xs font-bold text-slate-600 text-center">Retention Rate</p>
+                  </CardContent>
+                </Card>
+
+                <Card className="relative overflow-hidden border border-slate-200/80 rounded-xl bg-slate-50/40">
+                  <div className="absolute top-0 left-0 right-0 h-1 bg-teal-500" />
+                  <CardContent className="p-4 flex flex-col justify-center items-center space-y-1.5 h-full">
+                    <div className="p-2 rounded-lg bg-teal-500/10 text-teal-600 mb-0.5">
+                      <Package className="h-5 w-5" />
+                    </div>
+                    <div className="text-2xl sm:text-3xl font-black text-teal-700 tabular-nums">{metrics.avgUniqueBarcodesPerActive}</div>
+                    <p className="text-xs font-bold text-slate-600 text-center">Avg Barcodes / Active</p>
+                  </CardContent>
+                </Card>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Rolling Customers Retention Metric (Week / Month / Quarter / Year) */}
+          <div className="grid gap-4 md:grid-cols-1 lg:grid-cols-1">
+            <Dialog>
+              <DialogTrigger asChild>
+                <Card className="cursor-pointer border border-slate-200/80 shadow-sm rounded-2xl bg-white hover:shadow-md hover:border-[#095c7b]/40 transition-all overflow-hidden">
+                  <CardHeader className="py-4 px-6 border-b border-slate-100 bg-slate-50/50">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <CardTitle className="text-sm sm:text-base font-bold text-slate-800 flex items-center gap-1.5">
+                          <span>New Customers vs Lost Customers — {RETENTION_PERIOD_META[retentionPeriod].titleSuffix}</span>
+                          <SectionHelp content="Compares newly acquired customers (first scan seen in selected period) against lost customers (no scans seen for 8 weeks after previously scanning)." />
+                        </CardTitle>
+                        <CardDescription className="text-xs text-slate-500 mt-0.5">Click chart to view the detailed list of new and lost customers.</CardDescription>
+                      </div>
+                      <ChartPeriodToggle value={retentionPeriod} onChange={setRetentionPeriod} />
+                    </div>
+                  </CardHeader>
+                  <CardContent className="p-6">
+                    <div className="h-[260px]">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                          data={metrics.customerRetentionByPeriod?.[retentionPeriod]?.chartData ?? metrics.twelveWeeksData}
+                          margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
+                          stackOffset="sign"
+                        >
+                          <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                          <XAxis dataKey="weekLabel" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                          <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                          <Tooltip />
+                          <Legend verticalAlign="bottom" height={36} />
+                          <Bar dataKey="newCount" name="New customers" fill="#10b981" radius={[4, 4, 0, 0]} stackId="stack" />
+                          <Bar dataKey="lostCount" name="Lost customers (shown negative)" fill="#ef4444" radius={[0, 0, 4, 4]} stackId="stack" />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </CardContent>
+                </Card>
+              </DialogTrigger>
+              <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
+                <DialogHeader>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pr-6">
+                    <div>
+                      <DialogTitle className="text-[#095c7b] font-bold">{RETENTION_PERIOD_META[retentionPeriod].dialogTitle}</DialogTitle>
+                      <DialogDescription>{RETENTION_PERIOD_META[retentionPeriod].dialogDescription}</DialogDescription>
+                    </div>
+                    <ChartPeriodToggle value={retentionPeriod} onChange={setRetentionPeriod} />
                   </div>
-                </div>
-              );
-            })()}
-          </DialogContent>
-        </Dialog>
-      </div>
+                </DialogHeader>
+                {(() => {
+                  const periodNewList = metrics.customerRetentionByPeriod?.[retentionPeriod]?.newCustomers ?? metrics.newCustomersLast12Weeks ?? [];
+                  const periodLostList = metrics.customerRetentionByPeriod?.[retentionPeriod]?.lostCustomers ?? metrics.lostCustomersLast12Weeks ?? [];
+                  return (
+                    <div className="grid gap-6 md:grid-cols-2 mt-4">
+                      <div>
+                        <h3 className="font-bold text-slate-900 mb-2 text-sm">New Customers ({periodNewList.length})</h3>
+                        <div className="border rounded-xl overflow-hidden">
+                          <Table>
+                            <TableHeader className="bg-slate-50">
+                              <TableRow>
+                                <TableHead>Customer</TableHead>
+                                <TableHead>First Seen</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {periodNewList.map((c: any, i: number) => (
+                                <TableRow key={i}>
+                                  <TableCell className="font-medium">
+                                    {c.companyId ? (
+                                      <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
+                                        {c.name}
+                                      </Link>
+                                    ) : c.name}
+                                  </TableCell>
+                                  <TableCell>{c.firstScanDate ? getFormattedDateDDMMYYYY(toYMD(c.firstScanDate)) : 'Unknown'}</TableCell>
+                                </TableRow>
+                              ))}
+                              {periodNewList.length === 0 && (
+                                <TableRow>
+                                  <TableCell colSpan={2} className="text-center text-muted-foreground h-16">No new customers found.</TableCell>
+                                </TableRow>
+                              )}
+                            </TableBody>
+                          </Table>
+                        </div>
+                      </div>
+                      <div>
+                        <h3 className="font-bold text-slate-900 mb-2 text-sm">Lost Customers ({periodLostList.length})</h3>
+                        <div className="border rounded-xl overflow-hidden">
+                          <Table>
+                            <TableHeader className="bg-slate-50">
+                              <TableRow>
+                                <TableHead>Customer</TableHead>
+                                <TableHead>Last Seen</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {periodLostList.map((c: any, i: number) => (
+                                <TableRow key={i}>
+                                  <TableCell className="font-medium">
+                                    {c.companyId ? (
+                                      <Link href={`/companies/${c.companyId}`} className="text-[#095c7b] hover:underline font-semibold">
+                                        {c.name}
+                                      </Link>
+                                    ) : c.name}
+                                  </TableCell>
+                                  <TableCell>{c.lastScanDate ? getFormattedDateDDMMYYYY(toYMD(c.lastScanDate)) : 'Unknown'}</TableCell>
+                                </TableRow>
+                              ))}
+                              {periodLostList.length === 0 && (
+                                <TableRow>
+                                  <TableCell colSpan={2} className="text-center text-muted-foreground h-16">No lost customers found.</TableCell>
+                                </TableRow>
+                              )}
+                            </TableBody>
+                          </Table>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </DialogContent>
+            </Dialog>
+          </div>
         </>
       )}
 
@@ -1540,8 +1534,8 @@ export function ScansReportingClient({
                   margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                  <XAxis dataKey="date" tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
-                  <YAxis tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
+                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                   <Tooltip />
                   <Bar dataKey="scans" fill="#095c7b" radius={[4, 4, 0, 0]} />
                 </BarChart>
@@ -1573,12 +1567,12 @@ export function ScansReportingClient({
                   margin={{ top: 5, right: 30, left: 20, bottom: 5 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                  <XAxis dataKey="date" tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
-                  <YAxis tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
+                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                   <Tooltip />
                   <Legend verticalAlign="bottom" height={36} />
                   {metrics.productTypes.map((pt: any, i: number) => (
-                    <Bar key={pt} dataKey={pt} stackId="a" fill={COLORS[i % COLORS.length]} radius={metrics.productTypes.length === 1 ? [4, 4, 0, 0] : [0,0,0,0]} />
+                    <Bar key={pt} dataKey={pt} stackId="a" fill={COLORS[i % COLORS.length]} radius={metrics.productTypes.length === 1 ? [4, 4, 0, 0] : [0, 0, 0, 0]} />
                   ))}
                 </BarChart>
               </ResponsiveContainer>
@@ -1602,8 +1596,8 @@ export function ScansReportingClient({
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={metrics.franchiseeData} layout="vertical" margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
                         <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
-                        <XAxis type="number" tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
-                        <YAxis dataKey="name" type="category" tick={{fontSize: 10, fill: '#475569'}} width={100} axisLine={false} tickLine={false} />
+                        <XAxis type="number" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                        <YAxis dataKey="name" type="category" tick={{ fontSize: 10, fill: '#334155' }} width={100} axisLine={false} tickLine={false} />
                         <Tooltip />
                         <Bar dataKey="value" fill="#f59e0b" radius={[0, 4, 4, 0]} />
                       </BarChart>
@@ -1623,8 +1617,8 @@ export function ScansReportingClient({
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={metrics.customerData} margin={{ top: 5, right: 30, left: 20, bottom: 60 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                      <XAxis dataKey="name" tick={{fontSize: 10, fill: '#475569'}} angle={-45} textAnchor="end" height={80} axisLine={false} tickLine={false} />
-                      <YAxis tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
+                      <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#334155' }} angle={-45} textAnchor="end" height={80} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                       <Tooltip />
                       <Bar dataKey="value" fill="#8b5cf6" radius={[4, 4, 0, 0]} />
                     </BarChart>
@@ -1633,7 +1627,7 @@ export function ScansReportingClient({
               </CardContent>
             </Card>
           </div>
-          
+
           <div className="grid gap-6 md:grid-cols-1 lg:grid-cols-1">
             <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
               <CardHeader className="py-4 px-6 border-b border-slate-100 bg-slate-50/50">
@@ -1645,8 +1639,8 @@ export function ScansReportingClient({
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={metrics.partnerLocationData} margin={{ top: 5, right: 30, left: 20, bottom: 60 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                      <XAxis dataKey="name" tick={{fontSize: 10, fill: '#475569'}} angle={-45} textAnchor="end" height={80} axisLine={false} tickLine={false} />
-                      <YAxis tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
+                      <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#334155' }} angle={-45} textAnchor="end" height={80} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                       <Tooltip />
                       <Bar dataKey="value" fill="#ec4899" radius={[4, 4, 0, 0]} />
                     </BarChart>
@@ -1668,8 +1662,8 @@ export function ScansReportingClient({
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={metrics.statusData} margin={{ top: 5, right: 30, left: 20, bottom: 60 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                      <XAxis dataKey="name" tick={{fontSize: 10, fill: '#475569'}} angle={-45} textAnchor="end" height={80} axisLine={false} tickLine={false} />
-                      <YAxis tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
+                      <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#334155' }} angle={-45} textAnchor="end" height={80} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
                       <Tooltip />
                       <Bar dataKey="value" fill="#3b82f6" radius={[4, 4, 0, 0]} />
                     </BarChart>
@@ -1688,8 +1682,8 @@ export function ScansReportingClient({
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={metrics.locationData} layout="vertical" margin={{ top: 5, right: 30, left: 40, bottom: 5 }}>
                       <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
-                      <XAxis type="number" tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
-                      <YAxis dataKey="name" type="category" tick={{fontSize: 10, fill: '#475569'}} width={100} axisLine={false} tickLine={false} />
+                      <XAxis type="number" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                      <YAxis dataKey="name" type="category" tick={{ fontSize: 10, fill: '#334155' }} width={100} axisLine={false} tickLine={false} />
                       <Tooltip />
                       <Bar dataKey="value" fill="#ef4444" radius={[0, 4, 4, 0]} />
                     </BarChart>
@@ -1724,7 +1718,7 @@ export function ScansReportingClient({
                         ))}
                       </Pie>
                       <Tooltip />
-                      <Legend verticalAlign="bottom" height={36}/>
+                      <Legend verticalAlign="bottom" height={36} />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
@@ -1741,8 +1735,8 @@ export function ScansReportingClient({
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={metrics.speedData} layout="vertical" margin={{ top: 5, right: 30, left: 50, bottom: 5 }}>
                       <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
-                      <XAxis type="number" tick={{fontSize: 11, fill: '#64748b'}} axisLine={false} tickLine={false} />
-                      <YAxis dataKey="name" type="category" tick={{fontSize: 10, fill: '#475569'}} width={120} axisLine={false} tickLine={false} />
+                      <XAxis type="number" tick={{ fontSize: 11, fill: '#64748b' }} axisLine={false} tickLine={false} />
+                      <YAxis dataKey="name" type="category" tick={{ fontSize: 10, fill: '#334155' }} width={120} axisLine={false} tickLine={false} />
                       <Tooltip />
                       <Legend />
                       <Bar name="Packages" dataKey="value" fill="#10b981" radius={[0, 4, 4, 0]} />

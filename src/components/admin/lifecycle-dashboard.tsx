@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import { PageHeader } from '@/components/ui/page-header';
 import { useAuth } from '@/hooks/use-auth';
 import { collection, query, getDocs, doc, collectionGroup } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
@@ -685,26 +686,21 @@ export default function LifecycleDashboard() {
   }
 
   return (
-    <div className="flex flex-col gap-6 p-6 bg-[#d0dfcd]/50 min-h-screen">
-      <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-[#095c7b] flex items-center gap-2">
-            <ActivityIcon className="h-8 w-8 text-[#095c7b]" />
-            Trial & Deal Lifecycle Dashboard
-          </h1>
-          <p className="text-muted-foreground mt-1">
-            Consolidated overview of LocalMile trials, ShipMate trials, quotes, nurture progression, and conversions.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={fetchLeadsData} className="bg-white border-[#095c7b]/20">
-            <RefreshCw className="h-4 w-4 mr-2" /> Refresh
-          </Button>
-          <Button onClick={exportToCsv} className="bg-[#095c7b] text-white hover:bg-[#053647]">
-            <Download className="h-4 w-4 mr-2" /> Export CSV
-          </Button>
-        </div>
-      </header>
+    <div className="flex flex-col gap-6 p-6 bg-[#d0dfcd] min-h-screen">
+      <PageHeader
+        title="Trial & Deal Lifecycle Dashboard"
+        description="Consolidated overview of LocalMile trials, ShipMate trials, quotes, nurture progression, and conversions."
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={fetchLeadsData} className="bg-white border-[#095c7b]/20">
+              <RefreshCw className="h-4 w-4 mr-2" /> Refresh
+            </Button>
+            <Button onClick={exportToCsv} className="bg-[#095c7b] text-white hover:bg-[#053647]">
+              <Download className="h-4 w-4 mr-2" /> Export CSV
+            </Button>
+          </>
+        }
+      />
 
       {/* Selector Tabs */}
       <Tabs value={lifecycle} onValueChange={(val) => setLifecycle(val as LifecycleType)} className="w-full">

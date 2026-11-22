@@ -397,30 +397,23 @@ export function LpoReportingClient() {
   return (
     <div className="p-4 md:p-8 max-w-[1600px] mx-auto space-y-8">
       {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-gradient-to-r from-slate-900 via-sky-950 to-slate-900 p-6 md:p-8 rounded-2xl text-white shadow-xl border border-slate-800">
-        <div className="space-y-2">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 bg-sky-500/20 border border-sky-400/30 rounded-xl text-sky-400">
-              <Building className="h-6 w-6" />
-            </div>
-            <div>
-              <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight flex items-center gap-2">
-                LPO.<i>Plus</i> Linked Accounts & Subcustomer Report
-              </h1>
-              <p className="text-sm text-slate-300">
-                Reporting for LPO Leads linked to companies with active LPO.Plus portal access, subcustomer breakdown & job generation metrics.
-              </p>
-            </div>
-          </div>
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
+        <div>
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+            LPO.<i>Plus</i> Linked Accounts &amp; Subcustomer Report
+          </h1>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+            Track LPO leads with active LPO.Plus portal access, subcustomers, and job volume.
+          </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 shrink-0">
           <Button
             variant="outline"
             size="sm"
             onClick={() => fetchReportData(true)}
             disabled={refreshing}
-            className="bg-white/10 text-white border-white/20 hover:bg-white/20 hover:text-white"
+            className="bg-white text-[#1A3D33] border-[#1A3D33]/15 hover:bg-slate-50"
           >
             <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
             Refresh Data

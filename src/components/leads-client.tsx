@@ -2387,9 +2387,11 @@ export default function LeadsClientPage({
         </DialogContent>
       </Dialog>
       <div className="flex flex-col gap-6">
-        <header id="step-performance-telemetry">
-          <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
-          <p className="text-muted-foreground">Manage and engage with your leads.</p>
+        <header id="step-performance-telemetry" className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
+          <div>
+            <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">{title}</h1>
+            <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">Manage and engage with your leads.</p>
+          </div>
         </header>
 
         {/* CLOUD BATCH ENRICHMENT BANNER (RUNNING / PAUSED) */}

@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import Papa from 'papaparse';
+import { PageHeader } from '@/components/ui/page-header';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -260,17 +261,14 @@ export function ImportLposClient() {
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-            <FileSpreadsheet className="h-6 w-6 text-[#095c7b]" />
-            Import Participating LPOs
-          </h1>
-          <p className="text-slate-500 text-sm mt-1">
-            Upload CSV file of Participating LPOs to import into <code className="bg-slate-100 px-1 py-0.5 rounded text-slate-700">lpo_leads</code> and link with existing Customers via Column "I" (<code className="bg-slate-100 px-1 py-0.5 rounded text-slate-700">customerEntityId</code>).
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Import Participating LPOs"
+        description={
+          <>
+            Upload CSV file of Participating LPOs to import into <code className="bg-white/80 px-1 py-0.5 rounded text-[#1A3D33]">lpo_leads</code> and link with existing Customers via Column &quot;I&quot; (<code className="bg-white/80 px-1 py-0.5 rounded text-[#1A3D33]">customerEntityId</code>).
+          </>
+        }
+      />
 
       {/* Step 1: Upload Card */}
       <Card className="border-slate-200">

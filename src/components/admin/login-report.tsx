@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { collection, query, where, getDocs } from 'firebase/firestore';
+import { PageHeader } from '@/components/ui/page-header';
 import { firestore } from '@/lib/firebase';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -373,26 +374,21 @@ export default function LoginActivityReport() {
   }
 
   return (
-    <div className="flex flex-col gap-6 p-6 bg-[#d0dfcd]/50 min-h-screen">
-      <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-[#095c7b] flex items-center gap-2">
-            <Clock className="h-8 w-8 text-[#095c7b]" />
-            Daily Login Activity Report
-          </h1>
-          <p className="text-muted-foreground mt-1">
-            Track daily user interactions, access times, user roles, and client device properties.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={fetchLogins} className="bg-white border-[#095c7b]/20">
-            <RefreshCw className="h-4 w-4 mr-2" /> Refresh
-          </Button>
-          <Button onClick={exportToCsv} className="bg-[#095c7b] text-white hover:bg-[#053647]">
-            <Download className="h-4 w-4 mr-2" /> Export CSV
-          </Button>
-        </div>
-      </header>
+    <div className="flex flex-col gap-6 p-6 bg-[#d0dfcd] min-h-screen">
+      <PageHeader
+        title="Daily Login Activity Report"
+        description="Track daily user interactions, access times, user roles, and client device properties."
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={fetchLogins} className="bg-white border-[#095c7b]/20">
+              <RefreshCw className="h-4 w-4 mr-2" /> Refresh
+            </Button>
+            <Button onClick={exportToCsv} className="bg-[#095c7b] text-white hover:bg-[#053647]">
+              <Download className="h-4 w-4 mr-2" /> Export CSV
+            </Button>
+          </>
+        }
+      />
 
       {/* KPI Stats & Control Bar */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">

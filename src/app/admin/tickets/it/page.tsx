@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
+import { PageHeader } from "@/components/ui/page-header";
 import { useAuth } from "@/hooks/use-auth";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useRouter } from "next/navigation";
@@ -184,25 +185,23 @@ export default function ITTicketsPage() {
       <div className="max-w-7xl mx-auto w-full space-y-6">
         
         {/* Navigation back and header */}
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-4">
-            <Link href="/admin/tickets">
-              <button className="p-2 hover:bg-black/5 rounded-full text-[#095c7b] transition-colors">
-                <ChevronLeft className="h-6 w-6" />
-              </button>
+        <PageHeader
+          eyebrow={
+            <Link href="/admin/tickets" className="inline-flex items-center gap-1 text-xs font-semibold text-[#095c7b] hover:underline">
+              <ChevronLeft className="h-3.5 w-3.5" /> Back to Tickets
             </Link>
-            <div>
-              <h1 className="text-3xl font-bold tracking-tight text-[#095c7b]">IT Tickets</h1>
-              <p className="text-sm text-[#095c7b]/80">Manage system issues, hardware, software access, and technical escalations.</p>
-            </div>
-          </div>
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className="bg-[#095c7b] hover:bg-[#053647] text-white px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 shadow-sm transition-all"
-          >
-            <Plus className="h-4 w-4" /> Raise IT Ticket
-          </button>
-        </div>
+          }
+          title="IT Tickets"
+          description="Manage system issues, hardware, software access, and technical escalations."
+          actions={
+            <button
+              onClick={() => setIsModalOpen(true)}
+              className="bg-[#095c7b] hover:bg-[#053647] text-white px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 shadow-sm transition-all"
+            >
+              <Plus className="h-4 w-4" /> Raise IT Ticket
+            </button>
+          }
+        />
 
         {/* Info Banner */}
         <div className="bg-white rounded-2xl p-6 shadow-sm border border-[#095c7b]/10 text-slate-700 text-sm leading-relaxed">

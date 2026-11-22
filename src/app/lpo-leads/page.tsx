@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState, useRef } from 'react';
 import Link from 'next/link';
+import { PageHeader } from '@/components/ui/page-header';
 import { collection, query, orderBy, onSnapshot, addDoc, getDocs, serverTimestamp, writeBatch, doc, updateDoc } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { useGoogleMapsScript } from '@/hooks/use-google-maps';
@@ -1194,39 +1195,36 @@ export default function LpoLeadsListPage() {
     <TooltipProvider>
       <div className="w-full max-w-full space-y-6">
         {/* PAGE HEADER */}
-        <div className="flex justify-between items-center flex-wrap gap-4">
-          <div>
-            <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-              <Building className="h-8 w-8 text-[#095c7b]" />
-              Participating LPOs
-            </h1>
-            <p className="text-slate-500 mt-1">Manage and track Licensed Post Office franchise leads.</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Button
-              onClick={handleSyncPortalStatus}
-              disabled={isSyncingPortal}
-              variant="outline"
-              className="border-teal-600 text-teal-700 hover:bg-teal-50 font-semibold"
-            >
-              <RefreshCw className={`h-4 w-4 mr-2 ${isSyncingPortal ? 'animate-spin' : ''}`} />
-              Sync LPO.Plus Status
-            </Button>
-            <Button asChild variant="outline" className="border-[#095c7b] text-[#095c7b] hover:bg-teal-50 font-semibold">
-              <Link href="/admin/import-lpos">
-                <Upload className="h-4 w-4 mr-2" />
-                Import LPOs
-              </Link>
-            </Button>
-            <Button 
-              onClick={() => setIsCreateOpen(true)} 
-              className="bg-[#095c7b] hover:bg-[#053647] text-white font-bold"
-            >
-              <Plus className="h-4 w-4 mr-2" />
-              Create LPO Lead
-            </Button>
-          </div>
-        </div>
+        <PageHeader
+          title="Participating LPOs"
+          description="Manage and track Licensed Post Office franchise leads."
+          actions={
+            <>
+              <Button
+                onClick={handleSyncPortalStatus}
+                disabled={isSyncingPortal}
+                variant="outline"
+                className="bg-white border-teal-600 text-teal-700 hover:bg-teal-50 font-semibold"
+              >
+                <RefreshCw className={`h-4 w-4 mr-2 ${isSyncingPortal ? 'animate-spin' : ''}`} />
+                Sync LPO.Plus Status
+              </Button>
+              <Button asChild variant="outline" className="bg-white border-[#095c7b] text-[#095c7b] hover:bg-teal-50 font-semibold">
+                <Link href="/admin/import-lpos">
+                  <Upload className="h-4 w-4 mr-2" />
+                  Import LPOs
+                </Link>
+              </Button>
+              <Button
+                onClick={() => setIsCreateOpen(true)}
+                className="bg-[#095c7b] hover:bg-[#053647] text-white font-bold"
+              >
+                <Plus className="h-4 w-4 mr-2" />
+                Create LPO Lead
+              </Button>
+            </>
+          }
+        />
 
         {/* SEPARATE FILTER CONTROLS SECTION */}
         <Card className="border-slate-200/80 shadow-xs bg-slate-50/50">

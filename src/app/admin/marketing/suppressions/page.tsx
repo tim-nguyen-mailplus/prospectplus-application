@@ -5,6 +5,7 @@ import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { SuppressionList } from '@/components/marketing/suppression-list';
+import { PageHeader } from '@/components/ui/page-header';
 
 export default function OptOutsSuppressionsPage() {
   const { user, userProfile, loading } = useAuth();
@@ -29,16 +30,10 @@ export default function OptOutsSuppressionsPage() {
   return (
     <div className="flex flex-col gap-6 p-6 max-w-7xl mx-auto min-h-screen">
       {/* Header Panel */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-4 shrink-0">
-        <div>
-          <h1 className="text-3xl font-normal tracking-tight text-slate-800 flex items-center gap-2">
-            Opt-Outs & Suppressions
-          </h1>
-          <p className="text-xs text-muted-foreground mt-1">
-            Manage global opt-out registries, unsubscribe requests, and email suppression rules across campaigns
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="Opt-Outs & Suppressions"
+        description="Manage unsubscribes, opt-outs, and email suppression rules across campaigns."
+      />
 
       <div className="flex-1 min-h-0">
         <SuppressionList />

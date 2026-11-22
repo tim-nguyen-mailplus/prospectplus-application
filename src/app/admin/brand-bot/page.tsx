@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/ui/page-header';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
@@ -158,10 +159,10 @@ export default function BrandBotPage() {
 
   return (
     <div className="max-w-4xl mx-auto space-y-8 pb-12">
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Brand Bot Configuration</h1>
-        <p className="text-muted-foreground">Configure the core strategy, voice, and design rules for AI marketing generation.</p>
-      </div>
+      <PageHeader
+        title="Brand Bot Configuration"
+        description="Configure the core strategy, voice, and design rules for AI marketing generation."
+      />
 
       <Card id="step-brand-bot-config">
         <CardHeader>

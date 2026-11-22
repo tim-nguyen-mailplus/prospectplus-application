@@ -31,6 +31,7 @@ import {
 import { useOnboarding } from '@/components/onboarding/onboarding-provider';
 import { useAuth } from '@/hooks/use-auth';
 import { useTimeOfDayGreeting } from '@/components/overview/overview-primitives';
+import { PageHeader } from '@/components/ui/page-header';
 
 interface Site {
   id: string;
@@ -295,29 +296,23 @@ export default function AccountLookupPage() {
   return (
     <div className="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8 space-y-6 font-sans">
       {/* Top Header & Scope Bar */}
-      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
-        <div>
-          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
-            {greeting}
-          </h1>
-          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
-            Find any account, lead, call note, parcel, or ticket in one place.
-          </p>
-        </div>
-
-        {/* Quick Scope Badges */}
-        <div className="hidden sm:flex flex-wrap items-center gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-[#1A3D33]/10 shadow-xs text-[#1A3D33] font-medium">
-            <Building className="h-3.5 w-3.5 text-[#095c7b]" /> Multi-Sites
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-[#1A3D33]/10 shadow-xs text-[#1A3D33] font-medium">
-            <Phone className="h-3.5 w-3.5 text-[#095c7b]" /> AirCall Records
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-[#1A3D33]/10 shadow-xs text-[#1A3D33] font-medium">
-            <Package className="h-3.5 w-3.5 text-[#095c7b]" /> Parcels
-          </span>
-        </div>
-      </header>
+      <PageHeader
+        title={greeting}
+        description="Find any account, lead, call note, parcel, or ticket in one place."
+        actions={
+          <div className="hidden sm:flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-[#1A3D33]/10 shadow-xs text-[#1A3D33] font-medium">
+              <Building className="h-3.5 w-3.5 text-[#095c7b]" /> Multi-Sites
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-[#1A3D33]/10 shadow-xs text-[#1A3D33] font-medium">
+              <Phone className="h-3.5 w-3.5 text-[#095c7b]" /> AirCall Records
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-[#1A3D33]/10 shadow-xs text-[#1A3D33] font-medium">
+              <Package className="h-3.5 w-3.5 text-[#095c7b]" /> Parcels
+            </span>
+          </div>
+        }
+      />
 
       {/* Main Responsive Grid Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">

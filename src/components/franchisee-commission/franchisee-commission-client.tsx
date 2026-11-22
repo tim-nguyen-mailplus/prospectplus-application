@@ -108,8 +108,8 @@ export default function FranchiseeCommissionClient() {
       isFranchiseeRole(userProfile) ||
       Boolean(
         userProfile?.franchiseeId ||
-          (userProfile as any)?.franchiseeInternalId ||
-          (userProfile as any)?.linkedFranchiseeId
+        (userProfile as any)?.franchiseeInternalId ||
+        (userProfile as any)?.linkedFranchiseeId
       )
     );
   }, [userProfile]);
@@ -727,38 +727,33 @@ export default function FranchiseeCommissionClient() {
       )}
 
       {/* Hero Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5">
-          <div className="h-11 w-11 rounded-2xl bg-[#095c7b]/10 border border-[#095c7b]/20 flex items-center justify-center shrink-0 mt-0.5 shadow-xs">
-            <Receipt className="h-5 w-5 text-[#095c7b]" />
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
+        <div>
+          <div className="mb-1.5 flex items-center gap-2 flex-wrap">
+            {isFranchiseeView ? (
+              <Badge
+                variant="outline"
+                className="bg-white text-emerald-800 border-emerald-300 text-xs font-semibold shadow-2xs"
+              >
+                {effectiveFranchiseeLabel}
+              </Badge>
+            ) : (
+              <Badge
+                variant="outline"
+                className="bg-white text-[#095c7b] border-[#095c7b]/20 text-xs font-semibold shadow-2xs"
+              >
+                National Network Cockpit
+              </Badge>
+            )}
           </div>
-          <div>
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
-                Franchisee Commission
-              </h1>
-              {isFranchiseeView ? (
-                <Badge
-                  variant="outline"
-                  className="bg-emerald-50 text-emerald-800 border-emerald-300 text-xs font-semibold"
-                >
-                  {effectiveFranchiseeLabel}
-                </Badge>
-              ) : (
-                <Badge
-                  variant="outline"
-                  className="bg-[#095c7b]/5 text-[#095c7b] border-[#095c7b]/20 text-xs font-semibold"
-                >
-                  National Network Cockpit
-                </Badge>
-              )}
-            </div>
-            <p className="text-sm text-slate-600 mt-0.5 max-w-3xl">
-              {isFranchiseeView
-                ? 'Cash-first payout statement of cleared commissions, pending customer collections, and bill credit adjustments.'
-                : 'National oversight of franchise commission liabilities, clearance velocity, customer sales, and MailPlus retained margins.'}
-            </p>
-          </div>
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+            Franchisee Commission
+          </h1>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+            {isFranchiseeView
+              ? 'Review your cleared payouts, pending collections, and commission adjustments.'
+              : 'Review franchisee commission payouts, pending collections, and retained margins.'}
+          </p>
         </div>
 
         {/* Global Header Actions */}
@@ -792,22 +787,20 @@ export default function FranchiseeCommissionClient() {
             <button
               type="button"
               onClick={() => setGstMode('ex')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                gstMode === 'ex'
-                  ? 'bg-[#095c7b] text-white'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${gstMode === 'ex'
+                ? 'bg-[#095c7b] text-white'
+                : 'text-slate-600 hover:text-slate-900'
+                }`}
             >
               Ex GST
             </button>
             <button
               type="button"
               onClick={() => setGstMode('inc')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                gstMode === 'inc'
-                  ? 'bg-[#095c7b] text-white'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${gstMode === 'inc'
+                ? 'bg-[#095c7b] text-white'
+                : 'text-slate-600 hover:text-slate-900'
+                }`}
             >
               Inc GST
             </button>
@@ -840,9 +833,8 @@ export default function FranchiseeCommissionClient() {
             className="h-9 bg-white border-slate-200 text-slate-700 hover:bg-slate-50 text-xs gap-1.5 shadow-xs cursor-pointer"
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 ${
-                isRefreshing ? 'animate-spin text-[#095c7b]' : 'text-slate-500'
-              }`}
+              className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin text-[#095c7b]' : 'text-slate-500'
+                }`}
             />
             Refresh
           </Button>
@@ -938,11 +930,10 @@ export default function FranchiseeCommissionClient() {
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
-              activeTab === 'overview'
-                ? 'bg-[#095c7b] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${activeTab === 'overview'
+              ? 'bg-[#095c7b] text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
           >
             <BarChart3 className="h-3.5 w-3.5" />
             <span>Overview &amp; Trends</span>
@@ -957,20 +948,18 @@ export default function FranchiseeCommissionClient() {
                 loadCommissionData(false, selectedMonth, effectiveFranchiseeFilter, true);
               }
             }}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
-              activeTab === 'bills'
-                ? 'bg-[#095c7b] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${activeTab === 'bills'
+              ? 'bg-[#095c7b] text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
           >
             <FileText className="h-3.5 w-3.5" />
             <span>Itemized Invoices &amp; Bills</span>
             <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-                activeTab === 'bills'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${activeTab === 'bills'
+                ? 'bg-white/20 text-white'
+                : 'bg-slate-200 text-slate-700'
+                }`}
             >
               {totalMatchingBills > 0 ? totalMatchingBills : filteredBills.length}
             </span>
@@ -979,20 +968,18 @@ export default function FranchiseeCommissionClient() {
           <button
             type="button"
             onClick={() => setActiveTab('credits')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
-              activeTab === 'credits'
-                ? 'bg-[#095c7b] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-            }`}
+            className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${activeTab === 'credits'
+              ? 'bg-[#095c7b] text-white shadow-xs'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              }`}
           >
             <FileMinus2 className="h-3.5 w-3.5" />
             <span>Credit Memos &amp; Bill Credits</span>
             <span
-              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-                activeTab === 'credits'
-                  ? 'bg-white/20 text-white'
-                  : 'bg-slate-200 text-slate-700'
-              }`}
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${activeTab === 'credits'
+                ? 'bg-white/20 text-white'
+                : 'bg-slate-200 text-slate-700'
+                }`}
             >
               {creditAdjustments.length}
             </span>
@@ -1002,20 +989,18 @@ export default function FranchiseeCommissionClient() {
             <button
               type="button"
               onClick={() => setActiveTab('league')}
-              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${
-                activeTab === 'league'
-                  ? 'bg-[#095c7b] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-              }`}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer ${activeTab === 'league'
+                ? 'bg-[#095c7b] text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
             >
               <Users className="h-3.5 w-3.5" />
               <span>Franchise Network League</span>
               <span
-                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-                  activeTab === 'league'
-                    ? 'bg-white/20 text-white'
-                    : 'bg-slate-200 text-slate-700'
-                }`}
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${activeTab === 'league'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-200 text-slate-700'
+                  }`}
               >
                 {leagueRows.length}
               </span>

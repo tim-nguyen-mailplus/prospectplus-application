@@ -1,10 +1,11 @@
 'use client';
 
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { PageHeader } from '@/components/ui/page-header';
 import Papa from 'papaparse';
-import { 
-  Briefcase, Inbox, Archive, PlusCircle, ArrowLeft, ArrowRight, Upload, 
-  CheckCircle2, AlertTriangle, Play, HelpCircle, Download, FileSpreadsheet, Loader2, Check, FileText, Clock, Timer, Zap 
+import {
+  Briefcase, Inbox, Archive, PlusCircle, ArrowLeft, ArrowRight, Upload,
+  CheckCircle2, AlertTriangle, Play, HelpCircle, Download, FileSpreadsheet, Loader2, Check, FileText, Clock, Timer, Zap
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from '@/components/ui/card';
@@ -72,7 +73,7 @@ export const AVAILABLE_LEAD_STATUSES: LeadStatus[] = [
 export const normalizeLeadStatus = (rawStatus?: string, fallback: LeadStatus = 'New'): LeadStatus => {
   if (!rawStatus || !rawStatus.trim()) return fallback;
   const clean = rawStatus.trim().toLowerCase();
-  
+
   const exact = AVAILABLE_LEAD_STATUSES.find(s => s.toLowerCase() === clean);
   if (exact) return exact;
 
@@ -125,7 +126,7 @@ const standardFields = [
   { key: 'address3State', label: 'Address 3 State', required: false, desc: 'State' },
   { key: 'address3Zip', label: 'Address 3 Postcode', required: false, desc: 'Postcode' },
   { key: 'prospectPlusId', label: 'Prospect+ ID / Internal ID', required: false, desc: 'Prospect+ ID (e.g. PP-1024) or NetSuite Internal ID' },
-// Additional Parent Lead / Customer Linkage (Multi-Site Parent)
+  // Additional Parent Lead / Customer Linkage (Multi-Site Parent)
   { key: 'parentProspectPlusId', label: 'Parent Prospect+ ID / Lead ID', required: false, desc: 'Prospect+ ID (e.g. PP-1024) or Record ID of parent lead or company' },
   { key: 'parentCompanyName', label: 'Parent Company Name', required: false, desc: 'Name of parent business to match and link' },
   { key: 'parentAbn', label: 'Parent ABN', required: false, desc: 'ABN of parent company to match and link' },
@@ -162,17 +163,17 @@ const standardFields = [
 export function ImportLeadsClient() {
   const { userProfile } = useAuth();
   const { toast } = useToast();
-  
+
   // Navigation / Step state
   const [step, setStep] = useState<number>(1);
-  
+
   // Data State
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
   const [journeys, setJourneys] = useState<{ id: string; name: string }[]>([]);
   const [existingLists, setExistingLists] = useState<string[]>([]);
   const [availableCampaigns, setAvailableCampaigns] = useState<LeadCampaign[]>([]);
-  
+
   // Parent Account Linkage state
   const [globalParentId, setGlobalParentId] = useState<string>('none');
   const [parentAccounts, setParentAccounts] = useState<Array<{ id: string; companyName: string; prospectPlusId?: string; abn?: string; type: 'company' | 'lead' }>>([]);
@@ -192,13 +193,13 @@ export function ImportLeadsClient() {
   const [marketingListName, setMarketingListName] = useState<string>('');
   const [defaultFranchiseeId, setDefaultFranchiseeId] = useState<string>('Auto-resolve');
   const [leadSource, setLeadSource] = useState<string>('Bulk Import Wizard');
-  
+
   // Step 3 (CSV & Mapping) state
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
   const [csvRows, setCsvRows] = useState<any[]>([]);
   const [columnMappings, setColumnMappings] = useState<Record<string, string>>({});
-  
+
   // Step 4 (Preview & Validate) state
   const [previewRows, setPreviewRows] = useState<any[]>([]);
   const [validationErrors, setValidationErrors] = useState<Record<number, string[]>>({});
@@ -208,7 +209,7 @@ export function ImportLeadsClient() {
   const [duplicateStrategy, setDuplicateStrategy] = useState<'skip' | 'import' | 'update'>('skip');
   const [matchFieldKey, setMatchFieldKey] = useState<'auto' | 'internalId' | 'prospectPlusId' | 'customerEntityId' | 'abn' | 'companyName'>('auto');
   const [isValidating, setIsValidating] = useState<boolean>(false);
-  
+
   // Step 5 (Import Execution & Live Performance Timer) state
   const [isImporting, setIsImporting] = useState<boolean>(false);
   const [importProgress, setImportProgress] = useState<number>(0);
@@ -318,7 +319,7 @@ export function ImportLeadsClient() {
         setAllUsers(users);
         setFranchisees(frs);
         setAvailableCampaigns(camps.filter(c => c.isActive));
-        
+
         // Fetch journeys
         const journeysSnap = await getDocs(collection(firestore, 'Journeys'));
         const journeysData = journeysSnap.docs.map(doc => ({ id: doc.id, name: doc.data().name || doc.id }));
@@ -326,7 +327,7 @@ export function ImportLeadsClient() {
         if (journeysData.length > 0) {
           setTargetJourneyId(journeysData[0].id);
         }
-        
+
         // Fetch existing marketing lists from leads
         const leadsSnap = await getDocs(query(collection(firestore, 'leads'), limit(500)));
         const lists = new Set<string>();
@@ -427,23 +428,23 @@ export function ImportLeadsClient() {
   }, [userProfile]);
 
   // Filtered users for assignments
-  const activeDialers = useMemo(() => 
-    allUsers.filter(u => (u.assignedRoles?.includes('user') || u.assignedRoles?.includes('Lead Gen') || u.assignedRoles?.includes('Dialer') || u.assignedRoles?.includes('dialers') || u.role === 'user' || u.role === 'Dialer' || u.role === 'dialers') && !u.disabled), 
-    [allUsers]
-  );
-  
-  const activeFieldReps = useMemo(() => 
-    allUsers.filter(u => (u.assignedRoles?.includes('Field Sales') || u.assignedRoles?.includes('Field Sales Admin')) && !u.disabled), 
-    [allUsers]
-  );
-  
-  const activeAMs = useMemo(() => 
-    allUsers.filter(u => (u.assignedRoles?.includes('Account Manager') || u.assignedRoles?.includes('Account Managers') || u.role === 'Account Manager') && !u.disabled && canAssignToAm(u)), 
+  const activeDialers = useMemo(() =>
+    allUsers.filter(u => (u.assignedRoles?.includes('user') || u.assignedRoles?.includes('Lead Gen') || u.assignedRoles?.includes('Dialer') || u.assignedRoles?.includes('dialers') || u.role === 'user' || u.role === 'Dialer' || u.role === 'dialers') && !u.disabled),
     [allUsers]
   );
 
-  const activeCS = useMemo(() => 
-    allUsers.filter(u => (u.assignedRoles?.includes('Customer Success') || u.role === 'Customer Success') && !u.disabled), 
+  const activeFieldReps = useMemo(() =>
+    allUsers.filter(u => (u.assignedRoles?.includes('Field Sales') || u.assignedRoles?.includes('Field Sales Admin')) && !u.disabled),
+    [allUsers]
+  );
+
+  const activeAMs = useMemo(() =>
+    allUsers.filter(u => (u.assignedRoles?.includes('Account Manager') || u.assignedRoles?.includes('Account Managers') || u.role === 'Account Manager') && !u.disabled && canAssignToAm(u)),
+    [allUsers]
+  );
+
+  const activeCS = useMemo(() =>
+    allUsers.filter(u => (u.assignedRoles?.includes('Customer Success') || u.role === 'Customer Success') && !u.disabled),
     [allUsers]
   );
 
@@ -520,7 +521,7 @@ export function ImportLeadsClient() {
   const handleCsvUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
-    
+
     setCsvFile(file);
     Papa.parse(file, {
       header: true,
@@ -530,11 +531,11 @@ export function ImportLeadsClient() {
           toast({ variant: 'destructive', title: 'Empty File', description: 'The uploaded CSV file has no records.' });
           return;
         }
-        
+
         const headers = results.meta.fields || [];
         setCsvHeaders(headers);
         setCsvRows(results.data);
-        
+
         // Smart Auto-mapping logic
         const mappings: Record<string, string> = {};
         headers.forEach(header => {
@@ -546,28 +547,28 @@ export function ImportLeadsClient() {
 
             // Aliases for Status
             if (field.key === 'status' && (
-              normalizedHeader === 'status' || 
-              normalizedHeader === 'leadstatus' || 
-              normalizedHeader === 'stage' || 
-              normalizedHeader === 'leadstage' || 
-              normalizedHeader === 'pipelinestatus' || 
+              normalizedHeader === 'status' ||
+              normalizedHeader === 'leadstatus' ||
+              normalizedHeader === 'stage' ||
+              normalizedHeader === 'leadstage' ||
+              normalizedHeader === 'pipelinestatus' ||
               normalizedHeader === 'currentstatus' ||
               normalizedHeader === 'leadstate'
             )) return true;
 
             // Aliases for Notes
             if (field.key === 'notes' && (
-              normalizedHeader === 'notes' || 
-              normalizedHeader === 'note' || 
-              normalizedHeader === 'comments' || 
-              normalizedHeader === 'comment' || 
-              normalizedHeader === 'description' || 
-              normalizedHeader === 'remarks' || 
-              normalizedHeader === 'remark' || 
-              normalizedHeader === 'leadnotes' || 
-              normalizedHeader === 'leadnote' || 
-              normalizedHeader === 'initialnotes' || 
-              normalizedHeader === 'initialnote' || 
+              normalizedHeader === 'notes' ||
+              normalizedHeader === 'note' ||
+              normalizedHeader === 'comments' ||
+              normalizedHeader === 'comment' ||
+              normalizedHeader === 'description' ||
+              normalizedHeader === 'remarks' ||
+              normalizedHeader === 'remark' ||
+              normalizedHeader === 'leadnotes' ||
+              normalizedHeader === 'leadnote' ||
+              normalizedHeader === 'initialnotes' ||
+              normalizedHeader === 'initialnote' ||
               normalizedHeader === 'memo' ||
               normalizedHeader === 'activitynotes'
             )) return true;
@@ -619,7 +620,7 @@ export function ImportLeadsClient() {
           }
         });
         setColumnMappings(mappings);
-        
+
         toast({ title: 'CSV Loaded', description: `Parsed ${results.data.length} records successfully.` });
         setStep(2);
       },
@@ -641,9 +642,9 @@ export function ImportLeadsClient() {
     if (cleanCity && cleanState && cleanZip) {
       const matches: Franchisee[] = [];
       for (const f of franchisees) {
-        const match = f.territoryJson?.some((t: any) => 
-          t.suburbs?.toUpperCase() === cleanCity && 
-          t.state?.toUpperCase() === cleanState && 
+        const match = f.territoryJson?.some((t: any) =>
+          t.suburbs?.toUpperCase() === cleanCity &&
+          t.state?.toUpperCase() === cleanState &&
           String(t.post_code) === String(cleanZip)
         );
         if (match) {
@@ -662,9 +663,9 @@ export function ImportLeadsClient() {
 
   // Helper to query matching leads based on user-selected matchFieldKey
   const findMatchingLead = async (
-    row: any, 
-    getVal: (key: string) => string, 
-    compName: string, 
+    row: any,
+    getVal: (key: string) => string,
+    compName: string,
     activeMatchKey: string
   ) => {
     const rawIdVal = (getVal('prospectPlusId') || row['Internal ID'] || row['internalid'] || row['Prospect+ ID'] || row['prospectplusid'] || row['Customer ID'] || row['customerEntityId'] || '')?.toString().trim();
@@ -687,7 +688,7 @@ export function ImportLeadsClient() {
           const sNum = await getDocs(qNum);
           if (!sNum.empty) return { id: sNum.docs[0].id, confidence: 'High' as const, reasons: ['internalid Field Match'] };
         }
-      } catch (e) {}
+      } catch (e) { }
       return null;
     }
 
@@ -698,7 +699,7 @@ export function ImportLeadsClient() {
         const qPp = query(collection(firestore, 'leads'), where('prospectPlusId', '==', rawIdVal), limit(1));
         const sPp = await getDocs(qPp);
         if (!sPp.empty) return { id: sPp.docs[0].id, confidence: 'High' as const, reasons: ['Prospect+ ID Match'] };
-      } catch (e) {}
+      } catch (e) { }
       return null;
     }
 
@@ -715,7 +716,7 @@ export function ImportLeadsClient() {
           const sEntNum = await getDocs(qEntNum);
           if (!sEntNum.empty) return { id: sEntNum.docs[0].id, confidence: 'High' as const, reasons: ['Customer Entity ID Match'] };
         }
-      } catch (e) {}
+      } catch (e) { }
       return null;
     }
 
@@ -726,7 +727,7 @@ export function ImportLeadsClient() {
         const qAbn = query(collection(firestore, 'leads'), where('abn', '==', abnVal), limit(1));
         const sAbn = await getDocs(qAbn);
         if (!sAbn.empty) return { id: sAbn.docs[0].id, confidence: 'High' as const, reasons: ['ABN Match'] };
-      } catch (e) {}
+      } catch (e) { }
       return null;
     }
 
@@ -737,7 +738,7 @@ export function ImportLeadsClient() {
         const qComp = query(collection(firestore, 'leads'), where('companyName', '==', compName), limit(1));
         const sComp = await getDocs(qComp);
         if (!sComp.empty) return { id: sComp.docs[0].id, confidence: 'High' as const, reasons: ['Company Name Match'] };
-      } catch (e) {}
+      } catch (e) { }
       return null;
     }
 
@@ -762,7 +763,7 @@ export function ImportLeadsClient() {
         for (const qSnap of querySnaps) {
           if (!qSnap.empty) return { id: qSnap.docs[0].id, confidence: 'High' as const, reasons: ['Internal ID Field Match'] };
         }
-      } catch (e) {}
+      } catch (e) { }
     }
 
     if (compName) {
@@ -822,7 +823,7 @@ export function ImportLeadsClient() {
         });
 
         return bestMatch;
-      } catch (e) {}
+      } catch (e) { }
     }
 
     return null;
@@ -884,7 +885,7 @@ export function ImportLeadsClient() {
               parentAccountsMap.set(cleanPpId.toLowerCase(), item);
               return { ...item, source: 'row' };
             }
-          } catch (e) {}
+          } catch (e) { }
         }
       }
 
@@ -904,7 +905,7 @@ export function ImportLeadsClient() {
                 parentAccountsMap.set(cleanPpId.toLowerCase(), item);
                 return { ...item, source: 'row' };
               }
-            } catch (e) {}
+            } catch (e) { }
           }
         }
       }
@@ -925,7 +926,7 @@ export function ImportLeadsClient() {
             if (cleanNameNorm) parentAccountsMap.set(cleanNameNorm, item);
             return { ...item, source: 'row' };
           }
-        } catch (e) {}
+        } catch (e) { }
       }
     }
 
@@ -945,20 +946,20 @@ export function ImportLeadsClient() {
     const activeMatchKey = overrideMatchKey || matchFieldKey;
     setIsValidating(true);
     setStep(4);
-    
+
     const errors: Record<number, string[]> = {};
     const duplicates: Record<number, { id: string; confidence: 'High' | 'Medium' | 'Low' | 'None'; reasons: string[] } | null> = {};
     const compMatches: Record<number, { id: string; name: string } | null> = {};
     const pMatches: Record<number, { id: string; companyName: string; prospectPlusId?: string; source: 'row' | 'global' | 'auto' } | null> = {};
     const previewData: any[] = [];
-    
+
     // Take up to 20 rows for validation list and preview
     const limitRows = csvRows.slice(0, 20);
 
     for (let idx = 0; idx < limitRows.length; idx++) {
       const row = limitRows[idx];
       const rowErrors: string[] = [];
-      
+
       const getVal = (key: string) => {
         const colHeader = Object.keys(columnMappings).find(k => columnMappings[k] === key);
         return colHeader ? row[colHeader]?.trim() : '';
@@ -970,10 +971,10 @@ export function ImportLeadsClient() {
       const phone = getVal('customerPhone');
       const abnVal = cleanAbn(getVal('abn'));
       const normName = normalizeCompanyName(companyName);
-      
+
       standardFields.forEach(field => {
-        const isFieldRequired = duplicateStrategy === 'update' 
-          ? (field.key === 'companyName') 
+        const isFieldRequired = duplicateStrategy === 'update'
+          ? (field.key === 'companyName')
           : field.required;
         if (isFieldRequired) {
           const header = Object.keys(columnMappings).find(k => columnMappings[k] === field.key);
@@ -983,7 +984,7 @@ export function ImportLeadsClient() {
           }
         }
       });
-      
+
       if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         rowErrors.push(`Invalid email format: ${email}`);
       }
@@ -1005,10 +1006,10 @@ export function ImportLeadsClient() {
       } else {
         compMatches[idx] = null;
       }
-      
+
       // 3. Duplicate Lead Check
       duplicates[idx] = await findMatchingLead(row, getVal, companyName, activeMatchKey);
-      
+
       // Extract contacts info for preview
       const c1First = getVal('contactFirstName');
       const c1Last = getVal('contactLastName');
@@ -1077,7 +1078,7 @@ export function ImportLeadsClient() {
         duplicates[actualIdx] = await findMatchingLead(row, getVal, compName, activeMatchKey);
       }));
     }
-    
+
     setPreviewRows(previewData);
     setValidationErrors(errors);
     setDuplicateLeads(duplicates);
@@ -1093,13 +1094,13 @@ export function ImportLeadsClient() {
     setImportStartTime(Date.now());
     setElapsedSeconds(0);
     setProcessedRowsCount(0);
-    
+
     let successCount = 0;
     let updatedCount = 0;
     let skippedCount = 0;
     let failedCount = 0;
     const newCreatedLeadIds: string[] = [];
-    
+
     const importLogs: Array<{
       rowNum: number;
       companyName: string;
@@ -1107,22 +1108,22 @@ export function ImportLeadsClient() {
       status: 'Created' | 'Updated' | 'Skipped' | 'Failed';
       details: string;
     }> = [];
-    
+
     const total = csvRows.length;
     const authorName = userProfile?.displayName || 'System Bulk Importer';
     const nowStr = new Date().toISOString();
-    
+
     // Chunk size: 25 rows at a time
     const chunkSize = 25;
-    
+
     for (let i = 0; i < total; i += chunkSize) {
       const chunk = csvRows.slice(i, i + chunkSize);
       const batch = writeBatch(firestore);
-      
+
       for (let offset = 0; offset < chunk.length; offset++) {
         const rowIdx = i + offset;
         const row = chunk[offset];
-        
+
         // Extract fields using mapping keys
         const getVal = (fieldKey: string) => {
           const header = Object.keys(columnMappings).find(k => columnMappings[k] === fieldKey);
@@ -1130,7 +1131,7 @@ export function ImportLeadsClient() {
         };
 
         const companyName = getVal('companyName');
-        
+
         // Duplicate & Existing Customer handling
         let isDuplicateMatch = duplicateLeads[rowIdx];
         if (isDuplicateMatch === undefined) {
@@ -1167,8 +1168,8 @@ export function ImportLeadsClient() {
 
         let hasMissingRequired = false;
         standardFields.forEach(field => {
-          const isFieldRequired = isUpdatingExistingLead 
-            ? (field.key === 'companyName') 
+          const isFieldRequired = isUpdatingExistingLead
+            ? (field.key === 'companyName')
             : field.required;
 
           if (isFieldRequired) {
@@ -1178,15 +1179,15 @@ export function ImportLeadsClient() {
             }
           }
         });
-        
+
         if (hasMissingRequired) {
           failedCount++;
           importLogs.push({
             rowNum: rowIdx + 1,
             companyName: companyName || `Row ${rowIdx + 1}`,
             status: 'Failed',
-            details: isUpdatingExistingLead 
-              ? 'Missing required company name' 
+            details: isUpdatingExistingLead
+              ? 'Missing required company name'
               : 'Missing required company name or required address fields'
           });
           continue;
@@ -1631,15 +1632,15 @@ export function ImportLeadsClient() {
     setImportLogRecords(importLogs);
     setIsImporting(false);
     setStep(5);
-    toast({ 
-      title: 'Import Complete', 
-      description: `Processed ${total} rows (${successCount} created, ${updatedCount} updated, ${skippedCount} skipped).` 
+    toast({
+      title: 'Import Complete',
+      description: `Processed ${total} rows (${successCount} created, ${updatedCount} updated, ${skippedCount} skipped).`
     });
   };
 
   // Get total duplicate and existing customer matches counted in our check
-  const duplicateCount = useMemo(() => 
-    Object.values(duplicateLeads).filter(val => val !== null).length, 
+  const duplicateCount = useMemo(() =>
+    Object.values(duplicateLeads).filter(val => val !== null).length,
     [duplicateLeads]
   );
   const matchRatePercentage = useMemo(() => {
@@ -1654,36 +1655,29 @@ export function ImportLeadsClient() {
 
   return (
     <div className="flex flex-col gap-6 max-w-5xl mx-auto min-h-screen p-4 md:p-6">
-      
+
       {/* Page Header */}
-      <header className="flex flex-col md:flex-row justify-between gap-4 border-b pb-4 shrink-0">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-800 flex items-center gap-2">
-            <FileSpreadsheet className="h-8 w-8 text-[#095c7b]" /> Bulk Import Leads
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Import new leads in bulk into your targeted pipeline buckets using a CSV sheet.
-          </p>
-        </div>
-        
-        {/* Step Indicator */}
-        <div className="flex items-center gap-2 text-xs md:text-sm self-start md:self-center bg-slate-100 p-1 border rounded-lg">
-          {[1, 2, 3, 4, 5].map((s) => (
-            <div 
-              key={s} 
-              className={`px-3 py-1.5 rounded-md font-semibold transition-all ${
-                step === s 
-                  ? 'bg-[#095c7b] text-white shadow-sm' 
-                  : step > s 
-                    ? 'text-[#095c7b]' 
+      <PageHeader
+        title="Bulk Import Leads"
+        description="Import new leads in bulk into your targeted pipeline buckets using a CSV sheet."
+        actions={
+          <div className="flex items-center gap-2 text-xs md:text-sm bg-white p-1 border border-[#1A3D33]/10 rounded-lg shadow-xs">
+            {[1, 2, 3, 4, 5].map((s) => (
+              <div
+                key={s}
+                className={`px-3 py-1.5 rounded-md font-semibold transition-all ${step === s
+                  ? 'bg-[#095c7b] text-white shadow-sm'
+                  : step > s
+                    ? 'text-[#095c7b]'
                     : 'text-slate-400'
-              }`}
-            >
-              Step {s}
-            </div>
-          ))}
-        </div>
-      </header>
+                  }`}
+              >
+                Step {s}
+              </div>
+            ))}
+          </div>
+        }
+      />
 
       {/* STEP 1: GUIDE AND TEMPLATE DOWNLOAD */}
       {step === 1 && (
@@ -1743,11 +1737,11 @@ export function ImportLeadsClient() {
             <div className="space-y-2">
               <Label className="text-slate-700 font-semibold">Ready? Upload your Lead CSV file:</Label>
               <div className="border-2 border-dashed border-slate-300 rounded-lg p-10 flex flex-col items-center justify-center bg-slate-50 hover:bg-slate-100/50 transition-colors cursor-pointer relative">
-                <input 
-                  type="file" 
-                  accept=".csv" 
-                  onChange={handleCsvUpload} 
-                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer" 
+                <input
+                  type="file"
+                  accept=".csv"
+                  onChange={handleCsvUpload}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                 />
                 <Upload className="h-10 w-10 text-slate-400 mb-3" />
                 <span className="font-semibold text-slate-700 text-sm">Drag & drop your lead CSV here</span>
@@ -1772,7 +1766,7 @@ export function ImportLeadsClient() {
           </CardHeader>
           <CardContent className="space-y-6 pt-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              
+
               {/* Bucket Selection */}
               <div className="space-y-2">
                 <Label htmlFor="bucket-select" className="font-semibold text-slate-700">Target Pipeline Bucket *</Label>
@@ -1859,20 +1853,20 @@ export function ImportLeadsClient() {
                         ))}
                       </SelectContent>
                     </Select>
-                    <Input 
-                      id="campaign-input" 
-                      value={campaignName} 
-                      onChange={(e) => setCampaignName(e.target.value)} 
-                      placeholder="Or enter custom campaign name" 
+                    <Input
+                      id="campaign-input"
+                      value={campaignName}
+                      onChange={(e) => setCampaignName(e.target.value)}
+                      placeholder="Or enter custom campaign name"
                       className="bg-white text-xs"
                     />
                   </div>
                 ) : (
-                  <Input 
-                    id="campaign-input" 
-                    value={campaignName} 
-                    onChange={(e) => setCampaignName(e.target.value)} 
-                    placeholder="e.g. June Cold Campaign" 
+                  <Input
+                    id="campaign-input"
+                    value={campaignName}
+                    onChange={(e) => setCampaignName(e.target.value)}
+                    placeholder="e.g. June Cold Campaign"
                     className="bg-white"
                   />
                 )}
@@ -1881,11 +1875,11 @@ export function ImportLeadsClient() {
               {/* Lead Source */}
               <div className="space-y-2">
                 <Label htmlFor="lead-source" className="font-semibold text-slate-700">Lead Source</Label>
-                <Input 
-                  id="lead-source" 
-                  value={leadSource} 
-                  onChange={(e) => setLeadSource(e.target.value)} 
-                  placeholder="e.g. ZoomInfo, Purchased List" 
+                <Input
+                  id="lead-source"
+                  value={leadSource}
+                  onChange={(e) => setLeadSource(e.target.value)}
+                  placeholder="e.g. ZoomInfo, Purchased List"
                   className="bg-white"
                 />
               </div>
@@ -1906,8 +1900,8 @@ export function ImportLeadsClient() {
                   </SelectContent>
                 </Select>
                 <p className="text-[11px] text-muted-foreground font-medium text-[#095c7b]">
-                  {duplicateStrategy === 'update' 
-                    ? 'Updating existing leads only — Address fields (Street, Suburb/City, State, Postcode) are optional.' 
+                  {duplicateStrategy === 'update'
+                    ? 'Updating existing leads only — Address fields (Street, Suburb/City, State, Postcode) are optional.'
                     : 'Creating new leads — Address fields (Street, Suburb/City, State, Postcode) are mandatory.'}
                 </p>
               </div>
@@ -1940,7 +1934,7 @@ export function ImportLeadsClient() {
                 <h4 className="font-bold text-sm text-slate-800 mb-4 flex items-center gap-1.5">
                   <Play className="h-4 w-4 text-[#095c7b]" /> Additional Fields for {selectedBucket.replace('_', ' ').toUpperCase()} bucket
                 </h4>
-                
+
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {selectedBucket === 'outbound' && (
                     <>
@@ -2091,9 +2085,9 @@ export function ImportLeadsClient() {
                         <div className="flex flex-wrap gap-1.5 mt-2">
                           <span className="text-[10px] text-muted-foreground uppercase self-center mr-1">Existing:</span>
                           {existingLists.slice(0, 5).map(list => (
-                            <Badge 
-                              key={list} 
-                              variant="outline" 
+                            <Badge
+                              key={list}
+                              variant="outline"
                               className="cursor-pointer hover:bg-[#095c7b] hover:text-white"
                               onClick={() => setMarketingListName(list)}
                             >
@@ -2165,7 +2159,7 @@ export function ImportLeadsClient() {
                     // Find mapped value
                     const mappedHeader = Object.keys(columnMappings).find(k => columnMappings[k] === field.key) || '';
                     const isFieldRequired = duplicateStrategy === 'update' ? field.key === 'companyName' : field.required;
-                    
+
                     return (
                       <TableRow key={field.key}>
                         <TableCell className="font-medium text-slate-800">
@@ -2175,8 +2169,8 @@ export function ImportLeadsClient() {
                           {field.desc}
                         </TableCell>
                         <TableCell>
-                          <Select 
-                            value={mappedHeader || "__none__"} 
+                          <Select
+                            value={mappedHeader || "__none__"}
                             onValueChange={(val) => {
                               const newMappings = { ...columnMappings };
                               if (val === '__none__') {
@@ -2223,13 +2217,13 @@ export function ImportLeadsClient() {
             <Button variant="outline" className="font-semibold" onClick={() => setStep(2)}>
               Back
             </Button>
-            <Button 
-              className="bg-[#095c7b] hover:bg-[#084c66] text-white font-semibold" 
+            <Button
+              className="bg-[#095c7b] hover:bg-[#084c66] text-white font-semibold"
               onClick={() => runValidationAndDuplicates()}
               disabled={!allRequiredMapped}
             >
-              {!allRequiredMapped 
-                ? `Map ${missingRequiredMappings[0]?.label || 'All Required Fields'} to Continue` 
+              {!allRequiredMapped
+                ? `Map ${missingRequiredMappings[0]?.label || 'All Required Fields'} to Continue`
                 : 'Preview & Validate Leads'} <ArrowRight className="ml-2 h-4 w-4" />
             </Button>
           </CardFooter>
@@ -2248,7 +2242,7 @@ export function ImportLeadsClient() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6 pt-6">
-            
+
             {isValidating ? (
               <div className="flex flex-col items-center justify-center p-12 space-y-4 min-h-[200px]">
                 <Loader2 className="h-8 w-8 text-[#095c7b] animate-spin" />
@@ -2260,23 +2254,23 @@ export function ImportLeadsClient() {
                 <div className="p-4 bg-amber-50/80 border border-amber-200 rounded-lg flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
                   <div className="space-y-1.5 text-left max-w-xl">
                     <h4 className="font-bold text-amber-900 text-sm flex items-center gap-1.5">
-                      <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" /> 
+                      <AlertTriangle className="h-4 w-4 text-amber-700 shrink-0" />
                       Lead Matching Summary: <span className="text-blue-900 font-extrabold">{matchRatePercentage}% Match Rate</span> ({duplicateCount.toLocaleString()} Matched, <span className="text-amber-900">{(csvRows.length - duplicateCount).toLocaleString()} Unmatched</span> out of {csvRows.length.toLocaleString()} Total Rows)
                     </h4>
                     <p className="text-xs text-amber-800 leading-relaxed">
                       {duplicateStrategy === 'update' ? (
                         <>
-                          <strong className="font-bold text-blue-900">{duplicateCount.toLocaleString()} leads ({matchRatePercentage}% match rate)</strong> matched database records and <strong className="font-bold text-blue-900">will be updated</strong>. 
+                          <strong className="font-bold text-blue-900">{duplicateCount.toLocaleString()} leads ({matchRatePercentage}% match rate)</strong> matched database records and <strong className="font-bold text-blue-900">will be updated</strong>.
                           <strong className="font-bold text-amber-900"> {(csvRows.length - duplicateCount).toLocaleString()} unmatched leads</strong> have no database match and <strong className="font-bold text-amber-900">will be skipped</strong> (0 new leads created).
                         </>
                       ) : duplicateStrategy === 'skip' ? (
                         <>
-                          <strong className="font-bold text-amber-900">{duplicateCount.toLocaleString()} duplicate leads ({matchRatePercentage}% match rate)</strong> matched and <strong className="font-bold text-amber-900">will be skipped</strong>. 
+                          <strong className="font-bold text-amber-900">{duplicateCount.toLocaleString()} duplicate leads ({matchRatePercentage}% match rate)</strong> matched and <strong className="font-bold text-amber-900">will be skipped</strong>.
                           <strong className="font-bold text-green-800"> {(csvRows.length - duplicateCount).toLocaleString()} new leads</strong> will be <strong className="font-bold text-green-800">created</strong>.
                         </>
                       ) : (
                         <>
-                          <strong className="font-bold text-purple-900">{duplicateCount.toLocaleString()} duplicate leads ({matchRatePercentage}% match rate)</strong> matched (flagged for review). 
+                          <strong className="font-bold text-purple-900">{duplicateCount.toLocaleString()} duplicate leads ({matchRatePercentage}% match rate)</strong> matched (flagged for review).
                           All <strong className="font-bold text-purple-900">{csvRows.length.toLocaleString()} records</strong> will be imported as new leads.
                         </>
                       )}
@@ -2324,13 +2318,13 @@ export function ImportLeadsClient() {
                       )}
                     </div>
                   </div>
-                  
+
                   <div className="flex flex-col sm:flex-row items-center gap-2 w-full lg:w-auto">
                     {/* Match Criteria Selection */}
                     <div className="flex flex-col gap-1 w-full sm:w-auto text-left">
                       <span className="text-[10px] uppercase font-bold text-amber-900">Match Lead Record By:</span>
-                      <Select 
-                        value={matchFieldKey} 
+                      <Select
+                        value={matchFieldKey}
                         onValueChange={(val) => {
                           const keyVal = val as any;
                           setMatchFieldKey(keyVal);
@@ -2445,7 +2439,7 @@ export function ImportLeadsClient() {
                                     Child of {parentMatches[row.index]?.companyName} {parentMatches[row.index]?.prospectPlusId ? `(${parentMatches[row.index]?.prospectPlusId})` : ''}
                                   </Badge>
                                 )}
-                                
+
                                 {isCust && (
                                   <Badge variant="outline" className="text-[9px] px-1.5 py-0 bg-blue-100 text-blue-800 border-blue-200 font-semibold">
                                     Existing Customer ({customerMatch.name})
@@ -2453,13 +2447,12 @@ export function ImportLeadsClient() {
                                 )}
 
                                 {isDup && (
-                                  <Badge 
-                                    variant="outline" 
-                                    className={`text-[9px] px-1.5 py-0 font-semibold ${
-                                      duplicateStrategy === 'update'
-                                        ? 'bg-blue-100 text-blue-900 border-blue-300'
-                                        : 'bg-amber-100 text-amber-900 border-amber-300'
-                                    }`}
+                                  <Badge
+                                    variant="outline"
+                                    className={`text-[9px] px-1.5 py-0 font-semibold ${duplicateStrategy === 'update'
+                                      ? 'bg-blue-100 text-blue-900 border-blue-300'
+                                      : 'bg-amber-100 text-amber-900 border-amber-300'
+                                      }`}
                                   >
                                     {duplicateStrategy === 'update' ? 'Matched for Update' : 'Duplicate Lead'}: ID {existingId?.id} ({existingId?.reasons.join(', ') || 'Match'})
                                   </Badge>
@@ -2492,8 +2485,8 @@ export function ImportLeadsClient() {
             <Button variant="outline" className="font-semibold" onClick={() => setStep(3)} disabled={isImporting}>
               Back
             </Button>
-            <Button 
-              className="bg-[#095c7b] hover:bg-[#084c66] text-white font-semibold" 
+            <Button
+              className="bg-[#095c7b] hover:bg-[#084c66] text-white font-semibold"
               onClick={executeImport}
               disabled={isImporting || isValidating}
             >
@@ -2517,7 +2510,7 @@ export function ImportLeadsClient() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-8 py-10 px-6">
-            
+
             {isImporting ? (
               <div className="space-y-6 text-left">
                 {/* Progress Bar & Row Counter */}
@@ -2624,7 +2617,7 @@ export function ImportLeadsClient() {
                     <CheckCircle2 className="h-10 w-10 text-green-600" />
                   </div>
                 </div>
-                
+
                 <div>
                   <h3 className="text-2xl font-bold text-slate-800">Bulk Import Complete!</h3>
                   <p className="text-sm text-slate-500 mt-1">
@@ -2692,52 +2685,52 @@ export function ImportLeadsClient() {
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
-                        <Input 
-                          placeholder="Search company or ID..." 
+                        <Input
+                          placeholder="Search company or ID..."
                           value={logSearch}
                           onChange={(e) => setLogSearch(e.target.value)}
                           className="h-8 text-xs w-44 bg-white"
                         />
 
                         <div className="flex bg-slate-200/80 p-0.5 rounded-md text-[11px] font-semibold text-slate-600">
-                          <button 
+                          <button
                             type="button"
-                            onClick={() => setLogFilter('all')} 
+                            onClick={() => setLogFilter('all')}
                             className={`px-2 py-0.5 rounded ${logFilter === 'all' ? 'bg-white shadow text-slate-900 font-bold' : 'hover:text-slate-900'}`}
                           >
                             All ({importLogRecords.length})
                           </button>
                           {importStats.success > 0 && (
-                            <button 
+                            <button
                               type="button"
-                              onClick={() => setLogFilter('Created')} 
+                              onClick={() => setLogFilter('Created')}
                               className={`px-2 py-0.5 rounded ${logFilter === 'Created' ? 'bg-green-600 text-white font-bold' : 'hover:text-slate-900'}`}
                             >
                               Created ({importStats.success})
                             </button>
                           )}
                           {importStats.updated > 0 && (
-                            <button 
+                            <button
                               type="button"
-                              onClick={() => setLogFilter('Updated')} 
+                              onClick={() => setLogFilter('Updated')}
                               className={`px-2 py-0.5 rounded ${logFilter === 'Updated' ? 'bg-blue-600 text-white font-bold' : 'hover:text-slate-900'}`}
                             >
                               Updated ({importStats.updated})
                             </button>
                           )}
                           {importStats.skipped > 0 && (
-                            <button 
+                            <button
                               type="button"
-                              onClick={() => setLogFilter('Skipped')} 
+                              onClick={() => setLogFilter('Skipped')}
                               className={`px-2 py-0.5 rounded ${logFilter === 'Skipped' ? 'bg-amber-600 text-white font-bold' : 'hover:text-slate-900'}`}
                             >
                               Skipped ({importStats.skipped})
                             </button>
                           )}
                           {importStats.failed > 0 && (
-                            <button 
+                            <button
                               type="button"
-                              onClick={() => setLogFilter('Failed')} 
+                              onClick={() => setLogFilter('Failed')}
                               className={`px-2 py-0.5 rounded ${logFilter === 'Failed' ? 'bg-red-600 text-white font-bold' : 'hover:text-slate-900'}`}
                             >
                               Failed ({importStats.failed})
@@ -2770,14 +2763,13 @@ export function ImportLeadsClient() {
                                   <TableCell className="font-semibold text-slate-500 text-xs">{rec.rowNum}</TableCell>
                                   <TableCell className="font-semibold text-slate-800 text-xs">{rec.companyName}</TableCell>
                                   <TableCell>
-                                    <Badge 
-                                      variant="outline" 
-                                      className={`text-[10px] font-bold px-2 py-0.5 ${
-                                        rec.status === 'Created' ? 'bg-green-100 text-green-800 border-green-300' :
+                                    <Badge
+                                      variant="outline"
+                                      className={`text-[10px] font-bold px-2 py-0.5 ${rec.status === 'Created' ? 'bg-green-100 text-green-800 border-green-300' :
                                         rec.status === 'Updated' ? 'bg-blue-100 text-blue-800 border-blue-300' :
-                                        rec.status === 'Skipped' ? 'bg-amber-100 text-amber-800 border-amber-300' :
-                                        'bg-red-100 text-red-800 border-red-300'
-                                      }`}
+                                          rec.status === 'Skipped' ? 'bg-amber-100 text-amber-800 border-amber-300' :
+                                            'bg-red-100 text-red-800 border-red-300'
+                                        }`}
                                     >
                                       {rec.status}
                                     </Badge>
@@ -2813,14 +2805,14 @@ export function ImportLeadsClient() {
                 )}
 
                 <div className="flex justify-center gap-3 pt-4">
-                  <Button 
-                    className="bg-[#095c7b] hover:bg-[#084c66] text-white font-semibold" 
+                  <Button
+                    className="bg-[#095c7b] hover:bg-[#084c66] text-white font-semibold"
                     onClick={() => window.open(selectedBucket === 'marketing' ? '/admin/marketing/lists' : '/leads', '_self')}
                   >
                     View Leads Dashboard
                   </Button>
-                  <Button 
-                    variant="outline" 
+                  <Button
+                    variant="outline"
                     className="font-semibold border-slate-300"
                     onClick={() => {
                       setStep(1);

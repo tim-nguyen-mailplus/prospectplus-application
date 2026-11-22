@@ -9,6 +9,7 @@ import { AssetLibrary } from '@/components/marketing/asset-library';
 import { SmsTemplateBuilder } from '@/components/marketing/sms-template-builder';
 import { FileText, Settings, AlignLeft, Image as ImageIcon, MessageSquare, Sparkles, Layers } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
+import { PageHeader } from '@/components/ui/page-header';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useRouter } from 'next/navigation';
 
@@ -51,9 +52,9 @@ export default function MarketingCampaignsPage() {
     <div className="min-h-screen bg-[#d0dfcd]">
       <div className="flex flex-col gap-5 p-4 sm:p-6 max-w-7xl mx-auto">
         {/* Header Card */}
-        <div className="bg-white rounded-xl border border-slate-200/80 px-6 py-5 shadow-sm flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 shrink-0">
-          <div>
-            <div className="flex items-center gap-2">
+        <PageHeader
+          eyebrow={
+            <>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#095c7b]/10 text-[#095c7b]">
                 <Layers className="h-3 w-3" aria-hidden="true" />
                 Outbound Marketing Studio
@@ -62,15 +63,11 @@ export default function MarketingCampaignsPage() {
                 <Sparkles className="h-3 w-3 text-emerald-600" aria-hidden="true" />
                 Brand Bot Ready
               </span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 mt-1.5">
-              Templates &amp; Library Manager
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-1">
-              Design, preview, and manage HTML email templates, SMS copy, reusable banners &amp; footers, and Microsoft Outlook brand settings.
-            </p>
-          </div>
-        </div>
+            </>
+          }
+          title="Templates & Library Manager"
+          description="Design, preview, and manage HTML email templates, SMS copy, reusable banners & footers, and Microsoft Outlook brand settings."
+        />
 
         {/* Tabs Layout */}
         <Tabs value={activeTab} onValueChange={setActiveTab} defaultValue="templates" className="flex-1 flex flex-col gap-5">

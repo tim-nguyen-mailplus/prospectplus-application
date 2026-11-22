@@ -513,33 +513,28 @@ export default function FranchiseeOperatorsDirectoryClient() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
       {/* TOP HEADER SECTION */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
         <div>
-          <div className="flex items-center gap-2 mb-1">
+          <div className="mb-1.5">
             <Link
               href="/franchisee-home"
-              className="text-xs font-semibold text-[#095c7b] hover:underline flex items-center gap-1"
+              className="text-xs font-semibold text-[#095c7b] hover:underline inline-flex items-center gap-1"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span>Back to Franchisee Home</span>
             </Link>
           </div>
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-[#095c7b] text-white shadow-xs">
-              <Users className="h-6 w-6" aria-hidden="true" />
-            </div>
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-                Operators Directory
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-600 font-medium">
-                Manage van drivers and operators delivering across{' '}
-                <strong className="text-slate-900 font-bold">
-                  {territoryInfo.name || activeFranchiseeName}
-                </strong>
-                {activeFranchiseeId && ` (${activeFranchiseeId})`}.
-              </p>
-            </div>
+          <div>
+            <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+              Operators Directory
+            </h1>
+            <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+              Manage van drivers and operators delivering across{' '}
+              <strong className="text-[#1A3D33] font-semibold">
+                {territoryInfo.name || activeFranchiseeName}
+              </strong>
+              {activeFranchiseeId && ` (${activeFranchiseeId})`}.
+            </p>
           </div>
         </div>
 

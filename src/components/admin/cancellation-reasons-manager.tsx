@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/ui/page-header';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -199,15 +200,15 @@ export default function CancellationReasonsManager() {
 
   return (
     <div className="container mx-auto p-6 space-y-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-[#095c7b]">Cancellation Hierarchy Manager</h1>
-          <p className="text-muted-foreground">Manage the Themes, Subcategories (Whys), and Reasons hierarchy tree.</p>
-        </div>
-        <Button onClick={() => handleOpenTheme('add')} className="bg-[#095c7b] hover:bg-[#074760]">
-          <Plus className="mr-2 h-4 w-4" /> Add Theme
-        </Button>
-      </div>
+      <PageHeader
+        title="Cancellation Hierarchy Manager"
+        description="Manage the Themes, Subcategories (Whys), and Reasons hierarchy tree."
+        actions={
+          <Button onClick={() => handleOpenTheme('add')} className="bg-[#095c7b] hover:bg-[#074760]">
+            <Plus className="mr-2 h-4 w-4" /> Add Theme
+          </Button>
+        }
+      />
 
       <Card className="border-[#095c7b]/10 shadow-sm">
         <CardHeader>

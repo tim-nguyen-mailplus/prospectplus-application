@@ -5,9 +5,11 @@
 import {
   Card,
   CardContent,
+  CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import { PageHeader } from '@/components/ui/page-header'
 import {
   Table,
   TableBody,
@@ -22,7 +24,7 @@ import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/use-auth'
 import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Button } from '@/components/ui/button'
-import { Phone, Calendar, Clock, Filter, SlidersHorizontal, User, Hash, X, Voicemail, Download, FileText, MessageSquare, Edit, Users, ArrowUpDown, MoreVertical, Layers, Loader2, Building2, ArrowRightLeft } from 'lucide-react'
+import { Phone, Calendar, Clock, Filter, SlidersHorizontal, User, Hash, X, Voicemail, Download, FileText, MessageSquare, Edit, Users, ArrowUpDown, ChevronUp, ChevronDown, MoreVertical, Layers, Loader2, Building2, ArrowRightLeft, Search, RotateCcw, CheckCircle2 } from 'lucide-react'
 import { ReassignCallDialog } from '@/components/reassign-call-dialog'
 import { canManageCallLink } from '@/lib/telephony'
 import { useToast } from '@/hooks/use-toast'
@@ -58,7 +60,7 @@ import { ScrollArea } from './ui/scroll-area'
 import { Checkbox } from './ui/checkbox'
 import { MultiSelectCombobox, type Option } from '@/components/ui/multi-select-combobox'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, Legend as ChartLegend, ResponsiveContainer, BarChart, Cell, LabelList } from 'recharts'
+import { ComposedChart, Bar, Line, XAxis, YAxis, CartesianGrid, Tooltip as ChartTooltip, Legend as ChartLegend, ResponsiveContainer, BarChart } from 'recharts'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -82,6 +84,33 @@ type CallActivity = Activity & {
   movedFromStatus?: LeadStatus;
   movedToStatus?: LeadStatus;
 };
+const CALLS_CARD_CLASS =
+  'bg-white rounded-2xl border border-[#1A3D33]/10 shadow-[0_1px_2px_rgba(26,61,51,0.04),0_10px_28px_-14px_rgba(26,61,51,0.14)]';
+
+const reviewStatusOptions = [
+  { value: 'all', label: 'All Review Statuses' },
+  { value: 'reviewed', label: 'Reviewed' },
+  { value: 'not_reviewed', label: 'Not Reviewed' },
+];
+
+const durationOptions = [
+  { value: 'all', label: 'All Durations' },
+  { value: 'under30s', label: 'Under 30s' },
+  { value: '30s-2min', label: '30s - 2min' },
+  { value: 'over2min', label: 'Over 2min' },
+  { value: 'none', label: 'No Duration' },
+];
+
+const quickDateOptions = [
+  { value: 'Today', label: 'Today' },
+  { value: 'Yesterday', label: 'Yesterday' },
+  { value: 'todayandyesterday', label: 'Today & Yesterday' },
+  { value: 'This Week', label: 'This Week' },
+  { value: 'Last Week', label: 'Last Week' },
+  { value: 'This Month', label: 'This Month' },
+  { value: 'Last Month', label: 'Last Month' },
+];
+
 const reviewCategories: ReviewCategory[] = ['Good Example', 'Coaching Opportunity', 'Needs Improvement'];
 
 type SortableCallKeys = 'leadName' | 'dialerAssigned' | 'accountManagerAssigned' | 'leadStatus' | 'leadBucket' | 'date' | 'duration';
@@ -370,10 +399,24 @@ export default function CallsClientPage() {
 
   const getSortIndicator = (key: SortableCallKeys) => {
     if (!sortConfig || sortConfig.key !== key) {
-      return <ArrowUpDown className="ml-2 h-4 w-4 opacity-0 group-hover:opacity-50" />;
+      return <ArrowUpDown className="ml-1.5 h-3.5 w-3.5 opacity-0 group-hover:opacity-60 transition-opacity" />;
     }
-    return sortConfig.direction === 'ascending' ? '▲' : '▼';
+    return sortConfig.direction === 'ascending' ? (
+      <ChevronUp className="ml-1.5 h-3.5 w-3.5 text-[#095c7b]" />
+    ) : (
+      <ChevronDown className="ml-1.5 h-3.5 w-3.5 text-[#095c7b]" />
+    );
   };
+
+  const tabCounts = useMemo(() => {
+    let callId = 0;
+    let initiated = 0;
+    sortedCalls.forEach((c) => {
+      if (c.callId) callId++;
+      else initiated++;
+    });
+    return { callId, initiated };
+  }, [sortedCalls]);
 
   const tabFilteredCalls = useMemo(() => {
     if (activeCallTab === 'callId') {
@@ -382,6 +425,11 @@ export default function CallsClientPage() {
       return sortedCalls.filter(c => !c.callId);
     }
   }, [sortedCalls, activeCallTab]);
+
+  const reviewedCallsCount = useMemo(
+    () => tabFilteredCalls.filter((c) => Boolean(c.review)).length,
+    [tabFilteredCalls]
+  );
 
   const uniqueLeadsCount = useMemo(() => {
     return new Set(tabFilteredCalls.map(c => c.leadId)).size;
@@ -914,11 +962,39 @@ export default function CallsClientPage() {
   };
 
 
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (appliedFilters.user.length > 0) count++;
+    if (appliedFilters.date?.from) count++;
+    if (appliedFilters.duration !== 'all') count++;
+    if (appliedFilters.leadName.trim()) count++;
+    if (appliedFilters.status.length > 0) count++;
+    if (appliedFilters.reviewed !== 'all') count++;
+    if (appliedFilters.reviewedBy.length > 0) count++;
+    if (appliedFilters.reviewCategory.length > 0) count++;
+    if (appliedFilters.bucket.length > 0) count++;
+    if (appliedFilters.callTarget !== 'all') count++;
+    if (appliedFilters.franchisee.length > 0) count++;
+    return count;
+  }, [appliedFilters]);
+
+  const hasActiveFilters = activeFilterCount > 0;
+  const hasPendingChanges = useMemo(
+    () => JSON.stringify(pendingFilters) !== JSON.stringify(appliedFilters),
+    [pendingFilters, appliedFilters]
+  );
+
+  const activeDateLabel = useMemo(() => {
+    if (!appliedFilters.date?.from) return 'All Dates';
+    if (appliedFilters.date.to) {
+      return `${format(appliedFilters.date.from, 'MMM d')} – ${format(appliedFilters.date.to, 'MMM d, yyyy')}`;
+    }
+    return format(appliedFilters.date.from, 'MMM d, yyyy');
+  }, [appliedFilters.date]);
+
   if (loading || authLoading) {
     return <FullScreenLoader />;
   }
-
-  const hasActiveFilters = Object.values(appliedFilters).some(val => (Array.isArray(val) ? val.length > 0 : val && val !== 'all'));
 
   const ReviewCategoryBadge = ({ category }: { category?: ReviewCategory }) => {
     if (!category) return <span className="text-muted-foreground">N/A</span>;
@@ -933,34 +1009,40 @@ export default function CallsClientPage() {
   const renderCallRow = (call: CallActivity) => {
     const transcript = call.callId ? transcriptsByCallId[call.callId] : null;
     const isSelected = selectedCallIds.has(call.id);
+    const callerName = call.author || call.dialerAssigned;
+    const amName = call.accountManagerAssigned;
     return (
-      <TableRow key={call.id} data-state={isSelected ? 'selected' : undefined}>
-        <TableCell className="w-[40px]">
+      <TableRow
+        key={call.id}
+        data-state={isSelected ? 'selected' : undefined}
+        className="border-b border-[#1A3D33]/8 transition-colors hover:bg-[#d0dfcd]/25 data-[state=selected]:bg-[#095c7b]/[0.06]"
+      >
+        <TableCell className="w-[40px] pl-4">
           <Checkbox
             checked={isSelected}
             onCheckedChange={(checked) => toggleSelectCall(call.id, Boolean(checked))}
             aria-label={`Select call with ${call.leadName}`}
           />
         </TableCell>
-        <TableCell className="text-left w-[80px]">
+        <TableCell className="text-left w-[64px]">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="h-8 w-8 p-0">
+              <Button variant="ghost" className="h-8 w-8 p-0 text-[#2A4E43] hover:text-[#1A3D33] hover:bg-[#1A3D33]/5">
                 <span className="sr-only">Open menu</span>
                 <MoreVertical className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-44">
+            <DropdownMenuContent align="start" className="w-48">
               {call.callId && (
                 <DropdownMenuItem onClick={() => window.open(`https://assets.aircall.io/calls/${call.callId}/recording/info`, '_blank')} className="cursor-pointer flex items-center gap-2">
-                  <Voicemail className="h-4 w-4" />
+                  <Voicemail className="h-4 w-4 text-[#095c7b]" />
                   <span>Recording</span>
                 </DropdownMenuItem>
               )}
               {call.callId && transcript && (
                 <DropdownMenuItem onClick={() => { setSelectedTranscript(transcript); setIsViewerOpen(true); }} className="cursor-pointer flex items-center gap-2">
-                  <FileText className="h-4 w-4" />
-                  <span>Transcript</span>
+                  <FileText className="h-4 w-4 text-[#10b981]" />
+                  <span>View Transcript</span>
                 </DropdownMenuItem>
               )}
               {call.callId && !transcript && (
@@ -997,22 +1079,22 @@ export default function CallsClientPage() {
                 authEmail: user?.email,
                 authUid: user?.uid,
               }) && (
-                <DropdownMenuItem
-                  onClick={() => setReassigningCall(call)}
-                  className="cursor-pointer flex items-center gap-2 text-[#095c7b]"
-                >
-                  <ArrowRightLeft className="h-4 w-4" />
-                  <span>Unlink / Reassign</span>
-                </DropdownMenuItem>
-              )}
+                  <DropdownMenuItem
+                    onClick={() => setReassigningCall(call)}
+                    className="cursor-pointer flex items-center gap-2 text-[#095c7b]"
+                  >
+                    <ArrowRightLeft className="h-4 w-4" />
+                    <span>Unlink / Reassign</span>
+                  </DropdownMenuItem>
+                )}
             </DropdownMenuContent>
           </DropdownMenu>
         </TableCell>
-        <TableCell className="max-w-[14rem] whitespace-normal break-words">
+        <TableCell className="max-w-[15rem] whitespace-normal break-words">
           <div className="flex flex-col gap-1">
             <Button
               variant="link"
-              className="p-0 h-auto whitespace-normal text-left break-words justify-start"
+              className="p-0 h-auto whitespace-normal text-left break-words justify-start font-medium text-[#095c7b] hover:text-[#07475f]"
               onClick={() => {
                 if (call.entityType === 'franchisee' || call.isFranchiseeCall) {
                   window.open(`/admin/franchisees/directory`, '_blank');
@@ -1040,17 +1122,19 @@ export default function CallsClientPage() {
             )}
           </div>
         </TableCell>
-        <TableCell>
-          <div className="flex items-center gap-2">
-            <User className="h-4 w-4 text-muted-foreground" />
-            {call.author || call.dialerAssigned || 'Unassigned'}
-          </div>
+        <TableCell className="text-sm">
+          {callerName ? (
+            <span className="font-medium text-[#1A3D33]">{callerName}</span>
+          ) : (
+            <span className="text-[#2A4E43]/45 italic">Unassigned</span>
+          )}
         </TableCell>
-        <TableCell>
-          <div className="flex items-center gap-2">
-            <User className="h-4 w-4 text-muted-foreground" />
-            {call.accountManagerAssigned || 'Unassigned'}
-          </div>
+        <TableCell className="text-sm">
+          {amName ? (
+            <span className="text-[#1A3D33]">{amName}</span>
+          ) : (
+            <span className="text-[#2A4E43]/45 italic">Unassigned</span>
+          )}
         </TableCell>
         <TableCell>
           <div className="flex flex-col gap-1">
@@ -1064,10 +1148,10 @@ export default function CallsClientPage() {
               )}
             </div>
             {call.movedFromStatus && call.movedToStatus && (
-              <div className="flex items-center gap-1 text-[10px] text-muted-foreground whitespace-nowrap bg-indigo-50/50 border border-indigo-100 rounded px-1.5 py-0.5 w-fit">
+              <div className="flex items-center gap-1 text-[10px] text-muted-foreground whitespace-nowrap bg-indigo-50/70 border border-indigo-100 rounded px-1.5 py-0.5 w-fit">
                 <span className="font-semibold text-indigo-700">Moved:</span>
                 <span>{call.movedFromStatus === 'Won' || (call.movedFromStatus as string) === 'Cancellation Requested' ? 'Signed' : call.movedFromStatus}</span>
-                <span>➔</span>
+                <span>→</span>
                 <span>{call.movedToStatus === 'Won' || (call.movedToStatus as string) === 'Cancellation Requested' ? 'Signed' : call.movedToStatus}</span>
               </div>
             )}
@@ -1075,55 +1159,60 @@ export default function CallsClientPage() {
         </TableCell>
         <TableCell>
           <div className="flex flex-col gap-1">
-            <Badge variant="outline" className="capitalize whitespace-nowrap w-fit">
+            <Badge variant="outline" className="capitalize whitespace-nowrap w-fit border-[#1A3D33]/15 text-[#1A3D33] bg-[#f8faf8]">
               {bucketNames[call.leadBucket || ''] || call.leadBucket || 'N/A'}
             </Badge>
             {call.movedFromBucket && call.movedToBucket && (
-              <div className="flex items-center gap-1 text-[10px] text-muted-foreground whitespace-nowrap bg-amber-50/50 border border-amber-100 rounded px-1.5 py-0.5 w-fit">
+              <div className="flex items-center gap-1 text-[10px] text-muted-foreground whitespace-nowrap bg-amber-50/70 border border-amber-100 rounded px-1.5 py-0.5 w-fit">
                 <span className="font-semibold text-amber-700">Moved:</span>
                 <span>{bucketNames[call.movedFromBucket] || call.movedFromBucket}</span>
-                <span>➔</span>
+                <span>→</span>
                 <span>{bucketNames[call.movedToBucket] || call.movedToBucket}</span>
               </div>
             )}
           </div>
         </TableCell>
         <TableCell>
-          <div className="flex items-center gap-2 font-medium">
-            <Hash className="h-4 w-4 text-muted-foreground" />
-            <span>{call.callId || 'N/A'}</span>
+          <div className="flex flex-col gap-1">
+            <span className="font-mono text-xs tabular-nums text-[#1A3D33] font-medium">
+              {call.callId ? `#${call.callId}` : <span className="text-[#2A4E43]/45 font-sans italic">N/A</span>}
+            </span>
+            {transcript && (
+              <button
+                type="button"
+                onClick={() => { setSelectedTranscript(transcript); setIsViewerOpen(true); }}
+                className="inline-flex items-center gap-1 text-[10px] font-medium text-[#10b981] hover:text-[#059669] w-fit cursor-pointer"
+              >
+                <FileText className="h-3 w-3" />
+                <span>Transcript</span>
+              </button>
+            )}
           </div>
         </TableCell>
         <TableCell>
-          <div className="flex flex-col text-sm">
-            <div className="flex items-center gap-2">
-              <Calendar className="h-4 w-4 text-muted-foreground" />
-              <span>{new Date(call.date).toLocaleDateString()}</span>
-            </div>
-            <div className="flex items-center gap-2 text-muted-foreground">
-              <Clock className="h-4 w-4" />
-              <span>{new Date(call.date).toLocaleTimeString()}</span>
-            </div>
+          <div className="flex flex-col tabular-nums">
+            <span className="text-sm font-medium text-[#1A3D33]">
+              {new Date(call.date).toLocaleDateString()}
+            </span>
+            <span className="text-xs text-[#2A4E43]/70">
+              {new Date(call.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+            </span>
           </div>
         </TableCell>
         <TableCell>
-          <div className="flex items-center gap-2 font-medium">
-            <Clock className="h-4 w-4 text-muted-foreground" />
-            <span>{call.duration || 'N/A'}</span>
-          </div>
+          <span className={call.duration ? 'text-sm font-medium tabular-nums text-[#1A3D33]' : 'text-sm text-[#2A4E43]/45 italic'}>
+            {call.duration || 'N/A'}
+          </span>
         </TableCell>
 
-        <TableCell>
+        <TableCell className="text-sm">
           {call.review?.reviewer ? (
-            <div className="flex items-center gap-2">
-              <User className="h-4 w-4 text-muted-foreground" />
-              {call.review.reviewer}
-            </div>
+            <span className="font-medium text-[#1A3D33]">{call.review.reviewer}</span>
           ) : (
-            <span className="text-muted-foreground">N/A</span>
+            <span className="text-[#2A4E43]/45 italic">N/A</span>
           )}
         </TableCell>
-        <TableCell>
+        <TableCell className="pr-4">
           <ReviewCategoryBadge category={call.review?.category} />
         </TableCell>
       </TableRow>
@@ -1132,514 +1221,711 @@ export default function CallsClientPage() {
 
   return (
     <>
-      <div className="flex flex-col gap-6">
-        <header>
-          <h1 className="text-3xl font-bold tracking-tight">All Calls</h1>
-          <p className="text-muted-foreground">Review all call activities.</p>
-        </header>
-
-
-        <Collapsible open={isFiltersOpen} onOpenChange={setIsFiltersOpen}>
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between">
-              <CardTitle className="flex items-center gap-2">
-                <Filter className="h-5 w-5" />
-                <span>Filters</span>
-              </CardTitle>
-              <CollapsibleTrigger asChild>
-                <Button variant="ghost" size="sm">
-                  <SlidersHorizontal className="h-4 w-4" />
-                  <span className="ml-2">Toggle Filters</span>
+      <div className="max-w-7xl mx-auto w-full py-6 px-4 sm:px-6 lg:px-8 space-y-6 font-sans">
+        <PageHeader
+          title="All Calls"
+          description="Review call activities, AirCall recordings, transcripts, and QA coaching across your team."
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-[#1A3D33]/10 shadow-xs text-xs text-[#1A3D33] font-medium">
+                <Calendar className="h-3.5 w-3.5 text-[#095c7b]" />
+                {activeDateLabel}
+              </span>
+              {['admin', 'Outbound Admin', 'Marketing Manager'].includes(userProfile?.activeRole || '') && (
+                <Button
+                  onClick={handleExport}
+                  variant="outline"
+                  size="sm"
+                  disabled={tabFilteredCalls.length === 0}
+                  className="bg-white border-[#1A3D33]/15 text-[#1A3D33] hover:bg-[#f6faf6] shadow-xs"
+                >
+                  <Download className="mr-1.5 h-3.5 w-3.5 text-[#095c7b]" />
+                  Export CSV
                 </Button>
-              </CollapsibleTrigger>
-            </CardHeader>
-            <CollapsibleContent>
-              <CardContent className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 items-end">
-                <div className="space-y-2">
-                  <Label htmlFor="leadName">Lead Name</Label>
-                  <Input id="leadName" value={pendingFilters.leadName} onChange={(e) => handlePendingFilterChange('leadName', e.target.value)} />
-                </div>
-                {['admin', 'Outbound Admin', 'Marketing Manager'].includes(userProfile?.activeRole || '') && (
-                  <>
-                    <div className="space-y-2">
-                      <Label htmlFor="user">User</Label>
-                      <MultiSelectCombobox
-                        options={allUsersOptions}
-                        selected={pendingFilters.user}
-                        onSelectedChange={(selected) => handlePendingFilterChange('user', selected)}
-                        placeholder="Select users..."
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="reviewedBy">Reviewed By</Label>
-                      <MultiSelectCombobox
-                        options={allReviewersOptions}
-                        selected={pendingFilters.reviewedBy}
-                        onSelectedChange={(selected) => handlePendingFilterChange('reviewedBy', selected)}
-                        placeholder="Select reviewers..."
-                      />
-                    </div>
-                  </>
-                )}
-                <div className="space-y-2">
-                  <Label htmlFor="status">Lead Status</Label>
-                  <MultiSelectCombobox
-                    options={leadStatusOptions}
-                    selected={pendingFilters.status}
-                    onSelectedChange={(selected) => handlePendingFilterChange('status', selected)}
-                    placeholder="Select statuses..."
+              )}
+            </div>
+          }
+        />
+
+        {/* Filter Toolbar & Collapsible Advanced Filters */}
+        <Collapsible open={isFiltersOpen} onOpenChange={setIsFiltersOpen}>
+          <Card className={CALLS_CARD_CLASS}>
+            <CardContent className="p-4 space-y-3">
+              <div className="flex flex-col lg:flex-row lg:items-center gap-3">
+                {/* Quick Lead / Company Search */}
+                <div className="relative flex-1 min-w-0">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#2A4E43]/60" />
+                  <Input
+                    id="leadName"
+                    value={pendingFilters.leadName}
+                    onChange={(e) => handlePendingFilterChange('leadName', e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') applyFilters();
+                    }}
+                    placeholder="Search lead or company name..."
+                    className="pl-9 pr-8 h-9 bg-[#f8faf8] border-[#1A3D33]/15 text-[#1A3D33] placeholder:text-[#2A4E43]/50 focus-visible:ring-[#095c7b]"
                   />
+                  {pendingFilters.leadName && (
+                    <button
+                      type="button"
+                      onClick={() => handlePendingFilterChange('leadName', '')}
+                      aria-label="Clear search"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#2A4E43]/60 hover:text-[#1A3D33]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="bucket">Bucket</Label>
-                  <MultiSelectCombobox
-                    options={bucketOptions}
-                    selected={pendingFilters.bucket}
-                    onSelectedChange={(selected) => handlePendingFilterChange('bucket', selected)}
-                    placeholder="Select buckets..."
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="reviewed">Review Status</Label>
-                  <Select value={pendingFilters.reviewed} onValueChange={(value) => handlePendingFilterChange('reviewed', value)}>
-                    <SelectTrigger id="reviewed">
-                      <SelectValue placeholder="Select review status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All</SelectItem>
-                      <SelectItem value="reviewed">Reviewed</SelectItem>
-                      <SelectItem value="not_reviewed">Not Reviewed</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="reviewCategory">Review Category</Label>
-                  <MultiSelectCombobox
-                    options={reviewCategoryOptions}
-                    selected={pendingFilters.reviewCategory}
-                    onSelectedChange={(selected) => handlePendingFilterChange('reviewCategory', selected)}
-                    placeholder="Select categories..."
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="quick-date">Predefined Date Range</Label>
-                  <Select onValueChange={(value) => handlePendingFilterChange('date', getQuickDateRange(value))}>
-                    <SelectTrigger id="quick-date">
-                      <SelectValue placeholder="Quick select..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Today">Today</SelectItem>
-                      <SelectItem value="Yesterday">Yesterday</SelectItem>
-                      <SelectItem value="todayandyesterday">Today & Yesterday</SelectItem>
-                      <SelectItem value="This Week">This Week</SelectItem>
-                      <SelectItem value="Last Week">Last Week</SelectItem>
-                      <SelectItem value="This Month">This Month</SelectItem>
-                      <SelectItem value="Last Month">Last Month</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="date">Custom Date Range</Label>
-                  <Popover>
-                    <PopoverTrigger asChild>
-                      <Button
-                        id="date"
-                        variant={"outline"}
-                        className="w-full justify-start text-left font-normal"
-                      >
-                        <CalendarIcon className="mr-2 h-4 w-4" />
-                        {pendingFilters.date?.from ? (
-                          pendingFilters.date.to ? (
-                            <>
-                              {format(pendingFilters.date.from, "LLL d, y")} -{" "}
-                              {format(pendingFilters.date.to, "LLL d, y")}
-                            </>
-                          ) : (
-                            format(pendingFilters.date.from, "LLL d, y")
-                          )
-                        ) : (
-                          <span>Pick a date</span>
-                        )}
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-auto p-0 flex" align="start">
-                      <div className="flex flex-col space-y-2 border-r p-2">
-                        <Button variant="ghost" className="justify-start" onClick={() => handlePendingFilterChange('date', getQuickDateRange('Today'))}>Today</Button>
-                        <Button variant="ghost" className="justify-start" onClick={() => handlePendingFilterChange('date', getQuickDateRange('Yesterday'))}>Yesterday</Button>
-                        <Button variant="ghost" className="justify-start" onClick={() => handlePendingFilterChange('date', getQuickDateRange('todayandyesterday'))}>Today & Yesterday</Button>
-                        <Button variant="ghost" className="justify-start" onClick={() => handlePendingFilterChange('date', getQuickDateRange('This Week'))}>This Week</Button>
-                        <Button variant="ghost" className="justify-start" onClick={() => handlePendingFilterChange('date', getQuickDateRange('Last Week'))}>Last Week</Button>
-                        <Button variant="ghost" className="justify-start" onClick={() => handlePendingFilterChange('date', getQuickDateRange('This Month'))}>This Month</Button>
-                        <Button variant="ghost" className="justify-start" onClick={() => handlePendingFilterChange('date', getQuickDateRange('Last Month'))}>Last Month</Button>
-                      </div>
-                      <CalendarPicker
-                        mode="range"
-                        selected={pendingFilters.date}
-                        onSelect={(date) => handlePendingFilterChange('date', date)}
-                        initialFocus
-                      />
-                    </PopoverContent>
-                  </Popover>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="duration">Duration</Label>
-                  <Select value={pendingFilters.duration} onValueChange={(value) => handlePendingFilterChange('duration', value)}>
-                    <SelectTrigger id="duration">
-                      <SelectValue placeholder="Select duration" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="all">All Durations</SelectItem>
-                      <SelectItem value="under30s">Under 30s</SelectItem>
-                      <SelectItem value="30s-2min">30s - 2min</SelectItem>
-                      <SelectItem value="over2min">Over 2min</SelectItem>
-                      <SelectItem value="none">No Duration</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>Call Target</Label>
+
+                {/* Quick Date Range */}
+                <div className="w-full sm:w-52 shrink-0">
                   <SearchableSelect
-                    options={callTargetOptions}
-                    value={pendingFilters.callTarget}
-                    onValueChange={(value) => handlePendingFilterChange('callTarget', (value || 'all') as any)}
-                    placeholder="All Call Targets"
-                    searchPlaceholder="Search call target..."
+                    options={quickDateOptions}
+                    onValueChange={(value) => {
+                      if (value) {
+                        const range = getQuickDateRange(value);
+                        setPendingFilters((prev) => ({ ...prev, date: range }));
+                        setAppliedFilters((prev) => ({ ...prev, date: range }));
+                        setCurrentPage(1);
+                      }
+                    }}
+                    placeholder="Quick date range..."
+                    searchPlaceholder="Search date preset..."
+                    sortAlphabetically={false}
+                    triggerClassName="h-9 bg-[#f8faf8] border-[#1A3D33]/15 text-xs text-[#1A3D33]"
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label>Franchisee</Label>
-                  <MultiSelectCombobox
-                    options={franchiseeOptions}
-                    selected={pendingFilters.franchisee}
-                    onSelectedChange={(selected) => handlePendingFilterChange('franchisee', selected)}
-                    placeholder="All Franchisees"
-                    searchPlaceholder="Search franchisees..."
-                  />
-                </div>
-                <div className="col-span-full flex flex-wrap gap-2 pt-2 justify-end border-t border-slate-100 mt-2">
+
+                {/* Filter Controls */}
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <CollapsibleTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-9 border-[#1A3D33]/15 bg-white text-[#1A3D33] hover:bg-[#f6faf6]"
+                    >
+                      <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5 text-[#095c7b]" />
+                      <span>Filters</span>
+                      {activeFilterCount > 0 && (
+                        <Badge className="ml-1.5 h-5 min-w-5 px-1.5 rounded-full bg-[#095c7b] text-white text-[10px] font-semibold">
+                          {activeFilterCount}
+                        </Badge>
+                      )}
+                    </Button>
+                  </CollapsibleTrigger>
+
                   {hasActiveFilters && (
-                    <Button variant="ghost" onClick={clearFilters}>
-                      <X className="mr-2 h-4 w-4" /> Clear Filters
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={clearFilters}
+                      className="h-9 text-[#2A4E43] hover:text-[#1A3D33] hover:bg-[#1A3D33]/5"
+                    >
+                      <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                      Reset
                     </Button>
                   )}
-                  <Button onClick={applyFilters} className="bg-[#095c7b] hover:bg-[#074b64] text-white">
-                    Apply Filters
+
+                  <Button
+                    size="sm"
+                    onClick={applyFilters}
+                    className={
+                      hasPendingChanges
+                        ? 'h-9 bg-[#095c7b] hover:bg-[#07475f] text-white shadow-xs'
+                        : 'h-9 bg-[#095c7b]/90 hover:bg-[#095c7b] text-white'
+                    }
+                  >
+                    <Filter className="mr-1.5 h-3.5 w-3.5" />
+                    Apply
                   </Button>
                 </div>
-              </CardContent>
-            </CollapsibleContent>
+              </div>
+
+              <CollapsibleContent className="pt-3 border-t border-[#1A3D33]/10">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 items-end">
+                  {['admin', 'Outbound Admin', 'Marketing Manager'].includes(userProfile?.activeRole || '') && (
+                    <>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="user" className="text-xs font-semibold text-[#2A4E43]">User</Label>
+                        <MultiSelectCombobox
+                          options={allUsersOptions}
+                          selected={pendingFilters.user}
+                          onSelectedChange={(selected) => handlePendingFilterChange('user', selected)}
+                          placeholder="Select users..."
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <Label htmlFor="reviewedBy" className="text-xs font-semibold text-[#2A4E43]">Reviewed By</Label>
+                        <MultiSelectCombobox
+                          options={allReviewersOptions}
+                          selected={pendingFilters.reviewedBy}
+                          onSelectedChange={(selected) => handlePendingFilterChange('reviewedBy', selected)}
+                          placeholder="Select reviewers..."
+                        />
+                      </div>
+                    </>
+                  )}
+                  <div className="space-y-1.5">
+                    <Label htmlFor="status" className="text-xs font-semibold text-[#2A4E43]">Lead Status</Label>
+                    <MultiSelectCombobox
+                      options={leadStatusOptions}
+                      selected={pendingFilters.status}
+                      onSelectedChange={(selected) => handlePendingFilterChange('status', selected)}
+                      placeholder="Select statuses..."
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="bucket" className="text-xs font-semibold text-[#2A4E43]">Bucket</Label>
+                    <MultiSelectCombobox
+                      options={bucketOptions}
+                      selected={pendingFilters.bucket}
+                      onSelectedChange={(selected) => handlePendingFilterChange('bucket', selected)}
+                      placeholder="Select buckets..."
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reviewed" className="text-xs font-semibold text-[#2A4E43]">Review Status</Label>
+                    <SearchableSelect
+                      id="reviewed"
+                      options={reviewStatusOptions}
+                      value={pendingFilters.reviewed}
+                      onValueChange={(value) => handlePendingFilterChange('reviewed', value || 'all')}
+                      placeholder="All Review Statuses"
+                      searchPlaceholder="Search review status..."
+                      sortAlphabetically={false}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="reviewCategory" className="text-xs font-semibold text-[#2A4E43]">Review Category</Label>
+                    <MultiSelectCombobox
+                      options={reviewCategoryOptions}
+                      selected={pendingFilters.reviewCategory}
+                      onSelectedChange={(selected) => handlePendingFilterChange('reviewCategory', selected)}
+                      placeholder="Select categories..."
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="date" className="text-xs font-semibold text-[#2A4E43]">Custom Date Range</Label>
+                    <Popover>
+                      <PopoverTrigger asChild>
+                        <Button
+                          id="date"
+                          variant="outline"
+                          className="w-full justify-start text-left font-normal border-[#1A3D33]/15 bg-white text-[#1A3D33]"
+                        >
+                          <CalendarIcon className="mr-2 h-4 w-4 text-[#095c7b]" />
+                          {pendingFilters.date?.from ? (
+                            pendingFilters.date.to ? (
+                              <span className="truncate">
+                                {format(pendingFilters.date.from, "LLL d, y")} -{" "}
+                                {format(pendingFilters.date.to, "LLL d, y")}
+                              </span>
+                            ) : (
+                              format(pendingFilters.date.from, "LLL d, y")
+                            )
+                          ) : (
+                            <span className="text-muted-foreground">Pick a date</span>
+                          )}
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent className="w-auto p-0 flex" align="start">
+                        <div className="flex flex-col space-y-1 border-r p-2">
+                          <Button variant="ghost" size="sm" className="justify-start" onClick={() => handlePendingFilterChange('date', getQuickDateRange('Today'))}>Today</Button>
+                          <Button variant="ghost" size="sm" className="justify-start" onClick={() => handlePendingFilterChange('date', getQuickDateRange('Yesterday'))}>Yesterday</Button>
+                          <Button variant="ghost" size="sm" className="justify-start" onClick={() => handlePendingFilterChange('date', getQuickDateRange('todayandyesterday'))}>Today & Yesterday</Button>
+                          <Button variant="ghost" size="sm" className="justify-start" onClick={() => handlePendingFilterChange('date', getQuickDateRange('This Week'))}>This Week</Button>
+                          <Button variant="ghost" size="sm" className="justify-start" onClick={() => handlePendingFilterChange('date', getQuickDateRange('Last Week'))}>Last Week</Button>
+                          <Button variant="ghost" size="sm" className="justify-start" onClick={() => handlePendingFilterChange('date', getQuickDateRange('This Month'))}>This Month</Button>
+                          <Button variant="ghost" size="sm" className="justify-start" onClick={() => handlePendingFilterChange('date', getQuickDateRange('Last Month'))}>Last Month</Button>
+                        </div>
+                        <CalendarPicker
+                          mode="range"
+                          selected={pendingFilters.date}
+                          onSelect={(date) => handlePendingFilterChange('date', date)}
+                          initialFocus
+                        />
+                      </PopoverContent>
+                    </Popover>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="duration" className="text-xs font-semibold text-[#2A4E43]">Duration</Label>
+                    <SearchableSelect
+                      id="duration"
+                      options={durationOptions}
+                      value={pendingFilters.duration}
+                      onValueChange={(value) => handlePendingFilterChange('duration', value || 'all')}
+                      placeholder="All Durations"
+                      searchPlaceholder="Search duration..."
+                      sortAlphabetically={false}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-[#2A4E43]">Call Target</Label>
+                    <SearchableSelect
+                      options={callTargetOptions}
+                      value={pendingFilters.callTarget}
+                      onValueChange={(value) => handlePendingFilterChange('callTarget', (value || 'all') as any)}
+                      placeholder="All Call Targets"
+                      searchPlaceholder="Search call target..."
+                      sortAlphabetically={false}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold text-[#2A4E43]">Franchisee</Label>
+                    <MultiSelectCombobox
+                      options={franchiseeOptions}
+                      selected={pendingFilters.franchisee}
+                      onSelectedChange={(selected) => handlePendingFilterChange('franchisee', selected)}
+                      placeholder="All Franchisees"
+                      searchPlaceholder="Search franchisees..."
+                    />
+                  </div>
+                </div>
+              </CollapsibleContent>
+            </CardContent>
           </Card>
         </Collapsible>
 
-        {/* Stats & Analytics Reporting Section (Moved below filters) */}
-        <div className="flex flex-col gap-6">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card>
-              <CardContent className="pt-6">
-                <div className="flex items-center justify-between space-y-0 pb-2">
-                  <p className="text-sm font-medium text-muted-foreground">Total Calls</p>
-                  <Phone className="h-4 w-4 text-muted-foreground" />
-                </div>
-                <div className="text-2xl font-bold">{tabFilteredCalls.length}</div>
-                <p className="text-xs text-muted-foreground">in current date range / filters</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-6">
-                <div className="flex items-center justify-between space-y-0 pb-2">
-                  <p className="text-sm font-medium text-muted-foreground">Unique Leads & Companies</p>
-                  <Users className="h-4 w-4 text-muted-foreground" />
-                </div>
-                <div className="text-2xl font-bold">{uniqueLeadsCount}</div>
-                <p className="text-xs text-muted-foreground">distinct accounts contacted</p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-6">
-                <div className="flex items-center justify-between space-y-0 pb-2">
-                  <p className="text-sm font-medium text-muted-foreground">Total Calls by Bucket</p>
-                  <Layers className="h-4 w-4 text-muted-foreground" />
-                </div>
-                <div className="max-h-20 overflow-y-auto space-y-1 mt-1 pr-2">
-                  {totalCallsByBucket.length > 0 ? (
-                    totalCallsByBucket.map(({ bucket, label, count }) => (
-                      <div key={bucket} className="flex justify-between items-center text-xs">
-                        <span className="font-medium truncate max-w-[150px] capitalize">{label}</span>
-                        <Badge variant="secondary" className="px-1.5 py-0.5 bg-[#095c7b] text-white rounded-full font-bold">{count}</Badge>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="text-xs text-muted-foreground">No bucket data available</div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="pt-6">
-                <div className="flex items-center justify-between space-y-0 pb-2">
-                  <p className="text-sm font-medium text-muted-foreground">Agent Call Breakdown</p>
-                  <User className="h-4 w-4 text-muted-foreground" />
-                </div>
-                <div className="max-h-20 overflow-y-auto space-y-1 mt-1 pr-2">
-                  {agentStats.length > 0 ? (
-                    agentStats.map(({ agent, count }) => (
-                      <div key={agent} className="flex justify-between items-center text-xs">
-                        <span className="font-medium truncate max-w-[150px]">{agent}</span>
-                        <Badge variant="secondary" className="px-1.5 py-0.5">{count}</Badge>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="text-xs text-muted-foreground">No call data available</div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+        {/* KPI Summary Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Card className={CALLS_CARD_CLASS}>
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between pb-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#2A4E43]">Total Calls</p>
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                  <Phone className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="text-3xl font-bold tracking-tight tabular-nums text-[#1A3D33]">
+                {tabFilteredCalls.length.toLocaleString()}
+              </div>
+              <p className="text-xs text-[#2A4E43]/80 mt-1.5 flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 text-[#10b981]" />
+                <span className="tabular-nums">{reviewedCallsCount}</span> reviewed in view
+              </p>
+            </CardContent>
+          </Card>
 
-          {/* Analytics Graphs (Two Side-by-Side on large screens) */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 w-full">
-            {/* Left Chart: Call Analytics Over Time */}
-            <Card className="w-full">
-              <CardHeader>
-                <CardTitle className="text-lg font-bold">Call Analytics Over Time</CardTitle>
-              </CardHeader>
-              <CardContent className="h-[350px]">
-                {chartData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={chartData} margin={{ top: 20, right: 20, bottom: 20, left: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" className="stroke-slate-100" />
-                      <XAxis dataKey="date" className="text-xs" />
-                      <YAxis className="text-xs" />
-                      <ChartTooltip formatter={(value, name) => [value, name]} />
-                      <ChartLegend />
-                      <Bar
-                        dataKey="Total Calls"
-                        fill="#095c7b"
-                        name="Total Calls"
-                      >
-                        <LabelList dataKey="Total Calls" position="top" className="fill-slate-700 text-[10px] font-semibold" />
-                      </Bar>
-                      <Line
-                        type="monotone"
-                        dataKey="Unique Customers"
-                        stroke="#ef5350"
-                        strokeWidth={3}
-                        activeDot={{ r: 8 }}
-                        name="Unique Customers"
-                      >
-                        <LabelList dataKey="Unique Customers" position="top" className="fill-red-600 text-[10px] font-semibold" />
-                      </Line>
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="flex h-full items-center justify-center text-muted-foreground text-sm">
-                    No data available for the selected filters.
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+          <Card className={CALLS_CARD_CLASS}>
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between pb-3">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#2A4E43]">Unique Accounts</p>
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#10b981]/10 text-[#10b981]">
+                  <Users className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="text-3xl font-bold tracking-tight tabular-nums text-[#1A3D33]">
+                {uniqueLeadsCount.toLocaleString()}
+              </div>
+              <p className="text-xs text-[#2A4E43]/80 mt-1.5 tabular-nums">
+                {uniqueLeadsCount > 0
+                  ? `${(tabFilteredCalls.length / uniqueLeadsCount).toFixed(1)} avg calls per account`
+                  : 'Distinct leads & companies'}
+              </p>
+            </CardContent>
+          </Card>
 
-            {/* Right Chart: Calls by Bucket by User */}
-            <Card className="w-full">
-              <CardHeader>
-                <CardTitle className="text-lg font-bold">Calls by Bucket by User</CardTitle>
-              </CardHeader>
-              <CardContent className="h-[350px]">
-                {userBucketChartData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={userBucketChartData} margin={{ top: 20, right: 20, bottom: 20, left: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" className="stroke-slate-100" />
-                      <XAxis dataKey="user" className="text-xs" />
-                      <YAxis className="text-xs" />
-                      <ChartTooltip formatter={(value, name) => [value, bucketNames[String(name).replace('bucket_', '')] || String(name).replace('bucket_', '')]} />
-                      <ChartLegend formatter={(value) => bucketNames[String(value).replace('bucket_', '')] || String(value).replace('bucket_', '')} />
-                      {activeBuckets.map((bucket, idx) => (
-                        <Bar
-                          key={bucket}
-                          dataKey={`bucket_${bucket}`}
-                          stackId="a"
-                          fill={bucketColors[bucket.toLowerCase()] || chartColors[idx % chartColors.length]}
-                          name={`bucket_${bucket}`}
-                        >
-                          <LabelList dataKey={`bucket_${bucket}`} position="top" className="fill-slate-700 text-[10px] font-semibold" />
-                        </Bar>
-                      ))}
-                    </BarChart>
-                  </ResponsiveContainer>
+          <Card className={CALLS_CARD_CLASS}>
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between pb-2.5">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#2A4E43]">Calls by Bucket</p>
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                  <Layers className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="max-h-24 overflow-y-auto space-y-1.5 pr-1">
+                {totalCallsByBucket.length > 0 ? (
+                  totalCallsByBucket.map(({ bucket, label, count }) => (
+                    <div key={bucket} className="flex justify-between items-center text-xs">
+                      <span className="font-medium truncate max-w-[150px] capitalize text-[#1A3D33]">{label}</span>
+                      <Badge variant="secondary" className="px-2 py-0 bg-[#095c7b]/10 text-[#095c7b] hover:bg-[#095c7b]/15 rounded-full font-semibold tabular-nums">
+                        {count}
+                      </Badge>
+                    </div>
+                  ))
                 ) : (
-                  <div className="flex h-full items-center justify-center text-muted-foreground text-sm">
-                    No data available for the selected filters.
-                  </div>
+                  <div className="text-xs text-[#2A4E43]/60 py-2">No bucket data available</div>
                 )}
-              </CardContent>
-            </Card>
-          </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className={CALLS_CARD_CLASS}>
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between pb-2.5">
+                <p className="text-xs font-semibold uppercase tracking-wider text-[#2A4E43]">Agent Breakdown</p>
+                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600">
+                  <User className="h-4 w-4" />
+                </span>
+              </div>
+              <div className="max-h-24 overflow-y-auto space-y-1.5 pr-1">
+                {agentStats.length > 0 ? (
+                  agentStats.map(({ agent, count }) => (
+                    <div key={agent} className="flex justify-between items-center text-xs">
+                      <span className="font-medium truncate max-w-[150px] text-[#1A3D33]">{agent}</span>
+                      <Badge variant="secondary" className="px-2 py-0 bg-[#1A3D33]/8 text-[#1A3D33] rounded-full font-semibold tabular-nums">
+                        {count}
+                      </Badge>
+                    </div>
+                  ))
+                ) : (
+                  <div className="text-xs text-[#2A4E43]/60 py-2">No call data available</div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
         </div>
 
-        <Tabs value={activeCallTab} onValueChange={(val) => { setActiveCallTab(val as any); setCurrentPage(1); }} className="w-full">
-          <TabsList className="grid w-full max-w-[400px] grid-cols-2 bg-slate-100 p-1">
-            <TabsTrigger value="callId" className="font-semibold text-xs data-[state=active]:bg-white data-[state=active]:text-[#095c7b]">
-              Calls with Call ID
-            </TabsTrigger>
-            <TabsTrigger value="initiated" className="font-semibold text-xs data-[state=active]:bg-white data-[state=active]:text-[#095c7b]">
-              Initiated Calls
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-
-        <Card className="w-full max-w-full overflow-hidden">
-          <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-4">
-              <CardTitle>Call History</CardTitle>
-              <Badge variant="secondary">{tabFilteredCalls.length} call(s)</Badge>
-              {selectedCallsList.length > 0 && (
-                <Badge variant="outline" className="bg-sky-50 text-[#095c7b] border-sky-200">
-                  {selectedCallsList.length} selected
-                </Badge>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {bulkFetchProgress?.isRunning && (
-                <div className="flex items-center gap-2 rounded-md border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-medium text-violet-700">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>
-                    Fetching {bulkFetchProgress.current}/{bulkFetchProgress.total} ({bulkFetchProgress.found} found)
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="h-5 px-1.5 text-xs text-violet-700 hover:bg-violet-100"
-                    onClick={() => {
-                      bulkFetchCancelRef.current = true;
-                    }}
-                  >
-                    Stop
-                  </Button>
+        {/* Analytics Graphs (Two Side-by-Side on large screens) */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 w-full">
+          {/* Left Chart: Call Analytics Over Time */}
+          <Card className={CALLS_CARD_CLASS}>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base font-semibold text-[#1A3D33]">Call Analytics Over Time</CardTitle>
+              <CardDescription className="text-xs text-[#2A4E43]">
+                Daily call volume compared with unique accounts contacted
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="h-[320px] pt-2">
+              {chartData.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={chartData} margin={{ top: 12, right: 16, bottom: 8, left: -12 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1A3D33" strokeOpacity={0.08} vertical={false} />
+                    <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#2A4E43' }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 11, fill: '#2A4E43' }} axisLine={false} tickLine={false} />
+                    <ChartTooltip
+                      contentStyle={{
+                        backgroundColor: 'rgba(255,255,255,0.96)',
+                        borderColor: 'rgba(26,61,51,0.12)',
+                        borderRadius: '12px',
+                        boxShadow: '0 10px 25px -10px rgba(26,61,51,0.2)',
+                        fontSize: '12px',
+                      }}
+                      formatter={(value, name) => [value, name]}
+                    />
+                    <ChartLegend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
+                    <Bar
+                      dataKey="Total Calls"
+                      fill="#095c7b"
+                      name="Total Calls"
+                      radius={[6, 6, 0, 0]}
+                      maxBarSize={44}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="Unique Customers"
+                      stroke="#10b981"
+                      strokeWidth={2.5}
+                      dot={{ r: 3, fill: '#10b981', strokeWidth: 0 }}
+                      activeDot={{ r: 6, fill: '#10b981' }}
+                      name="Unique Customers"
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex h-full items-center justify-center text-[#2A4E43]/60 text-sm">
+                  No data available for the selected filters.
                 </div>
               )}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={tabFilteredCalls.length === 0 || Boolean(bulkFetchProgress?.isRunning)}
-                  >
-                    <FileText className="mr-2 h-4 w-4" />
-                    Bulk Transcripts
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-64">
-                  <DropdownMenuItem
-                    onClick={() =>
-                      handleBulkFetchTranscripts(
-                        selectedCallsList.length > 0 ? selectedCallsList : tabFilteredCalls
-                      )
-                    }
-                    className="cursor-pointer flex items-center gap-2 text-violet-600 font-medium"
-                  >
-                    <Download className="h-4 w-4" />
-                    <span>
-                      {selectedCallsList.length > 0
-                        ? `Fetch Selected (${selectedCallsList.length})`
-                        : `Fetch All Missing (${tabFilteredCalls.filter((c) => c.callId && !transcriptsByCallId[c.callId]).length})`}
-                    </span>
-                  </DropdownMenuItem>
-                  {selectedCallsList.length > 0 && (
-                    <>
-                      <DropdownMenuItem
-                        onClick={() => handleBulkDownloadTranscripts(selectedCallsList, 'txt')}
-                        className="cursor-pointer flex items-center gap-2"
-                      >
-                        <Download className="h-4 w-4" />
-                        <span>Download Selected (.txt)</span>
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() => handleBulkDownloadTranscripts(selectedCallsList, 'csv')}
-                        className="cursor-pointer flex items-center gap-2"
-                      >
-                        <Download className="h-4 w-4" />
-                        <span>Download Selected (.csv)</span>
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                  <DropdownMenuItem
-                    onClick={() => handleBulkDownloadTranscripts(tabFilteredCalls, 'txt')}
-                    className="cursor-pointer flex items-center gap-2"
-                  >
-                    <Download className="h-4 w-4" />
-                    <span>Download All Filtered (.txt)</span>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => handleBulkDownloadTranscripts(tabFilteredCalls, 'csv')}
-                    className="cursor-pointer flex items-center gap-2"
-                  >
-                    <Download className="h-4 w-4" />
-                    <span>Download All Filtered (.csv)</span>
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-              {['admin', 'Outbound Admin', 'Marketing Manager'].includes(userProfile?.activeRole || '') && (
-                <Button onClick={handleExport} variant="outline" size="sm" disabled={tabFilteredCalls.length === 0}>
-                  <Download className="mr-2 h-4 w-4" />
-                  Export
-                </Button>
-              )}
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto w-full">
-              <Table className="w-full">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-[40px]">
-                      <Checkbox
-                        checked={
-                          paginatedCalls.length > 0 &&
-                          paginatedCalls.every((c) => selectedCallIds.has(c.id))
-                        }
-                        onCheckedChange={(checked) => toggleSelectAllOnPage(Boolean(checked))}
-                        aria-label="Select all calls on page"
+            </CardContent>
+          </Card>
+
+          {/* Right Chart: Calls by Bucket by User */}
+          <Card className={CALLS_CARD_CLASS}>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base font-semibold text-[#1A3D33]">Calls by Bucket by User</CardTitle>
+              <CardDescription className="text-xs text-[#2A4E43]">
+                Call distribution across pipeline buckets per agent
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="h-[320px] pt-2">
+              {userBucketChartData.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={userBucketChartData} margin={{ top: 12, right: 16, bottom: 8, left: -12 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1A3D33" strokeOpacity={0.08} vertical={false} />
+                    <XAxis dataKey="user" tick={{ fontSize: 11, fill: '#2A4E43' }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 11, fill: '#2A4E43' }} axisLine={false} tickLine={false} />
+                    <ChartTooltip
+                      contentStyle={{
+                        backgroundColor: 'rgba(255,255,255,0.96)',
+                        borderColor: 'rgba(26,61,51,0.12)',
+                        borderRadius: '12px',
+                        boxShadow: '0 10px 25px -10px rgba(26,61,51,0.2)',
+                        fontSize: '12px',
+                      }}
+                      formatter={(value, name) => [value, bucketNames[String(name).replace('bucket_', '')] || String(name).replace('bucket_', '')]}
+                    />
+                    <ChartLegend
+                      wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }}
+                      formatter={(value) => bucketNames[String(value).replace('bucket_', '')] || String(value).replace('bucket_', '')}
+                    />
+                    {activeBuckets.map((bucket, idx) => (
+                      <Bar
+                        key={bucket}
+                        dataKey={`bucket_${bucket}`}
+                        stackId="a"
+                        fill={bucketColors[bucket.toLowerCase()] || chartColors[idx % chartColors.length]}
+                        name={`bucket_${bucket}`}
+                        maxBarSize={44}
+                        radius={idx === activeBuckets.length - 1 ? [6, 6, 0, 0] : [0, 0, 0, 0]}
                       />
-                    </TableHead>
-                    <TableHead className="text-left w-[80px]">Actions</TableHead>
-                    <TableHead><Button variant="ghost" onClick={() => requestSort('leadName')} className="group -ml-4">Lead{getSortIndicator('leadName')}</Button></TableHead>
-                    <TableHead><Button variant="ghost" onClick={() => requestSort('dialerAssigned')} className="group -ml-4">User{getSortIndicator('dialerAssigned')}</Button></TableHead>
-                    <TableHead><Button variant="ghost" onClick={() => requestSort('accountManagerAssigned')} className="group -ml-4">Account Manager{getSortIndicator('accountManagerAssigned')}</Button></TableHead>
-                    <TableHead><Button variant="ghost" onClick={() => requestSort('leadStatus')} className="group -ml-4">Status{getSortIndicator('leadStatus')}</Button></TableHead>
-                    <TableHead><Button variant="ghost" onClick={() => requestSort('leadBucket')} className="group -ml-4">Bucket{getSortIndicator('leadBucket')}</Button></TableHead>
-                    <TableHead>Call ID</TableHead>
-                    <TableHead><Button variant="ghost" onClick={() => requestSort('date')} className="group -ml-4">Date & Time{getSortIndicator('date')}</Button></TableHead>
-                    <TableHead><Button variant="ghost" onClick={() => requestSort('duration')} className="group -ml-4">Duration{getSortIndicator('duration')}</Button></TableHead>
-                    <TableHead>Reviewed By</TableHead>
-                    <TableHead>Review Category</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {loading ? (
-                    <TableRow>
-                      <TableCell colSpan={12} className="text-center"><Loader /></TableCell>
-                    </TableRow>
-                  ) : paginatedCalls.length > 0 ? (
-                    paginatedCalls.map(renderCallRow)
-                  ) : (
-                    <TableRow>
-                      <TableCell colSpan={12} className="py-10 text-center text-muted-foreground">
-                        No calls found.
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </TableBody>
-              </Table>
-            </div>
-            {totalPages > 1 && (
-              <div className="flex items-center justify-end gap-2 pt-4">
-                <Button variant="outline" size="sm" onClick={() => setCurrentPage(prev => prev - 1)} disabled={currentPage === 1}>Previous</Button>
-                <span className="text-sm text-muted-foreground">Page {currentPage} of {totalPages}</span>
-                <Button variant="outline" size="sm" onClick={() => setCurrentPage(prev => prev + 1)} disabled={currentPage === totalPages}>Next</Button>
+                    ))}
+                  </BarChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="flex h-full items-center justify-center text-[#2A4E43]/60 text-sm">
+                  No data available for the selected filters.
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Call History Tabs & Table */}
+        <div className="space-y-3">
+          <Tabs value={activeCallTab} onValueChange={(val) => { setActiveCallTab(val as any); setCurrentPage(1); }} className="w-full">
+            <TabsList className="inline-grid w-full max-w-[420px] grid-cols-2 bg-white/80 border border-[#1A3D33]/10 p-1 rounded-xl shadow-xs h-10">
+              <TabsTrigger
+                value="callId"
+                className="font-semibold text-xs rounded-lg text-[#2A4E43] data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs"
+              >
+                <span>Calls with Call ID</span>
+                <span className="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] bg-black/10 tabular-nums">
+                  {tabCounts.callId}
+                </span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="initiated"
+                className="font-semibold text-xs rounded-lg text-[#2A4E43] data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs"
+              >
+                <span>Initiated Calls</span>
+                <span className="ml-1.5 px-1.5 py-0.2 rounded-full text-[10px] bg-black/10 tabular-nums">
+                  {tabCounts.initiated}
+                </span>
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+
+          <Card className={`${CALLS_CARD_CLASS} w-full max-w-full overflow-hidden`}>
+            <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#1A3D33]/8 bg-white px-5 py-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <CardTitle className="text-base font-semibold text-[#1A3D33]">Call History</CardTitle>
+                <Badge variant="secondary" className="bg-[#d0dfcd]/60 text-[#1A3D33] font-semibold tabular-nums">
+                  {tabFilteredCalls.length} call(s)
+                </Badge>
+                {selectedCallsList.length > 0 && (
+                  <Badge variant="outline" className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 font-semibold tabular-nums">
+                    {selectedCallsList.length} selected
+                  </Badge>
+                )}
               </div>
-            )}
-          </CardContent>
-        </Card>
+              <div className="flex flex-wrap items-center gap-2">
+                {bulkFetchProgress?.isRunning && (
+                  <div className="flex items-center gap-2 rounded-lg border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-medium text-violet-700">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span className="tabular-nums">
+                      Fetching {bulkFetchProgress.current}/{bulkFetchProgress.total} ({bulkFetchProgress.found} found)
+                    </span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="h-5 px-1.5 text-xs text-violet-700 hover:bg-violet-100"
+                      onClick={() => {
+                        bulkFetchCancelRef.current = true;
+                      }}
+                    >
+                      Stop
+                    </Button>
+                  </div>
+                )}
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={tabFilteredCalls.length === 0 || Boolean(bulkFetchProgress?.isRunning)}
+                      className="border-[#1A3D33]/15 text-[#1A3D33] hover:bg-[#f6faf6]"
+                    >
+                      <FileText className="mr-1.5 h-3.5 w-3.5 text-[#095c7b]" />
+                      Bulk Transcripts
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-64">
+                    <DropdownMenuItem
+                      onClick={() =>
+                        handleBulkFetchTranscripts(
+                          selectedCallsList.length > 0 ? selectedCallsList : tabFilteredCalls
+                        )
+                      }
+                      className="cursor-pointer flex items-center gap-2 text-violet-600 font-medium"
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>
+                        {selectedCallsList.length > 0
+                          ? `Fetch Selected (${selectedCallsList.length})`
+                          : `Fetch All Missing (${tabFilteredCalls.filter((c) => c.callId && !transcriptsByCallId[c.callId]).length})`}
+                      </span>
+                    </DropdownMenuItem>
+                    {selectedCallsList.length > 0 && (
+                      <>
+                        <DropdownMenuItem
+                          onClick={() => handleBulkDownloadTranscripts(selectedCallsList, 'txt')}
+                          className="cursor-pointer flex items-center gap-2"
+                        >
+                          <Download className="h-4 w-4" />
+                          <span>Download Selected (.txt)</span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => handleBulkDownloadTranscripts(selectedCallsList, 'csv')}
+                          className="cursor-pointer flex items-center gap-2"
+                        >
+                          <Download className="h-4 w-4" />
+                          <span>Download Selected (.csv)</span>
+                        </DropdownMenuItem>
+                      </>
+                    )}
+                    <DropdownMenuItem
+                      onClick={() => handleBulkDownloadTranscripts(tabFilteredCalls, 'txt')}
+                      className="cursor-pointer flex items-center gap-2"
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>Download All Filtered (.txt)</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => handleBulkDownloadTranscripts(tabFilteredCalls, 'csv')}
+                      className="cursor-pointer flex items-center gap-2"
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>Download All Filtered (.csv)</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto w-full">
+                <Table className="w-full">
+                  <TableHeader>
+                    <TableRow className="bg-[#f6faf6] border-b border-[#1A3D33]/10 hover:bg-[#f6faf6]">
+                      <TableHead className="w-[40px] pl-4">
+                        <Checkbox
+                          checked={
+                            paginatedCalls.length > 0 &&
+                            paginatedCalls.every((c) => selectedCallIds.has(c.id))
+                          }
+                          onCheckedChange={(checked) => toggleSelectAllOnPage(Boolean(checked))}
+                          aria-label="Select all calls on page"
+                        />
+                      </TableHead>
+                      <TableHead className="text-left w-[64px] text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43]">Actions</TableHead>
+                      <TableHead>
+                        <Button variant="ghost" onClick={() => requestSort('leadName')} className="group -ml-3 h-8 px-2 text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43] hover:text-[#1A3D33]">
+                          Lead{getSortIndicator('leadName')}
+                        </Button>
+                      </TableHead>
+                      <TableHead>
+                        <Button variant="ghost" onClick={() => requestSort('dialerAssigned')} className="group -ml-3 h-8 px-2 text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43] hover:text-[#1A3D33]">
+                          User{getSortIndicator('dialerAssigned')}
+                        </Button>
+                      </TableHead>
+                      <TableHead>
+                        <Button variant="ghost" onClick={() => requestSort('accountManagerAssigned')} className="group -ml-3 h-8 px-2 text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43] hover:text-[#1A3D33]">
+                          Account Manager{getSortIndicator('accountManagerAssigned')}
+                        </Button>
+                      </TableHead>
+                      <TableHead>
+                        <Button variant="ghost" onClick={() => requestSort('leadStatus')} className="group -ml-3 h-8 px-2 text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43] hover:text-[#1A3D33]">
+                          Status{getSortIndicator('leadStatus')}
+                        </Button>
+                      </TableHead>
+                      <TableHead>
+                        <Button variant="ghost" onClick={() => requestSort('leadBucket')} className="group -ml-3 h-8 px-2 text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43] hover:text-[#1A3D33]">
+                          Bucket{getSortIndicator('leadBucket')}
+                        </Button>
+                      </TableHead>
+                      <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43]">Call ID</TableHead>
+                      <TableHead>
+                        <Button variant="ghost" onClick={() => requestSort('date')} className="group -ml-3 h-8 px-2 text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43] hover:text-[#1A3D33]">
+                          Date & Time{getSortIndicator('date')}
+                        </Button>
+                      </TableHead>
+                      <TableHead>
+                        <Button variant="ghost" onClick={() => requestSort('duration')} className="group -ml-3 h-8 px-2 text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43] hover:text-[#1A3D33]">
+                          Duration{getSortIndicator('duration')}
+                        </Button>
+                      </TableHead>
+                      <TableHead className="text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43]">Reviewed By</TableHead>
+                      <TableHead className="pr-4 text-[11px] font-semibold uppercase tracking-wider text-[#2A4E43]">Review Category</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {loading ? (
+                      <TableRow>
+                        <TableCell colSpan={12} className="text-center py-12"><Loader /></TableCell>
+                      </TableRow>
+                    ) : paginatedCalls.length > 0 ? (
+                      paginatedCalls.map(renderCallRow)
+                    ) : (
+                      <TableRow>
+                        <TableCell colSpan={12} className="py-14 text-center">
+                          <div className="flex flex-col items-center justify-center gap-2.5 max-w-sm mx-auto">
+                            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#095c7b]/10 text-[#095c7b]">
+                              <Phone className="h-5 w-5" />
+                            </span>
+                            <p className="text-sm font-semibold text-[#1A3D33]">No calls found</p>
+                            <p className="text-xs text-[#2A4E43]/75">
+                              {hasActiveFilters
+                                ? 'No call records match your current filter selection. Try adjusting your date range or clearing filters.'
+                                : 'No call records were found for this tab.'}
+                            </p>
+                            {hasActiveFilters && (
+                              <Button variant="outline" size="sm" onClick={clearFilters} className="mt-1 border-[#1A3D33]/15 text-[#1A3D33]">
+                                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                                Reset Filters
+                              </Button>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+              {totalPages > 1 && (
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-[#1A3D33]/10 px-5 py-3.5 bg-[#f8faf8]/60">
+                  <span className="text-xs text-[#2A4E43] tabular-nums">
+                    Showing <strong className="font-semibold text-[#1A3D33]">{(currentPage - 1) * CALLS_PER_PAGE + 1}</strong>–
+                    <strong className="font-semibold text-[#1A3D33]">{Math.min(currentPage * CALLS_PER_PAGE, tabFilteredCalls.length)}</strong> of{' '}
+                    <strong className="font-semibold text-[#1A3D33]">{tabFilteredCalls.length}</strong> calls
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage(prev => prev - 1)}
+                      disabled={currentPage === 1}
+                      className="h-8 border-[#1A3D33]/15 bg-white text-[#1A3D33]"
+                    >
+                      Previous
+                    </Button>
+                    <span className="text-xs font-medium text-[#2A4E43] px-2 tabular-nums">
+                      Page {currentPage} of {totalPages}
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCurrentPage(prev => prev + 1)}
+                      disabled={currentPage === totalPages}
+                      className="h-8 border-[#1A3D33]/15 bg-white text-[#1A3D33]"
+                    >
+                      Next
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
       </div>
 
       <Dialog open={isViewerOpen} onOpenChange={setIsViewerOpen}>

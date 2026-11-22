@@ -1,8 +1,6 @@
 'use client'
 
 import React, { useEffect, useState, useMemo } from 'react'
-import { firestore } from '@/lib/firebase'
-import { collection, getDocs } from 'firebase/firestore'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -12,15 +10,34 @@ import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import { Star, TrendingDown, TrendingUp, Minus, Download, FileText, ExternalLink, RefreshCw, Phone, PhoneCall, Mail, Filter, RotateCcw } from 'lucide-react'
+import { PageHeader } from '@/components/ui/page-header'
+import { SearchableSelect } from '@/components/ui/searchable-select'
+import {
+  TrendingDown,
+  TrendingUp,
+  Minus,
+  Download,
+  FileText,
+  ExternalLink,
+  RefreshCw,
+  Phone,
+  PhoneCall,
+  Mail,
+  Filter,
+  RotateCcw,
+  Search,
+  X,
+  Clock,
+  CheckCircle2,
+  SlidersHorizontal,
+} from 'lucide-react'
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { DateRangePicker } from '@/components/ui/date-range-picker'
 import { format } from 'date-fns'
-import { getQuickDateRange } from '@/lib/utils'
+import { cn, getQuickDateRange } from '@/lib/utils'
 import Link from 'next/link'
 import { LogNoteDialog } from '@/components/log-note-dialog'
-import type { Note } from '@/lib/types'
 import { usePerformance } from '@/hooks/use-performance'
 import { useAuth } from '@/hooks/use-auth'
 import { logCsCallActivity, logActivity } from '@/services/firebase'
@@ -31,19 +48,6 @@ import {
   isCustomerLinkedToLoggedInFranchisee,
 } from '@/lib/lead-permissions'
 import { buildFranchiseeLookup, buildFranchiseeFilterOptions } from '@/lib/franchisee-resolver'
-
-interface PackageRecord {
-  code: string;
-  order_number: string;
-  sync_date: string;
-  scans: {
-    scan_type: string;
-    courier: string;
-    updated_at: string;
-    customer_ns_id?: string;
-    delivery_speed?: string;
-  }[];
-}
 
 interface CustomerStats {
   id: string;
@@ -73,23 +77,6 @@ interface CustomerStats {
   } | null;
 }
 
-const parseDateString = (dateStr: string) => {
-  if (!dateStr) return new Date(NaN);
-  if (typeof dateStr !== 'string') return new Date(dateStr);
-
-  if (dateStr.match(/^\d{2}-\d{2}-\d{4}/)) {
-    const [dd, mm, yyyy] = dateStr.split('T')[0].split(' ')[0].split('-');
-    return new Date(`${yyyy}-${mm}-${dd}T00:00:00`);
-  }
-
-  if (dateStr.match(/^\d{2}\/\d{2}\/\d{4}/)) {
-    const [dd, mm, yyyy] = dateStr.split(' ')[0].split('/');
-    return new Date(`${yyyy}-${mm}-${dd}T00:00:00`);
-  }
-
-  return new Date(dateStr);
-}
-
 const getFormattedDateDDMMYYYY = (date: Date | null) => {
   if (!date || isNaN(date.getTime())) return 'N/A';
   const dd = String(date.getDate()).padStart(2, '0');
@@ -97,6 +84,37 @@ const getFormattedDateDDMMYYYY = (date: Date | null) => {
   const yyyy = date.getFullYear();
   return `${dd}/${mm}/${yyyy}`;
 }
+
+const DATE_RANGE_OPTIONS = [
+  { value: 'prev_and_this_month', label: 'Prev & This Month' },
+  { value: 'all', label: 'All Time' },
+  { value: 'today', label: 'Today' },
+  { value: 'yesterday', label: 'Yesterday' },
+  { value: 'this_week', label: 'This Week' },
+  { value: 'last_7', label: 'Last 7 Days' },
+  { value: 'this_month', label: 'This Month' },
+  { value: 'last_month', label: 'Last Month' },
+  { value: 'last_30', label: 'Last 30 Days' },
+  { value: 'custom', label: 'Custom Date Range' },
+];
+
+const MODE_OPTIONS = [
+  { value: 'weekly', label: 'Weekly Comparison' },
+  { value: 'monthly', label: 'Monthly Comparison' },
+];
+
+const SORT_OPTIONS = [
+  { value: 'rank', label: 'Rank (Barcodes)' },
+  { value: 'color_red', label: 'Drop-off Risk (Red First)' },
+  { value: 'color_green', label: 'Growth (Green First)' },
+];
+
+const STATUS_FILTER_OPTIONS = [
+  { value: 'all', label: 'All Statuses' },
+  { value: 'below', label: 'Below Average (<90%)' },
+  { value: 'similar', label: 'Similar (90% - 110%)' },
+  { value: 'above', label: 'Above Average (>110%)' },
+];
 
 const getUsageStatus = (current: number, average: number) => {
   if (average === 0 && current > 0) return 'above';
@@ -110,29 +128,29 @@ const getUsageStatus = (current: number, average: number) => {
 
 const UsageBadge = ({ current, average }: { current: number, average: number }) => {
   const status = getUsageStatus(current, average);
-  const diff = current - average;
-  const pct = average > 0 ? Math.round((diff / average) * 100) : (current > 0 ? 100 : 0);
+  const diff = Math.round(current - average);
+  const pct = average > 0 ? Math.round(((current - average) / average) * 100) : (current > 0 ? 100 : 0);
 
   if (status === 'below') {
     return (
-      <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200 flex items-center gap-1 w-max">
-        <TrendingDown className="h-3 w-3" />
-        {diff > 0 ? '+' : ''}{Math.round(diff)} ({pct}%)
+      <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200/80 flex items-center gap-1 w-max font-medium tabular-nums shadow-2xs">
+        <TrendingDown className="h-3 w-3 shrink-0" />
+        <span>{diff > 0 ? '+' : ''}{diff.toLocaleString()} ({pct}%)</span>
       </Badge>
     );
   }
   if (status === 'above') {
     return (
-      <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200 flex items-center gap-1 w-max">
-        <TrendingUp className="h-3 w-3" />
-        {diff > 0 ? '+' : ''}{Math.round(diff)} ({pct > 0 ? '+' : ''}{pct}%)
+      <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200/80 flex items-center gap-1 w-max font-medium tabular-nums shadow-2xs">
+        <TrendingUp className="h-3 w-3 shrink-0" />
+        <span>{diff > 0 ? '+' : ''}{diff.toLocaleString()} ({pct > 0 ? '+' : ''}{pct}%)</span>
       </Badge>
     );
   }
   return (
-    <Badge variant="outline" className="bg-orange-50 text-orange-700 border-orange-200 flex items-center gap-1 w-max">
-      <Minus className="h-3 w-3" />
-      {diff > 0 ? '+' : ''}{Math.round(diff)} ({pct > 0 ? '+' : ''}{pct}%)
+    <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200/80 flex items-center gap-1 w-max font-medium tabular-nums shadow-2xs">
+      <Minus className="h-3 w-3 shrink-0" />
+      <span>{diff > 0 ? '+' : ''}{diff.toLocaleString()} ({pct > 0 ? '+' : ''}{pct}%)</span>
     </Badge>
   );
 }
@@ -402,7 +420,62 @@ export function TopUsersClient() {
     }
 
     return result
-  }, [scopedTopUsers, isFranchisee, appliedSearchTerm, appliedFranchise, appliedColorCode, appliedSortBy, appliedTimeframeMode])
+  }, [scopedTopUsers, isFranchisee, appliedSearchTerm, appliedFranchise, appliedColorCode, appliedSortBy, appliedTimeframeMode, franchiseeLookup])
+
+  const hasPendingFilterChanges = useMemo(() => {
+    return (
+      searchTerm !== appliedSearchTerm ||
+      filterColorCode !== appliedColorCode ||
+      filterDateRange !== appliedFilterDateRange ||
+      customStartDate !== appliedCustomStartDate ||
+      customEndDate !== appliedCustomEndDate ||
+      sortBy !== appliedSortBy ||
+      timeframeMode !== appliedTimeframeMode ||
+      selectedFranchise.length !== appliedFranchise.length ||
+      selectedFranchise.some((f, i) => f !== appliedFranchise[i])
+    );
+  }, [
+    searchTerm, appliedSearchTerm,
+    filterColorCode, appliedColorCode,
+    filterDateRange, appliedFilterDateRange,
+    customStartDate, appliedCustomStartDate,
+    customEndDate, appliedCustomEndDate,
+    sortBy, appliedSortBy,
+    timeframeMode, appliedTimeframeMode,
+    selectedFranchise, appliedFranchise,
+  ]);
+
+  const cohortSummary = useMemo(() => {
+    let below = 0;
+    let similar = 0;
+    let above = 0;
+    let pendingCalls = 0;
+
+    for (const stat of filteredStats) {
+      const status = appliedTimeframeMode === 'weekly'
+        ? getUsageStatus(stat.currentWeekScans, stat.weeklyAverage)
+        : getUsageStatus(stat.currentMonthScans, stat.monthlyAverage);
+      if (status === 'below') below++;
+      else if (status === 'above') above++;
+      else similar++;
+
+      if (!stat.csCalled) pendingCalls++;
+    }
+
+    return {
+      total: filteredStats.length,
+      below,
+      similar,
+      above,
+      pendingCalls,
+    };
+  }, [filteredStats, appliedTimeframeMode]);
+
+  const handleQuickStatusFilter = (status: 'all' | 'below' | 'similar' | 'above') => {
+    const nextStatus = appliedColorCode === status ? 'all' : status;
+    setFilterColorCode(nextStatus);
+    setAppliedColorCode(nextStatus);
+  };
 
   const handleExportCSV = () => {
     const headers = [
@@ -475,52 +548,56 @@ export function TopUsersClient() {
   last30Start.setDate(today.getDate() - 30)
   const last30DaysLabel = `${last30Start.getDate()}/${last30Start.getMonth() + 1} - ${today.getDate()}/${today.getMonth() + 1}`
 
-  if (loading) {
+  if (loading && topUsers.length === 0) {
     return <FullScreenLoader message="Loading top barcode users..." />
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <Star className="h-8 w-8 text-yellow-500 fill-yellow-500" />
-            Top 100 Barcode Users
-          </h1>
-          <p className="text-muted-foreground mt-1">Analytics identifying drop-offs in usage for your top customers.</p>
-        </div>
-        <div className="flex items-center gap-3">
-          {cachedAt && (
-            <span className="text-xs text-slate-500 bg-slate-100 dark:bg-slate-800 dark:text-slate-400 rounded-full px-3 py-1 font-medium">
-              Data Updated: {new Date(cachedAt).toLocaleString('en-AU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}
-            </span>
-          )}
-          <Button
-            onClick={() => fetchData(true)}
-            disabled={isRefreshing}
-            variant="outline"
-            className="flex items-center gap-2"
-          >
-            <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-            {isRefreshing ? 'Refreshing...' : 'Refresh Data'}
-          </Button>
-          <Button onClick={handleExportCSV} variant="outline" className="flex items-center gap-2">
-            <Download className="h-4 w-4" /> Export CSV
-          </Button>
-        </div>
-      </div>
+    <div className="space-y-6 pb-8">
+      <PageHeader
+        title="Top 100 Barcode Users"
+        description="Spot usage drop-offs early among your top 100 barcode customers."
+        actions={
+          <div className="flex flex-wrap items-center gap-2.5">
+            {cachedAt && (
+              <span className="inline-flex items-center gap-1.5 text-xs text-[#2A4E43] bg-white border border-[#1A3D33]/10 rounded-lg px-3 py-1.5 font-medium shadow-2xs tabular-nums">
+                <Clock className="h-3.5 w-3.5 text-[#095c7b]" />
+                Updated {new Date(cachedAt).toLocaleString('en-AU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}
+              </span>
+            )}
+            <Button
+              onClick={() => fetchData(true)}
+              disabled={isRefreshing}
+              variant="outline"
+              className="bg-white border-[#1A3D33]/15 text-[#1A3D33] hover:bg-white/90 hover:border-[#095c7b]/40 shadow-2xs flex items-center gap-2"
+            >
+              <RefreshCw className={cn("h-4 w-4 text-[#095c7b]", isRefreshing && "animate-spin")} />
+              {isRefreshing ? 'Refreshing...' : 'Refresh Data'}
+            </Button>
+            <Button
+              onClick={handleExportCSV}
+              variant="outline"
+              disabled={filteredStats.length === 0}
+              className="bg-white border-[#1A3D33]/15 text-[#1A3D33] hover:bg-white/90 hover:border-[#095c7b]/40 shadow-2xs flex items-center gap-2"
+            >
+              <Download className="h-4 w-4 text-[#095c7b]" />
+              Export CSV
+            </Button>
+          </div>
+        }
+      />
 
       {/* Dedicated Filter Section */}
-      <Card id="step-top-filters" className="border border-slate-200 bg-slate-50/70 dark:bg-slate-900/50 shadow-sm">
-        <CardHeader className="pb-3 border-b border-slate-200/60 dark:border-slate-800">
+      <Card id="step-top-filters" className="border border-slate-200/90 bg-white shadow-xs rounded-xl">
+        <CardHeader className="pb-3.5 border-b border-slate-100">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div>
-              <CardTitle className="text-base font-semibold flex items-center gap-2 text-slate-900 dark:text-slate-100">
-                <Filter className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+              <CardTitle className="text-base font-semibold flex items-center gap-2 text-[#1A3D33]">
+                <SlidersHorizontal className="h-4 w-4 text-[#095c7b]" />
                 Report Filters & Search Controls
               </CardTitle>
               <CardDescription className="text-xs text-slate-500 mt-0.5">
-                Configure your desired filters below and click <strong className="text-slate-700 dark:text-slate-300">Apply Filters</strong> to update the report.
+                Configure your filters below and click <strong className="font-medium text-slate-700">Apply Filters</strong> to refresh the leaderboard.
               </CardDescription>
             </div>
             <div className="flex items-center gap-2.5 self-end sm:self-auto">
@@ -528,7 +605,7 @@ export function TopUsersClient() {
                 variant="outline"
                 size="sm"
                 onClick={handleResetFilters}
-                className="h-9 text-xs flex items-center gap-1.5"
+                className="h-9 text-xs bg-white border-slate-200 text-slate-700 hover:bg-slate-50 flex items-center gap-1.5"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Reset
@@ -537,40 +614,38 @@ export function TopUsersClient() {
                 variant="default"
                 size="sm"
                 onClick={handleApplyFilters}
-                className="h-9 text-xs bg-slate-900 hover:bg-slate-800 dark:bg-slate-100 dark:hover:bg-white dark:text-slate-900 text-white font-medium flex items-center gap-1.5 px-4 shadow-sm"
+                className={cn(
+                  "h-9 text-xs bg-[#095c7b] hover:bg-[#07475f] text-white font-medium flex items-center gap-1.5 px-4 shadow-xs transition-all",
+                  hasPendingFilterChanges && "ring-2 ring-[#095c7b]/30 ring-offset-1"
+                )}
               >
                 <Filter className="h-3.5 w-3.5" />
                 Apply Filters
+                {hasPendingFilterChanges && (
+                  <span className="ml-0.5 h-1.5 w-1.5 rounded-full bg-amber-300" aria-hidden="true" />
+                )}
               </Button>
             </div>
           </div>
         </CardHeader>
         <CardContent className="pt-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
-            <div className="space-y-1">
-              <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">Scan Date Range</Label>
-              <Select value={filterDateRange} onValueChange={setFilterDateRange}>
-                <SelectTrigger className="bg-white dark:bg-slate-800">
-                  <SelectValue placeholder="Scan Date Range" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="prev_and_this_month">Prev & This Month</SelectItem>
-                  <SelectItem value="all">All Time</SelectItem>
-                  <SelectItem value="today">Today</SelectItem>
-                  <SelectItem value="yesterday">Yesterday</SelectItem>
-                  <SelectItem value="this_week">This Week</SelectItem>
-                  <SelectItem value="last_7">Last 7 Days</SelectItem>
-                  <SelectItem value="this_month">This Month</SelectItem>
-                  <SelectItem value="last_month">Last Month</SelectItem>
-                  <SelectItem value="last_30">Last 30 Days</SelectItem>
-                  <SelectItem value="custom">Custom Date Range</SelectItem>
-                </SelectContent>
-              </Select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3.5">
+            <div className="space-y-1.5">
+              <Label htmlFor="filter-date-range" className="text-xs font-medium text-slate-600">Scan Date Range</Label>
+              <SearchableSelect
+                id="filter-date-range"
+                value={filterDateRange}
+                onValueChange={setFilterDateRange}
+                options={DATE_RANGE_OPTIONS}
+                placeholder="Scan Date Range"
+                searchPlaceholder="Search date range..."
+                triggerClassName="bg-white border-slate-200"
+              />
             </div>
 
             {filterDateRange === 'custom' && (
-              <div className="space-y-1 w-64">
-                <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">Custom Date Range</Label>
+              <div className="space-y-1.5 sm:col-span-2 md:col-span-1 xl:col-span-2">
+                <Label className="text-xs font-medium text-slate-600">Custom Date Range</Label>
                 <DateRangePicker
                   value={{
                     from: customStartDate ? new Date(customStartDate) : undefined,
@@ -585,51 +660,48 @@ export function TopUsersClient() {
               </div>
             )}
 
-            <div className="space-y-1">
-              <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">Mode</Label>
-              <Select value={timeframeMode} onValueChange={(val: 'weekly' | 'monthly') => setTimeframeMode(val)}>
-                <SelectTrigger className="bg-white dark:bg-slate-800">
-                  <SelectValue placeholder="Mode" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="weekly">Mode: Weekly</SelectItem>
-                  <SelectItem value="monthly">Mode: Monthly</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="space-y-1.5">
+              <Label htmlFor="filter-mode" className="text-xs font-medium text-slate-600">Comparison Mode</Label>
+              <SearchableSelect
+                id="filter-mode"
+                value={timeframeMode}
+                onValueChange={(val) => setTimeframeMode(val as 'weekly' | 'monthly')}
+                options={MODE_OPTIONS}
+                placeholder="Mode"
+                searchPlaceholder="Search mode..."
+                triggerClassName="bg-white border-slate-200"
+              />
             </div>
 
-            <div className="space-y-1">
-              <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">Sort By</Label>
-              <Select value={sortBy} onValueChange={setSortBy}>
-                <SelectTrigger className="bg-white dark:bg-slate-800">
-                  <SelectValue placeholder="Sort By" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="rank">Sort: Rank (Barcodes)</SelectItem>
-                  <SelectItem value="color_red">Sort: Color (Red First)</SelectItem>
-                  <SelectItem value="color_green">Sort: Color (Green First)</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="space-y-1.5">
+              <Label htmlFor="filter-sort" className="text-xs font-medium text-slate-600">Sort By</Label>
+              <SearchableSelect
+                id="filter-sort"
+                value={sortBy}
+                onValueChange={setSortBy}
+                options={SORT_OPTIONS}
+                placeholder="Sort By"
+                searchPlaceholder="Search sort..."
+                triggerClassName="bg-white border-slate-200"
+              />
             </div>
 
-            <div className="space-y-1">
-              <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">Color Code</Label>
-              <Select value={filterColorCode} onValueChange={setFilterColorCode}>
-                <SelectTrigger className="bg-white dark:bg-slate-800">
-                  <SelectValue placeholder="Color Code" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Filter: All Colors</SelectItem>
-                  <SelectItem value="below">Red (Below Avg)</SelectItem>
-                  <SelectItem value="similar">Orange (Similar)</SelectItem>
-                  <SelectItem value="above">Green (Above Avg)</SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="space-y-1.5">
+              <Label htmlFor="filter-status" className="text-xs font-medium text-slate-600">Usage Status</Label>
+              <SearchableSelect
+                id="filter-status"
+                value={filterColorCode}
+                onValueChange={setFilterColorCode}
+                options={STATUS_FILTER_OPTIONS}
+                placeholder="All Statuses"
+                searchPlaceholder="Search status..."
+                triggerClassName="bg-white border-slate-200"
+              />
             </div>
 
             {!isFranchisee && (
-              <div className="space-y-1">
-                <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">Franchise</Label>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-medium text-slate-600">Franchise</Label>
                 <MultiSelectCombobox
                   options={uniqueFranchisees}
                   selected={selectedFranchise}
@@ -639,98 +711,224 @@ export function TopUsersClient() {
               </div>
             )}
 
-            <div className="space-y-1">
-              <Label className="text-xs font-medium text-slate-600 dark:text-slate-400">Search Customer</Label>
-              <Input
-                placeholder="Search name, ID, contact..."
-                value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
-                className="bg-white dark:bg-slate-800"
-              />
+            <div className="space-y-1.5">
+              <Label htmlFor="filter-search-customer" className="text-xs font-medium text-slate-600">Search Customer</Label>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                <Input
+                  id="filter-search-customer"
+                  placeholder="Name, ID, contact..."
+                  value={searchTerm}
+                  onChange={e => setSearchTerm(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleApplyFilters();
+                    }
+                  }}
+                  className="bg-white border-slate-200 pl-8 pr-8"
+                />
+                {searchTerm && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchTerm('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 rounded"
+                    aria-label="Clear customer search"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="pb-3 flex flex-col xl:flex-row items-start xl:items-center justify-between gap-4">
+      {/* Operational Pulse Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <button
+          type="button"
+          onClick={() => handleQuickStatusFilter('all')}
+          className={cn(
+            "text-left bg-white rounded-xl border px-4 py-3 shadow-2xs transition-all",
+            appliedColorCode === 'all'
+              ? "border-[#095c7b]/40 ring-1 ring-[#095c7b]/20"
+              : "border-slate-200/90 hover:border-slate-300"
+          )}
+        >
+          <div className="text-xs font-medium text-slate-500">Shown Customers</div>
+          <div className="mt-1 flex items-baseline justify-between gap-2">
+            <span className="text-xl font-semibold text-[#1A3D33] tabular-nums">{cohortSummary.total}</span>
+            <span className="text-[11px] text-slate-400 font-medium capitalize">{appliedTimeframeMode} view</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleQuickStatusFilter('below')}
+          className={cn(
+            "text-left bg-white rounded-xl border px-4 py-3 shadow-2xs transition-all",
+            appliedColorCode === 'below'
+              ? "border-red-400 ring-1 ring-red-200"
+              : "border-slate-200/90 hover:border-red-200"
+          )}
+        >
+          <div className="flex items-center gap-1.5 text-xs font-medium text-red-700">
+            <span className="h-2 w-2 rounded-full bg-red-500" />
+            Below Avg (&lt;90%)
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-2">
+            <span className="text-xl font-semibold text-red-700 tabular-nums">{cohortSummary.below}</span>
+            <span className="text-[11px] text-slate-400 font-medium">Needs follow-up</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleQuickStatusFilter('similar')}
+          className={cn(
+            "text-left bg-white rounded-xl border px-4 py-3 shadow-2xs transition-all",
+            appliedColorCode === 'similar'
+              ? "border-amber-400 ring-1 ring-amber-200"
+              : "border-slate-200/90 hover:border-amber-200"
+          )}
+        >
+          <div className="flex items-center gap-1.5 text-xs font-medium text-amber-700">
+            <span className="h-2 w-2 rounded-full bg-amber-500" />
+            Similar (90%–110%)
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-2">
+            <span className="text-xl font-semibold text-amber-700 tabular-nums">{cohortSummary.similar}</span>
+            <span className="text-[11px] text-slate-400 font-medium">Steady volume</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleQuickStatusFilter('above')}
+          className={cn(
+            "text-left bg-white rounded-xl border px-4 py-3 shadow-2xs transition-all",
+            appliedColorCode === 'above'
+              ? "border-emerald-400 ring-1 ring-emerald-200"
+              : "border-slate-200/90 hover:border-emerald-200"
+          )}
+        >
+          <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            Above Avg (&gt;110%)
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-2">
+            <span className="text-xl font-semibold text-emerald-700 tabular-nums">{cohortSummary.above}</span>
+            <span className="text-[11px] text-slate-400 font-medium">Growing volume</span>
+          </div>
+        </button>
+
+        <div className="col-span-2 sm:col-span-1 bg-white rounded-xl border border-slate-200/90 px-4 py-3 shadow-2xs">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-slate-500">
+            <PhoneCall className="h-3.5 w-3.5 text-[#095c7b]" />
+            Pending CS Call
+          </div>
+          <div className="mt-1 flex items-baseline justify-between gap-2">
+            <span className="text-xl font-semibold text-[#1A3D33] tabular-nums">{cohortSummary.pendingCalls}</span>
+            <span className="text-[11px] text-slate-400 font-medium">Not yet called</span>
+          </div>
+        </div>
+      </div>
+
+      <Card className="border border-slate-200/90 bg-white shadow-xs rounded-xl overflow-hidden">
+        <CardHeader className="pb-3.5 border-b border-slate-100 flex flex-col xl:flex-row items-start xl:items-center justify-between gap-3">
           <div>
-            <CardTitle className="text-base">Top Signed Customers</CardTitle>
-            <CardDescription>
-              Ranked by scan volume within the selected period. Color coding compares current vs historical performance relative to the end date.
-              <div className="flex flex-wrap items-center gap-4 mt-3 text-xs font-medium text-slate-600">
-                <span className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-red-100 border border-red-200"></div> Below Average (&lt;90%)</span>
-                <span className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-orange-100 border border-orange-200"></div> Similar (90% - 110%)</span>
-                <span className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-green-100 border border-green-200"></div> Above Average (&gt;110%)</span>
-              </div>
+            <div className="flex items-center gap-2.5">
+              <CardTitle className="text-base font-semibold text-[#1A3D33]">Top Signed Customers</CardTitle>
+              <Badge variant="outline" className="bg-slate-50 text-slate-600 border-slate-200 text-xs font-medium tabular-nums">
+                {filteredStats.length} {filteredStats.length === 1 ? 'account' : 'accounts'}
+              </Badge>
+            </div>
+            <CardDescription className="text-xs text-slate-500 mt-1">
+              Ranked by scan volume within the selected period. Status badges compare recent scans against historical averages ({appliedTimeframeMode} mode active).
             </CardDescription>
           </div>
+          {loading && (
+            <div className="inline-flex items-center gap-2 text-xs font-medium text-[#095c7b] bg-[#095c7b]/5 px-3 py-1.5 rounded-full">
+              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+              Updating report...
+            </div>
+          )}
         </CardHeader>
-        <CardContent id="step-top-table">
-          {loading && <div className="text-xs text-muted-foreground mb-2 animate-pulse">Updating...</div>}
-          <div className="rounded-md border overflow-hidden">
+        <CardContent id="step-top-table" className="p-0">
+          <div className="overflow-x-auto">
             <Table>
-              <TableHeader className="bg-slate-50">
-                <TableRow>
-                  <TableHead className="w-12 text-center">Rank</TableHead>
-                  <TableHead>Customer</TableHead>
-                  <TableHead>Prospect+ ID</TableHead>
-                  <TableHead>Franchise</TableHead>
-                  <TableHead>Contact Details</TableHead>
-                  <TableHead>Call Tracker</TableHead>
-                  <TableHead className="text-right whitespace-nowrap">Total Barcodes<br /><span className="text-xs text-muted-foreground font-normal">(In Period)</span></TableHead>
-                  <TableHead>Last Scan Date</TableHead>
-                  <TableHead>Delivery Speeds</TableHead>
-                  <TableHead className="text-right">Weekly Avg</TableHead>
-                  <TableHead className="text-right whitespace-nowrap">
-                    Last 7 Days<br />
-                    <span className="text-xs text-muted-foreground font-normal">({last7DaysLabel})</span>
+              <TableHeader className="bg-slate-50/90 border-b border-slate-200">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="w-14 text-center text-xs font-semibold text-slate-600">Rank</TableHead>
+                  <TableHead className="min-w-[200px] text-xs font-semibold text-slate-600">Customer</TableHead>
+                  <TableHead className="whitespace-nowrap text-xs font-semibold text-slate-600">Prospect+ ID</TableHead>
+                  <TableHead className="min-w-[140px] text-xs font-semibold text-slate-600">Franchise</TableHead>
+                  <TableHead className="min-w-[190px] text-xs font-semibold text-slate-600">Contact Details</TableHead>
+                  <TableHead className="whitespace-nowrap text-xs font-semibold text-slate-600">Call Tracker</TableHead>
+                  <TableHead className="text-right whitespace-nowrap text-xs font-semibold text-slate-600">
+                    Total Barcodes
+                    <span className="block text-[11px] text-slate-400 font-normal">(In Period)</span>
                   </TableHead>
-                  <TableHead>Weekly Drop-off</TableHead>
-                  <TableHead className="text-right">Monthly Avg</TableHead>
-                  <TableHead className="text-right whitespace-nowrap">
-                    Last 30 Days<br />
-                    <span className="text-xs text-muted-foreground font-normal">({last30DaysLabel})</span>
+                  <TableHead className="whitespace-nowrap text-xs font-semibold text-slate-600">Last Scan</TableHead>
+                  <TableHead className="min-w-[140px] text-xs font-semibold text-slate-600">Delivery Speeds</TableHead>
+                  <TableHead className={cn("text-right whitespace-nowrap text-xs font-semibold", appliedTimeframeMode === 'weekly' ? "text-[#095c7b] bg-[#095c7b]/5" : "text-slate-600")}>
+                    Weekly Avg
                   </TableHead>
-                  <TableHead>Monthly Drop-off</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
+                  <TableHead className={cn("text-right whitespace-nowrap text-xs font-semibold", appliedTimeframeMode === 'weekly' ? "text-[#095c7b] bg-[#095c7b]/5" : "text-slate-600")}>
+                    Last 7 Days
+                    <span className="block text-[11px] text-slate-400 font-normal">({last7DaysLabel})</span>
+                  </TableHead>
+                  <TableHead className={cn("whitespace-nowrap text-xs font-semibold", appliedTimeframeMode === 'weekly' ? "text-[#095c7b] bg-[#095c7b]/5" : "text-slate-600")}>
+                    Weekly Drop-off
+                  </TableHead>
+                  <TableHead className={cn("text-right whitespace-nowrap text-xs font-semibold", appliedTimeframeMode === 'monthly' ? "text-[#095c7b] bg-[#095c7b]/5" : "text-slate-600")}>
+                    Monthly Avg
+                  </TableHead>
+                  <TableHead className={cn("text-right whitespace-nowrap text-xs font-semibold", appliedTimeframeMode === 'monthly' ? "text-[#095c7b] bg-[#095c7b]/5" : "text-slate-600")}>
+                    Last 30 Days
+                    <span className="block text-[11px] text-slate-400 font-normal">({last30DaysLabel})</span>
+                  </TableHead>
+                  <TableHead className={cn("whitespace-nowrap text-xs font-semibold", appliedTimeframeMode === 'monthly' ? "text-[#095c7b] bg-[#095c7b]/5" : "text-slate-600")}>
+                    Monthly Drop-off
+                  </TableHead>
+                  <TableHead className="text-right whitespace-nowrap text-xs font-semibold text-slate-600 pr-4">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredStats.map((stat, idx) => {
-                  const status = timeframeMode === 'weekly'
-                    ? getUsageStatus(stat.currentWeekScans, stat.weeklyAverage)
-                    : getUsageStatus(stat.currentMonthScans, stat.monthlyAverage);
-
-                  let rowClass = "";
-                  if (status === 'below') rowClass = "bg-red-50/40 hover:bg-red-50";
-                  else if (status === 'above') rowClass = "bg-green-50/40 hover:bg-green-50";
-                  else rowClass = "bg-orange-50/40 hover:bg-orange-50";
+                  const deliveryEntries = Object.entries(stat.deliverySpeeds || {});
 
                   return (
-                    <TableRow key={stat.id} className={rowClass}>
-                      <TableCell className="text-center font-medium text-slate-500">#{idx + 1}</TableCell>
+                    <TableRow key={stat.id} className="bg-white hover:bg-slate-50/90 transition-colors border-b border-slate-100 last:border-b-0">
+                      <TableCell className="text-center font-medium text-slate-400 tabular-nums text-xs">
+                        {idx + 1}
+                      </TableCell>
                       <TableCell className="font-semibold">
                         <div className="flex items-center gap-1.5">
                           {stat.companyId ? (
                             <Link
                               href={`/${stat.type}/${stat.companyId}`}
                               target="_blank"
-                              className="text-indigo-600 hover:underline flex items-center gap-1 group"
+                              className="text-[#095c7b] hover:text-[#07475f] hover:underline underline-offset-2 flex items-center gap-1 group"
                             >
-                              {stat.name}
-                              <ExternalLink className="h-3 w-3 opacity-50 group-hover:opacity-100 transition-opacity" />
+                              <span>{stat.name}</span>
+                              <ExternalLink className="h-3 w-3 opacity-40 group-hover:opacity-100 transition-opacity shrink-0" />
                             </Link>
                           ) : (
-                            <span className="text-slate-700">{stat.name}</span>
+                            <span className="text-slate-800">{stat.name}</span>
                           )}
                         </div>
                       </TableCell>
-                      <TableCell className="text-slate-500 font-mono text-xs">{stat.prospectPlusId || stat.companyId || stat.id}</TableCell>
-                      <TableCell className="text-slate-500">{franchiseeLookup.resolveName(stat.franchisee, stat) || 'N/A'}</TableCell>
+                      <TableCell className="text-slate-500 font-mono text-xs whitespace-nowrap">
+                        {stat.prospectPlusId || stat.companyId || stat.id}
+                      </TableCell>
+                      <TableCell className="text-slate-600 text-xs">
+                        {franchiseeLookup.resolveName(stat.franchisee, stat) || 'N/A'}
+                      </TableCell>
                       <TableCell>
                         <div className="flex flex-col text-xs gap-1 text-slate-600">
-                          <span className="font-semibold text-slate-800">{stat.contactName || 'No Contact'}</span>
+                          <span className="font-medium text-slate-800">{stat.contactName || 'No Contact'}</span>
                           {stat.phone && (
                             <button
                               type="button"
@@ -750,7 +948,7 @@ export function TopUsersClient() {
                                   ).catch(err => console.error('Failed to log call activity:', err));
                                 }
                               }}
-                              className="flex items-center gap-1.5 hover:text-[#095c7b] cursor-pointer group w-fit"
+                              className="flex items-center gap-1.5 hover:text-[#095c7b] cursor-pointer group w-fit tabular-nums"
                               title="Call Phone Number"
                             >
                               <Phone className="h-3 w-3 text-slate-400 group-hover:text-[#095c7b] shrink-0" />
@@ -772,66 +970,85 @@ export function TopUsersClient() {
                       <TableCell>
                         <div className="flex flex-col gap-1">
                           {stat.csCalled ? (
-                            <Badge className="bg-emerald-500 text-white text-[10px] font-semibold flex items-center gap-1 w-max">
-                              ✓ Called {stat.csCallCount ? `(${stat.csCallCount}x)` : ''}
+                            <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-medium flex items-center gap-1 w-max shadow-none">
+                              <CheckCircle2 className="h-3 w-3 shrink-0" />
+                              Called {stat.csCallCount ? `(${stat.csCallCount}x)` : ''}
                             </Badge>
                           ) : (
-                            <Badge variant="outline" className="bg-slate-100 text-slate-600 border-slate-200 text-[10px] font-semibold w-max">
+                            <Badge variant="outline" className="bg-slate-50 text-slate-600 border-slate-200 text-[11px] font-medium w-max">
                               Pending Call
                             </Badge>
                           )}
                           {stat.lastContactedDate && (
-                            <span className="text-[10px] text-slate-400 block">
+                            <span className="text-[11px] text-slate-400 tabular-nums">
                               {getFormattedDateDDMMYYYY(new Date(stat.lastContactedDate))}
                             </span>
                           )}
                         </div>
                       </TableCell>
-                      <TableCell className="text-right font-bold">{stat.allTimeBarcodes.toLocaleString()}</TableCell>
-
-                      <TableCell className="text-slate-500 whitespace-nowrap text-[13px]">{getFormattedDateDDMMYYYY(stat.lastScanDate ? new Date(stat.lastScanDate) : null)}</TableCell>
-
-                      <TableCell>
-                        <div className="flex flex-col gap-0.5 text-[11px] text-slate-500 w-32">
-                          {Object.entries(stat.deliverySpeeds).map(([speed, count]) => (
-                            <div key={speed} className="flex justify-between items-center">
-                              <span className="truncate pr-2" title={speed}>{speed}:</span>
-                              <span className="font-medium text-slate-700">{count}</span>
-                            </div>
-                          ))}
-                        </div>
+                      <TableCell className="text-right font-semibold text-slate-900 tabular-nums">
+                        {stat.allTimeBarcodes.toLocaleString()}
                       </TableCell>
 
-                      <TableCell className="text-right">{Math.round(stat.weeklyAverage)}</TableCell>
-                      <TableCell className="text-right font-medium">{stat.currentWeekScans}</TableCell>
+                      <TableCell className="text-slate-600 whitespace-nowrap text-xs tabular-nums">
+                        {getFormattedDateDDMMYYYY(stat.lastScanDate ? new Date(stat.lastScanDate) : null)}
+                      </TableCell>
+
                       <TableCell>
+                        {deliveryEntries.length > 0 ? (
+                          <div className="flex flex-col gap-0.5 text-[11px] text-slate-500 w-36">
+                            {deliveryEntries.map(([speed, count]) => (
+                              <div key={speed} className="flex justify-between items-center gap-2">
+                                <span className="truncate" title={speed}>{speed}:</span>
+                                <span className="font-medium text-slate-700 tabular-nums">{count.toLocaleString()}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">—</span>
+                        )}
+                      </TableCell>
+
+                      <TableCell className={cn("text-right tabular-nums text-slate-600", appliedTimeframeMode === 'weekly' && "bg-[#095c7b]/[0.02]")}>
+                        {Math.round(stat.weeklyAverage).toLocaleString()}
+                      </TableCell>
+                      <TableCell className={cn("text-right font-medium text-slate-900 tabular-nums", appliedTimeframeMode === 'weekly' && "bg-[#095c7b]/[0.02]")}>
+                        {stat.currentWeekScans.toLocaleString()}
+                      </TableCell>
+                      <TableCell className={cn(appliedTimeframeMode === 'weekly' && "bg-[#095c7b]/[0.02]")}>
                         <UsageBadge current={stat.currentWeekScans} average={stat.weeklyAverage} />
                       </TableCell>
 
-                      <TableCell className="text-right">{Math.round(stat.monthlyAverage)}</TableCell>
-                      <TableCell className="text-right font-medium">{stat.currentMonthScans}</TableCell>
-                      <TableCell>
+                      <TableCell className={cn("text-right tabular-nums text-slate-600", appliedTimeframeMode === 'monthly' && "bg-[#095c7b]/[0.02]")}>
+                        {Math.round(stat.monthlyAverage).toLocaleString()}
+                      </TableCell>
+                      <TableCell className={cn("text-right font-medium text-slate-900 tabular-nums", appliedTimeframeMode === 'monthly' && "bg-[#095c7b]/[0.02]")}>
+                        {stat.currentMonthScans.toLocaleString()}
+                      </TableCell>
+                      <TableCell className={cn(appliedTimeframeMode === 'monthly' && "bg-[#095c7b]/[0.02]")}>
                         <UsageBadge current={stat.currentMonthScans} average={stat.monthlyAverage} />
                       </TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-right pr-4">
                         <div className="flex items-center justify-end gap-1.5">
                           {stat.companyId && (
                             <>
                               <Button
                                 size="icon"
                                 variant="outline"
-                                className="h-8 w-8 rounded-full border-[#095c7b]/20 text-[#095c7b] hover:bg-slate-100"
+                                className="h-8 w-8 rounded-lg border-slate-200 text-[#095c7b] hover:bg-[#095c7b]/5 hover:border-[#095c7b]/30"
                                 onClick={() => setSelectedCustomerForCall({ stat })}
-                                title="Mark Called"
+                                title="Log CS Call"
+                                aria-label={`Log CS call for ${stat.name}`}
                               >
                                 <PhoneCall className="h-3.5 w-3.5" />
                               </Button>
                               <Button
                                 size="icon"
                                 variant="outline"
-                                className="h-8 w-8 rounded-full border-[#095c7b]/20 text-[#095c7b] hover:bg-slate-100"
+                                className="h-8 w-8 rounded-lg border-slate-200 text-[#095c7b] hover:bg-[#095c7b]/5 hover:border-[#095c7b]/30"
                                 onClick={() => setSelectedCustomerForNote({ id: stat.companyId!, companyName: stat.name, type: stat.type! })}
                                 title="View Notes & Activities"
+                                aria-label={`View notes and activities for ${stat.name}`}
                               >
                                 <FileText className="h-3.5 w-3.5" />
                               </Button>
@@ -844,14 +1061,24 @@ export function TopUsersClient() {
                 })}
                 {filteredStats.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={16} className="h-32 text-center text-muted-foreground">
+                    <TableCell colSpan={16} className="h-40 text-center text-slate-500">
                       {loading ? (
                         <div className="flex flex-col items-center justify-center gap-2 py-4">
                           <Loader />
-                          <span className="text-sm text-muted-foreground">Loading top barcode users...</span>
+                          <span className="text-sm text-slate-500">Loading top barcode users...</span>
                         </div>
                       ) : (
-                        'No top users found matching search.'
+                        <div className="flex flex-col items-center justify-center gap-2 py-4">
+                          <p className="text-sm font-medium text-slate-700">No customers match your current filters.</p>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={handleResetFilters}
+                            className="mt-1 text-xs border-slate-200 text-[#095c7b] hover:bg-[#095c7b]/5"
+                          >
+                            Reset Filters
+                          </Button>
+                        </div>
                       )}
                     </TableCell>
                   </TableRow>

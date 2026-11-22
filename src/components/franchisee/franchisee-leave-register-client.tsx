@@ -2653,35 +2653,32 @@ export default function FranchiseeLeaveRegisterClient() {
     <div className="min-h-screen bg-[#d0dfcd]">
       <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
         {/* Top Brand Header Banner */}
-        <div className="bg-gradient-to-r from-[#095c7b] via-[#074760] to-[#042f40] text-white rounded-xl p-6 shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="p-2 rounded-lg bg-white/10 border border-white/15">
-                <CalendarOff className="h-5 w-5 text-[#eaf143]" aria-hidden="true" />
-              </div>
-              <h1 className="text-2xl font-extrabold tracking-tight">
-                Franchisee Leave Register
-              </h1>
-              <Badge className="bg-[#eaf143] text-[#095c7b] hover:bg-[#eaf143] font-bold text-xs">
+        <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
+          <div>
+            <div className="mb-1.5 flex flex-wrap items-center gap-2">
+              <Badge className="bg-white text-[#095c7b] border border-[#1A3D33]/10 hover:bg-white font-bold text-xs shadow-2xs">
                 {isFranchiseeUser ? activeFranName : 'NETWORK OPERATIONS & FRANCHISEES'}
               </Badge>
             </div>
-            <p className="text-slate-200 text-xs sm:text-sm max-w-2xl leading-relaxed">
+            <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+              Franchisee Leave Register
+            </h1>
+            <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl leading-relaxed">
               Planning some well-deserved time off? Register your dates, let us know who is
               covering your runs, and our Operations, Dispatch, and Customer Service teams
               will keep your territory running smoothly while you are away.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <Button
               asChild
               variant="outline"
               size="sm"
-              className="bg-white/20 hover:bg-white/30 text-white border-white/35 text-xs font-bold h-9 cursor-pointer gap-1.5 shadow-xs"
+              className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 text-xs font-semibold h-9 cursor-pointer gap-1.5 shadow-xs"
             >
               <Link href="/franchisee/leave-coverage">
-                <ShieldCheck className="h-4 w-4 text-[#eaf143]" aria-hidden="true" />
+                <ShieldCheck className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
                 Leave &amp; Coverage Tracker ↗
               </Link>
             </Button>
@@ -2691,9 +2688,9 @@ export default function FranchiseeLeaveRegisterClient() {
                 variant="outline"
                 size="sm"
                 onClick={() => handleOpenShareLinkDialog()}
-                className="bg-white/15 hover:bg-white/25 text-white border-white/30 text-xs font-bold h-9 cursor-pointer gap-1.5 shadow-xs"
+                className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 text-xs font-semibold h-9 cursor-pointer gap-1.5 shadow-xs"
               >
-                <Share2 className="h-4 w-4 text-[#eaf143]" aria-hidden="true" />
+                <Share2 className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
                 Generate Shareable Franchisee Link
               </Button>
             )}
@@ -2707,7 +2704,7 @@ export default function FranchiseeLeaveRegisterClient() {
                   block: 'start',
                 });
               }}
-              className="bg-[#eaf143] hover:bg-[#dce336] text-[#095c7b] font-bold text-xs h-9 shadow-xs cursor-pointer"
+              className="bg-[#095c7b] hover:bg-[#074760] text-white font-bold text-xs h-9 shadow-xs cursor-pointer"
             >
               <Plus className="h-4 w-4 mr-1.5" aria-hidden="true" />
               Register New Time Off
@@ -2749,7 +2746,7 @@ export default function FranchiseeLeaveRegisterClient() {
               </div>
             )}
           </div>
-        </div>
+        </header>
 
         {/* Personalized Franchisee Email Link Verification Banner */}
         {(urlToken || tokenFranchiseeInfo?.isTokenAuthenticated) && (

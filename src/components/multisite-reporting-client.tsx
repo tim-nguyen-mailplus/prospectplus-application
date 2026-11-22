@@ -20,10 +20,10 @@ import { useToast } from '@/hooks/use-toast';
 import { LeadStatusBadge } from '@/components/lead-status-badge';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
-import { 
-  Network, Building2, Search, RefreshCw, Download, 
+import {
+  Network, Building2, Search, RefreshCw, Download,
   CheckCircle2, AlertCircle, Phone, Calendar, Mail, FileText, CheckSquare,
-  TrendingUp, ChevronRight, ChevronDown, 
+  TrendingUp, ChevronRight, ChevronDown,
   Users, Activity as ActivityIcon, ArrowUpRight, UserCheck, Layers, MessageSquare, ShieldCheck, Clock
 } from 'lucide-react';
 import Link from 'next/link';
@@ -205,9 +205,9 @@ export function MultiSiteReportingClient() {
     if (authorStr && authorStr.trim()) {
       const lowerAuthor = authorStr.toLowerCase().trim();
       if (
-        lowerAuthor.includes('system') || 
-        lowerAuthor.includes('csv_upload') || 
-        lowerAuthor.includes('bulk import') || 
+        lowerAuthor.includes('system') ||
+        lowerAuthor.includes('csv_upload') ||
+        lowerAuthor.includes('bulk import') ||
         lowerAuthor.includes('auto-sync') ||
         lowerAuthor.includes('admin') ||
         lowerAuthor.includes('automation') ||
@@ -493,7 +493,7 @@ export function MultiSiteReportingClient() {
         const displayName = (u.displayName || '').toLowerCase().trim();
         const email = (u.email || '').toLowerCase().trim();
 
-        const isExcluded = EXCLUDED_AM_SM_USERS.some(ex => 
+        const isExcluded = EXCLUDED_AM_SM_USERS.some(ex =>
           fullName.includes(ex) || displayName.includes(ex) || email.includes(ex)
         );
 
@@ -584,13 +584,13 @@ export function MultiSiteReportingClient() {
           try {
             const [actSnap, appSnap, taskSnap, noteSnap] = await Promise.all([
               getDocs(query(collection(firestore, 'leads', leadItem.id, 'activity'))).catch(() => null)
-                || getDocs(query(collection(firestore, 'companies', leadItem.id, 'activity'))).catch(() => null),
+              || getDocs(query(collection(firestore, 'companies', leadItem.id, 'activity'))).catch(() => null),
               getDocs(query(collection(firestore, 'leads', leadItem.id, 'appointments'))).catch(() => null)
-                || getDocs(query(collection(firestore, 'companies', leadItem.id, 'appointments'))).catch(() => null),
+              || getDocs(query(collection(firestore, 'companies', leadItem.id, 'appointments'))).catch(() => null),
               getDocs(query(collection(firestore, 'leads', leadItem.id, 'tasks'))).catch(() => null)
-                || getDocs(query(collection(firestore, 'companies', leadItem.id, 'tasks'))).catch(() => null),
+              || getDocs(query(collection(firestore, 'companies', leadItem.id, 'tasks'))).catch(() => null),
               getDocs(query(collection(firestore, 'leads', leadItem.id, 'notes'))).catch(() => null)
-                || getDocs(query(collection(firestore, 'companies', leadItem.id, 'notes'))).catch(() => null),
+              || getDocs(query(collection(firestore, 'companies', leadItem.id, 'notes'))).catch(() => null),
             ]);
 
             if (actSnap && !actSnap.empty) {
@@ -935,12 +935,12 @@ export function MultiSiteReportingClient() {
       totalResponded += g.respondedCount;
     });
 
-    const responseRate = totalChildBranches > 0 
-      ? Math.round((totalResponded / Math.max(totalChildBranches, 1)) * 100) 
+    const responseRate = totalChildBranches > 0
+      ? Math.round((totalResponded / Math.max(totalChildBranches, 1)) * 100)
       : 0;
 
-    const conversionRate = totalChildBranches > 0 
-      ? Math.round((activeSignedBranches / Math.max(totalChildBranches, 1)) * 100) 
+    const conversionRate = totalChildBranches > 0
+      ? Math.round((activeSignedBranches / Math.max(totalChildBranches, 1)) * 100)
       : 0;
 
     const signedAmTouchpointRate = totalSignedAccounts > 0
@@ -972,33 +972,33 @@ export function MultiSiteReportingClient() {
 
   // Account Manager & Sales Manager Breakdown for 5 Priority Categories
   const amSignedPerformance = useMemo(() => {
-    const map = new Map<string, { 
-      amName: string; 
-      signedCount: number; 
-      touchedCount: number; 
+    const map = new Map<string, {
+      amName: string;
+      signedCount: number;
+      touchedCount: number;
       callsCount: number;
       appointmentsCount: number;
       tasksCount: number;
       emailsCount: number;
       notesCount: number;
-      totalActivityCount: number; 
-      lastDate?: string 
+      totalActivityCount: number;
+      lastDate?: string
     }>();
 
     filteredLeads.forEach(lead => {
       if (isSignedCustomerStatus(lead)) {
         const amName = helperGetAssignedAm(lead);
         if (!map.has(amName)) {
-          map.set(amName, { 
-            amName, 
-            signedCount: 0, 
-            touchedCount: 0, 
+          map.set(amName, {
+            amName,
+            signedCount: 0,
+            touchedCount: 0,
             callsCount: 0,
             appointmentsCount: 0,
             tasksCount: 0,
             emailsCount: 0,
             notesCount: 0,
-            totalActivityCount: 0 
+            totalActivityCount: 0
           });
         }
         const stats = getLeadAmSmCategorizedStats(lead);
@@ -1295,21 +1295,14 @@ export function MultiSiteReportingClient() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
       {/* Top Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
         <div>
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400">
-              <Network className="w-6 h-6" />
-            </div>
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-                MultiSite & Existing Customer Reporting
-              </h1>
-              <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                Tracking Account Manager & Sales Manager activities across 5 priorities (Calls, Appointments Set, Tasks, Emails, Notes) at parent & child customer levels.
-              </p>
-            </div>
-          </div>
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+            MultiSite &amp; Existing Customer Reporting
+          </h1>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+            Track Account Manager and Sales Manager activity across multi-site parent and child accounts.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -1337,8 +1330,8 @@ export function MultiSiteReportingClient() {
               <label className="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-1 block">Search Accounts</label>
               <div className="relative">
                 <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
-                <Input 
-                  placeholder="Parent, branch, ABN, or tagged by..." 
+                <Input
+                  placeholder="Parent, branch, ABN, or tagged by..."
                   className="pl-9 h-9 text-sm"
                   value={draftFilters.searchQuery}
                   onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
@@ -1424,7 +1417,7 @@ export function MultiSiteReportingClient() {
       {/* KPI Highlights Cards Grid (7 Key Metrics - Clickable) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-4">
         {/* Total Parents */}
-        <Card 
+        <Card
           className="bg-gradient-to-br from-slate-900 to-slate-800 text-white shadow-md cursor-pointer hover:border-teal-400 hover:shadow-lg transition-all active:scale-[0.99] group"
           onClick={() => openDrillDownModal("Parent Customer Accounts", "List of all parent accounts expanding multi-site customer bases.", filteredLeads.filter(l => (l as any).isParent || (l as any).isParentLead || (l as any).accountType === 'parent' || (!l.parentLeadId && !(l as any).parentCompanyId)))}
         >
@@ -1439,7 +1432,7 @@ export function MultiSiteReportingClient() {
         </Card>
 
         {/* Tagged Child Sites */}
-        <Card 
+        <Card
           className="bg-white dark:bg-slate-900 border-teal-100 dark:border-teal-900/40 shadow-sm cursor-pointer hover:border-teal-500 hover:shadow-lg transition-all active:scale-[0.99] group"
           onClick={() => openDrillDownModal("Tagged Child Sites & Branch Locations", "List of all child branch locations linked to multi-site parent accounts.", filteredLeads.filter(l => Boolean(l.parentLeadId || (l as any).parentCompanyId || (l as any).parentProspectPlusId)))}
         >
@@ -1454,7 +1447,7 @@ export function MultiSiteReportingClient() {
         </Card>
 
         {/* Quotes Sent / Out */}
-        <Card 
+        <Card
           className="bg-white dark:bg-slate-900 shadow-sm cursor-pointer hover:border-cyan-500 hover:shadow-lg transition-all active:scale-[0.99] group"
           onClick={() => openDrillDownModal("Quotes Sent / Proposals Pending", "Multi-site accounts with quotes or proposals sent pending acceptance.", filteredLeads.filter(l => ['quote sent', 'quotes sent', 'quote out', 'proposal sent'].includes(helperGetStatus(l).toLowerCase())))}
         >
@@ -1469,7 +1462,7 @@ export function MultiSiteReportingClient() {
         </Card>
 
         {/* Priority #2 Highlight: AM/SM Appointments Set */}
-        <Card 
+        <Card
           className="bg-gradient-to-br from-amber-500/10 to-amber-600/20 border-amber-300 dark:border-amber-700 shadow-sm cursor-pointer hover:border-amber-500 hover:shadow-lg transition-all active:scale-[0.99] group"
           onClick={() => openDrillDownModal("Signed Customers with AM / Sales Manager Appointments Set", "List of signed accounts where appointments were scheduled/set by an Account Manager or Sales Manager.", filteredLeads.filter(l => isSignedCustomerStatus(l) && getLeadAmSmCategorizedStats(l).appointmentsCount > 0))}
         >
@@ -1484,7 +1477,7 @@ export function MultiSiteReportingClient() {
         </Card>
 
         {/* Priority #1 Highlight: AM/SM Calls Made */}
-        <Card 
+        <Card
           className="bg-white dark:bg-slate-900 shadow-sm cursor-pointer hover:border-sky-500 hover:shadow-lg transition-all active:scale-[0.99] group"
           onClick={() => openDrillDownModal("Signed Customers with AM / Sales Manager Calls Made", "List of signed accounts with calls logged by an Account Manager or Sales Manager.", filteredLeads.filter(l => isSignedCustomerStatus(l) && getLeadAmSmCategorizedStats(l).callsCount > 0))}
         >
@@ -1499,7 +1492,7 @@ export function MultiSiteReportingClient() {
         </Card>
 
         {/* Total Signed Touchpoints */}
-        <Card 
+        <Card
           className="bg-white dark:bg-slate-900 shadow-sm cursor-pointer hover:border-emerald-500 hover:shadow-lg transition-all active:scale-[0.99] group"
           onClick={() => openDrillDownModal("Signed Customer Accounts with AM / Sales Manager Touchpoints", "All signed customer accounts showing logged calls, appointments, tasks, emails, and notes.", filteredLeads.filter(l => isSignedCustomerStatus(l) && getLeadAmSmCategorizedStats(l).totalActivityCount > 0))}
         >
@@ -1514,7 +1507,7 @@ export function MultiSiteReportingClient() {
         </Card>
 
         {/* Signed Customer Coverage Rate */}
-        <Card 
+        <Card
           className="bg-gradient-to-br from-teal-900 to-emerald-950 text-white shadow-md border-teal-800 cursor-pointer hover:border-emerald-400 hover:shadow-lg transition-all active:scale-[0.99] group"
           onClick={() => openDrillDownModal("Signed Customers Touched vs Untouched", "Signed accounts categorized by AM & Sales Manager engagement.", filteredLeads.filter(l => isSignedCustomerStatus(l)))}
         >
@@ -1863,7 +1856,7 @@ export function MultiSiteReportingClient() {
         <TabsContent value="signed_activity" className="space-y-4">
           {/* 3 Summary Metric Cards (Interactive Pop-Up Trigger Cards as shown in attached screenshot) */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Card 
+            <Card
               className="bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900 shadow-xs cursor-pointer hover:border-emerald-500 hover:shadow-md transition-all active:scale-[0.99] group"
               onClick={() => openDrillDownModal("Total Signed Customer Accounts", "Parents & child branch locations in signed / active status.", filteredLeads.filter(l => isSignedCustomerStatus(l)))}
             >
@@ -1879,7 +1872,7 @@ export function MultiSiteReportingClient() {
               </CardContent>
             </Card>
 
-            <Card 
+            <Card
               className="bg-sky-50/70 dark:bg-sky-950/30 border-sky-200 dark:border-sky-900 shadow-xs cursor-pointer hover:border-sky-500 hover:shadow-md transition-all active:scale-[0.99] group"
               onClick={() => openDrillDownModal("Signed Customers Touched by AM / Sales Manager", "Signed customer accounts with 1 or more calls, appointments, tasks, emails, or notes logged by an Account Manager or Sales Manager.", filteredLeads.filter(l => isSignedCustomerStatus(l) && getLeadAmSmCategorizedStats(l).totalActivityCount > 0))}
             >
@@ -1895,7 +1888,7 @@ export function MultiSiteReportingClient() {
               </CardContent>
             </Card>
 
-            <Card 
+            <Card
               className="bg-teal-50/70 dark:bg-teal-950/30 border-teal-200 dark:border-teal-900 shadow-xs cursor-pointer hover:border-teal-500 hover:shadow-md transition-all active:scale-[0.99] group"
               onClick={() => openDrillDownModal("Signed Customer Accounts with AM / Sales Manager Touchpoints", "All signed accounts showing logged calls, appointments, tasks, emails, and notes.", filteredLeads.filter(l => isSignedCustomerStatus(l) && getLeadAmSmCategorizedStats(l).totalActivityCount > 0))}
             >
@@ -1915,7 +1908,7 @@ export function MultiSiteReportingClient() {
           {/* 5 Priority Metric Banner (Clickable) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-2">
             {/* Priority 1: Calls */}
-            <Card 
+            <Card
               className="bg-sky-50/60 dark:bg-sky-950/30 border-sky-200 dark:border-sky-900 cursor-pointer hover:border-sky-500 hover:shadow-sm transition-all active:scale-[0.99] group"
               onClick={() => openDrillDownModal("Signed Customers with AM / Sales Manager Calls Made", "Signed accounts with calls logged by an Account Manager or Sales Manager.", filteredLeads.filter(l => isSignedCustomerStatus(l) && getLeadAmSmCategorizedStats(l).callsCount > 0))}
             >
@@ -1930,7 +1923,7 @@ export function MultiSiteReportingClient() {
             </Card>
 
             {/* Priority 2: Appointments Set */}
-            <Card 
+            <Card
               className="bg-amber-50/60 dark:bg-amber-950/30 border-amber-300 dark:border-amber-800 shadow-xs cursor-pointer hover:border-amber-500 hover:shadow-sm transition-all active:scale-[0.99] group"
               onClick={() => openDrillDownModal("Signed Customers with AM / Sales Manager Appointments Set", "Signed accounts with appointments scheduled/set by an Account Manager or Sales Manager.", filteredLeads.filter(l => isSignedCustomerStatus(l) && getLeadAmSmCategorizedStats(l).appointmentsCount > 0))}
             >
@@ -1945,7 +1938,7 @@ export function MultiSiteReportingClient() {
             </Card>
 
             {/* Priority 3: Tasks Created */}
-            <Card 
+            <Card
               className="bg-indigo-50/60 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-900 cursor-pointer hover:border-indigo-500 hover:shadow-sm transition-all active:scale-[0.99] group"
               onClick={() => openDrillDownModal("Signed Customers with AM / Sales Manager Tasks Created", "Signed accounts with tasks created or assigned by an Account Manager or Sales Manager.", filteredLeads.filter(l => isSignedCustomerStatus(l) && getLeadAmSmCategorizedStats(l).tasksCount > 0))}
             >
@@ -1960,7 +1953,7 @@ export function MultiSiteReportingClient() {
             </Card>
 
             {/* Priority 4: Emails Sent */}
-            <Card 
+            <Card
               className="bg-cyan-50/60 dark:bg-cyan-950/30 border-cyan-200 dark:border-cyan-900 cursor-pointer hover:border-cyan-500 hover:shadow-sm transition-all active:scale-[0.99] group"
               onClick={() => openDrillDownModal("Signed Customers with AM / Sales Manager Emails Sent", "Signed accounts with emails sent by an Account Manager or Sales Manager.", filteredLeads.filter(l => isSignedCustomerStatus(l) && getLeadAmSmCategorizedStats(l).emailsCount > 0))}
             >
@@ -1975,7 +1968,7 @@ export function MultiSiteReportingClient() {
             </Card>
 
             {/* Priority 5: Notes Logged */}
-            <Card 
+            <Card
               className="bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-700 cursor-pointer hover:border-slate-500 hover:shadow-sm transition-all active:scale-[0.99] group"
               onClick={() => openDrillDownModal("Signed Customers with AM / Sales Manager Notes Logged", "Signed accounts with notes logged by an Account Manager or Sales Manager.", filteredLeads.filter(l => isSignedCustomerStatus(l) && getLeadAmSmCategorizedStats(l).notesCount > 0))}
             >
@@ -2081,15 +2074,14 @@ export function MultiSiteReportingClient() {
                     <div key={i} className="p-3 rounded-lg border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 text-xs space-y-1">
                       <div className="flex items-center justify-between font-semibold">
                         <span className="text-slate-900 dark:text-white truncate max-w-[160px]">{act.companyName}</span>
-                        <Badge 
-                          variant="outline" 
-                          className={`text-[10px] ${
-                            act.category === 'Appointment' ? 'bg-amber-100 text-amber-900 border-amber-300 font-bold' :
-                            act.category === 'Call' ? 'bg-sky-50 text-sky-700 border-sky-200' :
-                            act.category === 'Task' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' :
-                            act.category === 'Email' ? 'bg-cyan-50 text-cyan-700 border-cyan-200' :
-                            'bg-slate-100 text-slate-700 border-slate-200'
-                          }`}
+                        <Badge
+                          variant="outline"
+                          className={`text-[10px] ${act.category === 'Appointment' ? 'bg-amber-100 text-amber-900 border-amber-300 font-bold' :
+                              act.category === 'Call' ? 'bg-sky-50 text-sky-700 border-sky-200' :
+                                act.category === 'Task' ? 'bg-indigo-50 text-indigo-700 border-indigo-200' :
+                                  act.category === 'Email' ? 'bg-cyan-50 text-cyan-700 border-cyan-200' :
+                                    'bg-slate-100 text-slate-700 border-slate-200'
+                            }`}
                         >
                           {act.category}: {act.type}
                         </Badge>
@@ -2226,9 +2218,9 @@ export function MultiSiteReportingClient() {
                     onChange={(e) => setModalSearchQuery(e.target.value)}
                   />
                 </div>
-                <Button 
-                  size="sm" 
-                  variant="outline" 
+                <Button
+                  size="sm"
+                  variant="outline"
                   className="h-8 text-xs gap-1"
                   onClick={() => handleExportModalCSV(drillDownModal.title, filteredModalLeads)}
                 >

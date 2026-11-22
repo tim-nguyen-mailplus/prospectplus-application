@@ -3,6 +3,7 @@
 
 import { useEffect, useState, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import { PageHeader } from '@/components/ui/page-header';
 import { useAuth } from '@/hooks/use-auth';
 import type { Lead, Activity, UserProfile, SavedRoute } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -249,10 +250,10 @@ export default function DoorToDoorReportingPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight">Door-to-Door Reporting</h1>
-        <p className="text-muted-foreground">Performance dashboard for field sales activities.</p>
-      </header>
+      <PageHeader
+        title="Door-to-Door Reporting"
+        description="Performance dashboard for field sales activities."
+      />
 
       <Collapsible>
         <Card>

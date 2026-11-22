@@ -15,16 +15,16 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
-import { 
-  Building2, 
-  User, 
-  MapPin, 
-  Users, 
-  Phone, 
-  Mail, 
-  Search, 
-  CheckCircle2, 
-  XCircle, 
+import {
+  Building2,
+  User,
+  MapPin,
+  Users,
+  Phone,
+  Mail,
+  Search,
+  CheckCircle2,
+  XCircle,
   Store,
   Briefcase,
   Layers,
@@ -41,7 +41,7 @@ import { parseAndEnrichLodgementPoints, LodgementPoint } from '@/lib/lodgement-h
 
 export default function MyFranchiseClient() {
   const { user, userProfile } = useAuth();
-  
+
   const [franchiseeDoc, setFranchiseeDoc] = useState<Franchisee | null>(null);
   const [operators, setOperators] = useState<Operator[]>([]);
   const [partnerLocations, setPartnerLocations] = useState<any[]>([]);
@@ -191,7 +191,7 @@ export default function MyFranchiseClient() {
   const filterSuburbs = (suburbs: SuburbMapping[]) => {
     if (!searchQuery.trim()) return suburbs;
     const q = searchQuery.toLowerCase().trim();
-    return suburbs.filter(s => 
+    return suburbs.filter(s =>
       (s.suburbs && s.suburbs.toLowerCase().includes(q)) ||
       (s.post_code && String(s.post_code).includes(q)) ||
       (s.state && s.state.toLowerCase().includes(q)) ||
@@ -208,18 +208,17 @@ export default function MyFranchiseClient() {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       {/* Header Banner */}
-      <div className="bg-gradient-to-r from-[#095c7b] via-[#074760] to-[#042f40] text-white rounded-xl p-6 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2.5">
-            <Store className="h-6 w-6 text-[#eaf143]" />
-            <h1 className="text-2xl font-extrabold tracking-tight">
-              {activeFranName}
-            </h1>
-            <Badge className="bg-[#eaf143] text-[#095c7b] hover:bg-[#eaf143] font-bold text-xs">
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
+        <div>
+          <div className="mb-1.5 flex items-center gap-2">
+            <Badge className="bg-white text-[#095c7b] border border-[#1A3D33]/10 hover:bg-white font-bold text-xs shadow-2xs">
               {userProfile?.franchiseeRole ? userProfile.franchiseeRole.toUpperCase() : 'FRANCHISEE'}
             </Badge>
           </div>
-          <p className="text-slate-200 text-xs flex items-center gap-3 pt-1">
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+            {activeFranName}
+          </h1>
+          <p className="text-sm text-[#2A4E43] flex flex-wrap items-center gap-2 mt-1.5">
             <span><strong>ID:</strong> {franchiseeDoc?.internalId || currentFranId || 'N/A'}</span>
             <span>•</span>
             <span><strong>Contact:</strong> {franchiseeDoc?.mainContact || userProfile?.name || 'N/A'}</span>
@@ -228,22 +227,22 @@ export default function MyFranchiseClient() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <Button
             asChild
             size="sm"
             variant="outline"
-            className="bg-white/10 hover:bg-white/20 text-white border-white/25 font-bold text-xs h-9 shadow-sm"
+            className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 font-semibold text-xs h-9 shadow-xs"
           >
             <Link href="/franchisee/leave-register">
-              <CalendarOff className="h-4 w-4 mr-1.5 text-[#eaf143]" />
+              <CalendarOff className="h-4 w-4 mr-1.5 text-[#095c7b]" />
               Leave Register
             </Link>
           </Button>
           <Button
             asChild
             size="sm"
-            className="bg-[#eaf143] hover:bg-[#dce336] text-[#095c7b] font-bold text-xs h-9 shadow-sm"
+            className="bg-[#095c7b] hover:bg-[#074760] text-white font-semibold text-xs h-9 shadow-xs"
           >
             <Link href="/operations/run-schedules">
               <CalendarClock className="h-4 w-4 mr-1.5" />
@@ -252,7 +251,7 @@ export default function MyFranchiseClient() {
           </Button>
           <FranchiseeSwitcher />
         </div>
-      </div>
+      </header>
 
       {/* Quick Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
@@ -537,10 +536,10 @@ export default function MyFranchiseClient() {
 
                 {/* Suburb Table Template Helper */}
                 {['main-territory', 'startrack', 'tge', 'auspost'].map((subTabKey) => {
-                  const rawList = 
+                  const rawList =
                     subTabKey === 'main-territory' ? mainTerritorySuburbs :
-                    subTabKey === 'startrack' ? starTrackSuburbs :
-                    subTabKey === 'tge' ? tgeSuburbs : ausPostSuburbs;
+                      subTabKey === 'startrack' ? starTrackSuburbs :
+                        subTabKey === 'tge' ? tgeSuburbs : ausPostSuburbs;
 
                   const filteredList = filterSuburbs(rawList);
 
@@ -582,11 +581,11 @@ export default function MyFranchiseClient() {
                                     )}
                                   </TableCell>
                                   <TableCell className="text-xs text-slate-600">
-                                    {typeof item.secondary_op === 'string' 
-                                      ? item.secondary_op 
-                                      : Array.isArray(item.secondary_op) 
-                                      ? (item.secondary_op as string[]).join(', ') 
-                                      : '-'}
+                                    {typeof item.secondary_op === 'string'
+                                      ? item.secondary_op
+                                      : Array.isArray(item.secondary_op)
+                                        ? (item.secondary_op as string[]).join(', ')
+                                        : '-'}
                                   </TableCell>
                                   <TableCell className="text-xs">
                                     {item.next_day === true ? (

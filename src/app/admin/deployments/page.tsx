@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { PageHeader } from '@/components/ui/page-header';
 import { getDailyAreaLogs, getFieldSalesSchedules, deleteDailyAreaLog } from '@/services/firebase';
 import type { DailyDeployment, FieldSalesSchedule } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -133,10 +134,10 @@ export default function DeploymentHistoryPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight">Deployment History</h1>
-        <p className="text-muted-foreground">Log of daily field sales deployment areas and start times.</p>
-      </header>
+      <PageHeader
+        title="Deployment History"
+        description="Log of daily field sales deployment areas and start times."
+      />
 
       <Card>
         <CardHeader>

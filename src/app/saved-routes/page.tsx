@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { PageHeader } from '@/components/ui/page-header';
 import {
   GoogleMap,
   MarkerF,
@@ -347,10 +348,10 @@ export default function SavedRoutesPage() {
 
     return (
         <div className="flex flex-col h-full gap-4">
-            <header>
-                <h1 className="text-3xl font-bold tracking-tight">Saved Route</h1>
-                <p className="text-muted-foreground">{loadedRoute ? `Viewing route: ${loadedRoute.name}` : 'No active route loaded. Select a route from the list.'}</p>
-            </header>
+            <PageHeader
+                title="Saved Route"
+                description={loadedRoute ? `Viewing route: ${loadedRoute.name}` : 'No active route loaded. Select a route from the list.'}
+            />
             <div className="flex-grow flex flex-col md:flex-row-reverse gap-4">
                  <Card className="w-full md:max-w-sm lg:max-w-md flex flex-col">
                     <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col h-full">

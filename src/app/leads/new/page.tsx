@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { AccessDenied } from '@/components/access-denied';
+import { PageHeader } from '@/components/ui/page-header';
 
 export default function NewLeadPage() {
   const { userProfile, loading } = useAuth();
@@ -26,10 +27,10 @@ export default function NewLeadPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight">Create New Lead</h1>
-        <p className="text-muted-foreground">Enter the details for the new lead.</p>
-      </header>
+      <PageHeader
+        title="Create New Lead"
+        description="Enter the details for the new lead."
+      />
       <NewLeadForm />
     </div>
   );

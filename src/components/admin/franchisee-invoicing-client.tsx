@@ -3,26 +3,27 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
-import { 
-  BarChart2, 
-  TrendingUp, 
-  TrendingDown, 
-  Users, 
-  UserCheck, 
-  UserX, 
-  DollarSign, 
-  Package, 
-  Wrench, 
-  Layers, 
-  Search, 
-  Download, 
-  RefreshCw, 
-  Calendar, 
-  Building2, 
-  ArrowUpRight, 
-  AlertTriangle, 
-  CheckCircle2, 
-  XCircle, 
+import { PageHeader } from '@/components/ui/page-header';
+import {
+  BarChart2,
+  TrendingUp,
+  TrendingDown,
+  Users,
+  UserCheck,
+  UserX,
+  DollarSign,
+  Package,
+  Wrench,
+  Layers,
+  Search,
+  Download,
+  RefreshCw,
+  Calendar,
+  Building2,
+  ArrowUpRight,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
   ExternalLink,
   ChevronDown,
   ChevronUp,
@@ -30,18 +31,18 @@ import {
   ShieldCheck,
   FileText
 } from 'lucide-react';
-import { 
-  AreaChart, 
-  Area, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip as RechartsTooltip, 
-  ResponsiveContainer, 
-  Legend, 
-  BarChart, 
-  Bar, 
-  LineChart, 
+import {
+  AreaChart,
+  Area,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip as RechartsTooltip,
+  ResponsiveContainer,
+  Legend,
+  BarChart,
+  Bar,
+  LineChart,
   Line,
   Cell
 } from 'recharts';
@@ -129,24 +130,24 @@ function classifyInvoiceItem(serviceName: string, invoiceType?: string): 'servic
   for (const skw of explicitServiceKeywords) {
     if (text.includes(skw)) return 'service';
   }
-  
+
   const productKeywords = [
-    'satchel', 'box', 'envelope', 'packaging', 'product', 'supply', 'label', 'bag', 
-    'carton', 'tape', 'mailbag', 'flyer', 'satchel express', 'prepaid', 'mp express satchel', 
+    'satchel', 'box', 'envelope', 'packaging', 'product', 'supply', 'label', 'bag',
+    'carton', 'tape', 'mailbag', 'flyer', 'satchel express', 'prepaid', 'mp express satchel',
     'startrack satchel', 'stationery', 'mailer', 'bubble', 'roll', 'hardware', 'scanner'
   ];
 
   for (const kw of productKeywords) {
     if (text.includes(kw)) return 'product';
   }
-  
+
   return 'service';
 }
 
 function parseYearMonth(dateStr?: string): string | null {
   if (!dateStr) return null;
   const str = String(dateStr).trim();
-  
+
   // DD/MM/YYYY
   if (str.includes('/')) {
     const parts = str.split('/');
@@ -156,7 +157,7 @@ function parseYearMonth(dateStr?: string): string | null {
       return `${year}-${month}`;
     }
   }
-  
+
   // ISO YYYY-MM-DD
   if (str.includes('-')) {
     const parts = str.split('-');
@@ -166,14 +167,14 @@ function parseYearMonth(dateStr?: string): string | null {
       if (year.length === 4) return `${year}-${month}`;
     }
   }
-  
+
   const dateObj = new Date(str);
   if (!isNaN(dateObj.getTime())) {
     const y = dateObj.getFullYear();
     const m = String(dateObj.getMonth() + 1).padStart(2, '0');
     return `${y}-${m}`;
   }
-  
+
   return null;
 }
 
@@ -215,7 +216,7 @@ export default function FranchiseeInvoicingClient() {
         console.warn("Failed to fetch collectionGroup invoices:", err);
         return { docs: [] };
       });
-      
+
       // 2. Fetch Companies
       const companiesSnap = await getDocs(collection(firestore, 'companies')).catch(err => {
         console.warn("Failed to fetch companies:", err);
@@ -249,7 +250,7 @@ export default function FranchiseeInvoicingClient() {
         const data = doc.data();
         const parentId = doc.ref.parent?.parent?.id || (data as any).leadId || (data as any).companyId;
         const parentAcc = parentId ? accountMap.get(parentId) : undefined;
-        
+
         const rawFranchisee = data.franchisee || data.franchiseeName || parentAcc?.franchisee || 'Unassigned Franchisee';
         const companyName = data.companyName || parentAcc?.companyName || (parentAcc as any)?.name || 'Customer Account';
 
@@ -322,7 +323,7 @@ export default function FranchiseeInvoicingClient() {
   // Process and Aggregate Monthly Data per Franchisee
   const processedData = useMemo(() => {
     const allAccounts = [...companies, ...leads];
-    
+
     // Map account ID -> franchisee
     const accountFranchiseeMap = new Map<string, string>();
     allAccounts.forEach(acc => {
@@ -399,8 +400,8 @@ export default function FranchiseeInvoicingClient() {
       const fran = inv.franchiseeName || (inv.parentId ? accountFranchiseeMap.get(inv.parentId) : null) || 'Unassigned Franchisee';
       const key = `${fran}___${ym}`;
 
-      const totalVal = typeof inv.invoiceTotal === 'number' 
-        ? inv.invoiceTotal 
+      const totalVal = typeof inv.invoiceTotal === 'number'
+        ? inv.invoiceTotal
         : (parseFloat(String(inv.invoiceTotal).replace(/[^0-9.]/g, '')) || 0);
 
       let serviceAmt = 0;
@@ -604,7 +605,7 @@ export default function FranchiseeInvoicingClient() {
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase();
-      list = list.filter(inv => 
+      list = list.filter(inv =>
         (inv.invoiceDocumentID || '').toLowerCase().includes(q) ||
         (inv.companyName || '').toLowerCase().includes(q) ||
         (inv.franchiseeName || '').toLowerCase().includes(q)
@@ -659,30 +660,29 @@ export default function FranchiseeInvoicingClient() {
   return (
     <div className="flex flex-col gap-6 p-2 sm:p-4">
       {/* Header Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 font-headline">
-              Franchisee Monthly Invoicing & Customer Dynamics
-            </h1>
-            <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 font-semibold px-2.5 py-0.5 flex items-center gap-1">
-              <ShieldCheck className="h-3.5 w-3.5" /> Superadmin Only
-            </Badge>
-          </div>
-          <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Comprehensive invoice analysis tracking monthly revenue trends across <strong className="text-slate-800">Services</strong>, <strong className="text-slate-800">Products</strong>, and <strong className="text-slate-800">Both</strong> alongside customer acquisitions and churn per franchisee.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <Button variant="outline" size="sm" onClick={fetchData} className="gap-2">
-            <RefreshCw className="h-4 w-4" /> Refresh
-          </Button>
-          <Button variant="default" size="sm" onClick={handleExportCSV} className="gap-2 bg-[#095c7b] hover:bg-[#074760]">
-            <Download className="h-4 w-4" /> Export CSV
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow={
+          <Badge variant="outline" className="bg-white text-emerald-700 border-emerald-300 font-semibold px-2.5 py-0.5 flex items-center gap-1">
+            <ShieldCheck className="h-3.5 w-3.5" /> Superadmin Only
+          </Badge>
+        }
+        title="Franchisee Monthly Invoicing & Customer Dynamics"
+        description={
+          <>
+            Track monthly franchisee invoices across <strong className="text-[#1A3D33]">Services</strong> and <strong className="text-[#1A3D33]">Products</strong>, alongside customer growth and churn.
+          </>
+        }
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={fetchData} className="gap-2 bg-white">
+              <RefreshCw className="h-4 w-4" /> Refresh
+            </Button>
+            <Button variant="default" size="sm" onClick={handleExportCSV} className="gap-2 bg-[#095c7b] hover:bg-[#074760]">
+              <Download className="h-4 w-4" /> Export CSV
+            </Button>
+          </>
+        }
+      />
 
       {/* KPI Cards Overview */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
@@ -801,8 +801,8 @@ export default function FranchiseeInvoicingClient() {
           {/* Franchisee Select */}
           <div className="w-full sm:w-64">
             <label className="text-xs font-semibold text-slate-500 mb-1 block">Filter Franchisee</label>
-            <SearchableSelect 
-              value={draftFilters.selectedFranchisee} 
+            <SearchableSelect
+              value={draftFilters.selectedFranchisee}
               onValueChange={(val) => updateDraftFilter('selectedFranchisee', val)}
               placeholder="All Franchisees"
               searchPlaceholder="Search franchisee..."
@@ -917,7 +917,7 @@ export default function FranchiseeInvoicingClient() {
                       filteredSummaries.map((summary) => {
                         const isHighLost = summary.lostCount > summary.signedCount && summary.lostCount > 0;
                         const isGrowing = summary.netGrowth > 0;
-                        
+
                         return (
                           <TableRow key={summary.franchiseeName} className="hover:bg-slate-50 text-xs transition-colors">
                             <TableCell className="font-semibold text-slate-900 flex items-center gap-2 py-3">
@@ -998,16 +998,16 @@ export default function FranchiseeInvoicingClient() {
                   <AreaChart data={monthlyTrendChartData} margin={{ top: 10, right: 30, left: 10, bottom: 0 }}>
                     <defs>
                       <linearGradient id="colorServices" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#2563eb" stopOpacity={0.4}/>
-                        <stop offset="95%" stopColor="#2563eb" stopOpacity={0.0}/>
+                        <stop offset="5%" stopColor="#2563eb" stopOpacity={0.4} />
+                        <stop offset="95%" stopColor="#2563eb" stopOpacity={0.0} />
                       </linearGradient>
                       <linearGradient id="colorProducts" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#d97706" stopOpacity={0.4}/>
-                        <stop offset="95%" stopColor="#d97706" stopOpacity={0.0}/>
+                        <stop offset="5%" stopColor="#d97706" stopOpacity={0.4} />
+                        <stop offset="95%" stopColor="#d97706" stopOpacity={0.0} />
                       </linearGradient>
                       <linearGradient id="colorTotal" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#095c7b" stopOpacity={0.3}/>
-                        <stop offset="95%" stopColor="#095c7b" stopOpacity={0.0}/>
+                        <stop offset="5%" stopColor="#095c7b" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="#095c7b" stopOpacity={0.0} />
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
@@ -1194,8 +1194,8 @@ export default function FranchiseeInvoicingClient() {
                   <TableBody>
                     {filteredInvoices.slice(0, 50).map((inv, index) => {
                       const docId = inv.invoiceDocumentID || inv.documentId || inv.id || `INV-${index}`;
-                      const totalVal = typeof inv.invoiceTotal === 'number' 
-                        ? inv.invoiceTotal 
+                      const totalVal = typeof inv.invoiceTotal === 'number'
+                        ? inv.invoiceTotal
                         : (parseFloat(String(inv.invoiceTotal).replace(/[^0-9.]/g, '')) || 0);
 
                       let hasServices = false;
@@ -1245,9 +1245,9 @@ export default function FranchiseeInvoicingClient() {
                             ${totalVal.toFixed(2)}
                           </TableCell>
                           <TableCell className="text-center">
-                            <Button 
-                              variant="ghost" 
-                              size="sm" 
+                            <Button
+                              variant="ghost"
+                              size="sm"
                               onClick={() => {
                                 setSelectedInvoice(inv);
                                 setSelectedInvoiceCompName(inv.companyName || '');

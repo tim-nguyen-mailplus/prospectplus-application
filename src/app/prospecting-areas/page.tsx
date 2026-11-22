@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { PageHeader } from '@/components/ui/page-header';
 import type { SavedRoute, Lead, Address, VisitNote, LeadStatus } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
@@ -575,10 +576,10 @@ export default function ProspectingAreasPage() {
   return (
     <>
     <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight">Prospecting Areas</h1>
-        <p className="text-muted-foreground">Review and manage designated prospecting areas across the team.</p>
-      </header>
+      <PageHeader
+        title="Prospecting Areas"
+        description="Review and manage designated prospecting areas across the team."
+      />
 
       {selectedArea && (
         <div className="space-y-6">

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { PageHeader } from '@/components/ui/page-header';
 import { usePerformance } from '@/hooks/use-performance';
 import { collection, query, where, getDocs, onSnapshot, collectionGroup, documentId } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
@@ -902,34 +903,34 @@ export default function PipelineDashboard() {
     return (
         <div className="p-4 md:p-6 h-full flex flex-col bg-[#d0dfcd] min-h-screen">
             {/* Compact Top Header */}
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-3 gap-3">
-                <div className="flex items-baseline gap-3">
-                    <h1 className="text-2xl font-bold text-[#095c7b] tracking-tight">AM Pipeline</h1>
-                    <p className="text-xs text-[#095c7b]/80 hidden sm:inline">Manage your pipeline and daily focus</p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
-                    {isAdmin && (
-                        <div className="flex items-center gap-2">
-                            <span className="text-[#095c7b] font-semibold text-xs hidden md:inline">AM:</span>
-                            <SearchableSelect
-                                value={draftFilters.selectedAm}
-                                onValueChange={(v) => updateDraftFilter('selectedAm', v)}
-                                placeholder="All Account Managers"
-                                searchPlaceholder="Search AM..."
-                                triggerClassName="h-8 w-[190px] text-xs bg-white border-[#095c7b]/20"
-                            >
-                                <SearchableSelectItem value="all">All Account Managers</SearchableSelectItem>
-                                {accountManagers.map(am => {
-                                    const name = getAmName(am);
-                                    return <SearchableSelectItem key={am.uid || am.email || name} value={name}>{name}</SearchableSelectItem>
-                                })}
-                            </SearchableSelect>
-                        </div>
-                    )}
-                    <StatusOutcomeGuideButton className="h-8 bg-white/90 border-[#095c7b]/20 text-[#095c7b] hover:bg-white font-semibold shadow-2xs" />
-                </div>
-            </div>
+            <PageHeader
+                className="mb-3"
+                title="AM Pipeline"
+                description="Stay on top of your pipeline and daily follow-ups."
+                actions={
+                    <>
+                        {isAdmin && (
+                            <div className="flex items-center gap-2">
+                                <span className="text-[#1A3D33] font-semibold text-xs hidden md:inline">AM:</span>
+                                <SearchableSelect
+                                    value={draftFilters.selectedAm}
+                                    onValueChange={(v) => updateDraftFilter('selectedAm', v)}
+                                    placeholder="All Account Managers"
+                                    searchPlaceholder="Search AM..."
+                                    triggerClassName="h-8 w-[190px] text-xs bg-white border-[#095c7b]/20"
+                                >
+                                    <SearchableSelectItem value="all">All Account Managers</SearchableSelectItem>
+                                    {accountManagers.map(am => {
+                                        const name = getAmName(am);
+                                        return <SearchableSelectItem key={am.uid || am.email || name} value={name}>{name}</SearchableSelectItem>
+                                    })}
+                                </SearchableSelect>
+                            </div>
+                        )}
+                        <StatusOutcomeGuideButton className="h-8 bg-white/90 border-[#095c7b]/20 text-[#095c7b] hover:bg-white font-semibold shadow-2xs" />
+                    </>
+                }
+            />
 
             {/* Compact Single-Row Transferred Metrics Strip */}
             <Card className="mb-3 border-[#095c7b]/15 bg-gradient-to-r from-slate-900 via-[#095c7b] to-slate-900 text-white px-3.5 py-2 shadow-sm rounded-xl">
@@ -1054,8 +1055,8 @@ export default function PipelineDashboard() {
                                         size="sm"
                                         variant={viewMode === 'queue' ? 'default' : 'ghost'}
                                         className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${viewMode === 'queue'
-                                                ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs'
-                                                : 'text-[#095c7b] hover:bg-[#095c7b]/10'
+                                            ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs'
+                                            : 'text-[#095c7b] hover:bg-[#095c7b]/10'
                                             }`}
                                         onClick={() => setViewMode('queue')}
                                         title="Priority Queue View"
@@ -1067,8 +1068,8 @@ export default function PipelineDashboard() {
                                         size="sm"
                                         variant={viewMode === 'table' ? 'default' : 'ghost'}
                                         className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${viewMode === 'table'
-                                                ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs'
-                                                : 'text-[#095c7b] hover:bg-[#095c7b]/10'
+                                            ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs'
+                                            : 'text-[#095c7b] hover:bg-[#095c7b]/10'
                                             }`}
                                         onClick={() => setViewMode('table')}
                                         title="List Tracker View"
@@ -1080,8 +1081,8 @@ export default function PipelineDashboard() {
                                         size="sm"
                                         variant={viewMode === 'accordion' ? 'default' : 'ghost'}
                                         className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${viewMode === 'accordion'
-                                                ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs'
-                                                : 'text-[#095c7b] hover:bg-[#095c7b]/10'
+                                            ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs'
+                                            : 'text-[#095c7b] hover:bg-[#095c7b]/10'
                                             }`}
                                         onClick={() => setViewMode('accordion')}
                                         title="Accordion Groups View"
@@ -1093,8 +1094,8 @@ export default function PipelineDashboard() {
                                         size="sm"
                                         variant={viewMode === 'grid' ? 'default' : 'ghost'}
                                         className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${viewMode === 'grid'
-                                                ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs'
-                                                : 'text-[#095c7b] hover:bg-[#095c7b]/10'
+                                            ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs'
+                                            : 'text-[#095c7b] hover:bg-[#095c7b]/10'
                                             }`}
                                         onClick={() => setViewMode('grid')}
                                         title="Flat Grid View"
@@ -1143,8 +1144,8 @@ export default function PipelineDashboard() {
                                         variant={activeFilterChips.length > 0 ? 'default' : 'outline'}
                                         size="sm"
                                         className={`h-8 text-xs font-semibold gap-1.5 ${activeFilterChips.length > 0
-                                                ? 'bg-[#095c7b] text-white hover:bg-[#084c66]'
-                                                : 'border-[#095c7b]/20 text-[#095c7b] bg-white hover:bg-[#095c7b]/10'
+                                            ? 'bg-[#095c7b] text-white hover:bg-[#084c66]'
+                                            : 'border-[#095c7b]/20 text-[#095c7b] bg-white hover:bg-[#095c7b]/10'
                                             }`}
                                     >
                                         <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />

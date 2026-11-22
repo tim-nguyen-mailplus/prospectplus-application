@@ -302,9 +302,11 @@ export default function CheckinsClientPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight">Field-Sourced Leads</h1>
-        <p className="text-muted-foreground">A log of all leads generated from visit notes.</p>
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
+        <div>
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">Field-Sourced Leads</h1>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">A log of all leads generated from visit notes.</p>
+        </div>
       </header>
         <Collapsible>
             <Card>

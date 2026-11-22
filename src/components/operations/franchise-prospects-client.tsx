@@ -634,10 +634,10 @@ export default function FranchiseProspectsClient() {
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-[#095c7b]">Franchise Prospects</h1>
-          <p className="text-muted-foreground text-sm mt-1">
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">Franchise Prospects</h1>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
             Manage franchisee expressions of interest, send the Franchise Brochure (Step 1), and log email history
           </p>
         </div>

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import dynamic from 'next/dynamic';
+import { PageHeader } from '@/components/ui/page-header';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, FormProvider, useFormContext } from 'react-hook-form';
 import { z } from 'zod';
@@ -1086,10 +1087,10 @@ function CaptureVisitContent() {
         <React.Fragment>
             <FormProvider {...discoveryForm}>
                 <div className="flex flex-col gap-6 hide-scrollbar max-w-2xl mx-auto w-full">
-                    <header>
-                        <h1 className="text-3xl font-bold tracking-tight">Capture Visit</h1>
-                        <p className="text-muted-foreground">Log your field sales visits and interactions.</p>
-                    </header>
+                    <PageHeader
+                        title="Capture Visit"
+                        description="Log your field sales visits and interactions."
+                    />
                     
                     {hasDraft && (
                         <Alert className="bg-primary/10 border-primary/20">

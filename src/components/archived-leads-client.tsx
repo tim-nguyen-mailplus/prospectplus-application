@@ -778,10 +778,10 @@ export default function ArchivedLeadsClientPage() {
   return (
     <>
     <div className="flex flex-col gap-6">
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Archived Leads</h1>
-          <p className="text-muted-foreground">View your positive outcomes, qualified, and lost leads.</p>
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">Archived Leads</h1>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">View your positive outcomes, qualified, and lost leads.</p>
         </div>
       </header>
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useMemo } from 'react';
+import { PageHeader } from '@/components/ui/page-header';
 import Papa from 'papaparse';
 import { 
   Upload, FileSpreadsheet, HelpCircle, Download, CheckCircle2
@@ -217,34 +218,28 @@ export function ImportLocationsClient() {
     <div className="flex flex-col gap-6 max-w-5xl mx-auto min-h-screen p-4 md:p-6">
       
       {/* Page Header */}
-      <header className="flex flex-col md:flex-row justify-between gap-4 border-b pb-4 shrink-0">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-800 flex items-center gap-2">
-            <FileSpreadsheet className="h-8 w-8 text-[#095c7b]" /> Bulk Import Partner Locations
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            Import or update partner locations (e.g., AusPost, Toll, Banks) using a CSV sheet.
-          </p>
-        </div>
-        
-        {/* Step Indicator */}
-        <div className="flex items-center gap-2 text-xs md:text-sm self-start md:self-center bg-slate-100 p-1 border rounded-lg">
-          {[1, 2, 3].map((s) => (
-            <div 
-              key={s} 
-              className={`px-3 py-1.5 rounded-md font-semibold transition-all ${
-                step === s 
-                  ? 'bg-[#095c7b] text-white shadow-sm' 
-                  : step > s 
-                    ? 'text-[#095c7b] font-bold' 
-                    : 'text-slate-400'
-              }`}
-            >
-              Step {s}
-            </div>
-          ))}
-        </div>
-      </header>
+      <PageHeader
+        title="Bulk Import Partner Locations"
+        description="Import or update partner locations (e.g., AusPost, Toll, Banks) using a CSV sheet."
+        actions={
+          <div className="flex items-center gap-2 text-xs md:text-sm bg-white p-1 border border-[#1A3D33]/10 rounded-lg shadow-xs">
+            {[1, 2, 3].map((s) => (
+              <div
+                key={s}
+                className={`px-3 py-1.5 rounded-md font-semibold transition-all ${
+                  step === s
+                    ? 'bg-[#095c7b] text-white shadow-sm'
+                    : step > s
+                      ? 'text-[#095c7b] font-bold'
+                      : 'text-slate-400'
+                }`}
+              >
+                Step {s}
+              </div>
+            ))}
+          </div>
+        }
+      />
 
       {/* STEP 1: GUIDE AND TEMPLATE DOWNLOAD */}
       {step === 1 && (

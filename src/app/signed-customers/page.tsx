@@ -1,5 +1,6 @@
 'use client'
 
+import { PageHeader } from '@/components/ui/page-header';
 import {
   Card,
   CardContent,
@@ -1148,10 +1149,10 @@ export default function SignedCustomersPage() {
   return (
     <>
     <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight">Signed Customers</h1>
-        <p className="text-muted-foreground">A list of all your won accounts.</p>
-      </header>
+      <PageHeader
+        title="Signed Customers"
+        description="A list of all your won accounts."
+      />
 
        <Collapsible>
           <Card>

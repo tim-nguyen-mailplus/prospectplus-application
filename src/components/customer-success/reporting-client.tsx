@@ -3,6 +3,7 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
+import { PageHeader } from '@/components/ui/page-header';
 import { LeadCampaign, getLeadCampaigns } from '@/services/lead-campaigns';
 import { firestore } from '@/lib/firebase';
 import { collection, query, getDocs, orderBy, where, collectionGroup } from 'firebase/firestore';
@@ -20,20 +21,20 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Calendar as CalendarComponent } from '@/components/ui/calendar';
 import { format, parseISO, isWithinInterval, startOfDay, endOfDay, subDays, startOfMonth, endOfMonth } from 'date-fns';
 import { PieChart, Pie, Cell, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
-import { 
-  PhoneCall, 
-  Users, 
-  TrendingUp, 
-  Target, 
-  Calendar as CalendarIcon, 
-  Download, 
-  Search, 
-  Filter, 
-  RefreshCw, 
-  ShieldCheck, 
-  Activity, 
-  CheckCircle2, 
-  BarChart3, 
+import {
+  PhoneCall,
+  Users,
+  TrendingUp,
+  Target,
+  Calendar as CalendarIcon,
+  Download,
+  Search,
+  Filter,
+  RefreshCw,
+  ShieldCheck,
+  Activity,
+  CheckCircle2,
+  BarChart3,
   MessageSquare,
   Clock
 } from 'lucide-react';
@@ -309,8 +310,8 @@ export default function CustomerSuccessReportingClient() {
   const avgAttemptsPerLead = uniqueLeadsContacted > 0 ? (totalAttempts / uniqueLeadsContacted).toFixed(1) : '0';
 
   const totalCsAssignedLeads = filteredLeads.length;
-  const csContactCoverage = totalCsAssignedLeads > 0 
-    ? Math.round((uniqueLeadsContacted / totalCsAssignedLeads) * 100) 
+  const csContactCoverage = totalCsAssignedLeads > 0
+    ? Math.round((uniqueLeadsContacted / totalCsAssignedLeads) * 100)
     : 0;
 
   // Outcome breakdown for Donut Chart & Table
@@ -373,7 +374,7 @@ export default function CustomerSuccessReportingClient() {
       repsMap[author].totalCalls += 1;
       repsMap[author].uniqueLeads.add(c.leadId);
       repsMap[author].outcomesCount[c.outcome] = (repsMap[author].outcomesCount[c.outcome] || 0) + 1;
-      
+
       if (new Date(c.date).getTime() > new Date(repsMap[author].lastDate).getTime()) {
         repsMap[author].lastDate = c.date;
       }
@@ -424,38 +425,31 @@ export default function CustomerSuccessReportingClient() {
   return (
     <div className="p-6 space-y-6 max-w-[1600px] mx-auto">
       {/* Header & Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-[#095c7b] to-slate-900 p-6 rounded-2xl text-white shadow-xl">
-        <div>
-          <div className="flex items-center gap-2">
-            <Users className="h-7 w-7 text-sky-400" />
-            <h1 className="text-2xl font-extrabold tracking-tight">Customer Success Reporting</h1>
-          </div>
-          <p className="text-sm text-slate-300 mt-1">
-            Tracking CS team touchpoints, call outcome frequency, contact attempt depth, and rep leaderboards.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button 
-            variant="secondary" 
-            size="sm" 
-            onClick={fetchData} 
-            disabled={refreshing}
-            className="bg-white/10 hover:bg-white/20 text-white border-0"
-          >
-            <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-          <Button 
-            variant="secondary" 
-            size="sm" 
-            onClick={handleExportCsv}
-            className="bg-sky-500 hover:bg-sky-600 text-white border-0 font-medium"
-          >
-            <Download className="h-4 w-4 mr-2" /> Export CS Report
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Customer Success Reporting"
+        description="See Customer Success team touchpoints, call outcomes, and rep activity."
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={fetchData}
+              disabled={refreshing}
+              className="bg-white"
+            >
+              <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
+              Refresh
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleExportCsv}
+              className="bg-[#095c7b] hover:bg-[#074760] text-white font-medium"
+            >
+              <Download className="h-4 w-4 mr-2" /> Export CS Report
+            </Button>
+          </>
+        }
+      />
 
       {/* Status Isolation Notice Banner */}
       <Card className="border-sky-200 bg-sky-50/50 dark:bg-sky-950/20 dark:border-sky-900/50 shadow-sm">
@@ -620,7 +614,7 @@ export default function CustomerSuccessReportingClient() {
                   <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.3} />
                   <XAxis dataKey="category" tick={{ fontSize: 11 }} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                  <Tooltip 
+                  <Tooltip
                     contentStyle={{ backgroundColor: '#0f172a', borderRadius: '8px', color: '#fff', fontSize: '12px' }}
                     cursor={{ fill: 'rgba(9, 92, 123, 0.08)' }}
                   />
@@ -662,8 +656,8 @@ export default function CustomerSuccessReportingClient() {
                         <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                       ))}
                     </Pie>
-                    <Tooltip 
-                      contentStyle={{ backgroundColor: '#0f172a', borderRadius: '8px', color: '#fff', fontSize: '12px' }} 
+                    <Tooltip
+                      contentStyle={{ backgroundColor: '#0f172a', borderRadius: '8px', color: '#fff', fontSize: '12px' }}
                     />
                   </PieChart>
                 </ResponsiveContainer>

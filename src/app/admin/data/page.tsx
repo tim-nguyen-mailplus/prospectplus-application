@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { PageHeader } from '@/components/ui/page-header';
 import { useAuth } from '@/hooks/use-auth';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardContent } from '@/components/ui/card';
@@ -760,61 +761,46 @@ export default function AdminDataPage() {
   return (
     <div className="min-h-screen bg-[#d0dfcd] pb-12">
       <div className="mx-auto max-w-7xl flex flex-col gap-6">
-        {/* Top Command Header Card */}
+        <PageHeader
+          eyebrow={
+            <Badge className="bg-white text-[#095c7b] hover:bg-white border border-[#1A3D33]/10 font-semibold gap-1 shadow-xs">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              {roleBadgeLabel}
+            </Badge>
+          }
+          title="Data Management & Operations"
+          description="Bulk-update CRM records, audit territories, run scheduled reports, and sync NetSuite data."
+          actions={
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9 text-xs bg-white text-slate-700 border-slate-200 hover:bg-slate-50 gap-1.5"
+                onClick={() => router.push('/admin/services?tab=products')}
+              >
+                <Package className="h-3.5 w-3.5 text-[#095c7b]" />
+                Products Catalog
+                <ArrowUpRight className="h-3.5 w-3.5 text-slate-400" />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9 text-xs bg-white text-slate-700 border-slate-200 hover:bg-slate-50 gap-1.5"
+                onClick={() => router.push('/admin/services')}
+              >
+                <Wrench className="h-3.5 w-3.5 text-[#095c7b]" />
+                Services Catalog
+                <ArrowUpRight className="h-3.5 w-3.5 text-slate-400" />
+              </Button>
+            </>
+          }
+        />
+
+        {/* Category Metric Summary Strip */}
         <Card className="bg-white border-slate-200/90 shadow-sm overflow-hidden">
-          <div className="h-1.5 w-full bg-gradient-to-r from-[#095c7b] via-[#0d7a9e] to-emerald-600" />
-          <CardContent className="p-6 space-y-6">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="flex items-start gap-4">
-                <div
-                  aria-hidden="true"
-                  className="p-3.5 rounded-2xl bg-[#095c7b] text-white shadow-sm shrink-0 mt-0.5"
-                >
-                  <Database className="h-6 w-6" />
-                </div>
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-                      Data Management & Operations
-                    </h1>
-                    <Badge className="bg-[#095c7b]/10 text-[#095c7b] hover:bg-[#095c7b]/15 border border-[#095c7b]/20 font-semibold gap-1">
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      {roleBadgeLabel}
-                    </Badge>
-                  </div>
-                  <p className="text-sm text-slate-600 max-w-3xl">
-                    Centralized administration console for CRM bulk updates, territory coverage audits, scheduled email reports, NetSuite CSV synchronization, and permanent record deletion.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-9 text-xs bg-white text-slate-700 border-slate-200 hover:bg-slate-50 gap-1.5"
-                  onClick={() => router.push('/admin/services?tab=products')}
-                >
-                  <Package className="h-3.5 w-3.5 text-[#095c7b]" />
-                  Products Catalog
-                  <ArrowUpRight className="h-3.5 w-3.5 text-slate-400" />
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-9 text-xs bg-white text-slate-700 border-slate-200 hover:bg-slate-50 gap-1.5"
-                  onClick={() => router.push('/admin/services')}
-                >
-                  <Wrench className="h-3.5 w-3.5 text-[#095c7b]" />
-                  Services Catalog
-                  <ArrowUpRight className="h-3.5 w-3.5 text-slate-400" />
-                </Button>
-              </div>
-            </div>
-
-            {/* Category Metric Summary Strip */}
+          <CardContent className="p-5 sm:p-6">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {orderedCategories.map((catKey) => {
                 const meta = CATEGORY_META[catKey];

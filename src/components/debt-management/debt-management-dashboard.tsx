@@ -839,19 +839,19 @@ export default function DebtManagementDashboard() {
   return (
     <div className="min-h-screen bg-[#d0dfcd] p-6 lg:p-8 space-y-6">
       {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
         <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="text-2xl lg:text-3xl font-black text-slate-900 tracking-tight">
-              Debt Management &amp; Call Down Workbench
-            </h1>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold bg-white/80 text-slate-800 border border-slate-300/70 shadow-2xs">
+          <div className="flex flex-wrap items-center gap-2 mb-1.5">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white text-[#1A3D33] border border-[#1A3D33]/10 shadow-2xs">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
               Live Queue · Past-Due Invoices
             </span>
           </div>
-          <p className="text-xs lg:text-sm text-slate-700 font-medium mt-1">
-            Visual aging exposure, collection pipeline, and systematic call-down queue for overdue accounts
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+            Debt Management &amp; Call Down Workbench
+          </h1>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+            Review overdue accounts, track aging balances, and work through the collections queue.
           </p>
         </div>
 
@@ -863,8 +863,8 @@ export default function DebtManagementDashboard() {
             size="sm"
             onClick={() => setShowCharts((prev) => !prev)}
             className={`text-xs gap-1.5 shadow-xs active:scale-95 transition-all ${showCharts
-                ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/15 font-semibold'
-                : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-300'
+              ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/15 font-semibold'
+              : 'bg-white hover:bg-slate-50 text-slate-800 border-slate-300'
               }`}
           >
             <BarChart3 className="w-3.5 h-3.5" />
@@ -921,7 +921,7 @@ export default function DebtManagementDashboard() {
             </Button>
           )}
         </div>
-      </div>
+      </header>
 
       {/* Executive Summary & Visual Analytics */}
       <DebtAnalyticsSection
@@ -1100,8 +1100,8 @@ export default function DebtManagementDashboard() {
               type="button"
               onClick={() => setActiveTab('all')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'all'
-                  ? 'bg-[#095c7b] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                ? 'bg-[#095c7b] text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                 }`}
             >
               {canDistribute ? 'All Overdue Queue' : 'My Assigned Queue'}
@@ -1117,8 +1117,8 @@ export default function DebtManagementDashboard() {
               type="button"
               onClick={() => setActiveTab('action_today')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'action_today'
-                  ? 'bg-sky-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                ? 'bg-sky-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                 }`}
             >
               <Clock className={`w-3.5 h-3.5 ${activeTab === 'action_today' ? 'text-white' : 'text-sky-600'}`} />
@@ -1136,8 +1136,8 @@ export default function DebtManagementDashboard() {
                 type="button"
                 onClick={() => setActiveTab('my_accounts')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'my_accounts'
-                    ? 'bg-[#095c7b] text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                  ? 'bg-[#095c7b] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                   }`}
               >
                 <Users className={`w-3.5 h-3.5 ${activeTab === 'my_accounts' ? 'text-white' : 'text-[#095c7b]'}`} />
@@ -1156,8 +1156,8 @@ export default function DebtManagementDashboard() {
                 type="button"
                 onClick={() => setActiveTab('unassigned')}
                 className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'unassigned'
-                    ? 'bg-amber-600 text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                   }`}
               >
                 <AlertCircle className={`w-3.5 h-3.5 ${activeTab === 'unassigned' ? 'text-white' : 'text-amber-600'}`} />
@@ -1175,8 +1175,8 @@ export default function DebtManagementDashboard() {
               type="button"
               onClick={() => setActiveTab('critical_60')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'critical_60'
-                  ? 'bg-red-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                ? 'bg-red-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                 }`}
             >
               <Flame className={`w-3.5 h-3.5 ${activeTab === 'critical_60' ? 'text-white' : 'text-red-600'}`} />
@@ -1315,8 +1315,8 @@ export default function DebtManagementDashboard() {
                 <th
                   onClick={() => toggleSort('name')}
                   className={`py-3 px-4 cursor-pointer select-none transition-colors duration-150 ${sortField === 'name'
-                      ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
-                      : 'hover:bg-slate-100/80 text-slate-700'
+                    ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
+                    : 'hover:bg-slate-100/80 text-slate-700'
                     }`}
                   title="Sort by Customer Name"
                 >
@@ -1330,8 +1330,8 @@ export default function DebtManagementDashboard() {
                 <th
                   onClick={() => toggleSort('balance')}
                   className={`py-3 px-4 text-right cursor-pointer select-none transition-colors duration-150 ${sortField === 'balance'
-                      ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
-                      : 'hover:bg-slate-100/80 text-slate-700'
+                    ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
+                    : 'hover:bg-slate-100/80 text-slate-700'
                     }`}
                   title="Sort by Overdue Balance"
                 >
@@ -1345,8 +1345,8 @@ export default function DebtManagementDashboard() {
                 <th
                   onClick={() => toggleSort('invoice_id')}
                   className={`py-3 px-4 cursor-pointer select-none transition-colors duration-150 ${sortField === 'invoice_id'
-                      ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
-                      : 'hover:bg-slate-100/80 text-slate-700'
+                    ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
+                    : 'hover:bg-slate-100/80 text-slate-700'
                     }`}
                   title="Sort by Invoice ID"
                 >
@@ -1361,8 +1361,8 @@ export default function DebtManagementDashboard() {
                 <th
                   onClick={() => toggleSort('days_overdue')}
                   className={`py-3 px-4 cursor-pointer select-none transition-colors duration-150 ${sortField === 'days_overdue'
-                      ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
-                      : 'hover:bg-slate-100/80 text-slate-700'
+                    ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
+                    : 'hover:bg-slate-100/80 text-slate-700'
                     }`}
                   title="Sort by Days Overdue"
                 >
@@ -1378,8 +1378,8 @@ export default function DebtManagementDashboard() {
                 <th
                   onClick={() => toggleSort('debtor_days')}
                   className={`py-3 px-4 text-right cursor-pointer select-none transition-colors duration-150 whitespace-nowrap ${sortField === 'debtor_days'
-                      ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
-                      : 'hover:bg-slate-100/80 text-slate-700'
+                    ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
+                    : 'hover:bg-slate-100/80 text-slate-700'
                     }`}
                   title="Sort by Debtor Days = (Outstanding Debt Inc GST / Past 12m Revenue Inc GST) × 365"
                 >
@@ -1626,8 +1626,8 @@ export default function DebtManagementDashboard() {
                                       handleToggleWatch(acc.companyId, inv.id, inv.invoiceDocumentID);
                                     }}
                                     className={`inline-flex items-center justify-center px-1.5 py-0.5 border-l cursor-pointer transition-colors active:scale-95 ${inv.isTaggedByCurrentUser
-                                        ? 'bg-emerald-100 border-emerald-300 text-emerald-800 hover:bg-emerald-200'
-                                        : 'bg-slate-100/90 border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-200'
+                                      ? 'bg-emerald-100 border-emerald-300 text-emerald-800 hover:bg-emerald-200'
+                                      : 'bg-slate-100/90 border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-200'
                                       }`}
                                     title={
                                       inv.isTaggedByCurrentUser
@@ -1691,12 +1691,12 @@ export default function DebtManagementDashboard() {
                         >
                           <span
                             className={`w-1.5 h-1.5 rounded-full ${acc.agingBucket === '60+'
-                                ? 'bg-white animate-pulse'
-                                : acc.agingBucket === '31-60'
-                                  ? 'bg-rose-500'
-                                  : acc.agingBucket === '16-30'
-                                    ? 'bg-orange-500'
-                                    : 'bg-amber-500'
+                              ? 'bg-white animate-pulse'
+                              : acc.agingBucket === '31-60'
+                                ? 'bg-rose-500'
+                                : acc.agingBucket === '16-30'
+                                  ? 'bg-orange-500'
+                                  : 'bg-amber-500'
                               }`}
                           />
                           <span>{acc.maxDaysOverdue}d overdue</span>
@@ -1738,10 +1738,10 @@ export default function DebtManagementDashboard() {
                           <div className="flex flex-col items-end">
                             <span
                               className={`text-xs font-extrabold tabular-nums ${acc.debtorDays > 60
-                                  ? 'text-rose-700'
-                                  : acc.debtorDays > 30
-                                    ? 'text-amber-700'
-                                    : 'text-emerald-700'
+                                ? 'text-rose-700'
+                                : acc.debtorDays > 30
+                                  ? 'text-amber-700'
+                                  : 'text-emerald-700'
                                 }`}
                             >
                               {acc.debtorDays.toFixed(1)}d
@@ -1798,10 +1798,10 @@ export default function DebtManagementDashboard() {
                         {acc.promiseToPayDate ? (
                           <div
                             className={`p-1.5 rounded-lg border text-xs ${acc.promiseToPayDate < todayStr
-                                ? 'bg-rose-50/90 border-rose-200 text-rose-950'
-                                : acc.promiseToPayDate === todayStr
-                                  ? 'bg-amber-50/90 border-amber-200 text-amber-950 font-bold'
-                                  : 'bg-emerald-50/90 border-emerald-200 text-emerald-950'
+                              ? 'bg-rose-50/90 border-rose-200 text-rose-950'
+                              : acc.promiseToPayDate === todayStr
+                                ? 'bg-amber-50/90 border-amber-200 text-amber-950 font-bold'
+                                : 'bg-emerald-50/90 border-emerald-200 text-emerald-950'
                               }`}
                           >
                             <div className="font-bold flex items-center gap-1 text-[11px]">
@@ -1818,10 +1818,10 @@ export default function DebtManagementDashboard() {
                         ) : acc.nextCallbackDate ? (
                           <div
                             className={`p-1.5 rounded-lg border text-xs ${acc.nextCallbackDate < todayStr
-                                ? 'bg-rose-50/90 border-rose-200 text-rose-950'
-                                : acc.nextCallbackDate === todayStr
-                                  ? 'bg-sky-50/90 border-sky-300 text-sky-950 font-bold'
-                                  : 'bg-slate-50 border-slate-200 text-slate-800'
+                              ? 'bg-rose-50/90 border-rose-200 text-rose-950'
+                              : acc.nextCallbackDate === todayStr
+                                ? 'bg-sky-50/90 border-sky-300 text-sky-950 font-bold'
+                                : 'bg-slate-50 border-slate-200 text-slate-800'
                               }`}
                           >
                             <div className="font-bold flex items-center gap-1 text-[11px]">
@@ -1980,8 +1980,8 @@ export default function DebtManagementDashboard() {
                   variant={currentPage === pageNum ? 'default' : 'outline'}
                   onClick={() => setCurrentPage(pageNum)}
                   className={`h-7 w-7 p-0 text-xs font-bold ${currentPage === pageNum
-                      ? 'bg-[#095c7b] hover:bg-[#074760] text-white shadow-2xs'
-                      : 'bg-white hover:bg-slate-100 text-slate-700'
+                    ? 'bg-[#095c7b] hover:bg-[#074760] text-white shadow-2xs'
+                    : 'bg-white hover:bg-slate-100 text-slate-700'
                     }`}
                 >
                   {pageNum}
@@ -2061,18 +2061,18 @@ export default function DebtManagementDashboard() {
         preselectedCustomer={
           enquiryAccount
             ? {
-                leadId: enquiryAccount.companyId,
-                netsuiteId: enquiryAccount.accountNumber,
-                companyName: enquiryAccount.companyName,
-                franchisee: enquiryAccount.franchiseeName,
-                contactName: enquiryAccount.contactName,
-                contactEmail: enquiryAccount.email,
-                contactPhone: enquiryAccount.customerPhone || enquiryAccount.phone,
-                monthlySpend: enquiryAccount.totalOverdueBalance,
-                currentFuelSurchargeRate: enquiryAccount.serviceFuelSurchargeValue
-                  ? Number(enquiryAccount.serviceFuelSurchargeValue)
-                  : undefined,
-              }
+              leadId: enquiryAccount.companyId,
+              netsuiteId: enquiryAccount.accountNumber,
+              companyName: enquiryAccount.companyName,
+              franchisee: enquiryAccount.franchiseeName,
+              contactName: enquiryAccount.contactName,
+              contactEmail: enquiryAccount.email,
+              contactPhone: enquiryAccount.customerPhone || enquiryAccount.phone,
+              monthlySpend: enquiryAccount.totalOverdueBalance,
+              currentFuelSurchargeRate: enquiryAccount.serviceFuelSurchargeValue
+                ? Number(enquiryAccount.serviceFuelSurchargeValue)
+                : undefined,
+            }
             : null
         }
       />

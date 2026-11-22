@@ -84,10 +84,10 @@ export function ContactReportClient() {
       setLoading(true)
       let startStr = ''
       let endStr = ''
-      
+
       const today = new Date()
       today.setHours(23, 59, 59, 999)
-      
+
       let startDate = new Date(0)
       let endDate = new Date(today)
 
@@ -127,7 +127,7 @@ export function ContactReportClient() {
       const res = await fetch(url)
       if (!res.ok) throw new Error('API request failed')
       const data = await res.json()
-      
+
       setTopUsers(data.customers || [])
     } catch (error) {
       console.error("Error fetching top users report data:", error)
@@ -172,9 +172,9 @@ export function ContactReportClient() {
   const filteredStats = useMemo(() => {
     return scopedTopUsers.filter(stat => {
       // Search term
-      if (appliedFilters.searchTerm && !stat.name.toLowerCase().includes(appliedFilters.searchTerm.toLowerCase()) && 
-          !stat.franchisee.toLowerCase().includes(appliedFilters.searchTerm.toLowerCase()) &&
-          !stat.id.toLowerCase().includes(appliedFilters.searchTerm.toLowerCase())) {
+      if (appliedFilters.searchTerm && !stat.name.toLowerCase().includes(appliedFilters.searchTerm.toLowerCase()) &&
+        !stat.franchisee.toLowerCase().includes(appliedFilters.searchTerm.toLowerCase()) &&
+        !stat.id.toLowerCase().includes(appliedFilters.searchTerm.toLowerCase())) {
         return false
       }
 
@@ -241,15 +241,14 @@ export function ContactReportClient() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 flex items-center gap-2">
-            <Phone className="h-8 w-8 text-indigo-600" />
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
             Top 100 Contact Report
           </h1>
-          <p className="text-muted-foreground mt-1">Audit and reporting on outreach activities for your top 100 customers.</p>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">Track outreach and follow-up calls for your top 100 customers.</p>
         </div>
-        <Button onClick={handleExportCSV} variant="outline" className="flex items-center gap-2">
+        <Button onClick={handleExportCSV} variant="outline" className="flex items-center gap-2 bg-white">
           <Download className="h-4 w-4" /> Export CSV
         </Button>
       </div>
@@ -265,7 +264,7 @@ export function ContactReportClient() {
             <div className="text-3xl font-bold text-slate-900">{contactedStats.total}</div>
           </CardContent>
         </Card>
-        
+
         <Card className="bg-green-50/50 border-green-100">
           <CardHeader className="py-4">
             <CardTitle className="text-xs font-semibold uppercase tracking-wider text-green-600 flex items-center gap-1.5">
@@ -336,11 +335,11 @@ export function ContactReportClient() {
             </div>
             {!isFranchisee && (
               <div className="w-48">
-                <MultiSelectCombobox 
-                  options={uniqueFranchisees} 
-                  selected={draftFilters.selectedFranchise} 
-                  onSelectedChange={(val) => updateDraftFilter('selectedFranchise', val)} 
-                  placeholder="Filter Franchise..." 
+                <MultiSelectCombobox
+                  options={uniqueFranchisees}
+                  selected={draftFilters.selectedFranchise}
+                  onSelectedChange={(val) => updateDraftFilter('selectedFranchise', val)}
+                  placeholder="Filter Franchise..."
                 />
               </div>
             )}
@@ -378,9 +377,9 @@ export function ContactReportClient() {
               </div>
             )}
             <div className="w-48">
-              <Input 
-                placeholder="Search..." 
-                value={draftFilters.searchTerm} 
+              <Input
+                placeholder="Search..."
+                value={draftFilters.searchTerm}
                 onChange={e => updateDraftFilter('searchTerm', e.target.value)}
                 onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
               />
@@ -424,9 +423,9 @@ export function ContactReportClient() {
                       <TableCell className="font-semibold">
                         <div className="flex items-center gap-1.5">
                           {stat.companyId ? (
-                            <Link 
-                              href={`/${stat.type}/${stat.companyId}`} 
-                              target="_blank" 
+                            <Link
+                              href={`/${stat.type}/${stat.companyId}`}
+                              target="_blank"
                               className="text-indigo-600 hover:underline flex items-center gap-1 group"
                             >
                               {stat.name}
@@ -440,11 +439,11 @@ export function ContactReportClient() {
                       <TableCell className="text-slate-500">{stat.id}</TableCell>
                       <TableCell className="text-slate-500">{franchiseeLookup.resolveName(stat.franchisee, stat) || 'N/A'}</TableCell>
                       <TableCell className="text-right font-bold">{stat.allTimeBarcodes.toLocaleString()}</TableCell>
-                      
+
                       <TableCell className="text-slate-500 whitespace-nowrap text-[13px]">{contactDate}</TableCell>
                       <TableCell className="text-slate-700 font-medium">{contactAuthor}</TableCell>
                       <TableCell className="text-slate-500 text-xs truncate max-w-xs" title={contactNotes}>{contactNotes}</TableCell>
-                      
+
                       <TableCell className="text-center">
                         {stat.companyId ? (
                           <Button
@@ -475,7 +474,7 @@ export function ContactReportClient() {
           </div>
         </CardContent>
       </Card>
-      
+
       {selectedCustomerForNote && (
         <LogNoteDialog
           lead={{ id: selectedCustomerForNote.id, companyName: selectedCustomerForNote.companyName, type: selectedCustomerForNote.type } as any}

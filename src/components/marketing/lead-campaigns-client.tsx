@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { PageHeader } from '@/components/ui/page-header';
 import { 
   Plus, 
   Search, 
@@ -190,34 +191,30 @@ export function LeadCampaignsClient() {
   return (
     <div className="flex flex-col gap-6 max-w-7xl mx-auto p-6 min-h-screen">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-3xl font-bold tracking-tight text-slate-900">Lead Campaigns</h1>
-            <Badge variant="outline" className="border-[#095c7b] text-[#095c7b] bg-[#095c7b]/10">
-              Marketing Management
-            </Badge>
-          </div>
-          <p className="text-sm text-slate-500 mt-1">
-            Manage lead source campaigns available for Lead Creation and CSV Lead Imports.
-          </p>
-        </div>
+      <PageHeader
+        eyebrow={
+          <Badge variant="outline" className="border-[#095c7b] text-[#095c7b] bg-[#095c7b]/10">
+            Marketing Management
+          </Badge>
+        }
+        title="Lead Campaigns"
+        description="Manage lead source campaigns available for Lead Creation and CSV Lead Imports."
+        actions={
+          <>
+            <Button variant="outline" size="sm" onClick={fetchCampaigns} disabled={loading} className="bg-white">
+              <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </Button>
 
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={fetchCampaigns} disabled={loading}>
-            <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-
-          <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-            <DialogTrigger asChild>
-              <Button className="bg-[#095c7b] hover:bg-[#074760] text-white">
-                <Plus className="h-4 w-4 mr-2" />
-                Create Campaign
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="sm:max-w-[480px]">
-              <form onSubmit={handleCreateCampaign}>
+            <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+              <DialogTrigger asChild>
+                <Button className="bg-[#095c7b] hover:bg-[#074760] text-white">
+                  <Plus className="h-4 w-4 mr-2" />
+                  Create Campaign
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="sm:max-w-[480px]">
+                <form onSubmit={handleCreateCampaign}>
                 <DialogHeader>
                   <DialogTitle className="flex items-center gap-2 text-slate-900">
                     <FolderPlus className="h-5 w-5 text-[#095c7b]" />
@@ -274,8 +271,9 @@ export function LeadCampaignsClient() {
               </form>
             </DialogContent>
           </Dialog>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { PageHeader } from '@/components/ui/page-header';
 import { collection, query, where, onSnapshot, getDocs } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { useAuth } from '@/hooks/use-auth';
@@ -381,15 +382,10 @@ export default function LpoOpportunitiesPage() {
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6">
-      <div className="flex justify-between items-center flex-wrap gap-4">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-            <Building className="h-8 w-8 text-[#095c7b]" />
-            Shared Opportunities
-          </h1>
-          <p className="text-slate-500 mt-1">Leads pushed to the LPO.Plus project for allocation and service delivery.</p>
-        </div>
-      </div>
+      <PageHeader
+        title="Shared Opportunities"
+        description="Leads pushed to the LPO.Plus project for allocation and service delivery."
+      />
 
       {/* KPI Cards */}
       <div className="grid gap-6 md:grid-cols-3">

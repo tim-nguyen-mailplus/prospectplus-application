@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { FullScreenLoader } from "@/components/ui/loader";
+import { PageHeader } from "@/components/ui/page-header";
 import { firestore } from "@/lib/firebase";
 import {
   collection,
@@ -271,15 +272,10 @@ export default function UnassignedCallsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-[#095c7b] flex items-center gap-2">
-          <Phone className="h-6 w-6" />
-          Unassigned Calls Queue
-        </h1>
-        <p className="text-sm text-slate-500 mt-1">
-          Calls that matched multiple leads or had no direct phone matching. Assign them to the correct record.
-        </p>
-      </div>
+      <PageHeader
+        title="Unassigned Calls Queue"
+        description="Calls that matched multiple leads or had no direct phone matching. Assign them to the correct record."
+      />
 
       <Card className="border-slate-200 shadow-sm">
         <CardHeader className="pb-3 flex flex-row items-center justify-between space-y-0">

@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Unified Case Sheet — Create Ticket</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    width: 1440px; height: 900px; overflow: hidden;
+    background: #d0dfcd; color: #0f172a;
+    font-family: Inter, system-ui, -apple-system, sans-serif;
+    padding: 28px 40px;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+  .header { display: flex; justify-content: space-between; align-items: flex-end; padding-bottom: 14px; border-bottom: 1px solid rgba(26,61,51,0.12); }
+  .back { font-size: 13px; font-weight: 600; color: #095c7b; text-decoration: none; margin-bottom: 6px; display: inline-block; }
+  h1 { font-size: 32px; font-weight: 800; letter-spacing: -0.02em; color: #0f172a; line-height: 1.15; }
+  .sub { font-size: 14px; color: #334155; margin-top: 4px; }
+  .drawer-btn { background: #ffffff; border: 1px solid #095c7b; color: #095c7b; border-radius: 10px; padding: 10px 16px; font-size: 13px; font-weight: 700; }
+  .sheet { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 28px 32px; box-shadow: 0 2px 6px rgba(15,23,42,0.05); display: flex; flex-direction: column; gap: 22px; }
+  .section-title { font-size: 15px; font-weight: 700; color: #0f172a; margin-bottom: 12px; }
+  .lookup-row { display: flex; gap: 12px; align-items: center; }
+  .input { flex: 1; height: 40px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 0 14px; font-size: 14px; display: flex; align-items: center; }
+  .btn-primary { background: #095c7b; color: #fff; border: none; border-radius: 10px; padding: 0 22px; height: 40px; font-weight: 600; font-size: 14px; }
+  .summary-strip { background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 12px; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+  .label { font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 6px; display: block; }
+  .textarea { width: 100%; height: 90px; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px; font-size: 13px; color: #64748b; }
+  .divider { height: 1px; background: #e2e8f0; }
+  .footer { display: flex; justify-content: flex-end; gap: 12px; padding-top: 8px; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div>
+        <a class="back" href="#">← Back to Tickets</a>
+        <h1>Create Ticket</h1>
+        <p class="sub">Single-column case intake with on-demand shipment inspection.</p>
+      </div>
+      <button class="drawer-btn">Inspect Shipment &amp; Scans (4) →</button>
+    </div>
+
+    <div class="sheet">
+      <div>
+        <div class="section-title">Shipment Lookup</div>
+        <div class="lookup-row">
+          <div class="input">MP994827104AU</div>
+          <button class="btn-primary">Lookup</button>
+        </div>
+      </div>
+
+      <div class="summary-strip">
+        <div><strong>In Transit</strong> • Acme Logistics (AC-4092) • Receiver: <strong>Elena Vance</strong>, Parramatta NSW</div>
+        <span style="color:#095c7b;font-weight:700;">View Full Dossier</span>
+      </div>
+
+      <div class="divider"></div>
+
+      <div>
+        <div class="section-title">Classification &amp; Routing</div>
+        <div class="grid-3">
+          <div>
+            <span class="label">Source</span>
+            <div class="input">Phone</div>
+          </div>
+          <div>
+            <span class="label">Raised By</span>
+            <div class="input">Receiver</div>
+          </div>
+          <div>
+            <span class="label">Priority</span>
+            <div class="input">Standard</div>
+          </div>
+          <div>
+            <span class="label">Assigned User</span>
+            <div class="input">Sarah Jenkins</div>
+          </div>
+          <div>
+            <span class="label">Follow-up Date</span>
+            <div class="input">25 Nov 2026</div>
+          </div>
+          <div>
+            <span class="label">Enquiry Types</span>
+            <div class="input">Dispute of Delivery (+1)</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+
+      <div>
+        <div class="section-title">Enquirer &amp; Issue Description</div>
+        <div class="grid-3" style="margin-bottom:14px;">
+          <div><span class="label">Name</span><div class="input">Elena Vance</div></div>
+          <div><span class="label">Phone</span><div class="input">0412 889 340</div></div>
+          <div><span class="label">Email</span><div class="input">elena@vance.com.au</div></div>
+        </div>
+        <span class="label">Issue Description</span>
+        <div class="textarea">Receiver advised parcel was marked delivered at front reception, but no one on site signed for it...</div>
+      </div>
+
+      <div class="footer">
+        <button class="btn-primary">Submit Ticket</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

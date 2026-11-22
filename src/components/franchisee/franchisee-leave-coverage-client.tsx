@@ -978,30 +978,23 @@ export default function FranchiseeLeaveCoverageClient() {
     <TooltipProvider delayDuration={150}>
       <div className="min-h-screen bg-[#d0dfcd] p-4 sm:p-6 lg:p-8 space-y-6">
         {/* TOP COMMAND HEADER */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white/95 backdrop-blur-xs p-5 sm:p-6 rounded-2xl border border-slate-200/90 shadow-xs">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-[#095c7b] text-white shadow-xs">
-                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 tracking-tight">
-                    {isFranchiseeRole
-                      ? `${userProfile?.franchisee || 'My Territory'} Leave & Coverage Tracker`
-                      : 'Leave & Coverage Tracker'}
-                  </h1>
-                  <Badge className="bg-[#095c7b] text-white text-[10px] font-bold px-2 py-0.5">
-                    {isFranchiseeRole ? 'My Territory Scope' : 'Network Overview'}
-                  </Badge>
-                </div>
-                <p className="text-xs text-slate-500 font-medium mt-0.5">
-                  {isFranchiseeRole
-                    ? 'Track your territory leave, relief driver assignments, and holiday coverage.'
-                    : 'Track franchisee and operator leaves, relief driver assignments, and network seasonal coverage.'}
-                </p>
-              </div>
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <Badge className="bg-white text-[#095c7b] border border-[#1A3D33]/10 text-[10px] font-bold px-2.5 py-0.5 shadow-2xs">
+                {isFranchiseeRole ? 'My Territory Scope' : 'Network Overview'}
+              </Badge>
             </div>
+            <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+              {isFranchiseeRole
+                ? `${userProfile?.franchisee || 'My Territory'} Leave & Coverage Tracker`
+                : 'Leave & Coverage Tracker'}
+            </h1>
+            <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+              {isFranchiseeRole
+                ? 'Track your territory leave, relief driver assignments, and holiday coverage.'
+                : 'Track franchisee and operator leaves, relief driver assignments, and network seasonal coverage.'}
+            </p>
           </div>
 
           {/* Top Actions */}

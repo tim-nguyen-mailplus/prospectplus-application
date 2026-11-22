@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import { PageHeader } from '@/components/ui/page-header';
 import { 
   Plus, 
   Search, 
@@ -752,78 +753,73 @@ export function ServiceLineItemsManager() {
           </Link>
         </div>
 
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="flex items-start gap-4">
-            <div className="h-12 w-12 rounded-xl bg-[#095c7b]/10 border border-[#095c7b]/20 flex items-center justify-center shrink-0 mt-0.5">
-              <Package className="h-6 w-6 text-[#095c7b]" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-                  Customer Invoicing Services
-                </h1>
-                <Badge variant="outline" className="bg-[#095c7b]/5 text-[#095c7b] border-[#095c7b]/20 text-xs font-semibold">
-                  {metrics.totalActive} Active Invoicing Services
-                </Badge>
-              </div>
-              <p className="text-sm text-slate-600 mt-1 max-w-3xl">
-                Master catalog of billable services, ancillary extras, and line items used for customer invoicing and franchisee commissions.
-              </p>
+        <PageHeader
+          className="border-b-0 pb-0"
+          eyebrow={
+            <Badge variant="outline" className="bg-[#095c7b]/5 text-[#095c7b] border-[#095c7b]/20 text-xs font-semibold">
+              {metrics.totalActive} Active Invoicing Services
+            </Badge>
+          }
+          title="Customer Invoicing Services"
+          description={
+            <>
+              Master catalog of billable services, ancillary extras, and line items used for customer invoicing and franchisee commissions.
               {!canEdit && (
-                <div className="inline-flex items-center gap-2 px-3 py-1 mt-2.5 rounded-lg bg-amber-50 border border-amber-200/80 text-amber-800 text-xs font-medium">
+                <span className="inline-flex items-center gap-2 px-3 py-1 mt-2 rounded-lg bg-amber-50 border border-amber-200/80 text-amber-800 text-xs font-medium">
                   <Lock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
                   <span>Read-Only View: Creating and editing service items is restricted to Admins and Finance Managers.</span>
-                </div>
+                </span>
               )}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => loadData(true)}
-              disabled={refreshing}
-              className="h-9 gap-1.5 bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-            >
-              <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin text-[#095c7b]' : 'text-slate-500'}`} />
-              Refresh
-            </Button>
-
-            {canEdit && (
+            </>
+          }
+          actions={
+            <>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setIsBulkImportOpen(true)}
+                onClick={() => loadData(true)}
+                disabled={refreshing}
                 className="h-9 gap-1.5 bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
               >
-                <Upload className="h-4 w-4 text-[#095c7b]" />
-                Bulk Import CSV
+                <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin text-[#095c7b]' : 'text-slate-500'}`} />
+                Refresh
               </Button>
-            )}
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleExportCSV}
-              className="h-9 gap-1.5 bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-            >
-              <Download className="h-4 w-4 text-emerald-600" />
-              Export Catalog
-            </Button>
+              {canEdit && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsBulkImportOpen(true)}
+                  className="h-9 gap-1.5 bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
+                >
+                  <Upload className="h-4 w-4 text-[#095c7b]" />
+                  Bulk Import CSV
+                </Button>
+              )}
 
-            {canEdit && (
               <Button
+                variant="outline"
                 size="sm"
-                onClick={handleOpenCreateModal}
-                className="h-9 gap-1.5 bg-[#095c7b] hover:bg-[#074760] text-white shadow-sm font-semibold px-4"
+                onClick={handleExportCSV}
+                className="h-9 gap-1.5 bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
               >
-                <Plus className="h-4 w-4" />
-                Create New Item
+                <Download className="h-4 w-4 text-emerald-600" />
+                Export Catalog
               </Button>
-            )}
-          </div>
-        </div>
+
+              {canEdit && (
+                <Button
+                  size="sm"
+                  onClick={handleOpenCreateModal}
+                  className="h-9 gap-1.5 bg-[#095c7b] hover:bg-[#074760] text-white shadow-sm font-semibold px-4"
+                >
+                  <Plus className="h-4 w-4" />
+                  Create New Item
+                </Button>
+              )}
+            </>
+          }
+        />
       </div>
 
       {/* Summary KPI Cards (Interactive Quick Filters) */}

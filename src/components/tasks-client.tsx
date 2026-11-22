@@ -492,21 +492,14 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
   return (
     <div className="flex flex-col gap-6">
       {/* HEADER & CONTROLS */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
         <div>
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
-              <ListTodo className="h-6 w-6" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-                {isAdmin ? 'Tasks & Reminders Management' : 'My Tasks'}
-              </h1>
-              <p className="text-xs text-muted-foreground">
-                Manage, schedule, and complete reminders across all customer accounts.
-              </p>
-            </div>
-          </div>
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+            {isAdmin ? 'Tasks & Reminders Management' : 'My Tasks'}
+          </h1>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+            Manage, schedule, and complete reminders across all customer accounts.
+          </p>
         </div>
 
         {/* STATS OVERVIEW */}

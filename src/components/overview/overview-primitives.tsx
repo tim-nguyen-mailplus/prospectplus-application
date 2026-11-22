@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { SearchableSelect, type SearchableSelectOption } from '@/components/ui/searchable-select';
+import { PageHeader } from '@/components/ui/page-header';
 import { cn } from '@/lib/utils';
 
 export const OVERVIEW_CARD_CLASS =
@@ -132,17 +133,7 @@ interface OverviewHeaderProps {
 export function OverviewHeader({ greetingName, subtitle, actions }: OverviewHeaderProps) {
   const greeting = useTimeOfDayGreeting(greetingName);
 
-  return (
-    <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pt-1">
-      <div>
-        <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
-          {greeting}
-        </h1>
-        <p className="text-sm text-[#2A4E43] mt-1.5">{subtitle}</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2.5">{actions}</div>
-    </header>
-  );
+  return <PageHeader title={greeting} description={subtitle} actions={actions} />;
 }
 
 interface OverviewKpiCardProps {

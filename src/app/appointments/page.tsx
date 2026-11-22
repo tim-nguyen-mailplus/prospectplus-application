@@ -1,5 +1,6 @@
 "use client"
 
+import { PageHeader } from '@/components/ui/page-header';
 import {
   Card,
   CardContent,
@@ -435,20 +436,20 @@ export default function AllAppointmentsPage() {
   return (
     <>
     <div className="flex flex-col gap-6">
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">All Appointments</h1>
-          <p className="text-muted-foreground">Review all scheduled appointments.</p>
-        </div>
-        {canViewAppointmentReporting && (
-          <Button asChild className="bg-[#095c7b] hover:bg-[#074760] text-white font-bold text-xs gap-2 shadow-sm self-start sm:self-auto">
-            <Link href="/appointment-reporting">
-              <BarChart3 className="h-4 w-4" />
-              <span>Open Appointment Reporting</span>
-            </Link>
-          </Button>
-        )}
-      </header>
+      <PageHeader
+        title="All Appointments"
+        description="Review all scheduled appointments."
+        actions={
+          canViewAppointmentReporting ? (
+            <Button asChild className="bg-[#095c7b] hover:bg-[#074760] text-white font-bold text-xs gap-2 shadow-sm">
+              <Link href="/appointment-reporting">
+                <BarChart3 className="h-4 w-4" />
+                <span>Open Appointment Reporting</span>
+              </Link>
+            </Button>
+          ) : undefined
+        }
+      />
        <Collapsible>
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">

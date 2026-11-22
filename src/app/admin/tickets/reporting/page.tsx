@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo } from "react";
+import { PageHeader } from "@/components/ui/page-header";
 import { useAuth } from "@/hooks/use-auth";
 import { usePermissions } from "@/hooks/use-permissions";
 import { FullScreenLoader } from "@/components/ui/loader";
@@ -81,12 +82,12 @@ export default function TicketReportingPage() {
 
   // SLA Calculation Helper
   const getSlaState = (ticket: any) => {
-    const isPaused = 
-      ticket.status === "Awaiting Operations" || 
-      ticket.status === "Awaiting IT" || 
-      ticket.status === "Closed" || 
-      ticket.status === "Resolved" || 
-      ticket.status === "Lost in Transit" || 
+    const isPaused =
+      ticket.status === "Awaiting Operations" ||
+      ticket.status === "Awaiting IT" ||
+      ticket.status === "Closed" ||
+      ticket.status === "Resolved" ||
+      ticket.status === "Lost in Transit" ||
       ticket.status === "Damaged";
 
     if (isPaused) {
@@ -97,8 +98,8 @@ export default function TicketReportingPage() {
     const time = lastUpdate?.toDate
       ? lastUpdate.toDate()
       : lastUpdate
-      ? new Date(lastUpdate)
-      : null;
+        ? new Date(lastUpdate)
+        : null;
 
     if (!time || isNaN(time.getTime())) {
       return "Within SLA";
@@ -146,7 +147,7 @@ export default function TicketReportingPage() {
     let damaged = 0;
     let lostInTransit = 0;
     let incorrectReceiver = 0;
-    
+
     let withinSla = 0;
     let approachingSla = 0;
     let breachedSla = 0;
@@ -161,10 +162,10 @@ export default function TicketReportingPage() {
       const status = t.status || "Open";
       statusCounts[status] = (statusCounts[status] || 0) + 1;
 
-      const isClosedVal = 
-        status === "Closed" || 
-        status === "Resolved" || 
-        status === "Lost in Transit" || 
+      const isClosedVal =
+        status === "Closed" ||
+        status === "Resolved" ||
+        status === "Lost in Transit" ||
         status === "Damaged";
 
       if (isClosedVal) {
@@ -277,50 +278,40 @@ export default function TicketReportingPage() {
   return (
     <div className="flex-1 bg-[#d0dfcd] min-h-screen p-4 sm:p-6 lg:p-8 space-y-6 max-w-[1700px] mx-auto">
       {/* EXECUTIVE HERO HEADER */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-[#095c7b] to-slate-900 text-white p-5 sm:p-6 rounded-2xl shadow-xl border border-white/10">
-        <div className="flex items-start sm:items-center gap-3.5">
-          <div className="p-2.5 rounded-xl bg-white/10 backdrop-blur-sm border border-white/20 shadow-inner shrink-0">
-            <Ticket className="h-6 w-6 text-cyan-300" />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-                Ticket Reporting
-              </h1>
-              <Badge className="bg-emerald-400/20 text-emerald-200 border-emerald-400/30 text-xs font-semibold px-2.5 py-0.5 flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Live SLA Monitoring
-              </Badge>
-            </div>
-            <p className="text-xs sm:text-sm text-cyan-100/80 mt-0.5">
-              Real-time resolution metrics, SLA response benchmarks, channel origins, and freight quality intelligence.
-            </p>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportCsv}
-            disabled={filteredTickets.length === 0}
-            className="bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-sm transition-all text-xs font-semibold h-9"
-          >
-            <Download className="h-4 w-4 mr-1.5 text-emerald-300" />
-            Export CSV ({filteredTickets.length})
-          </Button>
-          <Button
-            asChild
-            variant="secondary"
-            size="sm"
-            className="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs shadow-md transition-all h-9"
-          >
-            <Link href="/admin/tickets">
-              <Ticket className="h-4 w-4 mr-1.5" />
-              All Tickets Queue
-            </Link>
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow={
+          <Badge className="bg-white text-[#1A3D33] border-[#1A3D33]/10 text-xs font-medium px-2.5 py-0.5 flex items-center gap-1.5 shadow-xs">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+            Live SLA Monitoring
+          </Badge>
+        }
+        title="Ticket Reporting"
+        description="Track ticket resolution times, response SLAs, and delivery quality trends."
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              disabled={filteredTickets.length === 0}
+              className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 transition-all text-xs font-semibold h-9 shadow-xs"
+            >
+              <Download className="h-4 w-4 mr-1.5 text-[#095c7b]" />
+              Export CSV ({filteredTickets.length})
+            </Button>
+            <Button
+              asChild
+              size="sm"
+              className="bg-[#095c7b] hover:bg-[#07465e] text-white font-semibold text-xs shadow-xs transition-all h-9"
+            >
+              <Link href="/admin/tickets">
+                <Ticket className="h-4 w-4 mr-1.5" />
+                All Tickets Queue
+              </Link>
+            </Button>
+          </>
+        }
+      />
 
       {/* FILTER & SEARCH BAR */}
       <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white overflow-hidden">
@@ -499,7 +490,7 @@ export default function TicketReportingPage() {
 
       {/* DETAILED ANALYSIS BREAKDOWN GRIDS */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
+
         {/* SLA & TARGET RESPONSE BENCHMARKS */}
         <Card className="border border-slate-200/80 shadow-sm rounded-2xl bg-white col-span-1 overflow-hidden">
           <CardHeader className="border-b border-slate-100 bg-slate-50/50 py-4 px-6">
@@ -552,7 +543,7 @@ export default function TicketReportingPage() {
                 </div>
               </div>
             </div>
-            
+
             <div className="mt-4 p-4 bg-sky-50/80 border border-sky-200/80 rounded-xl text-xs text-sky-900 leading-relaxed">
               <strong>SLA Metrics Policy:</strong> Ongoing tickets require updates within 12 hours. Any ticket without action recorded for more than 24 hours breaches SLA targets.
             </div>
@@ -580,9 +571,9 @@ export default function TicketReportingPage() {
                         <span className="tabular-nums font-bold">{count} ({percentage}%)</span>
                       </div>
                       <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                        <div 
-                          className="bg-[#095c7b] h-full rounded-full transition-all duration-500" 
-                          style={{ width: `${percentage}%` }} 
+                        <div
+                          className="bg-[#095c7b] h-full rounded-full transition-all duration-500"
+                          style={{ width: `${percentage}%` }}
                         />
                       </div>
                     </div>
@@ -602,7 +593,7 @@ export default function TicketReportingPage() {
             {/* Source channel icons */}
             <div className="space-y-3.5">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider block border-b border-slate-100 pb-1.5">Origin Channel</span>
-              
+
               <div className="grid grid-cols-2 gap-3.5">
                 <div className="bg-slate-50/80 hover:bg-slate-100/80 transition-colors border border-slate-200/70 rounded-xl p-3 flex items-center gap-2.5">
                   <div className="p-2 bg-blue-500/10 text-blue-600 rounded-lg shrink-0">
@@ -613,7 +604,7 @@ export default function TicketReportingPage() {
                     <span className="text-base font-black text-slate-800 tabular-nums">{stats.sourceCounts["Website"] || stats.sourceCounts["Portal (StarTrack)"] || 0}</span>
                   </div>
                 </div>
-                
+
                 <div className="bg-slate-50/80 hover:bg-slate-100/80 transition-colors border border-slate-200/70 rounded-xl p-3 flex items-center gap-2.5">
                   <div className="p-2 bg-[#095c7b]/10 text-[#095c7b] rounded-lg shrink-0">
                     <Building2 className="h-4 w-4" />
@@ -735,7 +726,7 @@ export default function TicketReportingPage() {
                             </Badge>
                           </td>
                           <td className="px-6 py-4 text-right">
-                            <Link 
+                            <Link
                               href={`/admin/tickets/${t.id}`}
                               className="inline-flex items-center gap-1 font-bold text-[#095c7b] hover:text-[#053647] hover:underline"
                             >

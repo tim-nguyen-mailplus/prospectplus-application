@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { TicketFormSchema, TicketFormValues } from "@/lib/ticket-schema";
@@ -8,7 +8,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   Form,
   FormControl,
-  FormDescription,
   FormField,
   FormItem,
   FormLabel,
@@ -18,22 +17,90 @@ import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Card, CardContent } from "@/components/ui/card";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Loader2, UploadCloud, File, X, CheckCircle, Clock, Activity, Search, Building, MapPin, ExternalLink, ShieldAlert, User, Mail, Users } from "lucide-react";
+import { MultiSelectCombobox } from "@/components/ui/multi-select-combobox";
+import { SearchableSelect } from "@/components/ui/searchable-select";
+import {
+  Loader2,
+  UploadCloud,
+  File,
+  X,
+  CheckCircle2,
+  Clock,
+  Activity,
+  Search,
+  Building2,
+  MapPin,
+  ExternalLink,
+  ShieldAlert,
+  User,
+  Mail,
+  Users,
+  Truck,
+  PackageSearch,
+} from "lucide-react";
 import { storage } from "@/lib/firebase";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import { getAllUsers } from "@/services/firebase";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
+import { cn } from "@/lib/utils";
+
+const ENQUIRY_TYPE_OPTIONS = [
+  "Alternate Delivery Point / Post Office",
+  "ATL image requested",
+  "Check Address",
+  "Damaged Item",
+  "Dangerous Goods",
+  "Delayed Item",
+  "Delivered to Incorrect Address",
+  "Dispute of Delivery",
+  "Duplicate Shipment / Duplicate Label",
+  "ETA Requested",
+  "General Enquiry",
+  "Lost In Transit",
+  "Missorted",
+  "Not Dispatched",
+  "Other",
+  "Packaging Issue",
+  "POD Request",
+  "Returned to Sender",
+  "Unable to Deliver",
+  "Unserviced / Remote Area",
+].map((opt) => ({ value: opt, label: opt }));
+
+const PRIORITY_OPTIONS: Array<{
+  value: "Standard" | "High" | "Urgent";
+  label: string;
+}> = [
+  { value: "Standard", label: "Standard" },
+  { value: "High", label: "High" },
+  { value: "Urgent", label: "Urgent" },
+];
+
+const RAISED_BY_OPTIONS: Array<{
+  value: "Receiver" | "Customer" | "Delivery Carriers" | "Other";
+  label: string;
+}> = [
+  { value: "Receiver", label: "Receiver" },
+  { value: "Customer", label: "Customer" },
+  { value: "Delivery Carriers", label: "Carrier" },
+  { value: "Other", label: "Other" },
+];
 
 export function TicketForm() {
   const { userProfile } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialIdentifier = searchParams.get("identifier") || "";
-  
+
   const [isLookingUp, setIsLookingUp] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadingFiles, setUploadingFiles] = useState(false);
@@ -42,7 +109,7 @@ export function TicketForm() {
   const [openTickets, setOpenTickets] = useState<any[]>([]);
   const [companyContacts, setCompanyContacts] = useState<any[]>([]);
   const [generatedTicketId] = useState(() => {
-    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+    if (typeof crypto !== "undefined" && crypto.randomUUID) {
       return crypto.randomUUID();
     }
     return Math.random().toString(36).substring(2, 15);
@@ -52,10 +119,18 @@ export function TicketForm() {
     async function loadUsers() {
       try {
         const users = await getAllUsers();
-        const cs = users.filter(u => {
-          const hasCsInAssigned = u.assignedRoles?.some((r: string) => r.toLowerCase() === "customer service" || r.toLowerCase() === "customer success");
-          const isCsDefault = u.defaultRole?.toLowerCase() === "customer service" || u.defaultRole?.toLowerCase() === "customer success";
-          const isCsRole = u.role?.toLowerCase() === "customer service" || u.role?.toLowerCase() === "customer success";
+        const cs = users.filter((u) => {
+          const hasCsInAssigned = u.assignedRoles?.some(
+            (r: string) =>
+              r.toLowerCase() === "customer service" ||
+              r.toLowerCase() === "customer success"
+          );
+          const isCsDefault =
+            u.defaultRole?.toLowerCase() === "customer service" ||
+            u.defaultRole?.toLowerCase() === "customer success";
+          const isCsRole =
+            u.role?.toLowerCase() === "customer service" ||
+            u.role?.toLowerCase() === "customer success";
           return hasCsInAssigned || isCsDefault || isCsRole;
         });
         setCsUsers(cs);
@@ -76,66 +151,83 @@ export function TicketForm() {
       enquirerEmail: "",
       notes: "",
       attachments: [],
-      // Enriched Customer details
       customerContactName: "",
       customerCompany: "",
       customerAccountNumber: "",
       customerTier: "Standard",
       customerEmail: "",
       customerPhone: "",
-      // Enriched Receiver details
       receiverName: "",
       receiverAddress: "",
       receiverEmail: "",
       receiverPhone: "",
-      // Enriched Tracking / Protechly details
       trackingData: null,
       realTimeStatus: null,
       enrichedScans: [],
-      // Ticket details section
       enquiryType: ["Dispute of Delivery"],
       raisedBy: "Receiver",
       priority: "Standard",
       assignedUser: "",
       followUpDate: "",
       description: "",
-      source: undefined
+      source: undefined,
     },
   });
 
   useEffect(() => {
     if (userProfile) {
-      const isCustomerService = 
+      const isCustomerService =
         userProfile.role?.toLowerCase() === "customer service" ||
         userProfile.activeRole?.toLowerCase() === "customer service" ||
         userProfile.defaultRole?.toLowerCase() === "customer service" ||
-        userProfile.assignedRoles?.some((r: string) => r.toLowerCase() === "customer service");
+        userProfile.assignedRoles?.some(
+          (r: string) => r.toLowerCase() === "customer service"
+        );
 
       if (isCustomerService) {
-        form.setValue("assignedUser", userProfile.displayName || userProfile.email || userProfile.uid);
+        form.setValue(
+          "assignedUser",
+          userProfile.displayName || userProfile.email || userProfile.uid
+        );
       }
     }
   }, [userProfile, form]);
 
-  const sourceVal = form.watch("source");
-  const raisedByVal = form.watch("raisedBy");
   const attachments = form.watch("attachments") || [];
   const trackingData = form.watch("trackingData");
+  const realTimeStatus = form.watch("realTimeStatus");
   const enrichedScans = form.watch("enrichedScans") || [];
   const hasNewReceiverDetails = form.watch("hasNewReceiverDetails");
+  const customerCompany = form.watch("customerCompany");
+  const customerAccountNumber = form.watch("customerAccountNumber");
+  const franchiseeVal = form.watch("franchisee");
+
+  const csUserOptions = useMemo(
+    () =>
+      csUsers.map((u: any) => ({
+        value: u.displayName || u.email,
+        label: u.displayName || u.email,
+        sublabel: u.displayName && u.email ? u.email : undefined,
+      })),
+    [csUsers]
+  );
 
   const handleLookup = async () => {
-    const identifier = form.getValues("trackingIdentifier");
+    const identifier = form.getValues("trackingIdentifier")?.trim();
     if (!identifier) return;
 
     setIsLookingUp(true);
     try {
-      const response = await fetch(`/api/packages/lookup?id=${encodeURIComponent(identifier)}`);
+      const response = await fetch(
+        `/api/packages/lookup?id=${encodeURIComponent(identifier)}`
+      );
       if (response.ok) {
         const data = await response.json();
-        
+
         if (data.activeTicket) {
-          toast.info(`An active investigation ticket #${data.activeTicket.ticketNumber} is already open for this shipment. Redirecting...`);
+          toast.info(
+            `An active investigation ticket #${data.activeTicket.ticketNumber} is already open for this shipment. Redirecting...`
+          );
           router.push(`/admin/tickets/${data.activeTicket.id}`);
           return;
         }
@@ -150,10 +242,19 @@ export function TicketForm() {
         form.setValue("currentStatus", data.currentStatus);
 
         if (data.customerDetails) {
-          form.setValue("customerContactName", data.customerDetails.contactName || "");
+          form.setValue(
+            "customerContactName",
+            data.customerDetails.contactName || ""
+          );
           form.setValue("customerCompany", data.customerDetails.company || "");
-          form.setValue("customerAccountNumber", data.customerDetails.accountNumber || "");
-          form.setValue("customerTier", data.customerDetails.tier || "Standard");
+          form.setValue(
+            "customerAccountNumber",
+            data.customerDetails.accountNumber || ""
+          );
+          form.setValue(
+            "customerTier",
+            data.customerDetails.tier || "Standard"
+          );
           form.setValue("customerEmail", data.customerDetails.email || "");
           form.setValue("customerPhone", data.customerDetails.phone || "");
           setCompanyId(data.customerDetails.companyId || "");
@@ -161,7 +262,10 @@ export function TicketForm() {
         }
         if (data.receiverFullDetails) {
           form.setValue("receiverName", data.receiverFullDetails.name || "");
-          form.setValue("receiverAddress", data.receiverFullDetails.address || "");
+          form.setValue(
+            "receiverAddress",
+            data.receiverFullDetails.address || ""
+          );
           form.setValue("receiverEmail", data.receiverFullDetails.email || "");
           form.setValue("receiverPhone", data.receiverFullDetails.phone || "");
         }
@@ -187,7 +291,7 @@ export function TicketForm() {
         form.setValue("scanDetails", "");
         form.setValue("senderDetails", { name: "", address: "" });
         form.setValue("receiverDetails", { name: "", address: "" });
-        
+
         form.setValue("customerContactName", "");
         form.setValue("customerCompany", "");
         form.setValue("customerAccountNumber", "");
@@ -221,10 +325,12 @@ export function TicketForm() {
     if (initialIdentifier) {
       triggerLookup();
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialIdentifier]);
 
-  const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const files = event.target.files;
     if (!files || files.length === 0) return;
 
@@ -234,11 +340,14 @@ export function TicketForm() {
     try {
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
-        const storageRef = ref(storage, `tickets/attachments/${generatedTicketId}/${file.name}`);
-        
+        const storageRef = ref(
+          storage,
+          `tickets/attachments/${generatedTicketId}/${file.name}`
+        );
+
         await uploadBytes(storageRef, file);
         const url = await getDownloadURL(storageRef);
-        
+
         newAttachments.push({
           name: file.name,
           url,
@@ -252,7 +361,7 @@ export function TicketForm() {
     } finally {
       setUploadingFiles(false);
       if (event.target) {
-        event.target.value = '';
+        event.target.value = "";
       }
     }
   };
@@ -270,20 +379,22 @@ export function TicketForm() {
         ...data,
         notes: data.description,
         companyId: companyId,
-        id: generatedTicketId
+        id: generatedTicketId,
       };
 
       const res = await fetch("/api/tickets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       });
 
       const responseData = await res.json();
 
       if (res.ok) {
         toast.success("Ticket created successfully!");
-        router.push(`/admin/tickets/${responseData.ticketId || generatedTicketId}`);
+        router.push(
+          `/admin/tickets/${responseData.ticketId || generatedTicketId}`
+        );
       } else {
         toast.error(responseData.error || "Failed to create ticket.");
       }
@@ -294,47 +405,154 @@ export function TicketForm() {
     }
   };
 
-  // Build combined scans: MP Internal vs Protechly Real-Time Status Scan
-  const combinedScans = [];
-  if (form.watch("realTimeStatus")) {
-    const rts = form.watch("realTimeStatus");
-    combinedScans.push({
-      scan_type: rts.status || "Unknown Status",
-      partnerLocationName: rts.last_location || "Carrier Network Hub",
-      formattedTime: rts.updated_at ? new Date(rts.updated_at).toLocaleString() : 'N/A',
-      operatorName: "Carrier Agent",
-      isRealTimeApi: true,
-      updated_at: rts.updated_at || new Date().toISOString()
+  const combinedScans = useMemo(() => {
+    const scans: any[] = [];
+    if (realTimeStatus) {
+      scans.push({
+        scan_type: realTimeStatus.status || "Unknown Status",
+        partnerLocationName:
+          realTimeStatus.last_location || "Carrier Network Hub",
+        formattedTime: realTimeStatus.updated_at
+          ? new Date(realTimeStatus.updated_at).toLocaleString()
+          : "N/A",
+        operatorName: "Carrier Agent",
+        isRealTimeApi: true,
+        updated_at: realTimeStatus.updated_at || new Date().toISOString(),
+      });
+    }
+    enrichedScans.forEach((s: any) => {
+      scans.push({
+        ...s,
+        isRealTimeApi: false,
+      });
     });
-  }
-  enrichedScans.forEach((s: any) => {
-    combinedScans.push({
-      ...s,
-      isRealTimeApi: false
-    });
-  });
-  // Sort descending by date/time
-  combinedScans.sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+    scans.sort(
+      (a, b) =>
+        new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+    );
+    return scans;
+  }, [realTimeStatus, enrichedScans]);
 
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
-        
-        {/* Warning Alert if there are other open tickets linked to this customer */}
+        {/* Top Shipment Lookup & Live Telemetry Strip */}
+        <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
+            <div className="w-full lg:max-w-md">
+              <FormField
+                control={form.control}
+                name="trackingIdentifier"
+                render={({ field }) => (
+                  <FormItem className="space-y-1.5">
+                    <FormLabel className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                      <Search className="h-3.5 w-3.5 text-[#095c7b]" />
+                      Barcode or Order Number *
+                    </FormLabel>
+                    <FormControl>
+                      <div className="flex items-center gap-2">
+                        <Input
+                          placeholder="Scan or enter tracking identifier..."
+                          {...field}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              triggerLookup();
+                            }
+                          }}
+                          onBlur={() => {
+                            field.onBlur();
+                            triggerLookup();
+                          }}
+                          className="h-10 rounded-xl border-slate-200 bg-white text-sm font-medium tabular-nums focus-visible:ring-[#095c7b]"
+                        />
+                        <Button
+                          type="button"
+                          onClick={triggerLookup}
+                          disabled={isLookingUp || !field.value}
+                          className="h-10 px-5 rounded-xl bg-[#095c7b] hover:bg-[#07475f] text-white font-semibold shrink-0"
+                        >
+                          {isLookingUp ? (
+                            <>
+                              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                              Looking up
+                            </>
+                          ) : (
+                            "Lookup"
+                          )}
+                        </Button>
+                      </div>
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            {trackingData ? (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1 lg:max-w-2xl">
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5">
+                  <div className="text-[11px] font-medium text-emerald-700">
+                    Live Status
+                  </div>
+                  <div className="text-sm font-bold text-emerald-950 truncate mt-0.5">
+                    {trackingData.currentStatus || "In Network"}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5">
+                  <div className="text-[11px] font-medium text-slate-500">
+                    Company Account
+                  </div>
+                  <div className="text-sm font-bold text-slate-900 truncate mt-0.5 tabular-nums">
+                    {customerCompany || "Unknown"}
+                    {customerAccountNumber ? ` (${customerAccountNumber})` : ""}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5">
+                  <div className="text-[11px] font-medium text-slate-500">
+                    Franchisee / Hub
+                  </div>
+                  <div className="text-sm font-bold text-slate-900 truncate mt-0.5">
+                    {franchiseeVal || trackingData.lodgementHub || "N/A"}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-3 text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-xl px-4 py-3 lg:max-w-md">
+                <PackageSearch className="h-4 w-4 text-[#095c7b] shrink-0" />
+                <span>
+                  Enter a barcode or order number to pull live status, lodging
+                  depot, customer contacts, and scan history.
+                </span>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Open Tickets Warning Banner */}
         {openTickets.length > 0 && (
-          <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-start space-x-3 w-full shadow-sm">
-            <ShieldAlert className="h-5 w-5 text-red-600 mt-0.5 flex-shrink-0" />
-            <div>
-              <h4 className="text-sm font-bold text-red-800">
-                Warning: This customer has {openTickets.length} other open ticket(s) currently:
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-4 flex items-start gap-3 shadow-sm">
+            <ShieldAlert className="h-5 w-5 text-red-600 mt-0.5 shrink-0" />
+            <div className="space-y-1.5">
+              <h4 className="text-sm font-bold text-red-900">
+                Customer has {openTickets.length} other open{" "}
+                {openTickets.length === 1 ? "ticket" : "tickets"}
               </h4>
-              <div className="mt-2 space-y-1.5 text-xs text-red-700">
+              <div className="flex flex-wrap gap-2">
                 {openTickets.map((t, idx) => (
-                  <div key={idx} className="flex items-center space-x-2">
-                    <span className="font-semibold">#{idx + 1}</span>
-                    <span>Enquiry: <span className="font-bold">{t.enquiryType}</span></span>
-                    <span>• Priority: <span className="font-bold capitalize">{t.priority}</span></span>
-                    {t.createdAt && <span>• Opened: <span className="font-bold">{new Date(t.createdAt).toLocaleDateString()}</span></span>}
+                  <div
+                    key={idx}
+                    className="text-xs text-red-800 bg-white/80 border border-red-200 rounded-lg px-2.5 py-1 tabular-nums"
+                  >
+                    <span className="font-semibold">
+                      {Array.isArray(t.enquiryType)
+                        ? t.enquiryType.join(", ")
+                        : t.enquiryType}
+                    </span>
+                    {" · "}
+                    <span className="capitalize">{t.priority}</span>
+                    {t.createdAt &&
+                      ` · Opened ${new Date(t.createdAt).toLocaleDateString()}`}
                   </div>
                 ))}
               </div>
@@ -342,736 +560,855 @@ export function TicketForm() {
           </div>
         )}
 
-        {/* Full-width Row: Section 1 Tracking Information Lookup */}
-        <Card className="border-t-4 border-t-[#095c7b] shadow-sm w-full">
-          <CardContent className="pt-6">
-            <h2 className="text-lg font-bold text-[#095c7b] mb-4 flex items-center gap-2">
-              <Search className="h-5 w-5" />
-              Tracking Information
-            </h2>
-            <div className="space-y-4">
-              <FormField
-                control={form.control}
-                name="trackingIdentifier"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Barcode or Order Number *</FormLabel>
-                    <FormControl>
-                      <div className="flex space-x-2">
-                        <Input 
-                          placeholder="Enter tracking identifier..." 
-                          {...field} 
-                          onBlur={(e) => {
-                            field.onBlur();
-                            triggerLookup();
-                          }}
-                          className="border-[#095c7b]/20 focus-visible:ring-[#eaf143]"
-                        />
-                        <Button type="button" onClick={triggerLookup} disabled={isLookingUp || !field.value} className="bg-[#095c7b] hover:bg-[#053647]">
-                          {isLookingUp ? <Loader2 className="h-4 w-4 animate-spin" /> : "Lookup"}
-                        </Button>
-                      </div>
-                    </FormControl>
-                    <FormDescription className="text-[11px]">
-                      Enter the code to pull matching tracking history, lodging depot, customer info & scan history.
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-          </CardContent>
-        </Card>
+        {/* Asymmetric 7/5 Triage Cockpit */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left Column (7 cols): Case & Enquirer Details */}
+          <div className="lg:col-span-7">
+            <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm space-y-6">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                <h2 className="text-lg font-bold text-slate-900">
+                  Case &amp; Enquirer Details
+                </h2>
+                <span className="text-xs font-medium text-slate-500">
+                  Fields marked * are required
+                </span>
+              </div>
 
-        {/* Split Pane below */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          
-          {/* Left Column: Form Actions & Input Fields (LG col-span-6) */}
-          <div className="lg:col-span-6 space-y-6">
-
-            {/* Section 2: Ticket Details & Enquirer Details combined */}
-            <Card className="border border-[#095c7b]/20 bg-white shadow-sm rounded-xl overflow-hidden">
-              <CardContent className="p-6 space-y-6">
-                <div className="flex items-center space-x-3">
-                  <div className="bg-[#095c7b] text-white h-6 w-6 rounded-full flex items-center justify-center font-bold text-xs">
-                    2
-                  </div>
-                  <div>
-                    <h3 className="text-base font-bold text-[#095c7b] flex items-center gap-2">
-                      Ticket details
-                    </h3>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <FormField
-                    control={form.control}
-                    name="enquiryType"
-                    render={({ field }) => {
-                      const selectedValues = Array.isArray(field.value) ? field.value : field.value ? [field.value] : [];
-                      const options = [
-                        'Alternate Delivery Point / Post Office',
-                        'ATL image requested',
-                        'Check Address',
-                        'Damaged Item',
-                        'Dangerous Goods',
-                        'Delayed Item',
-                        'Delivered to Incorrect Address',
-                        'Dispute of Delivery',
-                        'Duplicate Shipment / Duplicate Label',
-                        'ETA Requested',
-                        'General Enquiry',
-                        'Lost In Transit',
-                        'Missorted',
-                        'Not Dispatched',
-                        'Other',
-                        'Packaging Issue',
-                        'POD Request',
-                        'Returned to Sender',
-                        'Unable to Deliver',
-                        'Unserviced / Remote Area'
-                      ];
-                      
-                      const toggleOption = (option: string) => {
-                        const newValues = selectedValues.includes(option)
-                          ? selectedValues.filter((v: string) => v !== option)
-                          : [...selectedValues, option];
-                        field.onChange(newValues.length > 0 ? newValues : ['Dispute of Delivery']);
-                      };
-
-                      return (
-                        <FormItem className="col-span-1 md:col-span-2">
-                          <FormLabel className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Enquiry types *</FormLabel>
-                          <div className="flex flex-wrap gap-1.5 p-2.5 min-h-[42px] border border-[#095c7b]/20 bg-white rounded-xl mb-2">
-                            {selectedValues.map((val: string) => (
-                              <span key={val} className="inline-flex items-center gap-1 bg-[#EAF1E7] border border-[#C3D2C2] text-[#0E3D3B] text-[11px] font-semibold px-2 py-0.5 rounded-lg">
-                                {val}
-                                <button type="button" onClick={() => toggleOption(val)} className="text-red-500 hover:text-red-750 font-bold ml-1">✕</button>
-                              </span>
-                            ))}
-                            {selectedValues.length === 0 && <span className="text-slate-400 text-xs">Select enquiry types below...</span>}
-                          </div>
-                          
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                            {options.map((opt) => (
-                              <label key={opt} className="flex items-center space-x-2 text-xs text-slate-700 font-medium cursor-pointer hover:bg-slate-200/50 p-1.5 rounded-lg transition-colors">
-                                <input
-                                  type="checkbox"
-                                  checked={selectedValues.includes(opt)}
-                                  onChange={() => toggleOption(opt)}
-                                  className="rounded border-[#095c7b]/20 text-[#095c7b] focus:ring-[#eaf143] h-3.5 w-3.5"
-                                />
-                                <span>{opt}</span>
-                              </label>
-                            ))}
-                          </div>
-                          <FormMessage />
-                        </FormItem>
-                      );
-                    }}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="source"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Source *</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value || undefined}>
-                          <FormControl>
-                            <SelectTrigger className="border-[#095c7b]/20 focus:ring-[#eaf143] bg-white h-9 text-xs">
-                              <SelectValue placeholder="Select Source" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="Portal (StarTrack)">Portal (StarTrack)</SelectItem>
-                            <SelectItem value="Phone">Phone</SelectItem>
-                            <SelectItem value="Email">Email</SelectItem>
-                            <SelectItem value="Website">Website</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="raisedBy"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Raised by *</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value || "Receiver"}>
-                          <FormControl>
-                            <SelectTrigger className="border-[#095c7b]/20 focus:ring-[#eaf143] bg-white h-9 text-xs">
-                              <SelectValue placeholder="Select Raised By" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="Receiver">Receiver</SelectItem>
-                            <SelectItem value="Customer">Customer</SelectItem>
-                            <SelectItem value="Delivery Carriers">Delivery Carriers</SelectItem>
-                            <SelectItem value="Other">Other</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="priority"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Priority *</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value || "Standard"}>
-                          <FormControl>
-                            <SelectTrigger className="border-[#095c7b]/20 focus:ring-[#eaf143] bg-white h-9 text-xs">
-                              <SelectValue placeholder="Select Priority" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="Standard">Standard</SelectItem>
-                            <SelectItem value="High">High</SelectItem>
-                            <SelectItem value="Urgent">Urgent</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="assignedUser"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Assigned user *</FormLabel>
-                        <Select onValueChange={field.onChange} value={field.value || undefined}>
-                          <FormControl>
-                            <SelectTrigger className="border-[#095c7b]/20 focus:ring-[#eaf143] bg-white h-9 text-xs">
-                              <SelectValue placeholder="Select Assigned User" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            {csUsers.map((u: any) => (
-                              <SelectItem key={u.uid} value={u.displayName || u.email}>
-                                {u.displayName || u.email}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-
-                  <FormField
-                    control={form.control}
-                    name="followUpDate"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Follow-up date (optional)</FormLabel>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                {/* Enquiry Types Multi-Select Combobox */}
+                <FormField
+                  control={form.control}
+                  name="enquiryType"
+                  render={({ field }) => {
+                    const selectedValues = Array.isArray(field.value)
+                      ? field.value
+                      : field.value
+                      ? [field.value]
+                      : [];
+                    return (
+                      <FormItem className="sm:col-span-2">
+                        <FormLabel className="text-xs font-semibold text-slate-700">
+                          Enquiry Types *
+                        </FormLabel>
                         <FormControl>
-                          <Input type="date" {...field} value={field.value || ""} className="border-[#095c7b]/20 focus-visible:ring-[#eaf143] h-9 text-xs" />
+                          <MultiSelectCombobox
+                            options={ENQUIRY_TYPE_OPTIONS}
+                            selected={selectedValues}
+                            onSelectedChange={(vals) =>
+                              field.onChange(
+                                vals.length > 0 ? vals : ["Dispute of Delivery"]
+                              )
+                            }
+                            placeholder="Select enquiry types..."
+                            searchPlaceholder="Search enquiry types..."
+                            emptyMessage="No matching enquiry types."
+                            sortAlphabetically={false}
+                          />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
-                    )}
-                  />
+                    );
+                  }}
+                />
 
+                {/* Priority Segmented Control */}
+                <FormField
+                  control={form.control}
+                  name="priority"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-xs font-semibold text-slate-700">
+                        Priority *
+                      </FormLabel>
+                      <FormControl>
+                        <div className="grid grid-cols-3 rounded-xl border border-slate-200 bg-slate-50 p-1 gap-1">
+                          {PRIORITY_OPTIONS.map((opt) => {
+                            const active = field.value === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => field.onChange(opt.value)}
+                                className={cn(
+                                  "h-8 rounded-lg text-xs font-semibold transition-all",
+                                  active
+                                    ? opt.value === "Urgent"
+                                      ? "bg-red-600 text-white shadow-sm"
+                                      : opt.value === "High"
+                                      ? "bg-amber-500 text-white shadow-sm"
+                                      : "bg-[#095c7b] text-white shadow-sm"
+                                    : "text-slate-600 hover:text-slate-900 hover:bg-white/70"
+                                )}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
 
+                {/* Raised By Segmented Control */}
+                <FormField
+                  control={form.control}
+                  name="raisedBy"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-xs font-semibold text-slate-700">
+                        Raised By *
+                      </FormLabel>
+                      <FormControl>
+                        <div className="grid grid-cols-4 rounded-xl border border-slate-200 bg-slate-50 p-1 gap-1">
+                          {RAISED_BY_OPTIONS.map((opt) => {
+                            const active = field.value === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => field.onChange(opt.value)}
+                                className={cn(
+                                  "h-8 rounded-lg text-xs font-semibold transition-all truncate px-1",
+                                  active
+                                    ? "bg-[#095c7b] text-white shadow-sm"
+                                    : "text-slate-600 hover:text-slate-900 hover:bg-white/70"
+                                )}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
 
-                  {/* Combined Enquirer Fields inside Ticket Details Grid */}
-                  <div className="md:col-span-2 pt-4 border-t border-[#095c7b]/10 space-y-4">
-                    <h4 className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Enquirer Details</h4>
-                    
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                      <FormField
-                        control={form.control}
-                        name="enquirerName"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="text-[11px] font-bold text-[#095c7b] uppercase tracking-wider">
-                              Name
-                            </FormLabel>
-                            <FormControl>
-                              <Input placeholder="John Doe" {...field} className="border-[#095c7b]/20 focus-visible:ring-[#eaf143] h-8 text-xs" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
+              {/* Source, Assigned User, Follow-up Date */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <FormField
+                  control={form.control}
+                  name="source"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-xs font-semibold text-slate-700">
+                        Source *
+                      </FormLabel>
+                      <Select
+                        onValueChange={field.onChange}
+                        value={field.value || undefined}
+                      >
+                        <FormControl>
+                          <SelectTrigger className="h-10 rounded-xl border-slate-200 bg-white text-sm focus:ring-[#095c7b]">
+                            <SelectValue placeholder="Select source" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="Portal (StarTrack)">
+                            Portal (StarTrack)
+                          </SelectItem>
+                          <SelectItem value="Phone">Phone</SelectItem>
+                          <SelectItem value="Email">Email</SelectItem>
+                          <SelectItem value="Website">Website</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
 
-                      <FormField
-                        control={form.control}
-                        name="enquirerPhone"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="text-[11px] font-bold text-[#095c7b] uppercase tracking-wider">
-                              Phone
-                            </FormLabel>
-                            <FormControl>
-                              <Input placeholder="0400 000 000" {...field} className="border-[#095c7b]/20 focus-visible:ring-[#eaf143] h-8 text-xs" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
+                <FormField
+                  control={form.control}
+                  name="assignedUser"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-xs font-semibold text-slate-700">
+                        Assigned User *
+                      </FormLabel>
+                      <FormControl>
+                        <SearchableSelect
+                          value={field.value || ""}
+                          onValueChange={field.onChange}
+                          options={csUserOptions}
+                          placeholder="Select agent"
+                          searchPlaceholder="Search team..."
+                          triggerClassName="h-10 rounded-xl border-slate-200 bg-white text-sm"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
 
-                      <FormField
-                        control={form.control}
-                        name="enquirerEmail"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel className="text-[11px] font-bold text-[#095c7b] uppercase tracking-wider">
-                              Email
-                            </FormLabel>
-                            <FormControl>
-                              <Input placeholder="john.doe@example.com" {...field} className="border-[#095c7b]/20 focus-visible:ring-[#eaf143] h-8 text-xs" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </div>
-                  </div>
+                <FormField
+                  control={form.control}
+                  name="followUpDate"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-xs font-semibold text-slate-700">
+                        Follow-up Date
+                      </FormLabel>
+                      <FormControl>
+                        <Input
+                          type="date"
+                          {...field}
+                          value={field.value || ""}
+                          className="h-10 rounded-xl border-slate-200 bg-white text-sm tabular-nums focus-visible:ring-[#095c7b]"
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
 
-                  {/* Issue Description Field */}
+              {/* Enquirer Contact Row */}
+              <div className="pt-5 border-t border-slate-100 space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Enquirer Contact
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   <FormField
                     control={form.control}
-                    name="description"
+                    name="enquirerName"
                     render={({ field }) => (
-                      <FormItem className="md:col-span-2 pt-4 border-t border-[#095c7b]/10">
-                        <FormLabel className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Issue description *</FormLabel>
+                      <FormItem>
+                        <FormLabel className="text-xs font-semibold text-slate-700">
+                          Name
+                        </FormLabel>
                         <FormControl>
-                          <Textarea 
-                            placeholder="Provide full description of enquirer's concern..."
-                            className="min-h-[80px] text-xs resize-y border-[#095c7b]/20 focus-visible:ring-[#eaf143]"
+                          <Input
+                            placeholder="John Doe"
                             {...field}
+                            className="h-9 rounded-xl border-slate-200 text-sm focus-visible:ring-[#095c7b]"
                           />
                         </FormControl>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
-
-                  {/* Attachments inside Ticket Details */}
-                  <div className="md:col-span-2 space-y-3 pt-2">
-                    <FormLabel className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Attachments</FormLabel>
-                    
-                    <div className="border border-dashed border-[#095c7b]/30 rounded-lg p-4 bg-white hover:bg-gray-50 transition-colors flex flex-col items-center justify-center relative">
-                      <input
-                        type="file"
-                        multiple
-                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-                        onChange={handleFileUpload}
-                        disabled={uploadingFiles}
-                      />
-                      <div className="text-center space-y-1 pointer-events-none">
-                        <div className="flex justify-center">
-                          {uploadingFiles ? <Loader2 className="h-6 w-6 text-[#095c7b] animate-spin" /> : <UploadCloud className="h-6 w-6 text-[#095c7b]" />}
-                        </div>
-                        <div className="text-xs font-medium text-[#095c7b]">
-                          {uploadingFiles ? "Uploading..." : "Click or drag files to upload"}
-                        </div>
-                      </div>
-                    </div>
-
-                    {attachments.length > 0 && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
-                        {attachments.map((file, index) => (
-                          <div key={index} className="flex items-center justify-between p-2 bg-white rounded-md border border-gray-200 shadow-sm text-xs">
-                            <div className="flex items-center space-x-2 overflow-hidden">
-                              <File className="h-4 w-4 text-[#095c7b] flex-shrink-0" />
-                              <span className="truncate max-w-[120px]">{file.name}</span>
-                            </div>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              className="h-6 w-6 text-red-500 hover:text-red-700 hover:bg-red-50"
-                              onClick={() => removeAttachment(index)}
-                            >
-                              <X className="h-3 w-3" />
-                            </Button>
-                          </div>
-                        ))}
-                      </div>
+                  <FormField
+                    control={form.control}
+                    name="enquirerPhone"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel className="text-xs font-semibold text-slate-700">
+                          Phone
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            placeholder="0400 000 000"
+                            {...field}
+                            className="h-9 rounded-xl border-slate-200 text-sm tabular-nums focus-visible:ring-[#095c7b]"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
                     )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="enquirerEmail"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel className="text-xs font-semibold text-slate-700">
+                          Email
+                        </FormLabel>
+                        <FormControl>
+                          <Input
+                            placeholder="john.doe@example.com"
+                            {...field}
+                            className="h-9 rounded-xl border-slate-200 text-sm focus-visible:ring-[#095c7b]"
+                          />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+              </div>
+
+              {/* Issue Description */}
+              <div className="pt-5 border-t border-slate-100">
+                <FormField
+                  control={form.control}
+                  name="description"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel className="text-xs font-semibold text-slate-700">
+                        Issue Description *
+                      </FormLabel>
+                      <FormControl>
+                        <Textarea
+                          placeholder="Provide a clear summary of the enquirer's concern, delivery discrepancy, or requested action..."
+                          className="min-h-[110px] rounded-xl border-slate-200 text-sm resize-y focus-visible:ring-[#095c7b]"
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+
+              {/* Attachments */}
+              <div className="space-y-3">
+                <FormLabel className="text-xs font-semibold text-slate-700 block">
+                  Attachments
+                </FormLabel>
+                <div className="relative rounded-xl border border-dashed border-slate-300 bg-slate-50/50 hover:bg-slate-50 hover:border-[#095c7b]/50 transition-colors p-4 flex items-center justify-center">
+                  <input
+                    type="file"
+                    multiple
+                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    onChange={handleFileUpload}
+                    disabled={uploadingFiles}
+                  />
+                  <div className="flex items-center gap-3 pointer-events-none">
+                    {uploadingFiles ? (
+                      <Loader2 className="h-5 w-5 text-[#095c7b] animate-spin" />
+                    ) : (
+                      <UploadCloud className="h-5 w-5 text-[#095c7b]" />
+                    )}
+                    <div className="text-xs">
+                      <span className="font-semibold text-[#095c7b]">
+                        {uploadingFiles
+                          ? "Uploading files..."
+                          : "Click or drag files to attach"}
+                      </span>
+                      <span className="text-slate-500 ml-1">
+                        (PODs, photos, emails)
+                      </span>
+                    </div>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
 
-            {/* Submit Action */}
-            <div className="flex justify-end pt-2">
-              <Button 
-                type="submit" 
-                size="lg"
-                className="bg-[#eaf143] text-[#095c7b] hover:bg-[#d8e032] font-bold text-base px-8 shadow-sm h-11"
-                disabled={isSubmitting || uploadingFiles}
-              >
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    Submitting...
-                  </>
-                ) : (
-                  <>
-                    <CheckCircle className="mr-2 h-4 w-4" />
-                    Submit Ticket
-                  </>
+                {attachments.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {attachments.map((file, index) => (
+                      <div
+                        key={index}
+                        className="flex items-center justify-between px-3 py-2 bg-slate-50 rounded-xl border border-slate-200 text-xs"
+                      >
+                        <div className="flex items-center gap-2 overflow-hidden">
+                          <File className="h-4 w-4 text-[#095c7b] shrink-0" />
+                          <span className="truncate font-medium text-slate-700">
+                            {file.name}
+                          </span>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-6 w-6 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg"
+                          onClick={() => removeAttachment(index)}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
                 )}
-              </Button>
-            </div>
+              </div>
 
+              {/* Submit Footer */}
+              <div className="pt-5 border-t border-slate-200 flex items-center justify-between gap-4">
+                <div className="text-xs text-slate-500 tabular-nums">
+                  {attachments.length > 0
+                    ? `${attachments.length} file${attachments.length === 1 ? "" : "s"} attached`
+                    : "No attachments added"}
+                </div>
+                <Button
+                  type="submit"
+                  size="lg"
+                  className="bg-[#095c7b] hover:bg-[#07475f] text-white font-semibold px-7 h-11 rounded-xl shadow-sm"
+                  disabled={isSubmitting || uploadingFiles}
+                >
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      Submitting...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="mr-2 h-4 w-4" />
+                      Submit Ticket
+                    </>
+                  )}
+                </Button>
+              </div>
+            </section>
           </div>
 
-          {/* Right Column: Reference Data Pane in Tabs (LG col-span-6) */}
-          <div className="lg:col-span-6">
+          {/* Right Column (5 cols): Shipment Intelligence Dossier */}
+          <div className="lg:col-span-5 lg:sticky lg:top-6">
             {trackingData ? (
-              <Tabs defaultValue="receiver" className="w-full">
-                <TabsList className="grid grid-cols-4 bg-[#e6f2f7] p-1 rounded-lg border border-[#095c7b]/10 mb-4 h-10">
-                  <TabsTrigger value="receiver" className="text-xs font-semibold data-[state=active]:bg-[#095c7b] data-[state=active]:text-white">
-                    Receiver Contact
-                  </TabsTrigger>
-                  <TabsTrigger value="tracking" className="text-xs font-semibold data-[state=active]:bg-[#095c7b] data-[state=active]:text-white">
-                    Lodgement
-                  </TabsTrigger>
-                  <TabsTrigger value="scans" className="text-xs font-semibold data-[state=active]:bg-[#095c7b] data-[state=active]:text-white">
-                    Scan History
-                  </TabsTrigger>
-                  <TabsTrigger value="contacts" className="text-xs font-semibold data-[state=active]:bg-[#095c7b] data-[state=active]:text-white">
-                    Contacts
-                  </TabsTrigger>
-                </TabsList>
+              <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-sm">
+                <Tabs defaultValue="receiver" className="w-full">
+                  <TabsList className="grid grid-cols-4 bg-slate-100 p-1 rounded-xl mb-5 h-10">
+                    <TabsTrigger
+                      value="receiver"
+                      className="text-xs font-semibold rounded-lg data-[state=active]:bg-[#095c7b] data-[state=active]:text-white"
+                    >
+                      Receiver
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="tracking"
+                      className="text-xs font-semibold rounded-lg data-[state=active]:bg-[#095c7b] data-[state=active]:text-white"
+                    >
+                      Lodgement
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="scans"
+                      className="text-xs font-semibold rounded-lg data-[state=active]:bg-[#095c7b] data-[state=active]:text-white tabular-nums"
+                    >
+                      Scans ({combinedScans.length})
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="contacts"
+                      className="text-xs font-semibold rounded-lg data-[state=active]:bg-[#095c7b] data-[state=active]:text-white tabular-nums"
+                    >
+                      Contacts
+                    </TabsTrigger>
+                  </TabsList>
 
-                {/* Tab Content: Receiver Contact Details */}
-                <TabsContent value="receiver" className="space-y-4 focus-visible:outline-none">
-                  {/* Receiver Info Card */}
-                  <Card className="border border-[#bcf0c2] bg-[#f2fcf4] shadow-sm rounded-xl">
-                    <CardContent className="p-5 space-y-4">
-                      <div className="flex items-center space-x-2 border-b border-[#bcf0c2]/50 pb-2">
-                        <MapPin className="h-4 w-4 text-[#095c7b]" />
-                        <h4 className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Receiver contact info</h4>
-                      </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                        <FormField
-                          control={form.control}
-                          name="receiverName"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel className="text-[10px] font-bold text-[#2f855a] uppercase tracking-wider">Receiver Name *</FormLabel>
-                              <FormControl>
-                                <Input {...field} className="border-[#095c7b]/20 focus-visible:ring-[#eaf143] bg-white h-8 text-xs" />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                        <FormField
-                          control={form.control}
-                          name="receiverAddress"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel className="text-[10px] font-bold text-[#2f855a] uppercase tracking-wider">Delivery Address *</FormLabel>
-                              <FormControl>
-                                <Input {...field} className="border-[#095c7b]/20 focus-visible:ring-[#eaf143] bg-white h-8 text-xs" />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                        <FormField
-                          control={form.control}
-                          name="receiverEmail"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel className="text-[10px] font-bold text-[#2f855a] uppercase tracking-wider">Receiver Email</FormLabel>
-                              <FormControl>
-                                <Input {...field} className="border-[#095c7b]/20 focus-visible:ring-[#eaf143] bg-white h-8 text-xs" />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                        <FormField
-                          control={form.control}
-                          name="receiverPhone"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel className="text-[10px] font-bold text-[#2f855a] uppercase tracking-wider">Receiver Phone</FormLabel>
-                              <FormControl>
-                                <Input {...field} className="border-[#095c7b]/20 focus-visible:ring-[#eaf143] bg-white h-8 text-xs" />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                        <FormField
-                          control={form.control}
-                          name="hasNewReceiverDetails"
-                          render={({ field }) => (
-                            <FormItem className="col-span-1 md:col-span-2 flex flex-row items-start space-x-3 space-y-0 rounded-md border border-[#bcf0c2]/50 bg-white p-4 shadow-sm">
-                              <FormControl>
-                                <Checkbox
-                                  checked={field.value}
-                                  onCheckedChange={(checked) => {
-                                    field.onChange(checked);
-                                    if (checked) {
-                                      const currentName = form.getValues("receiverName") || "";
-                                      const currentAddress = form.getValues("receiverAddress") || "";
-                                      const currentPhone = form.getValues("receiverPhone") || "";
-                                      const currentEmail = form.getValues("receiverEmail") || "";
-                                      if (!form.getValues("newReceiverName")) form.setValue("newReceiverName", currentName);
-                                      if (!form.getValues("newReceiverAddress")) form.setValue("newReceiverAddress", currentAddress);
-                                      if (!form.getValues("newReceiverPhone")) form.setValue("newReceiverPhone", currentPhone);
-                                      if (!form.getValues("newReceiverEmail")) form.setValue("newReceiverEmail", currentEmail);
-                                    }
-                                  }}
-                                />
-                              </FormControl>
-                              <div className="space-y-1 leading-none">
-                                <FormLabel className="text-xs font-semibold text-slate-700 cursor-pointer">
-                                  Flag package as having incorrect receiver details / address
-                                </FormLabel>
-                                <p className="text-[10px] text-slate-500">
-                                  Check this to store the corrected delivery details for later reporting.
-                                </p>
-                              </div>
-                            </FormItem>
-                          )}
-                        />
+                  {/* Tab 1: Receiver Contact */}
+                  <TabsContent
+                    value="receiver"
+                    className="space-y-4 focus-visible:outline-none"
+                  >
+                    <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                      <MapPin className="h-4 w-4 text-[#095c7b]" />
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Receiver Contact Details
+                      </h3>
+                    </div>
 
-                        {hasNewReceiverDetails && (
-                          <div className="col-span-1 md:col-span-2 mt-2 p-4 bg-amber-50/40 rounded-xl border border-amber-100 space-y-4">
-                            <div className="flex items-center space-x-2 pb-2 border-b border-amber-100">
-                              <ShieldAlert className="h-4 w-4 text-amber-600" />
-                              <h4 className="text-xs font-bold text-amber-700 uppercase tracking-wider">Corrected Receiver Details</h4>
-                            </div>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                              <FormField
-                                control={form.control}
-                                name="newReceiverName"
-                                render={({ field }) => (
-                                  <FormItem>
-                                    <FormLabel className="text-[10px] font-bold text-amber-700 uppercase tracking-wider">Corrected Receiver Name</FormLabel>
-                                    <FormControl>
-                                      <Input {...field} className="border-amber-200 focus-visible:ring-amber-300 bg-white h-8 text-xs" />
-                                    </FormControl>
-                                    <FormMessage />
-                                  </FormItem>
-                                )}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <FormField
+                        control={form.control}
+                        name="receiverName"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel className="text-xs font-semibold text-slate-600">
+                              Receiver Name *
+                            </FormLabel>
+                            <FormControl>
+                              <Input
+                                {...field}
+                                className="h-9 rounded-xl border-slate-200 text-xs focus-visible:ring-[#095c7b]"
                               />
-                              <FormField
-                                control={form.control}
-                                name="newReceiverAddress"
-                                render={({ field }) => (
-                                  <FormItem>
-                                    <FormLabel className="text-[10px] font-bold text-amber-700 uppercase tracking-wider">Corrected Delivery Address</FormLabel>
-                                    <FormControl>
-                                      <Input {...field} className="border-amber-200 focus-visible:ring-amber-300 bg-white h-8 text-xs" />
-                                    </FormControl>
-                                    <FormMessage />
-                                  </FormItem>
-                                )}
-                              />
-                              <FormField
-                                control={form.control}
-                                name="newReceiverEmail"
-                                render={({ field }) => (
-                                  <FormItem>
-                                    <FormLabel className="text-[10px] font-bold text-amber-700 uppercase tracking-wider">Corrected Receiver Email</FormLabel>
-                                    <FormControl>
-                                      <Input {...field} className="border-amber-200 focus-visible:ring-amber-300 bg-white h-8 text-xs" />
-                                    </FormControl>
-                                    <FormMessage />
-                                  </FormItem>
-                                )}
-                              />
-                              <FormField
-                                control={form.control}
-                                name="newReceiverPhone"
-                                render={({ field }) => (
-                                  <FormItem>
-                                    <FormLabel className="text-[10px] font-bold text-amber-700 uppercase tracking-wider">Corrected Receiver Phone</FormLabel>
-                                    <FormControl>
-                                      <Input {...field} className="border-amber-200 focus-visible:ring-amber-300 bg-white h-8 text-xs" />
-                                    </FormControl>
-                                    <FormMessage />
-                                  </FormItem>
-                                )}
-                              />
-                            </div>
-                          </div>
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
                         )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
+                      />
+                      <FormField
+                        control={form.control}
+                        name="receiverPhone"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel className="text-xs font-semibold text-slate-600">
+                              Receiver Phone
+                            </FormLabel>
+                            <FormControl>
+                              <Input
+                                {...field}
+                                className="h-9 rounded-xl border-slate-200 text-xs tabular-nums focus-visible:ring-[#095c7b]"
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="receiverAddress"
+                        render={({ field }) => (
+                          <FormItem className="sm:col-span-2">
+                            <FormLabel className="text-xs font-semibold text-slate-600">
+                              Delivery Address *
+                            </FormLabel>
+                            <FormControl>
+                              <Input
+                                {...field}
+                                className="h-9 rounded-xl border-slate-200 text-xs focus-visible:ring-[#095c7b]"
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="receiverEmail"
+                        render={({ field }) => (
+                          <FormItem className="sm:col-span-2">
+                            <FormLabel className="text-xs font-semibold text-slate-600">
+                              Receiver Email
+                            </FormLabel>
+                            <FormControl>
+                              <Input
+                                {...field}
+                                className="h-9 rounded-xl border-slate-200 text-xs focus-visible:ring-[#095c7b]"
+                              />
+                            </FormControl>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </div>
 
-                {/* Tab Content 1: Lodgement Details */}
-                <TabsContent value="tracking" className="space-y-4 focus-visible:outline-none">
-                  <Card className="border border-[#bcf0c2] bg-[#f2fcf4] shadow-sm rounded-xl">
-                    <CardContent className="p-5 space-y-4">
-                      <div className="border-b border-[#bcf0c2]/50 pb-2">
-                        <h4 className="text-sm font-bold text-[#1a4a2b]">Tracking Status & Lodgement</h4>
-                      </div>
-                      
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                        <div>
-                          <label className="block text-[10px] font-bold text-[#2f855a] uppercase tracking-wider mb-0.5">Current status</label>
-                          <Input readOnly value={trackingData.currentStatus || "N/A"} className="bg-[#e6f7eb] border-[#bcf0c2] text-[#1a4a2b] font-medium h-8 text-xs" />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-bold text-[#2f855a] uppercase tracking-wider mb-0.5">Status fetched at</label>
-                          <Input readOnly value={trackingData.statusUpdatedAt || "N/A"} className="bg-[#e6f7eb] border-[#bcf0c2] text-[#1a4a2b] font-medium h-8 text-xs" />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-bold text-[#2f855a] uppercase tracking-wider mb-0.5">Last movement</label>
-                          <Input readOnly value={trackingData.lastMovement || "N/A"} className="bg-[#e6f7eb] border-[#bcf0c2] text-[#1a4a2b] font-medium h-8 text-xs" />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-bold text-[#2f855a] uppercase tracking-wider mb-0.5">Current depot</label>
-                          <Input readOnly value={trackingData.currentDepot || "N/A"} className="bg-[#e6f7eb] border-[#bcf0c2] text-[#1a4a2b] font-medium h-8 text-xs" />
-                        </div>
-                        
-                        {/* Occupy full rows to show complete un-truncated sender/receiver details */}
-                        <div className="md:col-span-2">
-                          <label className="block text-[10px] font-bold text-[#2f855a] uppercase tracking-wider mb-0.5">Sender</label>
-                          <Input readOnly value={trackingData.sender || "N/A"} className="bg-[#e6f7eb] border-[#bcf0c2] text-[#1a4a2b] font-medium h-8 text-xs w-full" />
-                        </div>
-                        <div className="md:col-span-2">
-                          <label className="block text-[10px] font-bold text-[#2f855a] uppercase tracking-wider mb-0.5">Receiver</label>
-                          <Input readOnly value={trackingData.receiver || "N/A"} className="bg-[#e6f7eb] border-[#bcf0c2] text-[#1a4a2b] font-medium h-8 text-xs w-full" />
-                        </div>
-                        
-                        <div className="md:col-span-2">
-                          <label className="block text-[10px] font-bold text-[#2f855a] uppercase tracking-wider mb-0.5">Service type</label>
-                          <Input readOnly value={trackingData.serviceType || "MailPlus Premium"} className="bg-[#e6f7eb] border-[#bcf0c2] text-[#1a4a2b] font-medium h-8 text-xs" />
-                        </div>
-                      </div>
+                    <FormField
+                      control={form.control}
+                      name="hasNewReceiverDetails"
+                      render={({ field }) => (
+                        <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+                          <FormControl>
+                            <Checkbox
+                              checked={field.value}
+                              onCheckedChange={(checked) => {
+                                field.onChange(checked);
+                                if (checked) {
+                                  const currentName =
+                                    form.getValues("receiverName") || "";
+                                  const currentAddress =
+                                    form.getValues("receiverAddress") || "";
+                                  const currentPhone =
+                                    form.getValues("receiverPhone") || "";
+                                  const currentEmail =
+                                    form.getValues("receiverEmail") || "";
+                                  if (!form.getValues("newReceiverName"))
+                                    form.setValue(
+                                      "newReceiverName",
+                                      currentName
+                                    );
+                                  if (!form.getValues("newReceiverAddress"))
+                                    form.setValue(
+                                      "newReceiverAddress",
+                                      currentAddress
+                                    );
+                                  if (!form.getValues("newReceiverPhone"))
+                                    form.setValue(
+                                      "newReceiverPhone",
+                                      currentPhone
+                                    );
+                                  if (!form.getValues("newReceiverEmail"))
+                                    form.setValue(
+                                      "newReceiverEmail",
+                                      currentEmail
+                                    );
+                                }
+                              }}
+                            />
+                          </FormControl>
+                          <div className="space-y-1 leading-none">
+                            <FormLabel className="text-xs font-semibold text-slate-800 cursor-pointer">
+                              Flag incorrect receiver details or address
+                            </FormLabel>
+                            <p className="text-[11px] text-slate-500">
+                              Store corrected delivery details for operations
+                              reporting.
+                            </p>
+                          </div>
+                        </FormItem>
+                      )}
+                    />
 
-                      <div className="pt-3 border-t border-[#bcf0c2]/50 space-y-3">
-                        <h4 className="text-[11px] font-bold text-[#22543d] uppercase tracking-widest">
-                          Lodgement & franchisee details
-                        </h4>
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                          <div>
-                            <label className="block text-[10px] font-bold text-[#2f855a] uppercase tracking-wider mb-0.5">Lodgement hub</label>
-                            <Input readOnly value={trackingData.lodgementHub || "N/A"} className="bg-[#e6f7eb] border-[#bcf0c2] text-[#1a4a2b] font-medium h-8 text-xs" />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-[#2f855a] uppercase tracking-wider mb-0.5">Hub address</label>
-                            <Input readOnly value={trackingData.hubAddress || "N/A"} className="bg-[#e6f7eb] border-[#bcf0c2] text-[#1a4a2b] font-medium h-8 text-xs" />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-[#2f855a] uppercase tracking-wider mb-0.5">Lodging driver</label>
-                            <Input readOnly value={trackingData.lodgingDriver || "N/A"} className="bg-[#e6f7eb] border-[#bcf0c2] text-[#1a4a2b] font-medium h-8 text-xs" />
-                          </div>
-                          <div>
-                            <label className="block text-[10px] font-bold text-[#2f855a] uppercase tracking-wider mb-0.5">Franchisee contact</label>
-                            <Input readOnly value={trackingData.franchiseeContact || "N/A"} className="bg-[#e6f7eb] border-[#bcf0c2] text-[#1a4a2b] font-medium h-8 text-xs" />
-                          </div>
-                          <div className="md:col-span-2">
-                            <label className="block text-[10px] font-bold text-[#2f855a] uppercase tracking-wider mb-0.5">Last MP Scan</label>
-                            <Input readOnly value={trackingData.lastScan || "N/A"} className="bg-[#e6f7eb] border-[#bcf0c2] text-[#1a4a2b] font-medium h-8 text-xs" />
-                          </div>
+                    {hasNewReceiverDetails && (
+                      <div className="p-4 bg-amber-50/70 rounded-xl border border-amber-200 space-y-3">
+                        <div className="flex items-center gap-2 pb-2 border-b border-amber-200/70">
+                          <ShieldAlert className="h-4 w-4 text-amber-600" />
+                          <h4 className="text-xs font-bold text-amber-900">
+                            Corrected Receiver Details
+                          </h4>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <FormField
+                            control={form.control}
+                            name="newReceiverName"
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel className="text-[11px] font-semibold text-amber-800">
+                                  Corrected Name
+                                </FormLabel>
+                                <FormControl>
+                                  <Input
+                                    {...field}
+                                    className="border-amber-200 focus-visible:ring-amber-400 bg-white h-8 text-xs rounded-lg"
+                                  />
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                          <FormField
+                            control={form.control}
+                            name="newReceiverPhone"
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel className="text-[11px] font-semibold text-amber-800">
+                                  Corrected Phone
+                                </FormLabel>
+                                <FormControl>
+                                  <Input
+                                    {...field}
+                                    className="border-amber-200 focus-visible:ring-amber-400 bg-white h-8 text-xs rounded-lg tabular-nums"
+                                  />
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                          <FormField
+                            control={form.control}
+                            name="newReceiverAddress"
+                            render={({ field }) => (
+                              <FormItem className="sm:col-span-2">
+                                <FormLabel className="text-[11px] font-semibold text-amber-800">
+                                  Corrected Address
+                                </FormLabel>
+                                <FormControl>
+                                  <Input
+                                    {...field}
+                                    className="border-amber-200 focus-visible:ring-amber-400 bg-white h-8 text-xs rounded-lg"
+                                  />
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                          <FormField
+                            control={form.control}
+                            name="newReceiverEmail"
+                            render={({ field }) => (
+                              <FormItem className="sm:col-span-2">
+                                <FormLabel className="text-[11px] font-semibold text-amber-800">
+                                  Corrected Email
+                                </FormLabel>
+                                <FormControl>
+                                  <Input
+                                    {...field}
+                                    className="border-amber-200 focus-visible:ring-amber-400 bg-white h-8 text-xs rounded-lg"
+                                  />
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
                         </div>
                       </div>
-                    </CardContent>
-                  </Card>
-                </TabsContent>
+                    )}
+                  </TabsContent>
 
-                {/* Tab Content 2: Scan History timeline (internal MP vs Real-time api scans) */}
-                <TabsContent value="scans" className="space-y-4 focus-visible:outline-none">
-                  <Card className="border border-[#095c7b]/10 bg-white shadow-sm rounded-xl">
-                    <CardContent className="p-5 max-h-[550px] overflow-y-auto">
-                      <h4 className="text-sm font-bold text-[#095c7b] mb-4 flex items-center gap-2">
-                        <Activity className="h-4 w-4 text-[#095c7b]" />
-                        Scan Timeline
+                  {/* Tab 2: Lodgement & Tracking */}
+                  <TabsContent
+                    value="tracking"
+                    className="space-y-4 focus-visible:outline-none"
+                  >
+                    <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                      <Truck className="h-4 w-4 text-[#095c7b]" />
+                      <h3 className="text-sm font-bold text-slate-900">
+                        Tracking Status &amp; Lodgement
+                      </h3>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                      <ReadOnlySpec
+                        label="Current Status"
+                        value={trackingData.currentStatus || "N/A"}
+                      />
+                      <ReadOnlySpec
+                        label="Status Fetched At"
+                        value={trackingData.statusUpdatedAt || "N/A"}
+                        tabular
+                      />
+                      <ReadOnlySpec
+                        label="Last Movement"
+                        value={trackingData.lastMovement || "N/A"}
+                      />
+                      <ReadOnlySpec
+                        label="Current Depot"
+                        value={trackingData.currentDepot || "N/A"}
+                      />
+                      <ReadOnlySpec
+                        label="Sender"
+                        value={trackingData.sender || "N/A"}
+                        fullWidth
+                      />
+                      <ReadOnlySpec
+                        label="Receiver"
+                        value={trackingData.receiver || "N/A"}
+                        fullWidth
+                      />
+                      <ReadOnlySpec
+                        label="Service Type"
+                        value={trackingData.serviceType || "MailPlus Premium"}
+                        fullWidth
+                      />
+                    </div>
+
+                    <div className="pt-3 border-t border-slate-100 space-y-3">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        Lodgement &amp; Franchisee
                       </h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <ReadOnlySpec
+                          label="Lodgement Hub"
+                          value={trackingData.lodgementHub || "N/A"}
+                        />
+                        <ReadOnlySpec
+                          label="Hub Address"
+                          value={trackingData.hubAddress || "N/A"}
+                        />
+                        <ReadOnlySpec
+                          label="Lodging Driver"
+                          value={trackingData.lodgingDriver || "N/A"}
+                        />
+                        <ReadOnlySpec
+                          label="Franchisee Contact"
+                          value={trackingData.franchiseeContact || "N/A"}
+                        />
+                        <ReadOnlySpec
+                          label="Last MP Scan"
+                          value={trackingData.lastScan || "N/A"}
+                          fullWidth
+                        />
+                      </div>
+                    </div>
+                  </TabsContent>
+
+                  {/* Tab 3: Scan History Timeline */}
+                  <TabsContent
+                    value="scans"
+                    className="space-y-4 focus-visible:outline-none"
+                  >
+                    <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                      <div className="flex items-center gap-2">
+                        <Activity className="h-4 w-4 text-[#095c7b]" />
+                        <h3 className="text-sm font-bold text-slate-900">
+                          Scan Timeline
+                        </h3>
+                      </div>
+                      <span className="text-xs text-slate-500 tabular-nums">
+                        {combinedScans.length} events
+                      </span>
+                    </div>
+
+                    <div className="max-h-[480px] overflow-y-auto pr-1">
                       {combinedScans.length > 0 ? (
-                        <div className="relative pl-5 border-l border-gray-150 ml-3 space-y-5">
+                        <div className="relative pl-5 border-l-2 border-slate-200 ml-2 space-y-4">
                           {combinedScans.map((scan: any, idx: number) => (
                             <div key={idx} className="relative">
-                              <span className="absolute -left-[28px] top-1 bg-white border-2 border-[#095c7b] rounded-full h-4 w-4 flex items-center justify-center">
-                                <span className="h-1.5 w-1.5 rounded-full bg-[#095c7b]" />
-                              </span>
-                              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5">
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  {scan.isRealTimeApi ? (
-                                    <span className="font-bold text-[9px] text-blue-800 bg-blue-100 px-1.5 py-0.5 rounded uppercase tracking-wider">
-                                      Carrier Scan
-                                    </span>
-                                  ) : (
-                                    <span className="font-bold text-[9px] text-green-800 bg-green-100 px-1.5 py-0.5 rounded uppercase tracking-wider">
-                                      MailPlus Scan
-                                    </span>
+                              <span
+                                className={cn(
+                                  "absolute -left-[25px] top-1 bg-white border-2 rounded-full h-3.5 w-3.5 flex items-center justify-center",
+                                  scan.isRealTimeApi
+                                    ? "border-[#095c7b]"
+                                    : "border-emerald-600"
+                                )}
+                              >
+                                <span
+                                  className={cn(
+                                    "h-1.5 w-1.5 rounded-full",
+                                    scan.isRealTimeApi
+                                      ? "bg-[#095c7b]"
+                                      : "bg-emerald-600"
                                   )}
-                                  <span className="font-semibold text-xs text-gray-900 bg-gray-100 px-1.5 py-0.5 rounded">
-                                    {scan.scan_type}
-                                  </span>
-                                  <span className="text-xs font-semibold text-gray-700">
-                                    {scan.partnerLocationName || "Unknown Depot"}
-                                  </span>
+                                />
+                              </span>
+                              <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-3 space-y-1.5">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {scan.isRealTimeApi ? (
+                                      <span className="font-bold text-[10px] text-[#095c7b] bg-[#e6f2f7] px-2 py-0.5 rounded-md">
+                                        Carrier Scan
+                                      </span>
+                                    ) : (
+                                      <span className="font-bold text-[10px] text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
+                                        MailPlus Scan
+                                      </span>
+                                    )}
+                                    <span className="font-semibold text-xs text-slate-900">
+                                      {scan.scan_type}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center text-[11px] text-slate-500 gap-1 tabular-nums">
+                                    <Clock className="h-3 w-3" />
+                                    {scan.formattedTime || scan.updated_at}
+                                  </div>
                                 </div>
-                                <div className="flex items-center text-[10px] text-muted-foreground gap-0.5">
-                                  <Clock className="h-2.5 w-2.5" />
-                                  {scan.formattedTime || scan.updated_at}
+                                <div className="text-xs font-medium text-slate-700">
+                                  {scan.partnerLocationName || "Unknown Depot"}
                                 </div>
-                              </div>
-                              {scan.partnerLocationAddress && (
-                                <p className="text-[10px] text-muted-foreground mt-0.5 pl-1">
-                                  Address: {scan.partnerLocationAddress}
+                                {scan.partnerLocationAddress && (
+                                  <p className="text-[11px] text-slate-500">
+                                    {scan.partnerLocationAddress}
+                                  </p>
+                                )}
+                                <p className="text-[11px] text-slate-600">
+                                  Operator:{" "}
+                                  <span className="font-semibold text-slate-800">
+                                    {scan.operatorName || "System / Auto"}
+                                  </span>
                                 </p>
-                              )}
-                              <p className="text-[10px] text-[#095c7b] mt-0.5 font-medium pl-1">
-                                Scan Operator: <span className="font-bold">{scan.operatorName || "System / Auto"}</span>
-                              </p>
+                              </div>
                             </div>
                           ))}
                         </div>
                       ) : (
-                        <p className="text-xs text-muted-foreground">No scans found.</p>
+                        <p className="text-xs text-slate-500 py-6 text-center">
+                          No scan events recorded for this consignment.
+                        </p>
                       )}
-                    </CardContent>
-                  </Card>
-                </TabsContent>
+                    </div>
+                  </TabsContent>
 
-                {/* Tab Content 3: Customer & Receiver Contact details */}
-                <TabsContent value="contacts" className="space-y-4 focus-visible:outline-none">
-                  {/* Company Info Card (Mandatory) */}
-                  <Card className="border border-[#bcf0c2] bg-[#f2fcf4] shadow-sm rounded-xl">
-                    <CardContent className="p-5 space-y-4">
-                      <div className="flex items-center space-x-2 border-b border-[#bcf0c2]/50 pb-2">
-                        <Building className="h-4 w-4 text-[#095c7b]" />
-                        <h4 className="text-xs font-bold text-[#095c7b] uppercase tracking-wider flex items-center justify-between w-full">
-                          Company Information
-                          {companyId && (
-                            <a
-                              href={`/companies/${companyId}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-[10px] text-[#095c7b] hover:underline font-semibold flex items-center gap-1 normal-case font-sans"
-                            >
-                              <ExternalLink className="h-3 w-3" />
-                              View Profile
-                            </a>
-                          )}
-                        </h4>
+                  {/* Tab 4: Company & Contacts */}
+                  <TabsContent
+                    value="contacts"
+                    className="space-y-4 focus-visible:outline-none"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                        <div className="flex items-center gap-2">
+                          <Building2 className="h-4 w-4 text-[#095c7b]" />
+                          <h3 className="text-sm font-bold text-slate-900">
+                            Company Information
+                          </h3>
+                        </div>
+                        {companyId && (
+                          <a
+                            href={`/companies/${companyId}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs text-[#095c7b] hover:underline font-semibold flex items-center gap-1"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            View Profile
+                          </a>
+                        )}
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <FormField
                           control={form.control}
                           name="customerCompany"
                           render={({ field }) => (
-                            <FormItem>
-                              <FormLabel className="text-[10px] font-bold text-[#2f855a] uppercase tracking-wider">Company *</FormLabel>
+                            <FormItem className="sm:col-span-2">
+                              <FormLabel className="text-xs font-semibold text-slate-600">
+                                Company *
+                              </FormLabel>
                               <FormControl>
-                                <Input readOnly {...field} className="bg-gray-50 border-gray-200 text-muted-foreground focus-visible:ring-0 cursor-not-allowed h-8 text-xs font-semibold" />
+                                <Input
+                                  readOnly
+                                  {...field}
+                                  className="bg-slate-50 border-slate-200 text-slate-700 cursor-not-allowed h-9 text-xs font-semibold rounded-xl"
+                                />
                               </FormControl>
                               <FormMessage />
                             </FormItem>
@@ -1082,9 +1419,15 @@ export function TicketForm() {
                           name="customerAccountNumber"
                           render={({ field }) => (
                             <FormItem>
-                              <FormLabel className="text-[10px] font-bold text-[#2f855a] uppercase tracking-wider">Account Number *</FormLabel>
+                              <FormLabel className="text-xs font-semibold text-slate-600">
+                                Account Number *
+                              </FormLabel>
                               <FormControl>
-                                <Input readOnly {...field} className="bg-gray-50 border-gray-200 text-muted-foreground focus-visible:ring-0 cursor-not-allowed h-8 text-xs" />
+                                <Input
+                                  readOnly
+                                  {...field}
+                                  className="bg-slate-50 border-slate-200 text-slate-700 cursor-not-allowed h-9 text-xs tabular-nums rounded-xl"
+                                />
                               </FormControl>
                               <FormMessage />
                             </FormItem>
@@ -1095,16 +1438,25 @@ export function TicketForm() {
                           name="customerTier"
                           render={({ field }) => (
                             <FormItem>
-                              <FormLabel className="text-[10px] font-bold text-[#2f855a] uppercase tracking-wider">Customer Tier</FormLabel>
-                              <Select onValueChange={field.onChange} value={field.value || "Standard"}>
+                              <FormLabel className="text-xs font-semibold text-slate-600">
+                                Customer Tier
+                              </FormLabel>
+                              <Select
+                                onValueChange={field.onChange}
+                                value={field.value || "Standard"}
+                              >
                                 <FormControl>
-                                  <SelectTrigger className="border-[#095c7b]/20 focus:ring-[#eaf143] bg-white h-8 text-xs">
+                                  <SelectTrigger className="border-slate-200 focus:ring-[#095c7b] bg-white h-9 text-xs rounded-xl">
                                     <SelectValue placeholder="Tier" />
                                   </SelectTrigger>
                                 </FormControl>
                                 <SelectContent>
-                                  <SelectItem value="Standard">Standard</SelectItem>
-                                  <SelectItem value="National Account">National Account</SelectItem>
+                                  <SelectItem value="Standard">
+                                    Standard
+                                  </SelectItem>
+                                  <SelectItem value="National Account">
+                                    National Account
+                                  </SelectItem>
                                   <SelectItem value="VIP">VIP</SelectItem>
                                 </SelectContent>
                               </Select>
@@ -1113,62 +1465,81 @@ export function TicketForm() {
                           )}
                         />
                       </div>
-                    </CardContent>
-                  </Card>
+                    </div>
 
-                  {/* Company Contacts List Selection (Conditional) */}
-                  {companyContacts.length > 0 && (
-                    <Card className="border border-[#095c7b]/20 bg-white shadow-sm rounded-xl">
-                      <CardContent className="p-5 space-y-3">
-                        <div className="flex items-center space-x-2 border-b border-[#095c7b]/10 pb-2">
+                    {companyContacts.length > 0 && (
+                      <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                        <div className="flex items-center gap-2">
                           <Users className="h-4 w-4 text-[#095c7b]" />
-                          <h4 className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Select Contact from Company List</h4>
+                          <h4 className="text-xs font-bold text-slate-700">
+                            Quick-Select Company Contact
+                          </h4>
                         </div>
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           {companyContacts.map((contact) => {
-                            const isSelected = form.watch("customerContactName") === contact.name &&
+                            const isSelected =
+                              form.watch("customerContactName") ===
+                                contact.name &&
                               form.watch("customerEmail") === contact.email;
                             return (
                               <button
                                 key={contact.id}
                                 type="button"
                                 onClick={() => {
-                                  form.setValue("customerContactName", contact.name || "");
-                                  form.setValue("customerEmail", contact.email || "");
-                                  form.setValue("customerPhone", contact.phone || "");
+                                  form.setValue(
+                                    "customerContactName",
+                                    contact.name || ""
+                                  );
+                                  form.setValue(
+                                    "customerEmail",
+                                    contact.email || ""
+                                  );
+                                  form.setValue(
+                                    "customerPhone",
+                                    contact.phone || ""
+                                  );
                                 }}
-                                className={`text-left p-3 rounded-lg border transition-all flex flex-col justify-between h-20 ${
+                                className={cn(
+                                  "text-left p-2.5 rounded-xl border transition-all flex flex-col justify-between gap-1",
                                   isSelected
                                     ? "border-[#095c7b] bg-[#e6f2f7] ring-1 ring-[#095c7b]"
-                                    : "border-gray-200 hover:border-[#095c7b]/50 hover:bg-slate-50 bg-white"
-                                }`}
+                                    : "border-slate-200 hover:border-[#095c7b]/50 hover:bg-slate-50 bg-white"
+                                )}
                               >
                                 <div className="truncate">
-                                  <p className="text-xs font-bold text-gray-800 truncate">{contact.name}</p>
+                                  <p className="text-xs font-bold text-slate-900 truncate">
+                                    {contact.name}
+                                  </p>
                                   {contact.title && (
-                                    <p className="text-[10px] text-muted-foreground truncate">{contact.title}</p>
+                                    <p className="text-[11px] text-slate-500 truncate">
+                                      {contact.title}
+                                    </p>
                                   )}
                                 </div>
-                                <div className="text-[10px] text-gray-500 space-y-0.5 truncate w-full">
-                                  {contact.email && <p className="truncate flex items-center gap-1"><Mail className="h-2.5 w-2.5 inline" /> {contact.email}</p>}
-                                </div>
+                                {contact.email && (
+                                  <p className="text-[11px] text-slate-600 truncate flex items-center gap-1">
+                                    <Mail className="h-3 w-3 shrink-0" />
+                                    {contact.email}
+                                  </p>
+                                )}
                               </button>
                             );
                           })}
                         </div>
-                      </CardContent>
-                    </Card>
-                  )}
+                      </div>
+                    )}
 
-                  {/* Customer Contact Details (Optional) */}
-                  <Card className="border border-[#bcf0c2]/70 bg-[#f2fcf4]/50 shadow-sm rounded-xl">
-                    <CardContent className="p-5 space-y-4">
-                      <div className="flex items-center justify-between border-b border-[#bcf0c2]/30 pb-2">
-                        <div className="flex items-center space-x-2">
+                    <div className="pt-3 border-t border-slate-100 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
                           <User className="h-4 w-4 text-[#095c7b]" />
-                          <h4 className="text-xs font-bold text-[#095c7b] uppercase tracking-wider">Contact Information (Optional)</h4>
+                          <h4 className="text-xs font-bold text-slate-700">
+                            Customer Contact (Optional)
+                          </h4>
                         </div>
-                        {(form.watch("customerContactName") || form.watch("customerEmail") || form.watch("customerPhone")) && (
+                        {(form.watch("customerContactName") ||
+                          form.watch("customerEmail") ||
+                          form.watch("customerPhone")) && (
                           <button
                             type="button"
                             onClick={() => {
@@ -1176,73 +1547,171 @@ export function TicketForm() {
                               form.setValue("customerEmail", "");
                               form.setValue("customerPhone", "");
                             }}
-                            className="text-[10px] text-red-600 hover:underline font-semibold"
+                            className="text-xs text-red-600 hover:underline font-semibold"
                           >
-                            Clear Contact Details
+                            Clear
                           </button>
                         )}
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                      <div className="grid grid-cols-1 gap-3">
                         <FormField
                           control={form.control}
                           name="customerContactName"
                           render={({ field }) => (
                             <FormItem>
-                              <FormLabel className="text-[10px] font-bold text-[#2f855a] uppercase tracking-wider">Contact Name</FormLabel>
+                              <FormLabel className="text-xs font-semibold text-slate-600">
+                                Contact Name
+                              </FormLabel>
                               <FormControl>
-                                <Input {...field} placeholder="Optional contact name" className="border-[#095c7b]/20 focus-visible:ring-[#eaf143] bg-white h-8 text-xs" />
+                                <Input
+                                  {...field}
+                                  placeholder="Optional contact name"
+                                  className="border-slate-200 focus-visible:ring-[#095c7b] h-9 text-xs rounded-xl"
+                                />
                               </FormControl>
                               <FormMessage />
                             </FormItem>
                           )}
                         />
-                        <FormField
-                          control={form.control}
-                          name="customerEmail"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel className="text-[10px] font-bold text-[#2f855a] uppercase tracking-wider">Email</FormLabel>
-                              <FormControl>
-                                <Input {...field} placeholder="Optional email" className="border-[#095c7b]/20 focus-visible:ring-[#eaf143] bg-white h-8 text-xs" />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                        <FormField
-                          control={form.control}
-                          name="customerPhone"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel className="text-[10px] font-bold text-[#2f855a] uppercase tracking-wider">Phone</FormLabel>
-                              <FormControl>
-                                <Input {...field} placeholder="Optional phone number" className="border-[#095c7b]/20 focus-visible:ring-[#eaf143] bg-white h-8 text-xs" />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <FormField
+                            control={form.control}
+                            name="customerEmail"
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel className="text-xs font-semibold text-slate-600">
+                                  Email
+                                </FormLabel>
+                                <FormControl>
+                                  <Input
+                                    {...field}
+                                    placeholder="Optional email"
+                                    className="border-slate-200 focus-visible:ring-[#095c7b] h-9 text-xs rounded-xl"
+                                  />
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                          <FormField
+                            control={form.control}
+                            name="customerPhone"
+                            render={({ field }) => (
+                              <FormItem>
+                                <FormLabel className="text-xs font-semibold text-slate-600">
+                                  Phone
+                                </FormLabel>
+                                <FormControl>
+                                  <Input
+                                    {...field}
+                                    placeholder="Optional phone"
+                                    className="border-slate-200 focus-visible:ring-[#095c7b] h-9 text-xs tabular-nums rounded-xl"
+                                  />
+                                </FormControl>
+                                <FormMessage />
+                              </FormItem>
+                            )}
+                          />
+                        </div>
                       </div>
-                    </CardContent>
-                  </Card>
-
-                </TabsContent>
-              </Tabs>
+                    </div>
+                  </TabsContent>
+                </Tabs>
+              </section>
             ) : (
-              <Card className="border border-dashed border-[#095c7b]/20 bg-gray-50/50 rounded-xl h-[450px] flex flex-col items-center justify-center p-8 text-center">
-                <div className="bg-[#095c7b]/5 text-[#095c7b] p-3 rounded-full mb-3">
-                  <Activity className="h-8 w-8 stroke-[1.5]" />
+              <section className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-sm space-y-5">
+                <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
+                  <div className="h-9 w-9 rounded-xl bg-[#e6f2f7] text-[#095c7b] flex items-center justify-center shrink-0">
+                    <Activity className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Shipment Intelligence
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Populates automatically on barcode or order lookup.
+                    </p>
+                  </div>
                 </div>
-                <h4 className="text-sm font-semibold text-gray-800">Awaiting Package Lookup</h4>
-                <p className="text-xs text-muted-foreground mt-1 max-w-[280px]">
-                  Enter a Barcode or Order Number on the left to pull live tracking, customer contacts, and scan timelines instantly.
-                </p>
-              </Card>
+
+                <div className="space-y-3">
+                  {[
+                    {
+                      icon: MapPin,
+                      title: "Receiver & Address Verification",
+                      desc: "Verify delivery details or flag an incorrect address for operations.",
+                    },
+                    {
+                      icon: Truck,
+                      title: "Lodgement & Franchisee Telemetry",
+                      desc: "Inspect current depot, lodging hub, driver, and service level.",
+                    },
+                    {
+                      icon: Clock,
+                      title: "Unified Scan Timeline",
+                      desc: "Cross-reference MailPlus internal scans with real-time carrier events.",
+                    },
+                    {
+                      icon: Building2,
+                      title: "Company Account & Contacts",
+                      desc: "View customer tier, account number, and quick-select contacts.",
+                    },
+                  ].map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <div
+                        key={item.title}
+                        className="flex items-start gap-3 rounded-xl border border-slate-100 bg-slate-50/60 p-3"
+                      >
+                        <Icon className="h-4 w-4 text-[#095c7b] mt-0.5 shrink-0" />
+                        <div>
+                          <div className="text-xs font-semibold text-slate-800">
+                            {item.title}
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            {item.desc}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
             )}
           </div>
-
         </div>
       </form>
     </Form>
+  );
+}
+
+function ReadOnlySpec({
+  label,
+  value,
+  fullWidth = false,
+  tabular = false,
+}: {
+  label: string;
+  value: string;
+  fullWidth?: boolean;
+  tabular?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2",
+        fullWidth && "sm:col-span-2"
+      )}
+    >
+      <div className="text-[11px] font-medium text-slate-500">{label}</div>
+      <div
+        className={cn(
+          "text-xs font-semibold text-slate-900 mt-0.5 break-words",
+          tabular && "tabular-nums"
+        )}
+      >
+        {value}
+      </div>
+    </div>
   );
 }

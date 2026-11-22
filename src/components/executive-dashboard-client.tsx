@@ -274,91 +274,85 @@ export default function ExecutiveDashboardClient() {
   return (
     <div className="max-w-[1440px] mx-auto space-y-6 pb-10">
       {/* Command Header */}
-      <Card className="border-slate-200/90 rounded-2xl shadow-sm bg-white">
-        <CardContent className="px-6 py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#095c7b]">
-                Executive Dashboard
-              </h1>
-              <Badge
-                variant="secondary"
-                className="bg-[#095c7b]/10 text-[#095c7b] hover:bg-[#095c7b]/15 border-0 font-semibold gap-1.5 px-2.5 py-0.5 rounded-lg"
-              >
-                <Calendar className="h-3.5 w-3.5" />
-                {data.monthLabel}
-              </Badge>
-            </div>
-            <p className="text-sm text-slate-600">
-              Current month financial reconciliation, lead pipeline statuses, customer movement, and scan volume.
-            </p>
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
+        <div>
+          <div className="mb-1.5 flex flex-wrap items-center gap-2">
+            <Badge
+              variant="secondary"
+              className="bg-white text-[#095c7b] hover:bg-white border border-[#1A3D33]/10 font-semibold gap-1.5 px-2.5 py-0.5 rounded-lg shadow-2xs"
+            >
+              <Calendar className="h-3.5 w-3.5" />
+              {data.monthLabel}
+            </Badge>
           </div>
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+            Executive Dashboard
+          </h1>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+            See this month&apos;s revenue, lead pipeline, customer movement, and parcel scan volume.
+          </p>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            {data.generatedAt && (
+        <div className="flex flex-wrap items-center gap-3">
+          {data.generatedAt && (
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold tabular-nums border ${isCached
+                  ? 'bg-slate-50 text-slate-600 border-slate-200'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                }`}
+            >
               <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold tabular-nums border ${
-                  isCached
-                    ? 'bg-slate-50 text-slate-600 border-slate-200'
-                    : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    isCached ? 'bg-slate-400' : 'bg-emerald-500'
+                className={`h-1.5 w-1.5 rounded-full ${isCached ? 'bg-slate-400' : 'bg-emerald-500'
                   }`}
-                />
-                {isCached ? 'Cached' : 'Live'} ·{' '}
-                {new Date(data.generatedAt).toLocaleTimeString('en-AU', {
-                  hour: 'numeric',
-                  minute: '2-digit',
-                })}
-              </span>
-            )}
+              />
+              {isCached ? 'Cached' : 'Live'} ·{' '}
+              {new Date(data.generatedAt).toLocaleTimeString('en-AU', {
+                hour: 'numeric',
+                minute: '2-digit',
+              })}
+            </span>
+          )}
 
-            <div
-              role="group"
-              aria-label="GST display mode"
-              className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200/80"
-            >
-              <button
-                type="button"
-                onClick={() => setGstMode('ex')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
-                  gstMode === 'ex'
-                    ? 'bg-[#095c7b] text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Ex GST
-              </button>
-              <button
-                type="button"
-                onClick={() => setGstMode('inc')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
-                  gstMode === 'inc'
-                    ? 'bg-[#095c7b] text-white shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                Inc GST
-              </button>
-            </div>
-
-            <Button
+          <div
+            role="group"
+            aria-label="GST display mode"
+            className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200/80"
+          >
+            <button
               type="button"
-              variant="outline"
-              size="sm"
-              disabled={refreshing}
-              onClick={() => fetchDashboard(true, false)}
-              className="h-9 rounded-xl border-[#095c7b]/30 bg-white text-[#095c7b] hover:bg-[#095c7b]/5 font-semibold cursor-pointer"
+              onClick={() => setGstMode('ex')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${gstMode === 'ex'
+                  ? 'bg-[#095c7b] text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+                }`}
             >
-              <RefreshCw className={`h-3.5 w-3.5 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
-              {refreshing ? 'Loading Latest...' : 'Load Latest Data'}
-            </Button>
+              Ex GST
+            </button>
+            <button
+              type="button"
+              onClick={() => setGstMode('inc')}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${gstMode === 'inc'
+                  ? 'bg-[#095c7b] text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+                }`}
+            >
+              Inc GST
+            </button>
           </div>
-        </CardContent>
-      </Card>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={refreshing}
+            onClick={() => fetchDashboard(true, false)}
+            className="h-9 rounded-xl border-[#095c7b]/30 bg-white text-[#095c7b] hover:bg-[#095c7b]/5 font-semibold cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? 'Loading Latest...' : 'Load Latest Data'}
+          </Button>
+        </div>
+      </header>
 
       {/* Row 1: Current Month Headline Strip */}
       <section aria-label="Current month headline metrics" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -457,11 +451,10 @@ export default function ExecutiveDashboardClient() {
                 {movement.cancelledCount.toLocaleString('en-AU')}
               </span>
               <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums ${
-                  netMovementPositive
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums ${netMovementPositive
                     ? 'bg-emerald-50 text-emerald-700'
                     : 'bg-rose-50 text-rose-700'
-                }`}
+                  }`}
               >
                 {netMovementPositive ? (
                   <TrendingUp className="h-3 w-3" />
@@ -505,246 +498,246 @@ export default function ExecutiveDashboardClient() {
 
         <Card className="border-slate-200/90 rounded-2xl shadow-sm bg-white overflow-hidden">
           <CardContent className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-          {/* Customer Invoices & Credit Memos */}
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 space-y-2.5">
-            <div className="text-xs font-semibold text-slate-600">Customer Billing</div>
-            <div className="flex items-center justify-between text-xs text-slate-600">
-              <span>Gross Invoices ({fin.totalInvoicesCount})</span>
-              <span className="font-semibold text-slate-900 tabular-nums">{formatAud(grossInvoiced)}</span>
-            </div>
-            <div className="flex items-center justify-between text-xs text-rose-600">
-              <span>Less Credit Memos ({fin.creditMemosCount})</span>
-              <span className="font-semibold tabular-nums">-{formatAud(creditMemos)}</span>
-            </div>
-            <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-sm font-bold text-[#095c7b]">
-              <span>Net Revenue</span>
-              <span className="tabular-nums">{formatAud(netRevenue)}</span>
-            </div>
-          </div>
-
-          {/* Franchisee Bills & Bill Credits */}
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 space-y-2.5">
-            <div className="text-xs font-semibold text-slate-600">Franchisee Payouts</div>
-            <div className="flex items-center justify-between text-xs text-slate-600">
-              <span>Gross Franchisee Bills</span>
-              <span className="font-semibold text-slate-900 tabular-nums">{formatAud(grossBills)}</span>
-            </div>
-            <div className="flex items-center justify-between text-xs text-amber-700">
-              <span>Less Bill Credits ({fin.billCreditsCount})</span>
-              <span className="font-semibold tabular-nums">-{formatAud(billCredits)}</span>
-            </div>
-            <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-sm font-bold text-amber-700">
-              <span>Net Bills Payable</span>
-              <span className="tabular-nums">{formatAud(netBills)}</span>
-            </div>
-          </div>
-
-          {/* Franchisor Retained Margin */}
-          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4 flex flex-col justify-between space-y-2.5">
-            <div className="text-xs font-semibold text-emerald-800">Franchisor Retained Margin</div>
-            <div className="text-2xl font-extrabold text-emerald-700 tabular-nums tracking-tight">
-              {formatAud(fin.retainedMarginExGst)}
-            </div>
-            <div className="flex items-center justify-between text-xs text-emerald-800 pt-2 border-t border-emerald-200/60">
-              <span>Effective Margin (Ex GST)</span>
-              <span className="font-bold tabular-nums">{fin.marginPercent.toFixed(1)}%</span>
-            </div>
-          </div>
-
-          {/* Collection & Settlement */}
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-600">Invoice Settlement</span>
-              <span className="inline-flex items-center gap-1 text-xs font-bold text-[#095c7b] tabular-nums">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                {fin.collectionRatePercent.toFixed(1)}%
-              </span>
-            </div>
-            <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-[#095c7b] rounded-full transition-all duration-300"
-                style={{ width: `${Math.min(100, Math.max(0, fin.collectionRatePercent))}%` }}
-              />
-            </div>
-            <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
-              <span>Paid Invoices</span>
-              <span className="font-semibold text-emerald-700 tabular-nums">{fin.paidInvoicesCount}</span>
-            </div>
-            <div className="flex items-center justify-between text-xs text-slate-600">
-              <span>Awaiting Payment</span>
-              <span className="font-semibold text-amber-700 tabular-nums">{fin.awaitingInvoicesCount}</span>
-            </div>
-          </div>
-        </CardContent>
-        {(fin.priorMonthCreditMemosCount > 0 || fin.priorMonthBillCreditsCount > 0) && (
-          <div className="px-6 py-5 bg-slate-50/70 border-t border-slate-100 space-y-4">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  Prior-Month Linked Credits by Original Invoice &amp; Bill Date
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Credits issued in {data.monthLabel} against invoices and franchisee bills from earlier periods ({gstSuffix}).
-                </p>
+            {/* Customer Invoices & Credit Memos */}
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 space-y-2.5">
+              <div className="text-xs font-semibold text-slate-600">Customer Billing</div>
+              <div className="flex items-center justify-between text-xs text-slate-600">
+                <span>Gross Invoices ({fin.totalInvoicesCount})</span>
+                <span className="font-semibold text-slate-900 tabular-nums">{formatAud(grossInvoiced)}</span>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {fin.priorMonthCreditMemosCount > 0 && (
-                  <Badge
-                    variant="secondary"
-                    className="bg-rose-50 text-rose-700 border border-rose-200/80 font-semibold tabular-nums px-2.5 py-1 rounded-lg"
-                  >
-                    {fin.priorMonthCreditMemosCount} Credit Memo{fin.priorMonthCreditMemosCount === 1 ? '' : 's'} ·{' '}
-                    {formatAud(gstMode === 'ex' ? fin.priorMonthCreditMemosExGst : fin.priorMonthCreditMemosIncGst)}
-                  </Badge>
-                )}
-                {fin.priorMonthBillCreditsCount > 0 && (
-                  <Badge
-                    variant="secondary"
-                    className="bg-amber-50 text-amber-800 border border-amber-200/80 font-semibold tabular-nums px-2.5 py-1 rounded-lg"
-                  >
-                    {fin.priorMonthBillCreditsCount} Bill Credit{fin.priorMonthBillCreditsCount === 1 ? '' : 's'} ·{' '}
-                    {formatAud(gstMode === 'ex' ? fin.priorMonthBillCreditsExGst : fin.priorMonthBillCreditsIncGst)}
-                  </Badge>
-                )}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowPriorCreditDetails((prev) => !prev)}
-                  className="h-7 px-2.5 text-xs rounded-lg border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  {showPriorCreditDetails ? 'Hide Document List' : 'View Document List'}
-                </Button>
+              <div className="flex items-center justify-between text-xs text-rose-600">
+                <span>Less Credit Memos ({fin.creditMemosCount})</span>
+                <span className="font-semibold tabular-nums">-{formatAud(creditMemos)}</span>
+              </div>
+              <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-sm font-bold text-[#095c7b]">
+                <span>Net Revenue</span>
+                <span className="tabular-nums">{formatAud(netRevenue)}</span>
               </div>
             </div>
 
-            {fin.priorMonthCreditsByDate && fin.priorMonthCreditsByDate.length > 0 && (
-              <div className="bg-white border border-slate-200/80 rounded-xl p-4">
-                <div className="w-full" style={{ height: '230px' }}>
-                  <ResponsiveContainer width="100%" height={230}>
-                    <BarChart
-                      data={fin.priorMonthCreditsByDate.map((pt) => ({
-                        ...pt,
-                        creditMemosVal: gstMode === 'ex' ? pt.creditMemosExGst : pt.creditMemosIncGst,
-                        billCreditsVal: gstMode === 'ex' ? pt.billCreditsExGst : pt.billCreditsIncGst,
-                      }))}
-                      margin={{ top: 8, right: 16, left: 8, bottom: 4 }}
+            {/* Franchisee Bills & Bill Credits */}
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 space-y-2.5">
+              <div className="text-xs font-semibold text-slate-600">Franchisee Payouts</div>
+              <div className="flex items-center justify-between text-xs text-slate-600">
+                <span>Gross Franchisee Bills</span>
+                <span className="font-semibold text-slate-900 tabular-nums">{formatAud(grossBills)}</span>
+              </div>
+              <div className="flex items-center justify-between text-xs text-amber-700">
+                <span>Less Bill Credits ({fin.billCreditsCount})</span>
+                <span className="font-semibold tabular-nums">-{formatAud(billCredits)}</span>
+              </div>
+              <div className="pt-2 border-t border-slate-200 flex items-center justify-between text-sm font-bold text-amber-700">
+                <span>Net Bills Payable</span>
+                <span className="tabular-nums">{formatAud(netBills)}</span>
+              </div>
+            </div>
+
+            {/* Franchisor Retained Margin */}
+            <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/50 p-4 flex flex-col justify-between space-y-2.5">
+              <div className="text-xs font-semibold text-emerald-800">Franchisor Retained Margin</div>
+              <div className="text-2xl font-extrabold text-emerald-700 tabular-nums tracking-tight">
+                {formatAud(fin.retainedMarginExGst)}
+              </div>
+              <div className="flex items-center justify-between text-xs text-emerald-800 pt-2 border-t border-emerald-200/60">
+                <span>Effective Margin (Ex GST)</span>
+                <span className="font-bold tabular-nums">{fin.marginPercent.toFixed(1)}%</span>
+              </div>
+            </div>
+
+            {/* Collection & Settlement */}
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50/60 p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-600">Invoice Settlement</span>
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-[#095c7b] tabular-nums">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                  {fin.collectionRatePercent.toFixed(1)}%
+                </span>
+              </div>
+              <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-[#095c7b] rounded-full transition-all duration-300"
+                  style={{ width: `${Math.min(100, Math.max(0, fin.collectionRatePercent))}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
+                <span>Paid Invoices</span>
+                <span className="font-semibold text-emerald-700 tabular-nums">{fin.paidInvoicesCount}</span>
+              </div>
+              <div className="flex items-center justify-between text-xs text-slate-600">
+                <span>Awaiting Payment</span>
+                <span className="font-semibold text-amber-700 tabular-nums">{fin.awaitingInvoicesCount}</span>
+              </div>
+            </div>
+          </CardContent>
+          {(fin.priorMonthCreditMemosCount > 0 || fin.priorMonthBillCreditsCount > 0) && (
+            <div className="px-6 py-5 bg-slate-50/70 border-t border-slate-100 space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Prior-Month Linked Credits by Original Invoice &amp; Bill Date
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Credits issued in {data.monthLabel} against invoices and franchisee bills from earlier periods ({gstSuffix}).
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {fin.priorMonthCreditMemosCount > 0 && (
+                    <Badge
+                      variant="secondary"
+                      className="bg-rose-50 text-rose-700 border border-rose-200/80 font-semibold tabular-nums px-2.5 py-1 rounded-lg"
                     >
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
-                      <XAxis
-                        dataKey="dateLabel"
-                        tick={{ fontSize: 11, fill: '#64748b' }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        tickFormatter={(v: number) => `$${v.toLocaleString('en-AU')}`}
-                        tick={{ fontSize: 11, fill: '#64748b' }}
-                        axisLine={false}
-                        tickLine={false}
-                        width={68}
-                      />
-                      <Tooltip
-                        content={({ active, payload }) => {
-                          if (!active || !payload || payload.length === 0) return null;
-                          const pt = payload[0]?.payload;
-                          if (!pt) return null;
-                          return (
-                            <div className="bg-white border border-slate-200 rounded-xl shadow-md p-3 text-xs space-y-2 max-w-xs">
-                              <div className="font-bold text-slate-900 border-b border-slate-100 pb-1">
-                                Original Date: {pt.dateLabel}
-                              </div>
-                              {pt.creditMemosCount > 0 && (
-                                <div className="space-y-0.5">
-                                  <div className="flex items-center justify-between gap-4 text-rose-700 font-semibold tabular-nums">
-                                    <span>Credit Memos ({pt.creditMemosCount})</span>
-                                    <span>{formatAud(pt.creditMemosVal)}</span>
-                                  </div>
-                                  <p className="text-[11px] text-slate-500 break-words">
-                                    {pt.creditMemoLabels.join(', ')}
-                                  </p>
-                                </div>
-                              )}
-                              {pt.billCreditsCount > 0 && (
-                                <div className="space-y-0.5">
-                                  <div className="flex items-center justify-between gap-4 text-amber-700 font-semibold tabular-nums">
-                                    <span>Bill Credits ({pt.billCreditsCount})</span>
-                                    <span>{formatAud(pt.billCreditsVal)}</span>
-                                  </div>
-                                  <p className="text-[11px] text-slate-500 break-words">
-                                    {pt.billCreditLabels.join(', ')}
-                                  </p>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        }}
-                      />
-                      <Legend
-                        verticalAlign="bottom"
-                        height={28}
-                        wrapperStyle={{ fontSize: '12px' }}
-                      />
-                      <Bar
-                        dataKey="creditMemosVal"
-                        name={`Credit Memos (${gstSuffix})`}
-                        fill="#e11d48"
-                        radius={[4, 4, 0, 0]}
-                        maxBarSize={32}
-                      />
-                      <Bar
-                        dataKey="billCreditsVal"
-                        name={`Bill Credits (${gstSuffix})`}
-                        fill="#f59e0b"
-                        radius={[4, 4, 0, 0]}
-                        maxBarSize={32}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
+                      {fin.priorMonthCreditMemosCount} Credit Memo{fin.priorMonthCreditMemosCount === 1 ? '' : 's'} ·{' '}
+                      {formatAud(gstMode === 'ex' ? fin.priorMonthCreditMemosExGst : fin.priorMonthCreditMemosIncGst)}
+                    </Badge>
+                  )}
+                  {fin.priorMonthBillCreditsCount > 0 && (
+                    <Badge
+                      variant="secondary"
+                      className="bg-amber-50 text-amber-800 border border-amber-200/80 font-semibold tabular-nums px-2.5 py-1 rounded-lg"
+                    >
+                      {fin.priorMonthBillCreditsCount} Bill Credit{fin.priorMonthBillCreditsCount === 1 ? '' : 's'} ·{' '}
+                      {formatAud(gstMode === 'ex' ? fin.priorMonthBillCreditsExGst : fin.priorMonthBillCreditsIncGst)}
+                    </Badge>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowPriorCreditDetails((prev) => !prev)}
+                    className="h-7 px-2.5 text-xs rounded-lg border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    {showPriorCreditDetails ? 'Hide Document List' : 'View Document List'}
+                  </Button>
                 </div>
               </div>
-            )}
 
-            {showPriorCreditDetails && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-                {fin.priorMonthCreditMemosCount > 0 && (
-                  <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 space-y-2">
-                    <div className="text-xs font-semibold text-rose-700">
-                      Credit Memos Linked to Older Invoices ({fin.priorMonthCreditMemosCount})
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {fin.priorMonthCreditMemoLabels.map((lbl) => (
-                        <span
-                          key={lbl}
-                          className="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200/70 text-[11px] font-medium tabular-nums"
-                        >
-                          {lbl}
-                        </span>
-                      ))}
-                    </div>
+              {fin.priorMonthCreditsByDate && fin.priorMonthCreditsByDate.length > 0 && (
+                <div className="bg-white border border-slate-200/80 rounded-xl p-4">
+                  <div className="w-full" style={{ height: '230px' }}>
+                    <ResponsiveContainer width="100%" height={230}>
+                      <BarChart
+                        data={fin.priorMonthCreditsByDate.map((pt) => ({
+                          ...pt,
+                          creditMemosVal: gstMode === 'ex' ? pt.creditMemosExGst : pt.creditMemosIncGst,
+                          billCreditsVal: gstMode === 'ex' ? pt.billCreditsExGst : pt.billCreditsIncGst,
+                        }))}
+                        margin={{ top: 8, right: 16, left: 8, bottom: 4 }}
+                      >
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                        <XAxis
+                          dataKey="dateLabel"
+                          tick={{ fontSize: 11, fill: '#64748b' }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <YAxis
+                          tickFormatter={(v: number) => `$${v.toLocaleString('en-AU')}`}
+                          tick={{ fontSize: 11, fill: '#64748b' }}
+                          axisLine={false}
+                          tickLine={false}
+                          width={68}
+                        />
+                        <Tooltip
+                          content={({ active, payload }) => {
+                            if (!active || !payload || payload.length === 0) return null;
+                            const pt = payload[0]?.payload;
+                            if (!pt) return null;
+                            return (
+                              <div className="bg-white border border-slate-200 rounded-xl shadow-md p-3 text-xs space-y-2 max-w-xs">
+                                <div className="font-bold text-slate-900 border-b border-slate-100 pb-1">
+                                  Original Date: {pt.dateLabel}
+                                </div>
+                                {pt.creditMemosCount > 0 && (
+                                  <div className="space-y-0.5">
+                                    <div className="flex items-center justify-between gap-4 text-rose-700 font-semibold tabular-nums">
+                                      <span>Credit Memos ({pt.creditMemosCount})</span>
+                                      <span>{formatAud(pt.creditMemosVal)}</span>
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 break-words">
+                                      {pt.creditMemoLabels.join(', ')}
+                                    </p>
+                                  </div>
+                                )}
+                                {pt.billCreditsCount > 0 && (
+                                  <div className="space-y-0.5">
+                                    <div className="flex items-center justify-between gap-4 text-amber-700 font-semibold tabular-nums">
+                                      <span>Bill Credits ({pt.billCreditsCount})</span>
+                                      <span>{formatAud(pt.billCreditsVal)}</span>
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 break-words">
+                                      {pt.billCreditLabels.join(', ')}
+                                    </p>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          }}
+                        />
+                        <Legend
+                          verticalAlign="bottom"
+                          height={28}
+                          wrapperStyle={{ fontSize: '12px' }}
+                        />
+                        <Bar
+                          dataKey="creditMemosVal"
+                          name={`Credit Memos (${gstSuffix})`}
+                          fill="#e11d48"
+                          radius={[4, 4, 0, 0]}
+                          maxBarSize={32}
+                        />
+                        <Bar
+                          dataKey="billCreditsVal"
+                          name={`Bill Credits (${gstSuffix})`}
+                          fill="#f59e0b"
+                          radius={[4, 4, 0, 0]}
+                          maxBarSize={32}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
                   </div>
-                )}
-                {fin.priorMonthBillCreditsCount > 0 && (
-                  <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 space-y-2">
-                    <div className="text-xs font-semibold text-amber-800">
-                      Bill Credits Linked to Older Franchisee Bills ({fin.priorMonthBillCreditsCount})
+                </div>
+              )}
+
+              {showPriorCreditDetails && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                  {fin.priorMonthCreditMemosCount > 0 && (
+                    <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 space-y-2">
+                      <div className="text-xs font-semibold text-rose-700">
+                        Credit Memos Linked to Older Invoices ({fin.priorMonthCreditMemosCount})
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {fin.priorMonthCreditMemoLabels.map((lbl) => (
+                          <span
+                            key={lbl}
+                            className="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-50 text-rose-800 border border-rose-200/70 text-[11px] font-medium tabular-nums"
+                          >
+                            {lbl}
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {fin.priorMonthBillCreditLabels.map((lbl) => (
-                        <span
-                          key={lbl}
-                          className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200/70 text-[11px] font-medium tabular-nums"
-                        >
-                          {lbl}
-                        </span>
-                      ))}
+                  )}
+                  {fin.priorMonthBillCreditsCount > 0 && (
+                    <div className="bg-white border border-slate-200/80 rounded-xl p-3.5 space-y-2">
+                      <div className="text-xs font-semibold text-amber-800">
+                        Bill Credits Linked to Older Franchisee Bills ({fin.priorMonthBillCreditsCount})
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {fin.priorMonthBillCreditLabels.map((lbl) => (
+                          <span
+                            key={lbl}
+                            className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-50 text-amber-900 border border-amber-200/70 text-[11px] font-medium tabular-nums"
+                          >
+                            {lbl}
+                          </span>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )}
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </Card>
       </section>
 
@@ -781,263 +774,256 @@ export default function ExecutiveDashboardClient() {
         </Card>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <Card className="lg:col-span-7 border-slate-200/90 rounded-2xl shadow-sm bg-white overflow-hidden flex flex-col">
-          <CardHeader className="px-6 py-4 border-b border-slate-100">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <CardTitle className="text-base font-bold text-slate-900">
-                  Leads by Status — {data.monthLabel}
-                </CardTitle>
-                <CardDescription className="text-xs text-slate-500 mt-0.5">
-                  Distribution of all {leads.totalLeads} leads entered this month across every status.
-                </CardDescription>
+          <Card className="lg:col-span-7 border-slate-200/90 rounded-2xl shadow-sm bg-white overflow-hidden flex flex-col">
+            <CardHeader className="px-6 py-4 border-b border-slate-100">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base font-bold text-slate-900">
+                    Leads by Status — {data.monthLabel}
+                  </CardTitle>
+                  <CardDescription className="text-xs text-slate-500 mt-0.5">
+                    Distribution of all {leads.totalLeads} leads entered this month across every status.
+                  </CardDescription>
+                </div>
+                <Badge variant="outline" className="text-xs font-semibold tabular-nums border-slate-200 text-slate-700">
+                  {leads.statusBreakdown.length} statuses
+                </Badge>
               </div>
-              <Badge variant="outline" className="text-xs font-semibold tabular-nums border-slate-200 text-slate-700">
-                {leads.statusBreakdown.length} statuses
-              </Badge>
-            </div>
-          </CardHeader>
+            </CardHeader>
 
-          <CardContent className="p-6 flex-1 flex flex-col justify-between gap-4">
-            {leads.statusBreakdown.length > 0 ? (
-              <>
-                <div className="w-full flex-1" style={{ minHeight: `${chartHeight}px` }}>
-                  <ResponsiveContainer width="100%" height={chartHeight}>
-                    <BarChart
-                      data={leads.statusBreakdown}
-                      layout="vertical"
-                      margin={{ top: 6, right: 52, left: 8, bottom: 6 }}
-                      barCategoryGap="22%"
-                    >
-                      <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
-                      <XAxis
-                        type="number"
-                        tick={{ fontSize: 11, fill: '#64748b' }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        dataKey="status"
-                        type="category"
-                        width={132}
-                        tick={{ fontSize: 12, fill: '#334155', fontWeight: 500 }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <Tooltip
-                        formatter={(val: any, _name: any, item: any) => [
-                          `${val} leads (${item?.payload?.percentage ?? 0}%)`,
-                          'Count',
-                        ]}
-                        contentStyle={{
-                          borderRadius: '12px',
-                          border: '1px solid #e2e8f0',
-                          fontSize: '12px',
-                        }}
-                      />
-                      <Bar
-                        dataKey="count"
-                        radius={[0, 6, 6, 0]}
-                        maxBarSize={24}
-                        onClick={(barData: any) => {
-                          const bucket = barData?.payload as LeadStatusBucket | undefined;
-                          if (bucket && CLICKABLE_LEAD_STATUSES.has(bucket.status)) {
-                            setSelectedStatusBucket(bucket);
-                          }
-                        }}
+            <CardContent className="p-6 flex-1 flex flex-col justify-between gap-4">
+              {leads.statusBreakdown.length > 0 ? (
+                <>
+                  <div className="w-full flex-1" style={{ minHeight: `${chartHeight}px` }}>
+                    <ResponsiveContainer width="100%" height={chartHeight}>
+                      <BarChart
+                        data={leads.statusBreakdown}
+                        layout="vertical"
+                        margin={{ top: 6, right: 52, left: 8, bottom: 6 }}
+                        barCategoryGap="22%"
                       >
-                        {leads.statusBreakdown.map((entry, idx) => (
-                          <Cell
-                            key={entry.status}
-                            className={CLICKABLE_LEAD_STATUSES.has(entry.status) ? 'cursor-pointer' : undefined}
-                            fill={getStatusColor(
-                              entry.status,
-                              FALLBACK_STATUS_COLORS[idx % FALLBACK_STATUS_COLORS.length]
-                            )}
-                          />
-                        ))}
-                        <LabelList
-                          dataKey="count"
-                          position="right"
-                          formatter={(val: any) => `${val}`}
-                          style={{ fill: '#334155', fontSize: 11, fontWeight: 600 }}
+                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
+                        <XAxis
+                          type="number"
+                          tick={{ fontSize: 11, fill: '#64748b' }}
+                          axisLine={false}
+                          tickLine={false}
                         />
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
+                        <YAxis
+                          dataKey="status"
+                          type="category"
+                          width={132}
+                          tick={{ fontSize: 12, fill: '#334155', fontWeight: 500 }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <Tooltip
+                          formatter={(val: any, _name: any, item: any) => [
+                            `${val} leads (${item?.payload?.percentage ?? 0}%)`,
+                            'Count',
+                          ]}
+                          contentStyle={{
+                            borderRadius: '12px',
+                            border: '1px solid #e2e8f0',
+                            fontSize: '12px',
+                          }}
+                        />
+                        <Bar
+                          dataKey="count"
+                          radius={[0, 6, 6, 0]}
+                          maxBarSize={24}
+                          onClick={(barData: any) => {
+                            const bucket = barData?.payload as LeadStatusBucket | undefined;
+                            if (bucket && CLICKABLE_LEAD_STATUSES.has(bucket.status)) {
+                              setSelectedStatusBucket(bucket);
+                            }
+                          }}
+                        >
+                          {leads.statusBreakdown.map((entry, idx) => (
+                            <Cell
+                              key={entry.status}
+                              className={CLICKABLE_LEAD_STATUSES.has(entry.status) ? 'cursor-pointer' : undefined}
+                              fill={getStatusColor(
+                                entry.status,
+                                FALLBACK_STATUS_COLORS[idx % FALLBACK_STATUS_COLORS.length]
+                              )}
+                            />
+                          ))}
+                          <LabelList
+                            dataKey="count"
+                            position="right"
+                            formatter={(val: any) => `${val}`}
+                            style={{ fill: '#334155', fontSize: 11, fontWeight: 600 }}
+                          />
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  {/* Channel Summary Footer inside Chart Card */}
+                  <div className="pt-3 border-t border-slate-100 grid grid-cols-3 gap-3 text-xs">
+                    <div className="rounded-xl bg-slate-50 px-3 py-2 flex items-center justify-between">
+                      <span className="text-slate-600 font-medium">Outbound</span>
+                      <span className="font-bold text-slate-900 tabular-nums">{leads.channelTotals.outbound}</span>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 px-3 py-2 flex items-center justify-between">
+                      <span className="text-slate-600 font-medium">Inbound</span>
+                      <span className="font-bold text-slate-900 tabular-nums">{leads.channelTotals.inbound}</span>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 px-3 py-2 flex items-center justify-between">
+                      <span className="text-slate-600 font-medium">Field Sales</span>
+                      <span className="font-bold text-slate-900 tabular-nums">{leads.channelTotals.field}</span>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="h-[260px] flex items-center justify-center text-sm text-slate-500">
+                  No leads recorded for {data.monthLabel} yet.
                 </div>
+              )}
+            </CardContent>
+          </Card>
 
-                {/* Channel Summary Footer inside Chart Card */}
-                <div className="pt-3 border-t border-slate-100 grid grid-cols-3 gap-3 text-xs">
-                  <div className="rounded-xl bg-slate-50 px-3 py-2 flex items-center justify-between">
-                    <span className="text-slate-600 font-medium">Outbound</span>
-                    <span className="font-bold text-slate-900 tabular-nums">{leads.channelTotals.outbound}</span>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 px-3 py-2 flex items-center justify-between">
-                    <span className="text-slate-600 font-medium">Inbound</span>
-                    <span className="font-bold text-slate-900 tabular-nums">{leads.channelTotals.inbound}</span>
-                  </div>
-                  <div className="rounded-xl bg-slate-50 px-3 py-2 flex items-center justify-between">
-                    <span className="text-slate-600 font-medium">Field Sales</span>
-                    <span className="font-bold text-slate-900 tabular-nums">{leads.channelTotals.field}</span>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <div className="h-[260px] flex items-center justify-center text-sm text-slate-500">
-                No leads recorded for {data.monthLabel} yet.
-              </div>
-            )}
-          </CardContent>
-        </Card>
+          <Card className="lg:col-span-5 border-slate-200/90 rounded-2xl shadow-sm bg-white overflow-hidden flex flex-col">
+            <CardHeader className="px-6 py-4 border-b border-slate-100">
+              <CardTitle className="text-base font-bold text-slate-900">Lead Status Breakdown</CardTitle>
+              <CardDescription className="text-xs text-slate-500 mt-0.5">
+                Counts leads created in {data.monthLabel} (by Date Created / Date Entered) across acquisition channels.
+              </CardDescription>
+            </CardHeader>
 
-        <Card className="lg:col-span-5 border-slate-200/90 rounded-2xl shadow-sm bg-white overflow-hidden flex flex-col">
-          <CardHeader className="px-6 py-4 border-b border-slate-100">
-            <CardTitle className="text-base font-bold text-slate-900">Lead Status Breakdown</CardTitle>
-            <CardDescription className="text-xs text-slate-500 mt-0.5">
-              Counts leads created in {data.monthLabel} (by Date Created / Date Entered) across acquisition channels.
-            </CardDescription>
-          </CardHeader>
+            <CardContent className="p-0 flex-1 flex flex-col justify-between">
+              {leads.statusBreakdown.length > 0 ? (
+                <div className="overflow-x-auto flex-1">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-slate-50/80 hover:bg-slate-50/80 border-slate-100">
+                        <TableHead className="text-xs font-semibold text-slate-500 px-4 py-2.5 h-auto">Status</TableHead>
+                        <TableHead className="text-xs font-semibold text-slate-500 text-right px-3 py-2.5 h-auto">Out</TableHead>
+                        <TableHead className="text-xs font-semibold text-slate-500 text-right px-3 py-2.5 h-auto">In</TableHead>
+                        <TableHead className="text-xs font-semibold text-slate-500 text-right px-3 py-2.5 h-auto">Field</TableHead>
+                        <TableHead className="text-xs font-semibold text-slate-500 text-right px-4 py-2.5 h-auto">Total</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {leads.statusBreakdown.map((row, idx) => {
+                        const dotColor = getStatusColor(
+                          row.status,
+                          FALLBACK_STATUS_COLORS[idx % FALLBACK_STATUS_COLORS.length]
+                        );
+                        const isClickable = CLICKABLE_LEAD_STATUSES.has(row.status);
+                        const isWonSigned = row.status === 'Won / Signed';
 
-          <CardContent className="p-0 flex-1 flex flex-col justify-between">
-            {leads.statusBreakdown.length > 0 ? (
-              <div className="overflow-x-auto flex-1">
-                <Table>
-                  <TableHeader>
-                    <TableRow className="bg-slate-50/80 hover:bg-slate-50/80 border-slate-100">
-                      <TableHead className="text-xs font-semibold text-slate-500 px-4 py-2.5 h-auto">Status</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-500 text-right px-3 py-2.5 h-auto">Out</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-500 text-right px-3 py-2.5 h-auto">In</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-500 text-right px-3 py-2.5 h-auto">Field</TableHead>
-                      <TableHead className="text-xs font-semibold text-slate-500 text-right px-4 py-2.5 h-auto">Total</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {leads.statusBreakdown.map((row, idx) => {
-                      const dotColor = getStatusColor(
-                        row.status,
-                        FALLBACK_STATUS_COLORS[idx % FALLBACK_STATUS_COLORS.length]
-                      );
-                      const isClickable = CLICKABLE_LEAD_STATUSES.has(row.status);
-                      const isWonSigned = row.status === 'Won / Signed';
-
-                      return (
-                        <TableRow
-                          key={row.status}
-                          onClick={isClickable ? () => setSelectedStatusBucket(row) : undefined}
-                          onKeyDown={
-                            isClickable
-                              ? (e) => {
+                        return (
+                          <TableRow
+                            key={row.status}
+                            onClick={isClickable ? () => setSelectedStatusBucket(row) : undefined}
+                            onKeyDown={
+                              isClickable
+                                ? (e) => {
                                   if (e.key === 'Enter' || e.key === ' ') {
                                     e.preventDefault();
                                     setSelectedStatusBucket(row);
                                   }
                                 }
-                              : undefined
-                          }
-                          tabIndex={isClickable ? 0 : undefined}
-                          role={isClickable ? 'button' : undefined}
-                          className={
-                            isWonSigned
-                              ? 'border-emerald-200/80 bg-emerald-50/80 hover:bg-emerald-100/70 cursor-pointer transition-colors'
-                              : isClickable
-                                ? 'border-slate-100 hover:bg-slate-50/80 cursor-pointer transition-colors'
-                                : 'border-slate-100 hover:bg-slate-50/40'
-                          }
-                        >
-                          <TableCell
-                            className={`px-4 py-2.5 text-xs ${
-                              isWonSigned ? 'font-bold text-emerald-900' : 'font-medium text-slate-800'
-                            }`}
+                                : undefined
+                            }
+                            tabIndex={isClickable ? 0 : undefined}
+                            role={isClickable ? 'button' : undefined}
+                            className={
+                              isWonSigned
+                                ? 'border-emerald-200/80 bg-emerald-50/80 hover:bg-emerald-100/70 cursor-pointer transition-colors'
+                                : isClickable
+                                  ? 'border-slate-100 hover:bg-slate-50/80 cursor-pointer transition-colors'
+                                  : 'border-slate-100 hover:bg-slate-50/40'
+                            }
                           >
-                            <span className="inline-flex items-center gap-2">
-                              {isWonSigned ? (
-                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
-                              ) : (
-                                <span
-                                  className="h-2.5 w-2.5 rounded-full shrink-0"
-                                  style={{ backgroundColor: dotColor }}
-                                />
-                              )}
-                              <span>{row.status}</span>
-                            </span>
-                          </TableCell>
-                          <TableCell
-                            className={`px-3 py-2.5 text-xs text-right tabular-nums ${
-                              isWonSigned ? 'font-semibold text-emerald-800' : 'text-slate-600'
-                            }`}
-                          >
-                            {row.outbound}
-                          </TableCell>
-                          <TableCell
-                            className={`px-3 py-2.5 text-xs text-right tabular-nums ${
-                              isWonSigned ? 'font-semibold text-emerald-800' : 'text-slate-600'
-                            }`}
-                          >
-                            {row.inbound}
-                          </TableCell>
-                          <TableCell
-                            className={`px-3 py-2.5 text-xs text-right tabular-nums ${
-                              isWonSigned ? 'font-semibold text-emerald-800' : 'text-slate-600'
-                            }`}
-                          >
-                            {row.field}
-                          </TableCell>
-                          <TableCell
-                            className={`px-4 py-2.5 text-xs text-right font-bold tabular-nums ${
-                              isWonSigned ? 'text-emerald-800' : 'text-slate-900'
-                            }`}
-                          >
-                            <span className="inline-flex items-center justify-end gap-1">
-                              <span>
-                                {row.count}{' '}
-                                <span
-                                  className={`font-normal ${
-                                    isWonSigned ? 'text-emerald-700/80' : 'text-slate-400'
-                                  }`}
-                                >
-                                  ({row.percentage}%)
-                                </span>
+                            <TableCell
+                              className={`px-4 py-2.5 text-xs ${isWonSigned ? 'font-bold text-emerald-900' : 'font-medium text-slate-800'
+                                }`}
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                {isWonSigned ? (
+                                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                                ) : (
+                                  <span
+                                    className="h-2.5 w-2.5 rounded-full shrink-0"
+                                    style={{ backgroundColor: dotColor }}
+                                  />
+                                )}
+                                <span>{row.status}</span>
                               </span>
-                              {isClickable && (
-                                <ChevronRight
-                                  className={`h-3.5 w-3.5 ${
-                                    isWonSigned ? 'text-emerald-600' : 'text-slate-400'
-                                  }`}
-                                />
-                              )}
-                            </span>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                  <TableFooter className="bg-slate-50/90 border-t border-slate-200">
-                    <TableRow className="hover:bg-slate-50/90">
-                      <TableCell className="px-4 py-2.5 text-xs font-bold text-slate-900">Total</TableCell>
-                      <TableCell className="px-3 py-2.5 text-xs text-right font-bold text-slate-900 tabular-nums">
-                        {leads.channelTotals.outbound}
-                      </TableCell>
-                      <TableCell className="px-3 py-2.5 text-xs text-right font-bold text-slate-900 tabular-nums">
-                        {leads.channelTotals.inbound}
-                      </TableCell>
-                      <TableCell className="px-3 py-2.5 text-xs text-right font-bold text-slate-900 tabular-nums">
-                        {leads.channelTotals.field}
-                      </TableCell>
-                      <TableCell className="px-4 py-2.5 text-xs text-right font-extrabold text-[#095c7b] tabular-nums">
-                        {leads.totalLeads}
-                      </TableCell>
-                    </TableRow>
-                  </TableFooter>
-                </Table>
-              </div>
-            ) : (
-              <div className="p-6 text-sm text-slate-500 text-center">
-                No lead statuses to display for {data.monthLabel}.
-              </div>
-            )}
-          </CardContent>
-        </Card>
+                            </TableCell>
+                            <TableCell
+                              className={`px-3 py-2.5 text-xs text-right tabular-nums ${isWonSigned ? 'font-semibold text-emerald-800' : 'text-slate-600'
+                                }`}
+                            >
+                              {row.outbound}
+                            </TableCell>
+                            <TableCell
+                              className={`px-3 py-2.5 text-xs text-right tabular-nums ${isWonSigned ? 'font-semibold text-emerald-800' : 'text-slate-600'
+                                }`}
+                            >
+                              {row.inbound}
+                            </TableCell>
+                            <TableCell
+                              className={`px-3 py-2.5 text-xs text-right tabular-nums ${isWonSigned ? 'font-semibold text-emerald-800' : 'text-slate-600'
+                                }`}
+                            >
+                              {row.field}
+                            </TableCell>
+                            <TableCell
+                              className={`px-4 py-2.5 text-xs text-right font-bold tabular-nums ${isWonSigned ? 'text-emerald-800' : 'text-slate-900'
+                                }`}
+                            >
+                              <span className="inline-flex items-center justify-end gap-1">
+                                <span>
+                                  {row.count}{' '}
+                                  <span
+                                    className={`font-normal ${isWonSigned ? 'text-emerald-700/80' : 'text-slate-400'
+                                      }`}
+                                  >
+                                    ({row.percentage}%)
+                                  </span>
+                                </span>
+                                {isClickable && (
+                                  <ChevronRight
+                                    className={`h-3.5 w-3.5 ${isWonSigned ? 'text-emerald-600' : 'text-slate-400'
+                                      }`}
+                                  />
+                                )}
+                              </span>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                    <TableFooter className="bg-slate-50/90 border-t border-slate-200">
+                      <TableRow className="hover:bg-slate-50/90">
+                        <TableCell className="px-4 py-2.5 text-xs font-bold text-slate-900">Total</TableCell>
+                        <TableCell className="px-3 py-2.5 text-xs text-right font-bold text-slate-900 tabular-nums">
+                          {leads.channelTotals.outbound}
+                        </TableCell>
+                        <TableCell className="px-3 py-2.5 text-xs text-right font-bold text-slate-900 tabular-nums">
+                          {leads.channelTotals.inbound}
+                        </TableCell>
+                        <TableCell className="px-3 py-2.5 text-xs text-right font-bold text-slate-900 tabular-nums">
+                          {leads.channelTotals.field}
+                        </TableCell>
+                        <TableCell className="px-4 py-2.5 text-xs text-right font-extrabold text-[#095c7b] tabular-nums">
+                          {leads.totalLeads}
+                        </TableCell>
+                      </TableRow>
+                    </TableFooter>
+                  </Table>
+                </div>
+              ) : (
+                <div className="p-6 text-sm text-slate-500 text-center">
+                  No lead statuses to display for {data.monthLabel}.
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </div>
       </section>
 
@@ -1066,107 +1052,107 @@ export default function ExecutiveDashboardClient() {
         </Card>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <Card className="lg:col-span-5 border-slate-200/90 rounded-2xl shadow-sm bg-white overflow-hidden">
-          <CardHeader className="px-6 py-4 border-b border-slate-100 flex flex-row items-start justify-between gap-2">
-            <div>
-              <CardTitle className="text-base font-bold text-slate-900">
-                Signed Customers — {data.monthLabel}
-              </CardTitle>
-              <CardDescription className="text-xs text-slate-500 mt-0.5">
-                {movement.signedCount} customer{movement.signedCount === 1 ? '' : 's'} signed in {data.monthLabel} (by Signed Date) — includes leads originally created in prior months.
-              </CardDescription>
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setMovementModalType('signed')}
-              className="text-xs text-[#095c7b] hover:text-[#07475f] shrink-0 cursor-pointer"
-            >
-              View List <ChevronRight className="h-3.5 w-3.5 ml-0.5" />
-            </Button>
-          </CardHeader>
-          <CardContent className="p-5 space-y-4">
-            {signedChannels.map((ch) => {
-              const pct =
-                movement.signedCount > 0
-                  ? Math.round((ch.count / movement.signedCount) * 100)
-                  : 0;
-              return (
-                <div key={ch.key} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-slate-700">{ch.label}</span>
-                    <span className="font-bold text-slate-900 tabular-nums">
-                      {ch.count} <span className="font-normal text-slate-400">({pct}%)</span>
-                    </span>
-                  </div>
-                  <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                    <div
-                      className={`h-full ${ch.color} rounded-full transition-all duration-300`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </CardContent>
-        </Card>
-
-        <Card className="lg:col-span-7 border-slate-200/90 rounded-2xl shadow-sm bg-white overflow-hidden">
-          <CardHeader className="px-6 py-4 border-b border-slate-100 flex flex-row items-center justify-between gap-2">
-            <div>
-              <CardTitle className="text-base font-bold text-slate-900">
-                Cancellations — {data.monthLabel}
-              </CardTitle>
-              <CardDescription className="text-xs text-slate-500 mt-0.5">
-                {movement.cancelledCount} customer{movement.cancelledCount === 1 ? '' : 's'} cancelled this month.
-              </CardDescription>
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
+          <Card className="lg:col-span-5 border-slate-200/90 rounded-2xl shadow-sm bg-white overflow-hidden">
+            <CardHeader className="px-6 py-4 border-b border-slate-100 flex flex-row items-start justify-between gap-2">
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900">
+                  Signed Customers — {data.monthLabel}
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500 mt-0.5">
+                  {movement.signedCount} customer{movement.signedCount === 1 ? '' : 's'} signed in {data.monthLabel} (by Signed Date) — includes leads originally created in prior months.
+                </CardDescription>
+              </div>
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => setMovementModalType('cancelled')}
-                className="text-xs text-[#095c7b] hover:text-[#07475f] cursor-pointer"
+                onClick={() => setMovementModalType('signed')}
+                className="text-xs text-[#095c7b] hover:text-[#07475f] shrink-0 cursor-pointer"
               >
                 View List <ChevronRight className="h-3.5 w-3.5 ml-0.5" />
               </Button>
-              <Link href="/customer-success/cancellation-reporting">
-                <Button variant="ghost" size="sm" className="text-xs text-[#095c7b] hover:text-[#07475f] cursor-pointer">
-                  Details <ArrowUpRight className="h-3.5 w-3.5 ml-1" />
-                </Button>
-              </Link>
-            </div>
-          </CardHeader>
-          <CardContent className="p-5">
-            {movement.cancelledReasons.length > 0 ? (
-              <div className="space-y-3">
-                {movement.cancelledReasons.slice(0, 5).map((item) => {
-                  const barPct = Math.round((item.count / maxCancelReasonCount) * 100);
-                  return (
-                    <div key={item.reason} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-700 font-medium truncate pr-4">{item.reason}</span>
-                        <span className="font-bold text-rose-700 tabular-nums shrink-0">{item.count}</span>
-                      </div>
-                      <div className="w-full h-1.5 bg-rose-50 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-rose-500 rounded-full transition-all duration-300"
-                          style={{ width: `${barPct}%` }}
-                        />
-                      </div>
+            </CardHeader>
+            <CardContent className="p-5 space-y-4">
+              {signedChannels.map((ch) => {
+                const pct =
+                  movement.signedCount > 0
+                    ? Math.round((ch.count / movement.signedCount) * 100)
+                    : 0;
+                return (
+                  <div key={ch.key} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-slate-700">{ch.label}</span>
+                      <span className="font-bold text-slate-900 tabular-nums">
+                        {ch.count} <span className="font-normal text-slate-400">({pct}%)</span>
+                      </span>
                     </div>
-                  );
-                })}
+                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full ${ch.color} rounded-full transition-all duration-300`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </CardContent>
+          </Card>
+
+          <Card className="lg:col-span-7 border-slate-200/90 rounded-2xl shadow-sm bg-white overflow-hidden">
+            <CardHeader className="px-6 py-4 border-b border-slate-100 flex flex-row items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-base font-bold text-slate-900">
+                  Cancellations — {data.monthLabel}
+                </CardTitle>
+                <CardDescription className="text-xs text-slate-500 mt-0.5">
+                  {movement.cancelledCount} customer{movement.cancelledCount === 1 ? '' : 's'} cancelled this month.
+                </CardDescription>
               </div>
-            ) : (
-              <p className="text-xs text-slate-500 py-4 text-center">
-                No cancellations recorded for {data.monthLabel}.
-              </p>
-            )}
-          </CardContent>
-        </Card>
+              <div className="flex items-center gap-1 shrink-0">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setMovementModalType('cancelled')}
+                  className="text-xs text-[#095c7b] hover:text-[#07475f] cursor-pointer"
+                >
+                  View List <ChevronRight className="h-3.5 w-3.5 ml-0.5" />
+                </Button>
+                <Link href="/customer-success/cancellation-reporting">
+                  <Button variant="ghost" size="sm" className="text-xs text-[#095c7b] hover:text-[#07475f] cursor-pointer">
+                    Details <ArrowUpRight className="h-3.5 w-3.5 ml-1" />
+                  </Button>
+                </Link>
+              </div>
+            </CardHeader>
+            <CardContent className="p-5">
+              {movement.cancelledReasons.length > 0 ? (
+                <div className="space-y-3">
+                  {movement.cancelledReasons.slice(0, 5).map((item) => {
+                    const barPct = Math.round((item.count / maxCancelReasonCount) * 100);
+                    return (
+                      <div key={item.reason} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-slate-700 font-medium truncate pr-4">{item.reason}</span>
+                          <span className="font-bold text-rose-700 tabular-nums shrink-0">{item.count}</span>
+                        </div>
+                        <div className="w-full h-1.5 bg-rose-50 rounded-full overflow-hidden">
+                          <div
+                            className="h-full bg-rose-500 rounded-full transition-all duration-300"
+                            style={{ width: `${barPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 py-4 text-center">
+                  No cancellations recorded for {data.monthLabel}.
+                </p>
+              )}
+            </CardContent>
+          </Card>
         </div>
       </section>
 

@@ -3,6 +3,7 @@
 
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import { PageHeader } from '@/components/ui/page-header';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
@@ -618,10 +619,10 @@ export default function FieldActivityReportPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight">Field Activity Report</h1>
-        <p className="text-muted-foreground">Performance and commission insights for field sales visits.</p>
-      </header>
+      <PageHeader
+        title="Field Activity Report"
+        description="Performance and commission insights for field sales visits."
+      />
 
       <Collapsible>
         <Card id="step-field-filters">

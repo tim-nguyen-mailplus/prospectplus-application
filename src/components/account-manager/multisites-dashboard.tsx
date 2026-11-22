@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { usePerformance } from '@/hooks/use-performance';
+import { PageHeader } from '@/components/ui/page-header';
 import { collection, query, where, getDocs, doc, getDoc, collectionGroup } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { Lead, UserProfile, Task } from '@/lib/types';
@@ -12,12 +13,12 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
-import { 
-  Network, Building2, MapPin, Search, 
-  ExternalLink, ChevronRight, ChevronDown, CheckCircle2, 
-  Mail, FileText, RefreshCw, User, Store,
-  ShieldCheck, Sparkles, Link2, Calendar, ListTodo, CheckSquare, Plus,
-  AlertCircle, UserX, Square
+import {
+    Network, Building2, MapPin, Search,
+    ExternalLink, ChevronRight, ChevronDown, CheckCircle2,
+    Mail, FileText, RefreshCw, User, Store,
+    ShieldCheck, Sparkles, Link2, Calendar, ListTodo, CheckSquare, Plus,
+    AlertCircle, UserX, Square
 } from 'lucide-react';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { getAllFranchisees, updateTaskCompletion, logActivity } from '@/services/firebase';
@@ -536,16 +537,16 @@ export function MultiSitesDashboard() {
                 const amUid = ((l as any).accountManagerUid || (l as any).assignedTo || '').trim();
                 const salesRep = ((l as any).salesRepAssigned || '').trim();
 
-                const isTargetAm = 
-                    amAssigned === selectedAm || 
-                    amUid === selectedAm || 
+                const isTargetAm =
+                    amAssigned === selectedAm ||
+                    amUid === selectedAm ||
                     salesRep === selectedAm ||
                     (targetUid && (amUid === targetUid || salesRep === targetUid)) ||
                     (targetName && (amAssigned === targetName || salesRep === targetName)) ||
                     (userProfile?.uid && (selectedAm === userProfile.uid || selectedAm === userProfile.displayName) && (amUid === userProfile.uid || amAssigned === userProfile.displayName)) ||
                     (selectedAm === MULTISITE_ACCOUNT_MANAGER_UID && (
-                        amAssigned === targetAmDisplayName || 
-                        amAssigned === MULTISITE_ACCOUNT_MANAGER_UID || 
+                        amAssigned === targetAmDisplayName ||
+                        amAssigned === MULTISITE_ACCOUNT_MANAGER_UID ||
                         amUid === MULTISITE_ACCOUNT_MANAGER_UID ||
                         salesRep === MULTISITE_ACCOUNT_MANAGER_UID
                     ));
@@ -613,7 +614,7 @@ export function MultiSitesDashboard() {
                 const franchisee = ((l as any).franchiseeName || l.franchisee || '').toLowerCase();
 
                 const matches = name.includes(q) || id.includes(q) || ppId.includes(q) || entityId.includes(q) || parentId.includes(q) ||
-                                fullAddr.includes(q) || am.includes(q) || franchisee.includes(q);
+                    fullAddr.includes(q) || am.includes(q) || franchisee.includes(q);
                 if (!matches) return false;
             }
 
@@ -774,7 +775,7 @@ export function MultiSitesDashboard() {
     // Metric Calculations
     const metrics = useMemo(() => {
         const totalMultiSites = pipelineLeads.length;
-        
+
         // Calculate total parent accounts represented across filtered leads (including signed customer parents of child site leads)
         const parentAccountIds = new Set<string>();
         filteredLeads.forEach(l => {
@@ -787,8 +788,8 @@ export function MultiSitesDashboard() {
         const totalParents = parentAccountIds.size;
 
         const totalChildren = pipelineLeads.filter(l => l.parentLeadId).length;
-        const assignedToTargetAm = pipelineLeads.filter(l => 
-            l.accountManagerAssigned === targetAmDisplayName || 
+        const assignedToTargetAm = pipelineLeads.filter(l =>
+            l.accountManagerAssigned === targetAmDisplayName ||
             l.accountManagerAssigned === MULTISITE_ACCOUNT_MANAGER_UID ||
             (l as any).accountManagerUid === MULTISITE_ACCOUNT_MANAGER_UID ||
             (l as any).assignedTo === MULTISITE_ACCOUNT_MANAGER_UID
@@ -972,9 +973,9 @@ export function MultiSitesDashboard() {
 
                                     {parent && (
                                         <>
-                                            <Button 
-                                                variant="outline" 
-                                                size="sm" 
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
                                                 onClick={() => {
                                                     setSelectedParentForChild(parent);
                                                     setEnterChildLeadOpen(true);
@@ -984,9 +985,9 @@ export function MultiSitesDashboard() {
                                                 <Plus className="h-3.5 w-3.5 text-emerald-600" /> Add Child Site
                                             </Button>
 
-                                            <Button 
-                                                variant="outline" 
-                                                size="sm" 
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
                                                 onClick={() => openBulkLostDialog(parent, children, selectedChildIdsByParent[parentId])}
                                                 className="h-8 text-xs gap-1 bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100 font-semibold"
                                             >
@@ -1269,9 +1270,9 @@ export function MultiSitesDashboard() {
                                                                     </TableCell>
                                                                     <TableCell className="text-right">
                                                                         {!task.isCompleted && (
-                                                                            <Button 
-                                                                                variant="outline" 
-                                                                                size="sm" 
+                                                                            <Button
+                                                                                variant="outline"
+                                                                                size="sm"
                                                                                 onClick={() => handleCompleteTask(parent, task.id, task.title)}
                                                                                 className="h-6 text-[11px] bg-white gap-1 text-emerald-700 border-emerald-300"
                                                                             >
@@ -1345,9 +1346,9 @@ export function MultiSitesDashboard() {
                                                                                 <TableCell className="text-right">
                                                                                     <div className="flex items-center justify-end gap-1">
                                                                                         {!task.isCompleted && (
-                                                                                            <Button 
-                                                                                                variant="outline" 
-                                                                                                size="sm" 
+                                                                                            <Button
+                                                                                                variant="outline"
+                                                                                                size="sm"
                                                                                                 onClick={() => handleCompleteTask(child, task.id, task.title)}
                                                                                                 className="h-6 text-[11px] bg-white text-emerald-700 border-emerald-300 gap-1"
                                                                                             >
@@ -1424,28 +1425,23 @@ export function MultiSitesDashboard() {
     return (
         <div className="flex flex-col gap-6 p-4 md:p-6 max-w-[1600px] mx-auto min-h-screen">
             {/* Header */}
-            <header className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b pb-4">
-                <div>
-                    <h1 className="text-3xl font-bold tracking-tight text-slate-800 flex items-center gap-2">
-                        <Network className="h-8 w-8 text-[#095c7b]" /> MultiSite Leads & Accounts
-                    </h1>
-                    <p className="text-sm text-muted-foreground mt-1">
-                        Centralized dashboard for multi-site parent accounts, child site locations, stage pipeline tracking, appointments, and tasks.
-                    </p>
-                </div>
-
-                <div className="flex items-center gap-3 self-end md:self-auto flex-wrap">
-                    <Button variant="outline" size="sm" onClick={fetchMultiSiteData} disabled={isLoadingData} className="gap-2 bg-white">
-                        <RefreshCw className={`h-4 w-4 ${isLoadingData ? 'animate-spin' : ''}`} /> Refresh
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => setDiscoverDialogOpen(true)} className="gap-2 bg-purple-50 border-purple-200 text-purple-800 hover:bg-purple-100 font-semibold">
-                        <Sparkles className="h-4 w-4 text-purple-600" /> Discover Branches via Website
-                    </Button>
-                    <Button variant="outline" size="sm" onClick={() => setPromoteDialogOpen(true)} className="gap-2 bg-indigo-50 border-indigo-200 text-indigo-800 hover:bg-indigo-100">
-                        <Sparkles className="h-4 w-4 text-indigo-600" /> Promote MultiSite Parent
-                    </Button>
-                </div>
-            </header>
+            <PageHeader
+                title="MultiSite Leads & Accounts"
+                description="Manage multi-site parent accounts, branch locations, appointments, and tasks."
+                actions={
+                    <>
+                        <Button variant="outline" size="sm" onClick={fetchMultiSiteData} disabled={isLoadingData} className="gap-2 bg-white">
+                            <RefreshCw className={`h-4 w-4 ${isLoadingData ? 'animate-spin' : ''}`} /> Refresh
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={() => setDiscoverDialogOpen(true)} className="gap-2 bg-purple-50 border-purple-200 text-purple-800 hover:bg-purple-100 font-semibold">
+                            <Sparkles className="h-4 w-4 text-purple-600" /> Discover Branches via Website
+                        </Button>
+                        <Button variant="outline" size="sm" onClick={() => setPromoteDialogOpen(true)} className="gap-2 bg-indigo-50 border-indigo-200 text-indigo-800 hover:bg-indigo-100">
+                            <Sparkles className="h-4 w-4 text-indigo-600" /> Promote MultiSite Parent
+                        </Button>
+                    </>
+                }
+            />
 
             {/* KPI Summary Cards */}
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
@@ -1512,94 +1508,94 @@ export function MultiSitesDashboard() {
                 <CardContent className="p-4">
                     <div className="flex flex-wrap items-center gap-3">
                         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-6 gap-3 items-center flex-1 min-w-[280px]">
-                        
-                        {/* Search Input */}
-                        <div className="relative md:col-span-2">
-                            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                            <Input
-                                placeholder="Search Company, Address, AM, Suburb..."
-                                value={draftFilters.searchQuery}
-                                onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
-                                onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
-                                className="pl-9 bg-white text-sm"
-                            />
-                        </div>
 
-                        {/* Account Manager Filter */}
-                        <div>
-                            <SearchableSelect
-                                value={draftFilters.selectedAm}
-                                onValueChange={(v) => updateDraftFilter('selectedAm', v)}
-                                disabled={!canSeeAll}
-                                placeholder={canSeeAll ? "All Account Managers" : (userProfile?.displayName || "My Assigned Leads")}
-                                searchPlaceholder="Search account managers..."
-                                options={[
-                                    ...(canSeeAll ? [{ value: "all", label: "All Account Managers" }] : []),
-                                    { value: MULTISITE_ACCOUNT_MANAGER_UID, label: `★ ${targetAmDisplayName || 'Primary MultiSite AM'} (Michael O'Halloran)` },
-                                    ...accountManagers
-                                        .filter(am => am.uid !== MULTISITE_ACCOUNT_MANAGER_UID && (am as any).id !== MULTISITE_ACCOUNT_MANAGER_UID && (am.displayName || am.email) !== targetAmDisplayName)
-                                        .map(am => ({
-                                            value: am.uid || am.displayName || am.email,
-                                            label: am.displayName || `${am.firstName || ''} ${am.lastName || ''}`.trim() || am.email,
-                                        }))
-                                ]}
-                                triggerClassName="bg-white text-xs md:text-sm"
-                            />
-                        </div>
+                            {/* Search Input */}
+                            <div className="relative md:col-span-2">
+                                <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                                <Input
+                                    placeholder="Search Company, Address, AM, Suburb..."
+                                    value={draftFilters.searchQuery}
+                                    onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                                    onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
+                                    className="pl-9 bg-white text-sm"
+                                />
+                            </div>
 
-                        {/* Franchisee Filter */}
-                        {!isFranchisee && (
+                            {/* Account Manager Filter */}
                             <div>
                                 <SearchableSelect
-                                    value={draftFilters.franchiseeFilter}
-                                    onValueChange={(v) => updateDraftFilter('franchiseeFilter', v)}
-                                    placeholder="All Franchisees"
-                                    searchPlaceholder="Search franchisees..."
-                                    sortAlphabetically={true}
+                                    value={draftFilters.selectedAm}
+                                    onValueChange={(v) => updateDraftFilter('selectedAm', v)}
+                                    disabled={!canSeeAll}
+                                    placeholder={canSeeAll ? "All Account Managers" : (userProfile?.displayName || "My Assigned Leads")}
+                                    searchPlaceholder="Search account managers..."
                                     options={[
-                                        { value: "all", label: "All Franchisees" },
-                                        ...franchiseesList.map(fr => ({ value: fr, label: fr }))
+                                        ...(canSeeAll ? [{ value: "all", label: "All Account Managers" }] : []),
+                                        { value: MULTISITE_ACCOUNT_MANAGER_UID, label: `★ ${targetAmDisplayName || 'Primary MultiSite AM'} (Michael O'Halloran)` },
+                                        ...accountManagers
+                                            .filter(am => am.uid !== MULTISITE_ACCOUNT_MANAGER_UID && (am as any).id !== MULTISITE_ACCOUNT_MANAGER_UID && (am.displayName || am.email) !== targetAmDisplayName)
+                                            .map(am => ({
+                                                value: am.uid || am.displayName || am.email,
+                                                label: am.displayName || `${am.firstName || ''} ${am.lastName || ''}`.trim() || am.email,
+                                            }))
                                     ]}
                                     triggerClassName="bg-white text-xs md:text-sm"
                                 />
                             </div>
-                        )}
 
-                        {/* State Filter */}
-                        <div>
-                            <SearchableSelect
-                                value={draftFilters.stateFilter}
-                                onValueChange={(v) => updateDraftFilter('stateFilter', v)}
-                                placeholder="All States"
-                                searchPlaceholder="Search states..."
-                                options={[
-                                    { value: "all", label: "All States" },
-                                    ...AUSTRALIAN_STATES.map(st => ({ value: st, label: st }))
-                                ]}
-                                triggerClassName="bg-white text-xs md:text-sm"
-                            />
-                        </div>
+                            {/* Franchisee Filter */}
+                            {!isFranchisee && (
+                                <div>
+                                    <SearchableSelect
+                                        value={draftFilters.franchiseeFilter}
+                                        onValueChange={(v) => updateDraftFilter('franchiseeFilter', v)}
+                                        placeholder="All Franchisees"
+                                        searchPlaceholder="Search franchisees..."
+                                        sortAlphabetically={true}
+                                        options={[
+                                            { value: "all", label: "All Franchisees" },
+                                            ...franchiseesList.map(fr => ({ value: fr, label: fr }))
+                                        ]}
+                                        triggerClassName="bg-white text-xs md:text-sm"
+                                    />
+                                </div>
+                            )}
 
-                        {/* Comprehensive Pipeline Status Filter */}
-                        <div>
-                            <SearchableSelect
-                                value={draftFilters.statusFilter}
-                                onValueChange={(v) => updateDraftFilter('statusFilter', v)}
-                                placeholder="All Pipeline Statuses"
-                                searchPlaceholder="Search statuses..."
-                                options={[
-                                    { value: "all", label: "All Pipeline Statuses" },
-                                    { value: "New", label: "New" },
-                                    { value: "In Progress", label: "Work in Progress (WIP)" },
-                                    { value: "Quotes Out", label: "Quotes Out" },
-                                    { value: "Quote Accepted", label: "Quote Accepted" },
-                                    { value: "Product Pending", label: "Product Pending" },
-                                    { value: "Trialing", label: "Trialing (LocalMile/ShipMate)" },
-                                    { value: "Future Follow-up", label: "Future Follow-up" },
-                                ]}
-                                triggerClassName="bg-white text-xs md:text-sm"
-                            />
-                        </div>
+                            {/* State Filter */}
+                            <div>
+                                <SearchableSelect
+                                    value={draftFilters.stateFilter}
+                                    onValueChange={(v) => updateDraftFilter('stateFilter', v)}
+                                    placeholder="All States"
+                                    searchPlaceholder="Search states..."
+                                    options={[
+                                        { value: "all", label: "All States" },
+                                        ...AUSTRALIAN_STATES.map(st => ({ value: st, label: st }))
+                                    ]}
+                                    triggerClassName="bg-white text-xs md:text-sm"
+                                />
+                            </div>
+
+                            {/* Comprehensive Pipeline Status Filter */}
+                            <div>
+                                <SearchableSelect
+                                    value={draftFilters.statusFilter}
+                                    onValueChange={(v) => updateDraftFilter('statusFilter', v)}
+                                    placeholder="All Pipeline Statuses"
+                                    searchPlaceholder="Search statuses..."
+                                    options={[
+                                        { value: "all", label: "All Pipeline Statuses" },
+                                        { value: "New", label: "New" },
+                                        { value: "In Progress", label: "Work in Progress (WIP)" },
+                                        { value: "Quotes Out", label: "Quotes Out" },
+                                        { value: "Quote Accepted", label: "Quote Accepted" },
+                                        { value: "Product Pending", label: "Product Pending" },
+                                        { value: "Trialing", label: "Trialing (LocalMile/ShipMate)" },
+                                        { value: "Future Follow-up", label: "Future Follow-up" },
+                                    ]}
+                                    triggerClassName="bg-white text-xs md:text-sm"
+                                />
+                            </div>
                         </div>
                         <ApplyFiltersButton
                             onApply={() => applyFilters()}
@@ -1856,9 +1852,9 @@ export function MultiSitesDashboard() {
                                     const isChecked = childIdsToLink.includes(child.id);
                                     return (
                                         <label key={child.id} className="flex items-center gap-2 text-xs p-1 hover:bg-white rounded cursor-pointer">
-                                            <input 
-                                                type="checkbox" 
-                                                checked={isChecked} 
+                                            <input
+                                                type="checkbox"
+                                                checked={isChecked}
                                                 onChange={(e) => {
                                                     if (e.target.checked) {
                                                         setChildIdsToLink(prev => [...prev, child.id]);

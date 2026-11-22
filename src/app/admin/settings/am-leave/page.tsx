@@ -7,6 +7,7 @@ import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { AmLeaveManagement } from '../../../../components/admin/am-leave-management';
 import { canAccessAmLeaveSettings } from '@/lib/lead-permissions';
+import { PageHeader } from '@/components/ui/page-header';
 
 export default function AmLeaveSettingsPage() {
   const { user, userProfile, loading: authLoading, isSuperAdmin } = useAuth();
@@ -29,10 +30,10 @@ export default function AmLeaveSettingsPage() {
 
   return (
     <div className="flex flex-col gap-6 p-6">
-      <header>
-        <h1 className="text-3xl font-bold tracking-tight">Account Manager Leave Settings</h1>
-        <p className="text-muted-foreground">Manage leave schedules and automated assignment rules for Account Managers.</p>
-      </header>
+      <PageHeader
+        title="Account Manager Leave Settings"
+        description="Manage leave schedules and automated assignment rules for Account Managers."
+      />
       
       <Card>
         <CardHeader>

@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { PageHeader } from '@/components/ui/page-header';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -470,37 +471,33 @@ export function AccountsEnquiriesDashboard() {
   return (
     <div className="min-h-screen bg-[#d0dfcd] p-4 md:p-6 space-y-5">
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-white rounded-xl border p-4 shadow-sm">
-        <div>
-          <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">
-            Accounts Enquiries
-          </h1>
-          <p className="text-xs md:text-sm text-slate-600 mt-0.5">
-            Track customer invoice questions, franchisee follow-ups, and Customer Success handoffs in one place.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canExport && (
-            <Button variant="outline" size="sm" onClick={handleExportCsv}>
-              <Download className="h-4 w-4 mr-1.5" />
-              Export CSV
+      <PageHeader
+        title="Accounts Enquiries"
+        description="Track customer invoice questions, franchisee follow-ups, and Customer Success handoffs in one place."
+        actions={
+          <>
+            {canExport && (
+              <Button variant="outline" size="sm" onClick={handleExportCsv} className="bg-white">
+                <Download className="h-4 w-4 mr-1.5" />
+                Export CSV
+              </Button>
+            )}
+            {canManageTypes && (
+              <Button variant="outline" size="sm" onClick={() => setManageTypesOpen(true)} className="bg-white">
+                Manage Enquiry Types
+              </Button>
+            )}
+            <Button variant="outline" size="sm" onClick={loadEnquiries} disabled={loading} className="bg-white">
+              <RefreshCw className={`h-4 w-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
             </Button>
-          )}
-          {canManageTypes && (
-            <Button variant="outline" size="sm" onClick={() => setManageTypesOpen(true)}>
-              Manage Enquiry Types
+            <Button size="sm" onClick={() => setLogDialogOpen(true)}>
+              <Plus className="h-4 w-4 mr-1.5" />
+              Log Enquiry
             </Button>
-          )}
-          <Button variant="outline" size="sm" onClick={loadEnquiries} disabled={loading}>
-            <RefreshCw className={`h-4 w-4 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-          <Button size="sm" onClick={() => setLogDialogOpen(true)}>
-            <Plus className="h-4 w-4 mr-1.5" />
-            Log Enquiry
-          </Button>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">

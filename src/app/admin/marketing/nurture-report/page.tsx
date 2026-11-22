@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { PageHeader } from '@/components/ui/page-header';
 import { useAuth } from '@/hooks/use-auth';
 import { useRouter } from 'next/navigation';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
@@ -94,7 +95,7 @@ export default function NurtureReportPage() {
       });
 
       toast({ title: 'Lead Removed', description: 'Successfully removed lead from the nurture campaign.' });
-      
+
       const res = await fetch('/api/nurture/report');
       const data = await res.json();
       if (data.success) {
@@ -191,59 +192,57 @@ export default function NurtureReportPage() {
     <div className="min-h-screen bg-[#d0dfcd]">
       <div className="flex flex-col gap-5 p-4 sm:p-6 max-w-[1600px] mx-auto">
         {/* Header and Back navigation */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white rounded-xl border border-slate-200/80 px-6 py-5 shadow-sm shrink-0">
-          <div>
-            <div className="flex items-center gap-2.5 flex-wrap">
+        <PageHeader
+          eyebrow={
+            <>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#095c7b]/10 text-[#095c7b] border border-[#095c7b]/20">
                 <BarChart3 className="h-3 w-3" aria-hidden="true" />
                 Sequence Performance &amp; Attribution
               </span>
               {selectedJourney && (
-                <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider border ${
-                  selectedJourney.status === 'active'
+                <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider border ${selectedJourney.status === 'active'
                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                     : 'bg-slate-100 text-slate-600 border-slate-200'
-                }`}>
+                  }`}>
                   {selectedJourney.status === 'active' && (
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
                   )}
                   {selectedJourney.status}
                 </span>
               )}
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 mt-1.5">
-              {selectedJourney ? selectedJourney.name : 'Nurture Campaign Reporting'}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              {selectedJourney 
-                ? 'Detailed sequence progression, active stage tracking, and CTA button attribution for enrolled leads'
-                : 'Real-time performance audit of automated lead sequences, stage progression, and CTA click interactions'
-              }
-            </p>
-          </div>
-          <div className="flex items-center gap-2.5 shrink-0">
-            {selectedJourney && (
+            </>
+          }
+          title={selectedJourney ? selectedJourney.name : 'Nurture Campaign Reporting'}
+          description={
+            selectedJourney
+              ? 'See how enrolled leads are progressing and which links they have clicked.'
+              : 'See how leads move through your automated sequences and which links they click.'
+          }
+          actions={
+            <>
+              {selectedJourney && (
+                <Button
+                  variant="outline"
+                  onClick={() => setSelectedJourney(null)}
+                  className="h-9 text-xs font-semibold gap-1.5 bg-white border-slate-200 text-slate-700 hover:text-[#095c7b] hover:border-[#095c7b]/40 cursor-pointer"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  Back to Overview
+                </Button>
+              )}
               <Button
+                onClick={fetchReport}
+                disabled={fetching}
+                size="sm"
                 variant="outline"
-                onClick={() => setSelectedJourney(null)}
-                className="h-9 text-xs font-semibold gap-1.5 bg-white border-slate-200 text-slate-700 hover:text-[#095c7b] hover:border-[#095c7b]/40 cursor-pointer"
+                className="h-9 text-xs font-semibold gap-1.5 bg-white border-slate-200 text-slate-700 hover:text-[#095c7b] cursor-pointer"
               >
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                Back to Overview
+                <RefreshCw className={`h-3.5 w-3.5 ${fetching ? 'animate-spin text-[#095c7b]' : ''}`} aria-hidden="true" />
+                Refresh Data
               </Button>
-            )}
-            <Button
-              onClick={fetchReport}
-              disabled={fetching}
-              size="sm"
-              variant="outline"
-              className="h-9 text-xs font-semibold gap-1.5 bg-white border-slate-200 text-slate-700 hover:text-[#095c7b] cursor-pointer"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${fetching ? 'animate-spin text-[#095c7b]' : ''}`} aria-hidden="true" />
-              Refresh Data
-            </Button>
-          </div>
-        </div>
+            </>
+          }
+        />
 
         {fetching && !selectedJourney ? (
           <div className="bg-white rounded-xl border border-slate-200/80 shadow-sm flex h-[40vh] items-center justify-center">
@@ -356,12 +355,11 @@ export default function NurtureReportPage() {
                             </Badge>
                           </TableCell>
                           <TableCell>
-                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
-                              lead.status === 'active' ? 'bg-blue-50 text-blue-700 border-blue-200' :
-                              lead.status === 'completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                              lead.status === 'paused' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                              'bg-slate-100 text-slate-600 border-slate-200'
-                            }`}>
+                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${lead.status === 'active' ? 'bg-blue-50 text-blue-700 border-blue-200' :
+                                lead.status === 'completed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                                  lead.status === 'paused' ? 'bg-amber-50 text-amber-700 border-amber-200' :
+                                    'bg-slate-100 text-slate-600 border-slate-200'
+                              }`}>
                               {lead.status}
                             </span>
                           </TableCell>
@@ -467,7 +465,7 @@ export default function NurtureReportPage() {
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-4 rounded-xl border border-slate-200/80 shadow-sm shrink-0">
               <div className="relative flex-1 max-w-md">
                 <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
-                <Input 
+                <Input
                   placeholder="Search nurture journeys by name..."
                   value={draftFilters.searchQuery}
                   onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
@@ -521,7 +519,7 @@ export default function NurtureReportPage() {
               </Card>
             ) : (() => {
               const groupedData: { campaignId: string; campaignName: string; journeys: any[] }[] = [];
-              
+
               campaigns.forEach(camp => {
                 const campaignJourneys = filteredReportData.filter(j => camp.nurtureJourneyIds?.includes(j.id));
                 if (campaignJourneys.length > 0) {
@@ -532,7 +530,7 @@ export default function NurtureReportPage() {
                   });
                 }
               });
-              
+
               const linkedJourneyIds = new Set(campaigns.flatMap(c => c.nurtureJourneyIds || []));
               const unlinkedJourneys = filteredReportData.filter(j => !linkedJourneyIds.has(j.id));
               if (unlinkedJourneys.length > 0) {
@@ -557,7 +555,7 @@ export default function NurtureReportPage() {
                     const groupEnrolled = group.journeys.reduce((acc, j) => acc + (j.metrics?.totalEnrolled || 0), 0);
                     return (
                       <div key={group.campaignId} className="space-y-3">
-                        <div 
+                        <div
                           role="button"
                           tabIndex={0}
                           aria-expanded={!isCollapsed}
@@ -601,8 +599,8 @@ export default function NurtureReportPage() {
                                 ? Math.round((journey.metrics.completed / journey.metrics.totalEnrolled) * 100)
                                 : 0;
                               return (
-                                <Card 
-                                  key={journey.id} 
+                                <Card
+                                  key={journey.id}
                                   onClick={() => setSelectedJourney(journey)}
                                   className="group bg-white border border-slate-200/80 rounded-xl shadow-sm hover:shadow-md transition-all cursor-pointer hover:border-[#095c7b]/50 flex flex-col justify-between overflow-hidden"
                                 >
@@ -612,11 +610,10 @@ export default function NurtureReportPage() {
                                         {journey.name}
                                       </CardTitle>
                                       <div className="flex items-center gap-2 mt-1">
-                                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
-                                          journey.status === 'active'
+                                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${journey.status === 'active'
                                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                             : 'bg-slate-100 text-slate-600 border-slate-200'
-                                        }`}>
+                                          }`}>
                                           {journey.status === 'active' && (
                                             <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
                                           )}
@@ -656,7 +653,7 @@ export default function NurtureReportPage() {
                                         <span className="tabular-nums text-emerald-700">{completionPct}%</span>
                                       </div>
                                       <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                                        <div 
+                                        <div
                                           className="bg-emerald-500 h-full rounded-full transition-all duration-300"
                                           style={{ width: `${completionPct}%` }}
                                         />

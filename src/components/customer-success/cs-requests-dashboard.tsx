@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
+import { PageHeader } from '@/components/ui/page-header';
 import { useAuth } from '@/hooks/use-auth';
 import { collection, getDocs, updateDoc, doc, getDoc, query, where } from 'firebase/firestore';
 import { firestore, storage } from '@/lib/firebase';
@@ -2052,57 +2053,47 @@ export default function CSRequestsDashboard() {
       <div className="max-w-[1600px] mx-auto space-y-6">
         
         {/* Brand Executive Header */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white/95 backdrop-blur-sm p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs">
-          <div className="flex items-start sm:items-center gap-3.5">
-            <div className="p-3 bg-[#095c7b] text-white rounded-xl shadow-sm shrink-0">
-              <ListTodo className="w-6 h-6" aria-hidden="true" />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <h1 className="text-2xl sm:text-3xl font-extrabold text-[#095c7b] tracking-tight">
-                  Customer Success Requests
-                </h1>
-                {stats.pending > 0 ? (
-                  <Badge className="bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs px-2.5 py-0.5 flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
-                    {stats.pending} Pending Action
-                  </Badge>
-                ) : (
-                  <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs px-2.5 py-0.5 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-                    Queue Clear
-                  </Badge>
-                )}
-              </div>
-              <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                Triage, retain, and process incoming Service Change and Cancellation requests across client portals and account profiles.
-              </p>
-            </div>
-          </div>
+        <PageHeader
+          eyebrow={
+            stats.pending > 0 ? (
+              <Badge className="bg-amber-100 text-amber-900 border border-amber-300 font-bold text-xs px-2.5 py-0.5 flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />
+                {stats.pending} Pending Action
+              </Badge>
+            ) : (
+              <Badge className="bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs px-2.5 py-0.5 flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                Queue Clear
+              </Badge>
+            )
+          }
+          title="Customer Success Requests"
+          description="Triage, retain, and process incoming Service Change and Cancellation requests across client portals and account profiles."
+          actions={
+            <>
+              <Button
+                onClick={fetchRequests}
+                variant="outline"
+                size="sm"
+                disabled={loading}
+                className="h-9 bg-white border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold gap-1.5 text-xs cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-[#095c7b] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+                Refresh Queue
+              </Button>
 
-          <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto">
-            <Button
-              onClick={fetchRequests}
-              variant="outline"
-              size="sm"
-              disabled={loading}
-              className="h-9 bg-white border-slate-300 hover:bg-slate-50 text-slate-700 font-semibold gap-1.5 text-xs cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-[#095c7b] ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-              Refresh Queue
-            </Button>
-
-            <Button
-              onClick={handleExportCSV}
-              disabled={sortedRequests.length === 0}
-              size="sm"
-              className="h-9 bg-[#095c7b] hover:bg-[#07475f] text-white font-semibold gap-1.5 text-xs shadow-xs cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              Export CSV ({sortedRequests.length})
-            </Button>
-          </div>
-        </div>
+              <Button
+                onClick={handleExportCSV}
+                disabled={sortedRequests.length === 0}
+                size="sm"
+                className="h-9 bg-[#095c7b] hover:bg-[#07475f] text-white font-semibold gap-1.5 text-xs shadow-xs cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                Export CSV ({sortedRequests.length})
+              </Button>
+            </>
+          }
+        />
 
         {/* Interactive KPI Stat Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
+import { PageHeader } from '@/components/ui/page-header';
 import { collection, query, where, getDocs, collectionGroup } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { Lead, UserProfile, Contact } from '@/lib/types';
@@ -89,21 +90,21 @@ export function getLeadOrigin(lead: Lead): LeadOriginInfo {
     const campaignLower = (lead.campaign || '').toLowerCase();
 
     // Inbound / Website check
-    const isInbound = 
+    const isInbound =
         custSourceLower.includes('inbound') || custSourceLower.includes('website') || custSourceLower.includes('web') ||
         leadSourceLower.includes('inbound') || leadSourceLower.includes('website') || leadSourceLower.includes('web') ||
         campaignLower.includes('inbound') || campaignLower.includes('website') ||
         !!lead.inboundDetails;
 
     // Outbound check
-    const isOutbound = 
+    const isOutbound =
         lead.wasOutbound === true ||
         !!lead.dialerAssigned ||
         custSourceLower.includes('outbound') || custSourceLower.includes('dialer') ||
         leadSourceLower.includes('outbound') || leadSourceLower.includes('dialer');
 
     // Franchisee check
-    const isFranchisee = 
+    const isFranchisee =
         lead.isZeeCreated === true ||
         lead.leadSource === 'Franchisee Generated' ||
         lead.customerSource === 'Franchisee Generated' ||
@@ -165,11 +166,11 @@ export function getLeadCsBucketDate(lead: Lead): string | undefined {
     if (!lead) return undefined;
 
     // 1. Check explicit fields if set
-    const explicitDate = (lead as any).dateCustomerSuccessEntered || 
-                         (lead as any).customerSuccessDate || 
-                         (lead as any).dateCustomerSuccessAssigned || 
-                         (lead as any).customerSuccessAssignedAt ||
-                         (lead as any).dateMovedToCS;
+    const explicitDate = (lead as any).dateCustomerSuccessEntered ||
+        (lead as any).customerSuccessDate ||
+        (lead as any).dateCustomerSuccessAssigned ||
+        (lead as any).customerSuccessAssignedAt ||
+        (lead as any).dateMovedToCS;
     if (explicitDate) return explicitDate;
 
     // 2. Check bucketHistory for entry where newBucket === 'customer_success'
@@ -241,7 +242,7 @@ export function getLeadContactName(lead: Lead): string {
 
 export default function CustomerSuccessDashboard() {
     const { userProfile, loading } = useAuth();
-    
+
     const [leads, setLeads] = useState<Lead[]>([]);
     const [isLoadingData, setIsLoadingData] = useState(true);
     const [accountManagers, setAccountManagers] = useState<UserProfile[]>([]);
@@ -290,7 +291,7 @@ export default function CustomerSuccessDashboard() {
     // Journeys & States
     const [journeys, setJourneys] = useState<any[]>([]);
     const [journeyStates, setJourneyStates] = useState<Record<string, any[]>>({});
-    
+
     const [submittingCall, setSubmittingCall] = useState(false);
     const [callOutcome, setCallOutcome] = useState('Call Back/Follow-up');
     const [callNotes, setCallNotes] = useState('');
@@ -352,7 +353,7 @@ export default function CustomerSuccessDashboard() {
 
             const nowStr = new Date().toISOString();
             const newCallCount = (calledLead.csCallCount || 0) + 1;
-            
+
             // Auto mapping hierarchy fields if callOutcome matches mapped reasons
             const { autoMapLostOutcome } = await import('@/lib/cancellation-reasons-mapper');
             const match = autoMapLostOutcome(callOutcome);
@@ -408,7 +409,7 @@ export default function CustomerSuccessDashboard() {
             });
 
             const nowStr = new Date().toISOString();
-            
+
             const selectedThemeObj = hierarchyThemes.find(t => t.id === selectedThemeId);
             const selectedWhyObj = selectedThemeObj?.whys?.find((w: any) => w.id === selectedWhyId);
             const selectedReasonObj = selectedWhyObj?.reasons?.find((r: any) => r.id === selectedReasonId);
@@ -461,7 +462,7 @@ export default function CustomerSuccessDashboard() {
 
             setLostDialogOpen(false);
             setLostNotes('');
-            
+
             const isUserRole = userProfile?.activeRole === 'user' || userProfile?.activeRole?.toLowerCase() === 'user' || userProfile?.role === 'user';
 
             if (lostAction === 'email') {
@@ -490,11 +491,11 @@ export default function CustomerSuccessDashboard() {
     const isFranchiseeRole = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
     const isCs = userProfile?.activeRole === 'Customer Success';
     const canAssignCs = isAdmin;
-    
+
     const getCsName = (am: UserProfile) => {
         return am.displayName || [am.firstName, am.lastName].filter(Boolean).join(' ') || am.email || am.uid;
     };
-    
+
     const loggedInCsName = userProfile ? getCsName(userProfile as UserProfile) : '';
 
     // Fetch cancellation reasons hierarchy
@@ -568,20 +569,20 @@ export default function CustomerSuccessDashboard() {
         }
         fetchAllJourneyStates();
     }, [leads]);
-    
+
     useEffect(() => {
         if (loading) return;
         if (!isAdmin && !isCs) {
-             setIsLoadingData(false);
-             return;
+            setIsLoadingData(false);
+            return;
         }
-        
+
         async function fetchPipeline() {
             setIsLoadingData(true);
             try {
                 const leadsRef = collection(firestore, 'leads');
                 let q;
-                
+
                 if (isCs) {
                     // Fetch all leads in the customer_success bucket so CS users can see unassigned leads too
                     q = query(leadsRef, where('bucket', '==', 'customer_success'));
@@ -593,25 +594,25 @@ export default function CustomerSuccessDashboard() {
                         q = query(leadsRef, where('bucket', '==', 'customer_success'));
                     }
                 } else {
-                     setIsLoadingData(false);
-                     return;
+                    setIsLoadingData(false);
+                    return;
                 }
-                
+
                 if (q) {
                     const snap = await getDocs(q);
                     const fetchedLeads = snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Lead));
-                    
+
                     // Client-side filtering in case query doesn't match perfectly
-                    const filteredLeads = fetchedLeads.filter(l => 
-                        isCs ? (l.customerSuccessAssigned === loggedInCsName || !l.customerSuccessAssigned) : 
-                        (appliedFilters.selectedCs !== 'all' && appliedFilters.selectedCs !== 'unassigned' ? l.customerSuccessAssigned === appliedFilters.selectedCs : true)
+                    const filteredLeads = fetchedLeads.filter(l =>
+                        isCs ? (l.customerSuccessAssigned === loggedInCsName || !l.customerSuccessAssigned) :
+                            (appliedFilters.selectedCs !== 'all' && appliedFilters.selectedCs !== 'unassigned' ? l.customerSuccessAssigned === appliedFilters.selectedCs : true)
                     );
-                    
+
                     // Fetch contacts subcollection and bucket_history subcollection for leads
                     const leadsWithDetails = await Promise.all(
                         filteredLeads.map(async (l) => {
                             let updated = { ...l };
-                            
+
                             // Fetch contacts subcollection if not populated
                             if (!updated.contacts || !Array.isArray(updated.contacts) || updated.contacts.length === 0) {
                                 try {
@@ -652,10 +653,10 @@ export default function CustomerSuccessDashboard() {
                 setIsLoadingData(false);
             }
         }
-        
+
         fetchPipeline();
     }, [loading, isCs, isAdmin, loggedInCsName, appliedFilters.selectedCs]);
-    
+
     // Apply Advanced Filters and Search
     const filteredLeads = useMemo(() => {
         const amNames = new Set(accountManagers.map(getCsName));
@@ -671,12 +672,12 @@ export default function CustomerSuccessDashboard() {
             const signedStatuses = ['signed', 'won', 'customer', 'signed customer'];
 
             const isLost = lostStatuses.includes(statusClean) ||
-                           lostStatuses.includes(customerStatusClean) ||
-                           lostStatuses.includes(currentStatusClean);
+                lostStatuses.includes(customerStatusClean) ||
+                lostStatuses.includes(currentStatusClean);
 
             const isSigned = signedStatuses.includes(statusClean) ||
-                             signedStatuses.includes(customerStatusClean) ||
-                             signedStatuses.includes(currentStatusClean);
+                signedStatuses.includes(customerStatusClean) ||
+                signedStatuses.includes(currentStatusClean);
 
             if (isLost || isSigned) return false;
 
@@ -727,21 +728,21 @@ export default function CustomerSuccessDashboard() {
             if (currentStatus === 'Quote Sent') return false;
 
             const isPriorityStatus = ['Priority Lead', 'High Touch', 'Reschedule', 'Hot Lead'].includes(currentStatus);
-            
+
             const hasAppointmentToday = lead.appointments?.some(app => {
                 if (!app.appointmentDate) return false;
-                try { return startOfDay(parseISO(app.appointmentDate)).getTime() === today; } catch(e) { return false; }
+                try { return startOfDay(parseISO(app.appointmentDate)).getTime() === today; } catch (e) { return false; }
             });
-            
+
             const hasTaskToday = lead.tasks?.some(task => {
                 if (!task.dueDate) return false;
-                try { return startOfDay(parseISO(task.dueDate)).getTime() === today; } catch(e) { return false; }
+                try { return startOfDay(parseISO(task.dueDate)).getTime() === today; } catch (e) { return false; }
             });
-            
+
             return isPriorityStatus || hasAppointmentToday || hasTaskToday;
         });
     }, [filteredLeads]);
-    
+
     const quotesOut = useMemo(() => {
         return filteredLeads.filter(lead => {
             if (priorityLeads.includes(lead)) return false;
@@ -782,7 +783,7 @@ export default function CustomerSuccessDashboard() {
             return wipStatuses.includes(currentStatus) || !currentStatus;
         });
     }, [filteredLeads, priorityLeads, quotesOut, quotesAccepted, productPending, localMilePending]);
-    
+
     const handleCall = async (leadId: string, phone: string) => {
         initiateOutboundCall(phone, userProfile);
         await logActivity(
@@ -806,15 +807,15 @@ export default function CustomerSuccessDashboard() {
     if (!isAdmin && !isCs) {
         return <div className="p-6">You do not have permission to view this page.</div>;
     }
-    
+
     return (
         <div className="p-6 h-full flex flex-col bg-[#d0dfcd] min-h-screen">
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+            <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 mb-6 border-b border-[#1A3D33]/10">
                 <div>
-                    <h1 className="text-3xl font-bold text-[#095c7b] tracking-tight">Customer Success Pipeline</h1>
-                    <p className="text-[#095c7b]/80 mt-1">Manage your pipeline and daily focus</p>
+                    <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">Customer Success Pipeline</h1>
+                    <p className="text-sm text-[#2A4E43] mt-1.5">Stay on top of your customer onboarding and daily follow-ups.</p>
                 </div>
-                
+
                 <div className="flex items-center gap-3">
                     {isAdmin && (
                         <>
@@ -948,8 +949,8 @@ export default function CustomerSuccessDashboard() {
                         onReset={() => resetFilters()}
                     />
                 </div>
-            </div>
-            
+            </header>
+
             <div className="md:hidden mb-4 relative w-full">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
@@ -961,7 +962,7 @@ export default function CustomerSuccessDashboard() {
                     onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
                 />
             </div>
-            
+
             <Tabs defaultValue="priority" className="flex-1 flex flex-col h-full overflow-hidden">
                 <div className="bg-white/80 p-1.5 rounded-t-xl border border-white/60 shrink-0 flex flex-col lg:flex-row justify-between items-center gap-3">
                     {viewMode === 'table' ? (
@@ -995,11 +996,10 @@ export default function CustomerSuccessDashboard() {
                             <Button
                                 size="sm"
                                 variant={viewMode === 'table' ? 'default' : 'ghost'}
-                                className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${
-                                    viewMode === 'table' 
-                                        ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-sm' 
-                                        : 'text-[#095c7b] hover:bg-[#095c7b]/10'
-                                }`}
+                                className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${viewMode === 'table'
+                                    ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-sm'
+                                    : 'text-[#095c7b] hover:bg-[#095c7b]/10'
+                                    }`}
                                 onClick={() => setViewMode('table')}
                                 title="Table Tracker View"
                             >
@@ -1009,11 +1009,10 @@ export default function CustomerSuccessDashboard() {
                             <Button
                                 size="sm"
                                 variant={viewMode === 'board' ? 'default' : 'ghost'}
-                                className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${
-                                    viewMode === 'board' 
-                                        ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-sm' 
-                                        : 'text-[#095c7b] hover:bg-[#095c7b]/10'
-                                }`}
+                                className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${viewMode === 'board'
+                                    ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-sm'
+                                    : 'text-[#095c7b] hover:bg-[#095c7b]/10'
+                                    }`}
                                 onClick={() => setViewMode('board')}
                                 title="Kanban Board View"
                             >
@@ -1023,11 +1022,10 @@ export default function CustomerSuccessDashboard() {
                             <Button
                                 size="sm"
                                 variant={viewMode === 'accordion' ? 'default' : 'ghost'}
-                                className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${
-                                    viewMode === 'accordion' 
-                                        ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-sm' 
-                                        : 'text-[#095c7b] hover:bg-[#095c7b]/10'
-                                }`}
+                                className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${viewMode === 'accordion'
+                                    ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-sm'
+                                    : 'text-[#095c7b] hover:bg-[#095c7b]/10'
+                                    }`}
                                 onClick={() => setViewMode('accordion')}
                                 title="Accordion Groups View"
                             >
@@ -1037,11 +1035,10 @@ export default function CustomerSuccessDashboard() {
                             <Button
                                 size="sm"
                                 variant={viewMode === 'grid' ? 'default' : 'ghost'}
-                                className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${
-                                    viewMode === 'grid' 
-                                        ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-sm' 
-                                        : 'text-[#095c7b] hover:bg-[#095c7b]/10'
-                                }`}
+                                className={`h-7 px-2.5 rounded-md gap-1.5 text-xs ${viewMode === 'grid'
+                                    ? 'bg-[#095c7b] text-white hover:bg-[#084c66] shadow-sm'
+                                    : 'text-[#095c7b] hover:bg-[#095c7b]/10'
+                                    }`}
                                 onClick={() => setViewMode('grid')}
                                 title="Flat Grid View"
                             >
@@ -1153,8 +1150,8 @@ export default function CustomerSuccessDashboard() {
                         <Button variant="outline" onClick={() => setCalledDialogOpen(false)} disabled={submittingCall}>
                             Cancel
                         </Button>
-                        <Button 
-                            onClick={handleSaveCallOutcome} 
+                        <Button
+                            onClick={handleSaveCallOutcome}
                             disabled={submittingCall}
                             className="bg-[#095c7b] text-white hover:bg-[#084c66]"
                         >
@@ -1252,8 +1249,8 @@ export default function CustomerSuccessDashboard() {
                         <Button variant="outline" onClick={() => setLostDialogOpen(false)} disabled={submittingLost}>
                             Cancel
                         </Button>
-                        <Button 
-                            onClick={handleSaveLost} 
+                        <Button
+                            onClick={handleSaveLost}
                             disabled={submittingLost}
                             className="bg-red-600 text-white hover:bg-red-700"
                         >
@@ -1299,8 +1296,8 @@ export default function CustomerSuccessDashboard() {
                         <Button variant="outline" onClick={() => setAssignDialogOpen(false)} disabled={submittingAssign}>
                             Cancel
                         </Button>
-                        <Button 
-                            onClick={handleAssignCs} 
+                        <Button
+                            onClick={handleAssignCs}
                             disabled={submittingAssign}
                             className="bg-[#095c7b] text-white hover:bg-[#084c66]"
                         >
@@ -1363,13 +1360,13 @@ const getStatusOrder = (status: string) => {
     return STATUS_ORDER[status] !== undefined ? STATUS_ORDER[status] : 999;
 };
 
-function LeadGrid({ 
-    leads, 
-    viewMode, 
-    sortBy, 
-    onCall, 
-    onClick, 
-    onEmail, 
+function LeadGrid({
+    leads,
+    viewMode,
+    sortBy,
+    onCall,
+    onClick,
+    onEmail,
     onNotes,
     journeys = [],
     journeyStates = {},
@@ -1377,13 +1374,13 @@ function LeadGrid({
     onMarkLost,
     canAssignCs,
     onAssign
-}: { 
-    leads: Lead[], 
-    viewMode: 'board' | 'accordion' | 'grid' | 'table', 
-    sortBy: 'franchisee' | 'companyName' | 'dateLeadEntered' | 'dateCsEntered', 
-    onCall: (id: string, phone: string) => void, 
-    onClick: (id: string) => void, 
-    onEmail: (lead: Lead) => void, 
+}: {
+    leads: Lead[],
+    viewMode: 'board' | 'accordion' | 'grid' | 'table',
+    sortBy: 'franchisee' | 'companyName' | 'dateLeadEntered' | 'dateCsEntered',
+    onCall: (id: string, phone: string) => void,
+    onClick: (id: string) => void,
+    onEmail: (lead: Lead) => void,
     onNotes: (lead: Lead) => void,
     journeys?: any[],
     journeyStates?: Record<string, any[]>,
@@ -1475,7 +1472,7 @@ function LeadGrid({
                                 lead.address?.state || (lead as any).state,
                                 lead.address?.zip || (lead as any).zip
                             ].filter(v => Boolean(v) && v !== 'undefined' && v !== 'null').join(', ');
-                            
+
                             // Find active nurture journeys and their states
                             const activeJStates = journeyStates[lead.id!] || [];
                             const activeJourneyStages = activeJStates
@@ -1483,14 +1480,14 @@ function LeadGrid({
                                 .map((s: any) => {
                                     const jDef = journeys.find((j: any) => j.id === s.journeyId);
                                     const jName = jDef?.name || 'Campaign';
-                                    
+
                                     const currentNode = jDef?.nodes?.find((n: any) => n.id === s.currentNodeId);
                                     let nodeName = currentNode?.config?.label || currentNode?.config?.subject || currentNode?.type || s.currentNodeId;
-                                    
+
                                     if (currentNode?.type === 'wait') {
                                         nodeName = `Waiting (${currentNode.config?.duration || 0} ${currentNode.config?.unit || 'days'})`;
                                     }
-                                    
+
                                     // Find the last action that was completed
                                     const lastActionHistory = s.executionHistory?.filter((h: any) => h.nodeType === 'action').pop();
                                     let lastSent = '';
@@ -1500,22 +1497,22 @@ function LeadGrid({
                                         const actionLabel = actionNode?.config?.label || actionNode?.config?.subject || actionNode?.config?.actionType || 'Message';
                                         lastSent = `Last: ${actionType} - ${actionLabel}`;
                                     }
-                                    
+
                                     return {
                                         jName,
                                         nodeName,
                                         lastSent
                                     };
                                 });
-                                
+
                             const isCalled = lead.csCalled || false;
                             const origin = getLeadOrigin(lead);
-                            
+
                             const systemDateVal = getLeadSystemEnteredDate(lead);
                             const csDateVal = getLeadCsBucketDate(lead);
                             const systemDateStr = systemDateVal ? safeFormatDate(systemDateVal, 'dd/MM/yyyy') : '-';
                             const csDateStr = csDateVal ? safeFormatDate(csDateVal, 'dd/MM/yyyy') : '-';
-                            
+
                             const currentStatus = lead.customerStatus || lead.status;
                             let rowBgClass = "hover:bg-slate-50/80 transition-colors";
                             if (currentStatus === "LocalMile Opportunity") {
@@ -1523,12 +1520,12 @@ function LeadGrid({
                             } else if (currentStatus === "LocalMile Pending") {
                                 rowBgClass = "bg-amber-50/60 hover:bg-amber-100/60 transition-colors";
                             }
-                            
+
                             return (
                                 <TableRow key={lead.id} className={rowBgClass}>
                                     <TableCell className="font-medium">
                                         <div className="flex flex-col gap-1">
-                                            <span 
+                                            <span
                                                 className="font-bold text-[#095c7b] hover:underline cursor-pointer"
                                                 onClick={() => onClick(lead.id!)}
                                             >
@@ -1568,7 +1565,7 @@ function LeadGrid({
                                         <div className="flex flex-col text-xs gap-1 text-slate-600">
                                             <span className="font-semibold text-slate-800">{contactName}</span>
                                             {phone && (
-                                                <div 
+                                                <div
                                                     className="flex items-center gap-1.5 hover:text-[#095c7b] cursor-pointer group w-fit"
                                                     onClick={() => onCall(lead.id!, phone)}
                                                     title="Call Lead"
@@ -1578,7 +1575,7 @@ function LeadGrid({
                                                 </div>
                                             )}
                                             {email && (
-                                                <div 
+                                                <div
                                                     className="flex items-center gap-1.5 hover:text-[#095c7b] cursor-pointer group w-fit max-w-[200px]"
                                                     onClick={() => onEmail(lead)}
                                                     title="Send Email"
@@ -1600,7 +1597,7 @@ function LeadGrid({
                                                 {activeJourneyStages.map((stageInfo, idx) => (
                                                     <div key={idx} className="flex flex-col bg-emerald-50 border border-emerald-200 rounded-md p-1.5 text-xs">
                                                         <div className="font-semibold text-emerald-800 flex items-center gap-1 leading-tight">
-                                                            <span className="shrink-0">⏳</span> 
+                                                            <span className="shrink-0">⏳</span>
                                                             <span className="line-clamp-1" title={stageInfo.jName}>{stageInfo.jName}</span>
                                                         </div>
                                                         <div className="text-emerald-700 mt-1 ml-4 leading-tight">
@@ -1750,7 +1747,7 @@ function LeadCard({ lead, onCall, onClick, onEmail, onNotes, journeys = [], jour
     const primaryContact = getPrimaryContact(lead);
     const contactName = getLeadContactName(lead);
     const origin = getLeadOrigin(lead);
-    
+
     const systemDateVal = getLeadSystemEnteredDate(lead);
     const csDateVal = getLeadCsBucketDate(lead);
     const systemDateStr = systemDateVal ? safeFormatDate(systemDateVal, 'dd/MM/yyyy') : '-';
@@ -1769,7 +1766,7 @@ function LeadCard({ lead, onCall, onClick, onEmail, onNotes, journeys = [], jour
         });
     }
     const uniquePhones = Array.from(new Map(phoneNumbers.map(item => [item.phone, item])).values());
-    
+
     const email = lead.customerServiceEmail || primaryContact?.email;
     const currentStatus = lead.customerStatus || lead.status;
     const fullAddress = [
@@ -1779,7 +1776,7 @@ function LeadCard({ lead, onCall, onClick, onEmail, onNotes, journeys = [], jour
         lead.address?.state || (lead as any).state,
         lead.address?.zip || (lead as any).zip
     ].filter(v => Boolean(v) && v !== 'undefined' && v !== 'null').join(', ');
-    
+
     // Find active nurture journeys and their states
     const activeJStates = journeyStates[lead.id!] || [];
     const activeJourneyStages = activeJStates
@@ -1787,20 +1784,20 @@ function LeadCard({ lead, onCall, onClick, onEmail, onNotes, journeys = [], jour
         .map((s: any) => {
             const jDef = journeys.find((j: any) => j.id === s.journeyId);
             const jName = jDef?.name || 'Campaign';
-            
+
             const currentNode = jDef?.nodes?.find((n: any) => n.id === s.currentNodeId);
             let nodeName = currentNode?.config?.label || currentNode?.config?.subject || currentNode?.type || s.currentNodeId;
-            
+
             if (currentNode?.type === 'wait') {
                 nodeName = `Waiting (${currentNode.config?.duration || 0} ${currentNode.config?.unit || 'days'})`;
             }
-            
+
             return {
                 jName,
                 nodeName
             };
         });
-    
+
     return (
         <Card className="hover:shadow-md transition-shadow cursor-pointer border-[#095c7b]/10 group flex flex-col justify-between" onClick={onClick}>
             <CardContent className="p-4 flex-1 flex flex-col">
@@ -1813,8 +1810,8 @@ function LeadCard({ lead, onCall, onClick, onEmail, onNotes, journeys = [], jour
                             <Badge variant="outline" className="text-[10px] bg-slate-50 border-slate-200 uppercase shrink-0">
                                 {currentStatus}
                             </Badge>
-                            <Badge 
-                                variant="outline" 
+                            <Badge
+                                variant="outline"
                                 className={`text-[10px] uppercase font-semibold shrink-0 border ${origin.badgeClass}`}
                                 title={`Lead originally came from ${origin.label}`}
                             >
@@ -1824,8 +1821,8 @@ function LeadCard({ lead, onCall, onClick, onEmail, onNotes, journeys = [], jour
                     </div>
                     <div className="flex items-center gap-1 shrink-0 z-10">
                         {email && (
-                            <Button 
-                                size="icon" 
+                            <Button
+                                size="icon"
                                 variant="outline"
                                 className="h-8 w-8 rounded-full border-[#095c7b]/20 text-[#095c7b] hover:bg-slate-100"
                                 onClick={(e) => {
@@ -1837,8 +1834,8 @@ function LeadCard({ lead, onCall, onClick, onEmail, onNotes, journeys = [], jour
                                 <Mail className="h-4 w-4" />
                             </Button>
                         )}
-                        <Button 
-                            size="icon" 
+                        <Button
+                            size="icon"
                             variant="outline"
                             className="h-8 w-8 rounded-full border-[#095c7b]/20 text-[#095c7b] hover:bg-slate-100"
                             onClick={(e) => {
@@ -1850,8 +1847,8 @@ function LeadCard({ lead, onCall, onClick, onEmail, onNotes, journeys = [], jour
                             <FileText className="h-4 w-4" />
                         </Button>
                         {uniquePhones.length === 1 && (
-                            <Button 
-                                size="icon" 
+                            <Button
+                                size="icon"
                                 variant="default"
                                 className="h-8 w-8 rounded-full bg-[#eaf143] text-[#095c7b] hover:bg-[#d4dd33]"
                                 onClick={(e) => {
@@ -1866,8 +1863,8 @@ function LeadCard({ lead, onCall, onClick, onEmail, onNotes, journeys = [], jour
                         {uniquePhones.length > 1 && (
                             <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
-                                    <Button 
-                                        size="icon" 
+                                    <Button
+                                        size="icon"
                                         variant="default"
                                         className="h-8 w-8 rounded-full bg-[#eaf143] text-[#095c7b] hover:bg-[#d4dd33]"
                                         onClick={(e) => e.stopPropagation()}
@@ -1888,14 +1885,14 @@ function LeadCard({ lead, onCall, onClick, onEmail, onNotes, journeys = [], jour
                         )}
                     </div>
                 </div>
-                
+
                 <div className="space-y-2 text-sm text-slate-600 flex-1">
                     <div className="flex items-center gap-2">
                         <UserIcon className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                         <span className="line-clamp-1">{contactName}</span>
                     </div>
                     {lead.customerSuccessAssigned && (
-                         <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2">
                             <span className="font-medium text-xs text-slate-400 shrink-0">CS:</span>
                             <span className="line-clamp-1 font-medium">{lead.customerSuccessAssigned}</span>
                         </div>

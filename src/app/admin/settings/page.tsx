@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { PageHeader } from '@/components/ui/page-header';
 import { useAuth } from '@/hooks/use-auth';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
@@ -233,24 +234,17 @@ export default function AdminSettingsPage() {
         onUserCreated={handleUserCreated}
       />
 
-      {/* HERO CONTROL CENTER HEADER CARD */}
-      <div className="rounded-2xl bg-white dark:bg-slate-950 border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden">
-        <div className="h-1.5 w-full bg-gradient-to-r from-[#095c7b] via-[#0d749b] to-[#eaf143]" aria-hidden="true" />
-        <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-[#095c7b]/10 text-[#095c7b] dark:bg-[#38bdf8]/15 dark:text-[#38bdf8]">
-              <Settings className="h-3 w-3" aria-hidden="true" />
-              System Administration
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Admin Settings &amp; User Access
-            </h1>
-            <p className="text-xs sm:text-sm text-muted-foreground max-w-2xl">
-              Manage platform user accounts, multi-role permissions, franchisee 2FA security enforcement, and global system configurations.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+      <PageHeader
+        eyebrow={
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-white border border-[#1A3D33]/10 text-[#095c7b]">
+            <Settings className="h-3 w-3" aria-hidden="true" />
+            System Administration
+          </span>
+        }
+        title="Admin Settings & User Access"
+        description="Manage platform user accounts, multi-role permissions, franchisee 2FA security enforcement, and global system configurations."
+        actions={
+          <>
             <Button
               variant="outline"
               onClick={() => router.push('/admin/settings/telephony')}
@@ -276,11 +270,13 @@ export default function AdminSettingsPage() {
               <UserPlus className="mr-2 h-4 w-4 text-[#eaf143]" aria-hidden="true" />
               Create User
             </Button>
-          </div>
-        </div>
+          </>
+        }
+      />
 
-        {/* SYSTEM CONFIGURATION MODULES STRIP */}
-        <div className="border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-900/40 px-5 sm:px-6 py-4">
+      {/* SYSTEM CONFIGURATION MODULES STRIP */}
+      <div className="rounded-2xl bg-white dark:bg-slate-950 border border-slate-200/90 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div className="bg-slate-50/60 dark:bg-slate-900/40 px-5 sm:px-6 py-4">
           <div className="flex items-center justify-between mb-2.5">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Platform Configuration Modules

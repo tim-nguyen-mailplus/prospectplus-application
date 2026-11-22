@@ -23,11 +23,13 @@ import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Switch } from '@/components/ui/switch'
-import { ChevronDown, ChevronRight, Package, Truck, ExternalLink, RefreshCw, Download, Copy, PlusCircle, Clock } from 'lucide-react'
+import { ChevronDown, ChevronRight, Package, Truck, ExternalLink, RefreshCw, Download, Copy, PlusCircle, Clock, CheckCircle2, RotateCcw } from 'lucide-react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { useStagedFilters } from '@/hooks/use-staged-filters'
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button'
+import { PageHeader } from '@/components/ui/page-header'
+import { SearchableSelect } from '@/components/ui/searchable-select'
 
 interface Scan {
   id: number;
@@ -600,11 +602,13 @@ export function ScansClient() {
         completed: 0,
         created_at: serverTimestamp(),
       });
-      
+
+      toast.success(`Queued real-time status sync for ${barcodesArray.length} package(s)`);
       // Deselect to prevent double click
       setSelectedBarcodes(new Set());
     } catch (error) {
       console.error("Failed to start bulk sync job:", error);
+      toast.error("Failed to start bulk status sync");
     }
   };
 
@@ -660,7 +664,7 @@ export function ScansClient() {
   const uniqueProductTypes = Array.from(new Set(scopedPackages.flatMap(p => p.scans?.map(s => s.product_type)).filter(Boolean)))
     .map(s => ({label: s as string, value: s as string})).sort((a, b) => a.label.localeCompare(b.label));
   const uniqueFranchisees = Array.from(new Set(scopedPackages.map(p => getPackageCompanyInfo(p).franchisee).filter(Boolean)))
-    .map(f => ({label: f as string, value: f as string})).sort((a, b) => a.label.localeCompare(b.label));
+    .map(f => ({label: f as string, value: f as string})).sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
 
   const filteredPackages = scopedPackages.filter(pkg => {
     const { companyName, franchisee } = getPackageCompanyInfo(pkg);
@@ -910,213 +914,404 @@ export function ScansClient() {
     loadVisibleMetadata();
   }, [packages]);
 
+  const kpiCounts = useMemo(() => {
+    let missingStatus = 0;
+    let notDelivered = 0;
+    let delivered = 0;
+
+    for (const p of scopedPackages) {
+      const missing = isMissingRealTimeStatus(p);
+      if (missing) {
+        missingStatus++;
+        continue;
+      }
+      const statusLower = p.real_time_status?.status?.toLowerCase() || '';
+      if (p.real_time_status?.delivered || statusLower.includes('delivered')) {
+        delivered++;
+      } else {
+        const hasExcluded = p.scans?.some(scan => {
+          const type = scan.scan_type?.toLowerCase() || '';
+          return type.includes('futile') || type.includes('stockzee') || type.includes('allocate');
+        }) || false;
+        if (!hasExcluded) {
+          notDelivered++;
+        }
+      }
+    }
+
+    return {
+      total: scopedPackages.length,
+      missingStatus,
+      notDelivered,
+      delivered,
+    };
+  }, [scopedPackages]);
+
   if (loading) {
     return <FullScreenLoader message="Loading Scan Events..." />;
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900">Scan Events</h1>
-          <p className="text-muted-foreground mt-1">Track package scanning events and linked customers.</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {selectedBarcodes.size > 0 && (
-            <Button onClick={handleBulkCheckStatus} className="flex items-center gap-2" disabled={Object.values(statusLoading).some(Boolean)}>
-              <RefreshCw className={`h-4 w-4 ${Object.values(statusLoading).some(Boolean) ? 'animate-spin' : ''}`} />
-              Sync Selected ({selectedBarcodes.size})
+      <PageHeader
+        title="Scan Events"
+        description="Track package scanning events, live courier status, and linked customers."
+        actions={
+          <>
+            {selectedBarcodes.size > 0 && (
+              <Button
+                onClick={handleBulkCheckStatus}
+                className="flex items-center gap-2 bg-[#095c7b] hover:bg-[#07475f] text-white shadow-xs"
+                disabled={Object.values(statusLoading).some(Boolean)}
+              >
+                <RefreshCw className={`h-4 w-4 ${Object.values(statusLoading).some(Boolean) ? 'animate-spin' : ''}`} />
+                Sync Selected ({selectedBarcodes.size})
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              onClick={exportToCSV}
+              disabled={filteredPackages.length === 0}
+              className="flex items-center gap-2 bg-white border-[#1A3D33]/15 text-[#1A3D33] hover:bg-slate-50 shadow-xs"
+            >
+              <Download className="h-4 w-4 text-[#095c7b]" />
+              Export CSV
             </Button>
-          )}
-          <Button variant="outline" onClick={exportToCSV} className="flex items-center gap-2">
-            <Download className="h-4 w-4" />
-            Export CSV
-          </Button>
-        </div>
-      </div>
+          </>
+        }
+      />
 
-      <div id="step-scan-kpis" className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card 
-          className={`cursor-pointer transition-colors ${appliedFilters.filterMissingStatus ? 'border-indigo-500 ring-1 ring-indigo-500' : 'hover:border-indigo-200'}`}
-          onClick={() => applyFilters((prev) => ({ ...prev, filterMissingStatus: !prev.filterMissingStatus }))}
+      <div id="step-scan-kpis" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card
+          className={`bg-white border-slate-200/90 shadow-xs transition-all duration-150 ${
+            !appliedFilters.filterMissingStatus && !appliedFilters.filterNotDelivered
+              ? 'ring-1 ring-[#095c7b]/25 border-[#095c7b]/40'
+              : 'cursor-pointer hover:border-[#095c7b]/40 hover:shadow-sm'
+          }`}
+          onClick={() => {
+            if (appliedFilters.filterMissingStatus || appliedFilters.filterNotDelivered) {
+              applyFilters((prev) => ({ ...prev, filterMissingStatus: false, filterNotDelivered: false }));
+            }
+          }}
         >
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-slate-500 flex items-center gap-2">
-              <RefreshCw className="h-4 w-4 text-orange-500" />
-              Missing Real-time Status
+          <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
+            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-2">
+              <Package className="h-4 w-4 text-[#095c7b]" />
+              Total Packages
             </CardTitle>
+            {(appliedFilters.filterMissingStatus || appliedFilters.filterNotDelivered) && (
+              <span className="text-[11px] font-medium text-[#095c7b] hover:underline">Show all</span>
+            )}
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-slate-900">
-              {scopedPackages.filter(p => isMissingRealTimeStatus(p)).length}
+            <div className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+              {kpiCounts.total.toLocaleString()}
             </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Click to {appliedFilters.filterMissingStatus ? 'clear' : 'filter'}
+            <p className="text-xs text-slate-500 mt-1 tabular-nums">
+              {filteredPackages.length === kpiCounts.total
+                ? 'All loaded packages'
+                : `${filteredPackages.length.toLocaleString()} matching current filters`}
             </p>
           </CardContent>
         </Card>
 
-        <Card 
-          className={`cursor-pointer transition-colors ${appliedFilters.filterNotDelivered ? 'border-indigo-500 ring-1 ring-indigo-500' : 'hover:border-indigo-200'}`}
+        <Card
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              applyFilters((prev) => ({ ...prev, filterMissingStatus: !prev.filterMissingStatus }));
+            }
+          }}
+          className={`bg-white cursor-pointer transition-all duration-150 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+            appliedFilters.filterMissingStatus
+              ? 'border-[#095c7b] ring-2 ring-[#095c7b]/20 bg-[#095c7b]/[0.02]'
+              : 'border-slate-200/90 hover:border-[#095c7b]/40 hover:shadow-sm'
+          }`}
+          onClick={() => applyFilters((prev) => ({ ...prev, filterMissingStatus: !prev.filterMissingStatus }))}
+        >
+          <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
+            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-2">
+              <RefreshCw className="h-4 w-4 text-amber-500" />
+              Missing Real-time Status
+            </CardTitle>
+            {appliedFilters.filterMissingStatus && (
+              <Badge variant="secondary" className="bg-[#095c7b]/10 text-[#095c7b] border-0 text-[10px] font-semibold">
+                Filtered
+              </Badge>
+            )}
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+              {kpiCounts.missingStatus.toLocaleString()}
+            </div>
+            <p className="text-xs text-slate-500 mt-1">
+              Click to {appliedFilters.filterMissingStatus ? 'clear filter' : 'filter'}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              applyFilters((prev) => ({ ...prev, filterNotDelivered: !prev.filterNotDelivered }));
+            }
+          }}
+          className={`bg-white cursor-pointer transition-all duration-150 shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+            appliedFilters.filterNotDelivered
+              ? 'border-[#095c7b] ring-2 ring-[#095c7b]/20 bg-[#095c7b]/[0.02]'
+              : 'border-slate-200/90 hover:border-[#095c7b]/40 hover:shadow-sm'
+          }`}
           onClick={() => applyFilters((prev) => ({ ...prev, filterNotDelivered: !prev.filterNotDelivered }))}
         >
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-slate-500 flex items-center gap-2">
+          <CardHeader className="pb-2 flex flex-row items-center justify-between space-y-0">
+            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-2">
               <Clock className="h-4 w-4 text-rose-500" />
               Status: Not Delivered
             </CardTitle>
+            {appliedFilters.filterNotDelivered && (
+              <Badge variant="secondary" className="bg-[#095c7b]/10 text-[#095c7b] border-0 text-[10px] font-semibold">
+                Filtered
+              </Badge>
+            )}
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-slate-900">
-              {scopedPackages.filter(p => !isMissingRealTimeStatus(p) && p.real_time_status && !p.real_time_status.status.toLowerCase().includes('delivered') && !(p.scans?.some(scan => {
-                const type = scan.scan_type?.toLowerCase() || '';
-                return type.includes('futile') || type.includes('stockzee') || type.includes('allocate');
-              }) || false)).length}
+            <div className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+              {kpiCounts.notDelivered.toLocaleString()}
             </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Click to {appliedFilters.filterNotDelivered ? 'clear' : 'filter'}
+            <p className="text-xs text-slate-500 mt-1">
+              Click to {appliedFilters.filterNotDelivered ? 'clear filter' : 'filter'}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-white border-slate-200/90 shadow-xs">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              Delivered
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold tracking-tight text-slate-900 tabular-nums">
+              {kpiCounts.delivered.toLocaleString()}
+            </div>
+            <p className="text-xs text-slate-500 mt-1 tabular-nums">
+              {kpiCounts.total > 0
+                ? `${Math.round((kpiCounts.delivered / kpiCounts.total) * 100)}% of loaded packages`
+                : 'No packages loaded'}
             </p>
           </CardContent>
         </Card>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg flex items-center gap-2">
-            <Package className="h-5 w-5 text-indigo-500" />
-            Packages Directory
-          </CardTitle>
-          <CardDescription>All scanned packages synced from MailPlus API. Showing {filteredPackages.length} package(s).</CardDescription>
+      <Card className="bg-white border-slate-200/90 shadow-sm">
+        <CardHeader className="pb-4 border-b border-slate-100">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-lg font-semibold text-slate-900 flex items-center gap-2">
+                <Package className="h-5 w-5 text-[#095c7b]" />
+                Packages Directory
+              </CardTitle>
+              <CardDescription className="mt-1">
+                All scanned packages synced from MailPlus API. Showing{' '}
+                <span className="font-medium text-slate-700 tabular-nums">{filteredPackages.length.toLocaleString()}</span>{' '}
+                package{filteredPackages.length === 1 ? '' : 's'}.
+              </CardDescription>
+            </div>
+          </div>
         </CardHeader>
-        <CardContent>
-          <div id="step-scan-filters" className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4 mb-4">
-            <div>
-              <label className="text-xs font-medium text-slate-700 mb-1 block">Search Barcode</label>
-              <Input
-                placeholder="E.g. MP123456"
-                value={draftFilters.filterBarcode}
-                onChange={e => updateDraftFilter('filterBarcode', e.target.value)}
-                onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
-              />
+        <CardContent className="pt-5">
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 mb-5">
+            <div id="step-scan-filters" className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-3.5">
+              <div>
+                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Search Barcode</label>
+                <Input
+                  placeholder="E.g. MP123456"
+                  value={draftFilters.filterBarcode}
+                  onChange={e => updateDraftFilter('filterBarcode', e.target.value)}
+                  onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
+                  className="bg-white"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Connote Number</label>
+                <Input
+                  placeholder="E.g. CON-123"
+                  value={draftFilters.filterConnoteNumber}
+                  onChange={e => updateDraftFilter('filterConnoteNumber', e.target.value)}
+                  onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
+                  className="bg-white"
+                />
+              </div>
+              <div>
+                <div className="flex justify-between items-center mb-1.5">
+                  <label className="text-xs font-medium text-slate-700 block">Signed Customer</label>
+                  {!isFranchisee && (
+                    <div className="flex items-center gap-1.5">
+                      <Switch
+                        id="unlinked-filter-events"
+                        checked={draftFilters.filterUnlinked}
+                        onCheckedChange={(val) => updateDraftFilter('filterUnlinked', val)}
+                        className="scale-75 data-[state=checked]:bg-[#095c7b]"
+                      />
+                      <label htmlFor="unlinked-filter-events" className="text-[11px] font-medium text-slate-600 cursor-pointer">
+                        Unlinked Only
+                      </label>
+                    </div>
+                  )}
+                </div>
+                <Input
+                  placeholder="E.g. Acme Corp"
+                  value={draftFilters.filterCustomer}
+                  onChange={e => updateDraftFilter('filterCustomer', e.target.value)}
+                  onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
+                  disabled={!isFranchisee && draftFilters.filterUnlinked}
+                  className={!isFranchisee && draftFilters.filterUnlinked ? "opacity-50 bg-slate-100" : "bg-white"}
+                />
+              </div>
+              {!isFranchisee && (
+                <div>
+                  <label className="text-xs font-medium text-slate-700 mb-1.5 block">Franchise</label>
+                  <MultiSelectCombobox
+                    options={uniqueFranchisees}
+                    selected={draftFilters.selectedFranchise}
+                    onSelectedChange={(val) => updateDraftFilter('selectedFranchise', val)}
+                    placeholder="Select Franchise..."
+                  />
+                </div>
+              )}
+              <div>
+                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Scan / Sync Date</label>
+                <SearchableSelect
+                  value={draftFilters.filterDateRange}
+                  onValueChange={(val) => {
+                    updateDraftFilter('filterDateRange', val);
+                    if (val !== 'custom') {
+                      updateDraftFilter('filterDate', '');
+                    }
+                  }}
+                  options={[
+                    { value: 'all', label: 'All Time' },
+                    { value: 'today', label: 'Today' },
+                    { value: 'yesterday', label: 'Yesterday' },
+                    { value: 'this_week', label: 'This Week' },
+                    { value: 'last_week', label: 'Last Week' },
+                    { value: 'this_month', label: 'This Month' },
+                    { value: 'last_month', label: 'Last Month' },
+                    { value: 'custom', label: 'Custom Date' },
+                  ]}
+                  placeholder="All Time"
+                  searchPlaceholder="Search date range..."
+                  triggerClassName="bg-white"
+                />
+              </div>
+              {draftFilters.filterDateRange === 'custom' && (
+                <div>
+                  <label className="text-xs font-medium text-slate-700 mb-1.5 block">Custom Date</label>
+                  <Input
+                    type="date"
+                    value={draftFilters.filterDate}
+                    onChange={e => updateDraftFilter('filterDate', e.target.value)}
+                    className="bg-white"
+                  />
+                </div>
+              )}
+              <div>
+                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Max Records</label>
+                <SearchableSelect
+                  value={String(draftFilters.fetchLimit)}
+                  onValueChange={(val) => updateDraftFilter('fetchLimit', Number(val))}
+                  options={[
+                    { value: '1000', label: '1,000 Records' },
+                    { value: '2500', label: '2,500 Records' },
+                    { value: '5000', label: '5,000 Records' },
+                    { value: '10000', label: '10,000 Records' },
+                  ]}
+                  placeholder="5,000 Records"
+                  searchPlaceholder="Search limit..."
+                  triggerClassName="bg-white"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Recipient (Suburb, State, Postcode)</label>
+                <Input
+                  placeholder="E.g. Sydney"
+                  value={draftFilters.filterRecipient}
+                  onChange={e => updateDraftFilter('filterRecipient', e.target.value)}
+                  onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
+                  className="bg-white"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Product Type</label>
+                <MultiSelectCombobox
+                  options={uniqueProductTypes}
+                  selected={draftFilters.selectedProductType}
+                  onSelectedChange={(val) => updateDraftFilter('selectedProductType', val)}
+                  placeholder="Select Product..."
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Speed</label>
+                <MultiSelectCombobox
+                  options={uniqueSpeeds}
+                  selected={draftFilters.selectedSpeed}
+                  onSelectedChange={(val) => updateDraftFilter('selectedSpeed', val)}
+                  placeholder="Select Speed..."
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Scan Type</label>
+                <MultiSelectCombobox
+                  options={uniqueScanTypes}
+                  selected={draftFilters.selectedScanType}
+                  onSelectedChange={(val) => updateDraftFilter('selectedScanType', val)}
+                  placeholder="Select Type..."
+                />
+              </div>
+              <div>
+                <label className="text-xs font-medium text-slate-700 mb-1.5 block">Courier</label>
+                <MultiSelectCombobox
+                  options={uniqueCouriers}
+                  selected={draftFilters.selectedCourier}
+                  onSelectedChange={(val) => updateDraftFilter('selectedCourier', val)}
+                  placeholder="Select Courier..."
+                />
+              </div>
             </div>
-            <div>
-              <label className="text-xs font-medium text-slate-700 mb-1 block">Connote Number</label>
-              <Input
-                placeholder="E.g. CON-123"
-                value={draftFilters.filterConnoteNumber}
-                onChange={e => updateDraftFilter('filterConnoteNumber', e.target.value)}
-                onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
-              />
-            </div>
-            <div>
-              <div className="flex justify-between items-center mb-1">
-                <label className="text-xs font-medium text-slate-700 block">Signed Customer</label>
-                {!isFranchisee && (
-                  <div className="flex items-center gap-1.5">
-                    <Switch id="unlinked-filter-events" checked={draftFilters.filterUnlinked} onCheckedChange={(val) => updateDraftFilter('filterUnlinked', val)} className="scale-75 data-[state=checked]:bg-indigo-600" />
-                    <label htmlFor="unlinked-filter-events" className="text-[10px] font-medium text-slate-500 cursor-pointer">Unlinked Only</label>
-                  </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pt-3.5 border-t border-slate-200/70">
+              <div className="text-xs text-slate-500">
+                {selectedBarcodes.size > 0 ? (
+                  <span className="font-medium text-[#095c7b] tabular-nums">
+                    {selectedBarcodes.size} package{selectedBarcodes.size === 1 ? '' : 's'} selected for sync
+                  </span>
+                ) : (
+                  <span>Press Enter in any text field or click Apply to update results</span>
                 )}
               </div>
-              <Input
-                placeholder="E.g. Acme Corp"
-                value={draftFilters.filterCustomer}
-                onChange={e => updateDraftFilter('filterCustomer', e.target.value)}
-                onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
-                disabled={!isFranchisee && draftFilters.filterUnlinked}
-                className={!isFranchisee && draftFilters.filterUnlinked ? "opacity-50 bg-slate-50" : ""}
+              <ApplyFiltersButton
+                onApply={() => applyFilters()}
+                onReset={() => resetFilters()}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasActiveFilters}
+                isLoading={loading}
+                showPendingHint
               />
             </div>
-            {!isFranchisee && (
-              <div>
-                <label className="text-xs font-medium text-slate-700 mb-1 block">Franchise</label>
-                <MultiSelectCombobox options={uniqueFranchisees} selected={draftFilters.selectedFranchise} onSelectedChange={(val) => updateDraftFilter('selectedFranchise', val)} placeholder="Select Franchise..." />
-              </div>
-            )}
-            <div>
-              <label className="text-xs font-medium text-slate-700 mb-1 block">Scan / Sync Date</label>
-              <select 
-                value={draftFilters.filterDateRange} 
-                onChange={e => {
-                  const val = e.target.value;
-                  updateDraftFilter('filterDateRange', val);
-                  if (val !== 'custom') {
-                    updateDraftFilter('filterDate', '');
-                  }
-                }}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <option value="all">All Time</option>
-                <option value="today">Today</option>
-                <option value="yesterday">Yesterday</option>
-                <option value="this_week">This Week</option>
-                <option value="last_week">Last Week</option>
-                <option value="this_month">This Month</option>
-                <option value="last_month">Last Month</option>
-                <option value="custom">Custom Date</option>
-              </select>
-            </div>
-            {draftFilters.filterDateRange === 'custom' && (
-              <div>
-                <label className="text-xs font-medium text-slate-700 mb-1 block">Custom Date</label>
-                <Input type="date" value={draftFilters.filterDate} onChange={e => updateDraftFilter('filterDate', e.target.value)} />
-              </div>
-            )}
-            <div>
-              <label className="text-xs font-medium text-slate-700 mb-1 block">Max Records</label>
-              <select 
-                value={draftFilters.fetchLimit} 
-                onChange={e => updateDraftFilter('fetchLimit', Number(e.target.value))}
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <option value={1000}>1,000 Records</option>
-                <option value={2500}>2,500 Records</option>
-                <option value={5000}>5,000 Records</option>
-                <option value={10000}>10,000 Records</option>
-              </select>
-            </div>
-            <div>
-              <label className="text-xs font-medium text-slate-700 mb-1 block">Recipient (Suburb, State, Postcode)</label>
-              <Input
-                placeholder="E.g. Sydney"
-                value={draftFilters.filterRecipient}
-                onChange={e => updateDraftFilter('filterRecipient', e.target.value)}
-                onKeyDown={e => onFilterKeyDown(e, () => applyFilters())}
-              />
-            </div>
-            <div>
-              <label className="text-xs font-medium text-slate-700 mb-1 block">Product Type</label>
-              <MultiSelectCombobox options={uniqueProductTypes} selected={draftFilters.selectedProductType} onSelectedChange={(val) => updateDraftFilter('selectedProductType', val)} placeholder="Select Product..." />
-            </div>
-            <div>
-              <label className="text-xs font-medium text-slate-700 mb-1 block">Speed</label>
-              <MultiSelectCombobox options={uniqueSpeeds} selected={draftFilters.selectedSpeed} onSelectedChange={(val) => updateDraftFilter('selectedSpeed', val)} placeholder="Select Speed..." />
-            </div>
-            <div>
-              <label className="text-xs font-medium text-slate-700 mb-1 block">Scan Type</label>
-              <MultiSelectCombobox options={uniqueScanTypes} selected={draftFilters.selectedScanType} onSelectedChange={(val) => updateDraftFilter('selectedScanType', val)} placeholder="Select Type..." />
-            </div>
-            <div>
-              <label className="text-xs font-medium text-slate-700 mb-1 block">Courier</label>
-              <MultiSelectCombobox options={uniqueCouriers} selected={draftFilters.selectedCourier} onSelectedChange={(val) => updateDraftFilter('selectedCourier', val)} placeholder="Select Courier..." />
-            </div>
           </div>
-          <div className="flex justify-end mb-6">
-            <ApplyFiltersButton
-              onApply={() => applyFilters()}
-              onReset={() => resetFilters()}
-              hasUnappliedFilters={hasUnappliedFilters}
-              hasActiveFilters={hasActiveFilters}
-              isLoading={loading}
-              showPendingHint
-            />
-          </div>
-          <div id="step-scan-table" className="rounded-md border border-slate-200">
+
+          <div id="step-scan-table" className="rounded-xl border border-slate-200 bg-white overflow-x-auto">
             <Table>
-              <TableHeader className="bg-slate-50">
-                <TableRow>
+              <TableHeader className="bg-slate-50/90 border-b border-slate-200">
+                <TableRow className="hover:bg-slate-50/90">
                   <TableHead className="w-[40px] pl-4">
-                    <Checkbox 
+                    <Checkbox
+                      aria-label="Select all filtered packages"
                       checked={sortedFilteredPackages.length > 0 && sortedFilteredPackages.every(p => selectedBarcodes.has(p.code))}
                       onCheckedChange={(checked) => {
                         const newSelected = new Set(selectedBarcodes);
@@ -1129,30 +1324,51 @@ export function ScansClient() {
                       }}
                     />
                   </TableHead>
-                  <TableHead className="w-[40px]"></TableHead>
-                  <TableHead className="font-semibold text-slate-700">Scan Date</TableHead>
-                  <TableHead className="font-semibold text-slate-700">Barcode</TableHead>
-                  <TableHead className="font-semibold text-slate-700">Connote Number</TableHead>
-                  <TableHead className="font-semibold text-slate-700">Courier & Speed</TableHead>
-                  <TableHead className="font-semibold text-slate-700">Product Type</TableHead>
-                  <TableHead className="font-semibold text-slate-700">MailPlus Scan</TableHead>
-                  <TableHead className="font-semibold text-slate-700">Real-time Status</TableHead>
-                  <TableHead className="font-semibold text-slate-700">Signed Customer</TableHead>
-                  <TableHead className="font-semibold text-slate-700">Franchisee</TableHead>
-                  <TableHead className="font-semibold text-slate-700">Operator</TableHead>
+                  <TableHead className="w-[36px]"></TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">Scan Date</TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">Barcode</TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">Connote</TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">Courier &amp; Speed</TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">Product</TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">MailPlus Scan</TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">Real-time Status</TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">Signed Customer</TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap">Franchisee</TableHead>
+                  <TableHead className="text-xs font-semibold uppercase tracking-wider text-slate-500 whitespace-nowrap pr-4">Operator</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredPackages.length === 0 ? (
-                  <TableRow>
-                    <TableCell colSpan={11} className="h-24 text-center text-muted-foreground">
-                      No packages found. Wait for the daily sync to run.
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={12} className="py-14 text-center">
+                      <div className="flex flex-col items-center justify-center max-w-sm mx-auto space-y-2.5">
+                        <div className="h-11 w-11 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+                          <Package className="h-5 w-5" />
+                        </div>
+                        <p className="text-sm font-semibold text-slate-800">No scan events match your view</p>
+                        <p className="text-xs text-slate-500 leading-relaxed">
+                          {hasActiveFilters
+                            ? 'Try broadening your date range, clearing a filter, or checking the barcode spelling.'
+                            : 'No packages are available in this range yet. They will appear once the daily sync runs.'}
+                        </p>
+                        {hasActiveFilters && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => resetFilters()}
+                            className="mt-1 h-8 gap-1.5 text-xs border-slate-200 text-slate-700 hover:bg-slate-50"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            Reset Filters
+                          </Button>
+                        )}
+                      </div>
                     </TableCell>
                   </TableRow>
                 ) : (
                   paginatedPackages.map((pkg) => {
                     const isExpanded = expandedRows.has(pkg.code)
-                    
+
                     // Determine Customer using the first available customer_ns_id from scans
                     let customerNsId = null;
                     if (pkg.scans && pkg.scans.length > 0) {
@@ -1163,18 +1379,29 @@ export function ScansClient() {
                     const company = customerNsId ? companyMap[customerNsId] : null
 
                     // Determine the latest scan
-                    let latestScan = pkg.scans?.[pkg.scans.length - 1] // assumes chronological or we can sort
+                    let latestScan = pkg.scans?.[pkg.scans.length - 1]
                     if (pkg.scans && pkg.scans.length > 0) {
                       latestScan = pkg.scans.reduce((latest, current) => {
                         return new Date(latest.updated_at) > new Date(current.updated_at) ? latest : current;
                       }, pkg.scans[0]);
                     }
 
+                    const connoteValue =
+                      pkg.connote_number ||
+                      (pkg.scans && pkg.scans.length > 0 ? pkg.scans[pkg.scans.length - 1].connote_number : null) ||
+                      null;
+
                     return (
                       <React.Fragment key={pkg.code}>
-                        <TableRow className="hover:bg-slate-50 transition-colors cursor-pointer" onClick={() => toggleRow(pkg.code)}>
+                        <TableRow
+                          className={`group transition-colors cursor-pointer ${
+                            isExpanded ? 'bg-slate-50/90 hover:bg-slate-50' : 'hover:bg-slate-50/70'
+                          }`}
+                          onClick={() => toggleRow(pkg.code)}
+                        >
                           <TableCell className="pl-4" onClick={(e) => e.stopPropagation()}>
-                            <Checkbox 
+                            <Checkbox
+                              aria-label={`Select package ${pkg.code}`}
                               checked={selectedBarcodes.has(pkg.code)}
                               onCheckedChange={(checked) => {
                                 const newSelected = new Set(selectedBarcodes);
@@ -1187,132 +1414,151 @@ export function ScansClient() {
                               }}
                             />
                           </TableCell>
-                          <TableCell className="pl-2">
+                          <TableCell className="pl-2 pr-1">
                             {isExpanded ? (
-                              <ChevronDown className="h-4 w-4 text-slate-500" />
+                              <ChevronDown className="h-4 w-4 text-[#095c7b]" />
                             ) : (
-                              <ChevronRight className="h-4 w-4 text-slate-500" />
+                              <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-slate-600 transition-colors" />
                             )}
                           </TableCell>
-                          <TableCell className="text-slate-600 text-sm">
+                          <TableCell className="text-slate-600 text-xs tabular-nums whitespace-nowrap">
                             {latestScan ? new Date(latestScan.updated_at).toLocaleString() : '-'}
                           </TableCell>
-                          <TableCell className="font-medium">
-                            <div className="flex items-center gap-2">
-                              <span>{pkg.code}</span>
-                              <button 
+                          <TableCell className="font-medium text-slate-900 whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-xs tabular-nums">{pkg.code}</span>
+                              <button
+                                type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   navigator.clipboard.writeText(pkg.code);
                                   toast.success('Barcode copied');
                                 }}
-                                className="text-slate-400 hover:text-indigo-600 focus:outline-none"
+                                className="p-1 rounded text-slate-400 hover:text-[#095c7b] hover:bg-[#095c7b]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] transition-colors"
                                 title="Copy Barcode"
+                                aria-label={`Copy barcode ${pkg.code}`}
                               >
                                 <Copy className="h-3 w-3" />
                               </button>
                             </div>
                           </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-2">
-                              <span>{pkg.connote_number || (pkg.scans && pkg.scans.length > 0 ? pkg.scans[pkg.scans.length - 1].connote_number : null) || '-'}</span>
-                              {(pkg.connote_number || (pkg.scans && pkg.scans.length > 0 ? pkg.scans[pkg.scans.length - 1].connote_number : null)) && (
-                                <button 
+                          <TableCell className="whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-xs text-slate-700 tabular-nums">{connoteValue || '-'}</span>
+                              {connoteValue && (
+                                <button
+                                  type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    const connote = pkg.connote_number || (pkg.scans && pkg.scans.length > 0 ? pkg.scans[pkg.scans.length - 1].connote_number : null) || '';
-                                    navigator.clipboard.writeText(connote);
+                                    navigator.clipboard.writeText(connoteValue);
                                     toast.success('Connote Number copied');
                                   }}
-                                  className="text-slate-400 hover:text-indigo-600 focus:outline-none"
+                                  className="p-1 rounded text-slate-400 hover:text-[#095c7b] hover:bg-[#095c7b]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] transition-colors"
                                   title="Copy Connote Number"
+                                  aria-label={`Copy connote number ${connoteValue}`}
                                 >
                                   <Copy className="h-3 w-3" />
                                 </button>
                               )}
                             </div>
                           </TableCell>
-                          <TableCell className="text-sm">
+                          <TableCell className="text-sm whitespace-nowrap">
                             <div className="flex flex-col">
-                              <span className="font-medium capitalize">{latestScan?.courier?.replace('_', ' ') || '-'}</span>
-                              <span className="text-[10px] text-muted-foreground">{latestScan?.delivery_speed || '-'}</span>
+                              <span className="font-medium text-slate-800 capitalize text-xs">
+                                {latestScan?.courier?.replace('_', ' ') || '-'}
+                              </span>
+                              <span className="text-[11px] text-slate-500">{latestScan?.delivery_speed || '-'}</span>
                             </div>
                           </TableCell>
-                          <TableCell className="text-sm capitalize">{latestScan?.product_type || '-'}</TableCell>
-                          <TableCell>
+                          <TableCell className="text-xs text-slate-700 capitalize whitespace-nowrap">
+                            {latestScan?.product_type || '-'}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap">
                             {latestScan ? (
-                              <Badge variant="outline" className={getBadgeColor(latestScan.scan_type)}>
+                              <Badge variant="outline" className={`${getBadgeColor(latestScan.scan_type)} text-[11px] font-medium`}>
                                 {latestScan.scan_type}
                               </Badge>
                             ) : (
-                              <span className="text-muted-foreground text-sm">No Scans</span>
+                              <span className="text-slate-400 text-xs">No Scans</span>
                             )}
                           </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-2">
                               {!isMissingRealTimeStatus(pkg) && pkg.real_time_status ? (
-                                <div className="flex flex-col">
-                                  <span className="text-xs font-medium truncate max-w-[150px]" title={pkg.real_time_status.status}>
+                                <div className="flex flex-col min-w-0">
+                                  <span
+                                    className={`text-xs font-medium truncate max-w-[170px] ${
+                                      pkg.real_time_status.delivered || pkg.real_time_status.status.toLowerCase().includes('delivered')
+                                        ? 'text-emerald-700'
+                                        : 'text-slate-800'
+                                    }`}
+                                    title={pkg.real_time_status.status}
+                                  >
                                     {pkg.real_time_status.status}
                                   </span>
                                   {pkg.real_time_status.last_location && (
-                                    <span className="text-[10px] text-slate-600 truncate max-w-[150px]" title={pkg.real_time_status.last_location}>
+                                    <span className="text-[11px] text-slate-500 truncate max-w-[170px]" title={pkg.real_time_status.last_location}>
                                       Loc: {pkg.real_time_status.last_location}
                                     </span>
                                   )}
                                   {pkg.real_time_status.estimated_delivery_date && (
-                                    <span className="text-[10px] text-indigo-600 font-medium truncate max-w-[150px]">
+                                    <span className="text-[11px] text-[#095c7b] font-medium truncate max-w-[170px] tabular-nums">
                                       ETA: {new Date(pkg.real_time_status.estimated_delivery_date).toLocaleDateString()}
                                     </span>
                                   )}
-                                  <span className="text-[10px] text-muted-foreground">
+                                  <span className="text-[10px] text-slate-400 tabular-nums">
                                     {new Date(pkg.real_time_status.updated_at).toLocaleString()}
                                   </span>
                                 </div>
                               ) : (
                                 <div className="flex flex-col">
-                                  <span className="text-xs text-amber-600 font-medium truncate max-w-[150px]" title={pkg.real_time_status?.status || 'Not checked'}>
-                                    {pkg.real_time_status?.status ? 'No active scan (Shipping info approved)' : 'Not checked'}
+                                  <span
+                                    className="text-xs text-amber-700 font-medium truncate max-w-[170px]"
+                                    title={pkg.real_time_status?.status || 'Not checked'}
+                                  >
+                                    {pkg.real_time_status?.status ? 'Shipping info approved' : 'Not checked'}
                                   </span>
                                   {pkg.real_time_status?.updated_at && (
-                                    <span className="text-[10px] text-muted-foreground">
+                                    <span className="text-[10px] text-slate-400 tabular-nums">
                                       {new Date(pkg.real_time_status.updated_at).toLocaleString()}
                                     </span>
                                   )}
                                 </div>
                               )}
                               {!latestScan?.scan_type?.toLowerCase().includes('futile') && (
-                                <button 
+                                <button
+                                  type="button"
                                   onClick={(e) => { e.stopPropagation(); handleCheckStatus(pkg); }}
                                   disabled={statusLoading[pkg.code]}
-                                  className="p-1 rounded hover:bg-slate-100 text-slate-500 hover:text-indigo-600 disabled:opacity-50"
+                                  className="p-1.5 rounded-md hover:bg-[#095c7b]/10 text-slate-400 hover:text-[#095c7b] disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] transition-colors shrink-0"
                                   title="Check latest status"
+                                  aria-label={`Refresh status for ${pkg.code}`}
                                 >
-                                  <RefreshCw className={`h-3 w-3 ${statusLoading[pkg.code] ? 'animate-spin' : ''}`} />
+                                  <RefreshCw className={`h-3.5 w-3.5 ${statusLoading[pkg.code] ? 'animate-spin text-[#095c7b]' : ''}`} />
                                 </button>
                               )}
                             </div>
                           </TableCell>
                           <TableCell onClick={(e) => e.stopPropagation()}>
                             {company ? (
-                              <Link 
-                                href={`/companies/${company.id}`} 
-                                className="text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-1 text-sm font-medium"
+                              <Link
+                                href={`/companies/${company.id}`}
+                                className="text-[#095c7b] hover:text-[#07475f] hover:underline inline-flex items-center gap-1 text-xs font-medium max-w-[180px]"
                                 target="_blank"
                               >
-                                {company.name}
-                                <ExternalLink className="h-3 w-3" />
+                                <span className="truncate">{company.name}</span>
+                                <ExternalLink className="h-3 w-3 shrink-0" />
                               </Link>
                             ) : (
-                              <span className="text-slate-400 text-sm">
+                              <span className="text-slate-400 text-xs">
                                 {customerNsId ? `Unknown (NS ID: ${customerNsId})` : 'Unlinked'}
                               </span>
                             )}
                           </TableCell>
-                          <TableCell className="text-sm">
+                          <TableCell className="text-xs text-slate-700 whitespace-nowrap">
                             {company?.franchisee || '-'}
                           </TableCell>
-                          <TableCell className="text-sm">
+                          <TableCell className="text-xs text-slate-700 pr-4 whitespace-nowrap">
                             {(() => {
                               let operatorNsId = pkg.operator_ns_id;
                               if (!operatorNsId && pkg.scans && pkg.scans.length > 0) {
@@ -1323,93 +1569,99 @@ export function ScansClient() {
                                 const op = operatorMap[operatorNsId];
                                 return (
                                   <div className="flex flex-col">
-                                    <span className="font-medium">{`${op.givenNames} ${op.surname}`.trim()}</span>
+                                    <span className="font-medium text-slate-800">{`${op.givenNames} ${op.surname}`.trim()}</span>
                                     {op.contactPhone && (
-                                      <span className="text-[10px] text-muted-foreground">{op.contactPhone}</span>
+                                      <span className="text-[11px] text-slate-400 tabular-nums">{op.contactPhone}</span>
                                     )}
                                   </div>
                                 );
                               }
-                              return '-';
+                              return <span className="text-slate-400">-</span>;
                             })()}
                           </TableCell>
                         </TableRow>
-                        
+
                         {/* Expanded Scans Sub-table */}
                         {isExpanded && (
-                          <TableRow className="bg-slate-50/50 hover:bg-slate-50/50">
-                            <TableCell colSpan={11} className="p-0 border-b-0">
-                              <div className="px-14 py-4 space-y-3">
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-                                  <div className="bg-white p-3 rounded border shadow-sm">
-                                    <h5 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Package Details</h5>
-                                    <div className="space-y-1 text-sm text-slate-700">
-                                      <p><span className="font-medium">Manifested At:</span> {pkg.manifested_at ? new Date(pkg.manifested_at).toLocaleString() : '-'}</p>
-                                      <p><span className="font-medium">Weight:</span> {pkg.weight || '-'}</p>
+                          <TableRow className="bg-slate-50/70 hover:bg-slate-50/70">
+                            <TableCell colSpan={12} className="p-0 border-b border-slate-200">
+                              <div className="px-6 sm:px-12 py-5 space-y-4">
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                  <div className="bg-white p-3.5 rounded-lg border border-slate-200/90">
+                                    <h5 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Package Details</h5>
+                                    <div className="space-y-1.5 text-xs text-slate-700">
+                                      <p className="tabular-nums"><span className="font-medium text-slate-900">Manifested At:</span> {pkg.manifested_at ? new Date(pkg.manifested_at).toLocaleString() : '-'}</p>
+                                      <p className="tabular-nums"><span className="font-medium text-slate-900">Weight:</span> {pkg.weight || '-'}</p>
                                     </div>
                                   </div>
-                                  <div className="bg-white p-3 rounded border shadow-sm">
-                                    <h5 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Delivery Details</h5>
-                                    <div className="space-y-1 text-sm text-slate-700">
-                                      <p><span className="font-medium">Speed:</span> {latestScan?.delivery_speed || '-'}</p>
-                                      <p><span className="font-medium">Zone:</span> {latestScan?.delivery_zone || '-'}</p>
-                                      <p><span className="font-medium">Depot ID:</span> {latestScan?.depot_id || '-'}</p>
+                                  <div className="bg-white p-3.5 rounded-lg border border-slate-200/90">
+                                    <h5 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Delivery Details</h5>
+                                    <div className="space-y-1.5 text-xs text-slate-700">
+                                      <p><span className="font-medium text-slate-900">Speed:</span> {latestScan?.delivery_speed || '-'}</p>
+                                      <p><span className="font-medium text-slate-900">Zone:</span> {latestScan?.delivery_zone || '-'}</p>
+                                      <p className="tabular-nums"><span className="font-medium text-slate-900">Depot ID:</span> {latestScan?.depot_id || '-'}</p>
                                       {latestScan?.depot_id && partnerLocationMap[latestScan.depot_id] && (
-                                        <p><span className="font-medium">Partner Location:</span> {partnerLocationMap[latestScan.depot_id].name}</p>
+                                        <p><span className="font-medium text-slate-900">Partner Location:</span> {partnerLocationMap[latestScan.depot_id].name}</p>
                                       )}
                                     </div>
                                   </div>
-                                  <div className="bg-white p-3 rounded border shadow-sm">
-                                    <h5 className="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Recipient Details</h5>
-                                    <div className="space-y-1 text-sm text-slate-700">
-                                      <p className="font-medium">{latestScan?.receiver_name || '-'}</p>
+                                  <div className="bg-white p-3.5 rounded-lg border border-slate-200/90">
+                                    <h5 className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Recipient Details</h5>
+                                    <div className="space-y-1 text-xs text-slate-700">
+                                      <p className="font-semibold text-slate-900">{latestScan?.receiver_name || '-'}</p>
                                       <p>{latestScan?.email || '-'}</p>
-                                      <p>{latestScan?.phone || '-'}</p>
-                                      <p className="text-xs text-slate-500">
-                                        {[latestScan?.address1, latestScan?.address2, latestScan?.receiver_suburb, latestScan?.state, latestScan?.post_code].filter(Boolean).join(', ')}
+                                      <p className="tabular-nums">{latestScan?.phone || '-'}</p>
+                                      <p className="text-slate-500 pt-0.5">
+                                        {[latestScan?.address1, latestScan?.address2, latestScan?.receiver_suburb, latestScan?.state, latestScan?.post_code].filter(Boolean).join(', ') || '-'}
                                       </p>
                                     </div>
                                   </div>
                                 </div>
-                                <div className="flex items-center justify-between mt-2 mb-1">
-                                  <h4 className="text-sm font-semibold text-slate-700 flex items-center gap-2">
-                                    <Truck className="h-4 w-4 text-slate-500" />
-                                    Scan History
+
+                                <div className="flex items-center justify-between pt-1">
+                                  <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-600 flex items-center gap-2">
+                                    <Truck className="h-4 w-4 text-[#095c7b]" />
+                                    Scan History ({pkg.scans?.length || 0})
                                   </h4>
                                   <Link href={`/admin/tickets/create?identifier=${pkg.code}`} onClick={e => e.stopPropagation()}>
-                                    <Button variant="outline" size="sm" className="flex items-center gap-2 h-8 text-indigo-600 border-indigo-200 hover:bg-indigo-50">
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      className="flex items-center gap-1.5 h-8 text-xs font-medium text-[#095c7b] border-[#095c7b]/30 bg-white hover:bg-[#095c7b]/5"
+                                    >
                                       <PlusCircle className="h-3.5 w-3.5" />
                                       Create Ticket
                                     </Button>
                                   </Link>
                                 </div>
+
                                 {pkg.scans && pkg.scans.length > 0 ? (
-                                  <div className="rounded border bg-white shadow-sm overflow-hidden">
+                                  <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
                                     <Table>
-                                      <TableHeader className="bg-slate-100/50">
-                                        <TableRow>
-                                          <TableHead className="h-8 text-xs">Date</TableHead>
-                                          <TableHead className="h-8 text-xs">Type</TableHead>
-                                          <TableHead className="h-8 text-xs">Courier</TableHead>
-                                          <TableHead className="h-8 text-xs">Receiver</TableHead>
-                                          <TableHead className="h-8 text-xs">Details</TableHead>
+                                      <TableHeader className="bg-slate-50">
+                                        <TableRow className="hover:bg-slate-50">
+                                          <TableHead className="h-8 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Date</TableHead>
+                                          <TableHead className="h-8 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Type</TableHead>
+                                          <TableHead className="h-8 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Courier</TableHead>
+                                          <TableHead className="h-8 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Receiver</TableHead>
+                                          <TableHead className="h-8 text-[11px] font-semibold uppercase tracking-wider text-slate-500">Details</TableHead>
                                         </TableRow>
                                       </TableHeader>
                                       <TableBody>
                                         {pkg.scans.map((scan) => (
-                                          <TableRow key={scan.id}>
-                                            <TableCell className="text-xs text-slate-600">
+                                          <TableRow key={scan.id} className="hover:bg-slate-50/50">
+                                            <TableCell className="text-xs text-slate-600 tabular-nums whitespace-nowrap">
                                               {new Date(scan.updated_at).toLocaleString()}
                                             </TableCell>
-                                            <TableCell className="text-xs font-medium">
-                                              <Badge variant="outline" className={getBadgeColor(scan.scan_type) + " text-[10px] px-1 py-0 h-5"}>
+                                            <TableCell className="text-xs font-medium whitespace-nowrap">
+                                              <Badge variant="outline" className={getBadgeColor(scan.scan_type) + " text-[10px] px-1.5 py-0 h-5"}>
                                                 {scan.scan_type}
                                               </Badge>
                                             </TableCell>
-                                            <TableCell className="text-xs capitalize text-slate-600">
+                                            <TableCell className="text-xs capitalize text-slate-700 whitespace-nowrap">
                                               {scan.courier?.replace('_', ' ')}
                                             </TableCell>
-                                            <TableCell className="text-xs text-slate-600">
+                                            <TableCell className="text-xs text-slate-700">
                                               {scan.receiver_name} {scan.receiver_suburb ? `(${scan.receiver_suburb})` : ''}
                                             </TableCell>
                                             <TableCell className="text-xs text-slate-500 max-w-xs truncate" title={scan.futile_reason}>
@@ -1421,7 +1673,7 @@ export function ScansClient() {
                                     </Table>
                                   </div>
                                 ) : (
-                                  <p className="text-sm text-slate-500">No scan events recorded for this package.</p>
+                                  <p className="text-xs text-slate-500">No scan events recorded for this package.</p>
                                 )}
                               </div>
                             </TableCell>
@@ -1436,25 +1688,31 @@ export function ScansClient() {
           </div>
 
           {totalPages > 1 && (
-            <div className="flex flex-col sm:flex-row items-center justify-between mt-4 gap-4">
-              <div className="text-sm text-slate-500">
-                Showing {(currentPage - 1) * itemsPerPage + 1} to {Math.min(currentPage * itemsPerPage, filteredPackages.length)} of {filteredPackages.length} packages
+            <div className="flex flex-col sm:flex-row items-center justify-between mt-4 pt-3 border-t border-slate-100 gap-4">
+              <div className="text-xs text-slate-500 tabular-nums">
+                Showing <span className="font-medium text-slate-700">{(currentPage - 1) * itemsPerPage + 1}</span> to{' '}
+                <span className="font-medium text-slate-700">{Math.min(currentPage * itemsPerPage, filteredPackages.length)}</span> of{' '}
+                <span className="font-medium text-slate-700">{filteredPackages.length.toLocaleString()}</span> packages
               </div>
               <div className="flex items-center gap-2">
-                <Button 
-                  variant="outline" 
-                  size="sm" 
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
                   disabled={currentPage === 1}
+                  className="h-8 text-xs bg-white"
                 >
                   Previous
                 </Button>
-                <span className="text-sm text-slate-600 px-2">Page {currentPage} of {totalPages}</span>
-                <Button 
-                  variant="outline" 
-                  size="sm" 
+                <span className="text-xs font-medium text-slate-600 px-2 tabular-nums">
+                  Page {currentPage} of {totalPages}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
                   disabled={currentPage === totalPages}
+                  className="h-8 text-xs bg-white"
                 >
                   Next
                 </Button>

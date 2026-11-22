@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
+import { PageHeader } from "@/components/ui/page-header";
 import { useAuth } from "@/hooks/use-auth";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useRouter } from "next/navigation";
@@ -330,8 +331,8 @@ export default function BarcodeTicketExtractPage() {
         scope === "selected"
           ? "-selected"
           : scope === "current-page"
-          ? `-page-${currentPage}`
-          : "-all-pages";
+            ? `-page-${currentPage}`
+            : "-all-pages";
 
       triggerBrowserDownload(
         csvData,
@@ -343,8 +344,8 @@ export default function BarcodeTicketExtractPage() {
         scope === "current-page"
           ? `page ${currentPage} (${listToExport.length} tickets)`
           : scope === "selected"
-          ? `${listToExport.length} selected tickets`
-          : `all ${listToExport.length} tickets across all ${totalPages} pages`;
+            ? `${listToExport.length} selected tickets`
+            : `all ${listToExport.length} tickets across all ${totalPages} pages`;
 
       toast.success(`Exported ${scopeDescription} to CSV!`);
     } catch (err: any) {
@@ -369,8 +370,8 @@ export default function BarcodeTicketExtractPage() {
         scope === "selected"
           ? "-selected"
           : scope === "current-page"
-          ? `-page-${currentPage}`
-          : "-all-pages";
+            ? `-page-${currentPage}`
+            : "-all-pages";
 
       triggerBrowserDownload(
         jsonString,
@@ -382,8 +383,8 @@ export default function BarcodeTicketExtractPage() {
         scope === "current-page"
           ? `page ${currentPage} (${listToExport.length} tickets)`
           : scope === "selected"
-          ? `${listToExport.length} selected tickets`
-          : `all ${listToExport.length} tickets across all ${totalPages} pages`;
+            ? `${listToExport.length} selected tickets`
+            : `all ${listToExport.length} tickets across all ${totalPages} pages`;
 
       toast.success(`Exported ${scopeDescription} to JSON!`);
     } catch (err: any) {
@@ -413,9 +414,8 @@ export default function BarcodeTicketExtractPage() {
   // Format Zendesk / Carrier Dispute Summary
   const formatDisputeSummary = (ticket: ExtractedTicket): string => {
     const latestScanStr = ticket.latestScan
-      ? `${ticket.latestScan.event || ticket.latestScan.status} at ${ticket.latestScan.location || "N/A"} on ${
-          ticket.latestScan.date ? ticket.latestScan.date.split("T")[0] : ticket.latestScan.rawDate
-        }`
+      ? `${ticket.latestScan.event || ticket.latestScan.status} at ${ticket.latestScan.location || "N/A"} on ${ticket.latestScan.date ? ticket.latestScan.date.split("T")[0] : ticket.latestScan.rawDate
+      }`
       : "No scan events recorded";
 
     const notesSummary = ticket.combinedNotes
@@ -685,9 +685,9 @@ export default function BarcodeTicketExtractPage() {
     <TooltipProvider delayDuration={200}>
       <div className="bg-[#d0dfcd] min-h-screen p-4 sm:p-6 lg:p-8 space-y-6 text-slate-800 font-sans">
         {/* TOP HEADER & BREADCRUMB */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 mb-1.5">
+        <PageHeader
+          eyebrow={
+            <>
               <Link
                 href="/admin/tickets"
                 className="inline-flex items-center text-xs font-semibold text-[#095c7b] hover:text-[#063d52] hover:underline"
@@ -696,70 +696,58 @@ export default function BarcodeTicketExtractPage() {
                 All Tickets
               </Link>
               <span className="text-slate-400">/</span>
-              <span className="text-xs font-medium text-slate-600">Service Desk</span>
+              <span className="text-xs font-medium text-[#2A4E43]">Service Desk</span>
               <span className="text-slate-400">/</span>
-              <span className="text-xs font-bold text-slate-900 bg-white/60 px-2 py-0.5 rounded-md border border-[#C3D2C2]">
+              <span className="text-xs font-semibold text-[#1A3D33] bg-white/80 px-2 py-0.5 rounded-md border border-[#1A3D33]/10">
                 Barcode & Notes Extractor
               </span>
-            </div>
+            </>
+          }
+          title="Barcode Ticket & Notes Extractor"
+          description="Pull full ticket histories and notes by customer, ticket date, or barcode scan date."
+          actions={
+            <>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowHowItWorks(!showHowItWorks)}
+                    className="bg-white text-slate-700 border-[#C3D2C2] hover:bg-slate-50 text-xs font-semibold h-9 shadow-xs"
+                  >
+                    <Info className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
+                    {showHowItWorks ? "Hide Guide" : "How it Works"}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>Learn about multi-vector query logic and export options</TooltipContent>
+              </Tooltip>
 
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-[#095c7b] text-white flex items-center justify-center shadow-md">
-                <Barcode className="h-5 w-5" />
-              </div>
-              <div>
-                <h1 className="text-2xl sm:text-3xl font-black text-[#095c7b] tracking-tight">
-                  Barcode Ticket & Notes Extractor
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
-                  Deep dossier extraction for barcodes: query by customer, ticket date, or physical scan date.
-                </p>
-              </div>
-            </div>
-          </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleExportCsv("all-pages")}
+                disabled={tickets.length === 0}
+                title={`Export all ${processedTickets.length} tickets across all ${totalPages} pages to CSV`}
+                className="bg-white text-emerald-800 border-[#C3D2C2] hover:bg-emerald-50 text-xs font-semibold h-9 shadow-xs transition-all"
+              >
+                <FileSpreadsheet className="h-4 w-4 mr-1.5 text-emerald-600" />
+                Export All Pages CSV ({processedTickets.length})
+              </Button>
 
-          {/* Top Actions & Quick Exports */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowHowItWorks(!showHowItWorks)}
-                  className="bg-white text-slate-700 border-[#C3D2C2] hover:bg-slate-50 text-xs font-semibold h-9 shadow-xs"
-                >
-                  <Info className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
-                  {showHowItWorks ? "Hide Guide" : "How it Works"}
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>Learn about multi-vector query logic and export options</TooltipContent>
-            </Tooltip>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => handleExportCsv("all-pages")}
-              disabled={tickets.length === 0}
-              title={`Export all ${processedTickets.length} tickets across all ${totalPages} pages to CSV`}
-              className="bg-white text-emerald-800 border-[#C3D2C2] hover:bg-emerald-50 text-xs font-semibold h-9 shadow-xs transition-all"
-            >
-              <FileSpreadsheet className="h-4 w-4 mr-1.5 text-emerald-600" />
-              Export All Pages CSV ({processedTickets.length})
-            </Button>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => handleExportJson("all-pages")}
-              disabled={tickets.length === 0}
-              title={`Export all ${processedTickets.length} tickets across all ${totalPages} pages to JSON`}
-              className="bg-white text-slate-700 border-[#C3D2C2] hover:bg-slate-50 text-xs font-semibold h-9 shadow-xs"
-            >
-              <FileJson className="h-4 w-4 mr-1.5 text-slate-600" />
-              Export All Pages JSON ({processedTickets.length})
-            </Button>
-          </div>
-        </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleExportJson("all-pages")}
+                disabled={tickets.length === 0}
+                title={`Export all ${processedTickets.length} tickets across all ${totalPages} pages to JSON`}
+                className="bg-white text-slate-700 border-[#C3D2C2] hover:bg-slate-50 text-xs font-semibold h-9 shadow-xs"
+              >
+                <FileJson className="h-4 w-4 mr-1.5 text-slate-600" />
+                Export All Pages JSON ({processedTickets.length})
+              </Button>
+            </>
+          }
+        />
 
         {/* COLLAPSIBLE HOW IT WORKS BANNER */}
         {showHowItWorks && (
@@ -817,11 +805,10 @@ export default function BarcodeTicketExtractPage() {
                 <button
                   type="button"
                   onClick={() => setActiveTabMode("query")}
-                  className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-                    activeTabMode === "query"
+                  className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${activeTabMode === "query"
                       ? "bg-white text-[#095c7b] shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
-                  }`}
+                    }`}
                 >
                   <SlidersHorizontal className="h-3.5 w-3.5" />
                   Multi-Dimensional Filter
@@ -829,11 +816,10 @@ export default function BarcodeTicketExtractPage() {
                 <button
                   type="button"
                   onClick={() => setActiveTabMode("batch")}
-                  className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
-                    activeTabMode === "batch"
+                  className={`text-xs font-bold px-3 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${activeTabMode === "batch"
                       ? "bg-white text-[#095c7b] shadow-xs"
                       : "text-slate-600 hover:text-slate-900"
-                  }`}
+                    }`}
                 >
                   <Barcode className="h-3.5 w-3.5" />
                   Direct Barcode Batch
@@ -946,11 +932,10 @@ export default function BarcodeTicketExtractPage() {
                         key={preset}
                         type="button"
                         onClick={() => applyDatePreset("ticket", preset)}
-                        className={`text-[10px] font-medium px-2.5 py-1 rounded-full border transition-all ${
-                          activeTicketPreset === preset
+                        className={`text-[10px] font-medium px-2.5 py-1 rounded-full border transition-all ${activeTicketPreset === preset
                             ? "bg-[#095c7b] text-white border-[#095c7b] font-bold shadow-xs"
                             : "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
-                        }`}
+                          }`}
                       >
                         {label}
                       </button>
@@ -1015,11 +1000,10 @@ export default function BarcodeTicketExtractPage() {
                         key={preset}
                         type="button"
                         onClick={() => applyDatePreset("scan", preset)}
-                        className={`text-[10px] font-medium px-2.5 py-1 rounded-full border transition-all ${
-                          activeScanPreset === preset
+                        className={`text-[10px] font-medium px-2.5 py-1 rounded-full border transition-all ${activeScanPreset === preset
                             ? "bg-emerald-700 text-white border-emerald-700 font-bold shadow-xs"
                             : "bg-white border-slate-200 text-slate-700 hover:bg-slate-100"
-                        }`}
+                          }`}
                       >
                         {label}
                       </button>
@@ -1558,9 +1542,8 @@ export default function BarcodeTicketExtractPage() {
                     return (
                       <tr
                         key={t.ticketId}
-                        className={`transition-colors group cursor-pointer ${
-                          isSelected ? "bg-sky-50/70" : "hover:bg-sky-50/40"
-                        }`}
+                        className={`transition-colors group cursor-pointer ${isSelected ? "bg-sky-50/70" : "hover:bg-sky-50/40"
+                          }`}
                         onClick={() => setSelectedTicketIndex(globalIndex)}
                       >
                         {/* Checkbox */}
@@ -1939,24 +1922,22 @@ export default function BarcodeTicketExtractPage() {
                           return (
                             <div
                               key={note.id}
-                              className={`p-4 rounded-xl border text-xs space-y-2 transition-all ${
-                                isStaff
+                              className={`p-4 rounded-xl border text-xs space-y-2 transition-all ${isStaff
                                   ? "bg-sky-50/50 border-sky-200"
                                   : isAction
-                                  ? "bg-amber-50/40 border-amber-200"
-                                  : "bg-slate-50 border-slate-200"
-                              }`}
+                                    ? "bg-amber-50/40 border-amber-200"
+                                    : "bg-slate-50 border-slate-200"
+                                }`}
                             >
                               <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-2">
                                   <span
-                                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
-                                      isStaff
+                                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${isStaff
                                         ? "bg-[#095c7b] text-white"
                                         : isAction
-                                        ? "bg-amber-600 text-white"
-                                        : "bg-slate-700 text-white"
-                                    }`}
+                                          ? "bg-amber-600 text-white"
+                                          : "bg-slate-700 text-white"
+                                      }`}
                                   >
                                     {isStaff ? "Staff Note" : isAction ? "Action Item" : "Intake Issue"}
                                   </span>
@@ -2014,18 +1995,16 @@ export default function BarcodeTicketExtractPage() {
                           <div key={idx} className="relative pl-6">
                             {/* Dot indicator */}
                             <div
-                              className={`absolute -left-[7px] top-1.5 h-3 w-3 rounded-full border-2 bg-white ${
-                                scan.matchesFilter
+                              className={`absolute -left-[7px] top-1.5 h-3 w-3 rounded-full border-2 bg-white ${scan.matchesFilter
                                   ? "border-emerald-600 bg-emerald-500 shadow-xs"
                                   : "border-[#095c7b]"
-                              }`}
+                                }`}
                             />
                             <div
-                              className={`p-3.5 rounded-xl border text-xs space-y-1 ${
-                                scan.matchesFilter
+                              className={`p-3.5 rounded-xl border text-xs space-y-1 ${scan.matchesFilter
                                   ? "bg-emerald-50/80 border-emerald-200 shadow-xs"
                                   : "bg-slate-50 border-slate-200"
-                              }`}
+                                }`}
                             >
                               <div className="flex items-center justify-between">
                                 <span className="font-bold text-slate-900">

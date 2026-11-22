@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
+import { PageHeader } from '@/components/ui/page-header';
 import { AccessDenied } from '@/components/access-denied';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, updateDoc, doc, getDoc } from 'firebase/firestore';
@@ -2123,55 +2124,45 @@ export default function CancellationReportingClient() {
     <div className="p-4 sm:p-6 h-full flex flex-col bg-[#d0dfcd] min-h-screen sidebar-nav-theme space-y-5">
 
       {/* Top Executive Header */}
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 bg-white/95 backdrop-blur-sm p-5 rounded-2xl border border-slate-200/80 shadow-sm">
-        <div className="flex items-start sm:items-center gap-3.5">
-          <div className="p-3 bg-gradient-to-br from-[#095c7b] to-[#063f54] text-white rounded-xl shadow-sm shrink-0">
-            <TrendingDown className="h-6 w-6" aria-hidden="true" />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-[#095c7b] tracking-tight">
-                Cancellation & Retention Reporting
-              </h1>
-              <Badge className="bg-emerald-50 text-emerald-800 border-emerald-200 font-bold text-xs px-2.5 py-0.5 flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
-                {metrics.saveRate}% Retention Rate
-              </Badge>
-            </div>
-            <p className="text-slate-600 text-xs lg:text-sm mt-1">
-              Executive intelligence for Cancellation Themes, Categories, Classification Splits (Customer vs Franchisee vs Entity/Relocation/Datawash), and Retention Saves.
-            </p>
-          </div>
-        </div>
+      <PageHeader
+        eyebrow={
+          <Badge className="bg-white text-emerald-800 border-emerald-200 font-bold text-xs px-2.5 py-0.5 flex items-center gap-1.5 shadow-xs">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+            {metrics.saveRate}% Retention Rate
+          </Badge>
+        }
+        title="Cancellation & Retention Reporting"
+        description="Understand why customers cancel, who saves them, and overall retention rates."
+        actions={
+          <>
+            <Button
+              variant="outline"
+              onClick={() => setShowCharts(!showCharts)}
+              className="bg-white border-slate-200 hover:bg-slate-50 gap-1.5 text-xs font-semibold text-[#095c7b] h-9 cursor-pointer shadow-2xs"
+            >
+              <BarChart2 className="h-3.5 w-3.5" aria-hidden="true" />
+              {showCharts ? 'Hide Visual Charts' : 'Show Visual Charts'}
+            </Button>
 
-        <div className="flex flex-wrap items-center gap-2.5 w-full lg:w-auto justify-end">
-          <Button
-            variant="outline"
-            onClick={() => setShowCharts(!showCharts)}
-            className="bg-white border-slate-200 hover:bg-slate-50 gap-1.5 text-xs font-semibold text-[#095c7b] h-9 cursor-pointer shadow-2xs"
-          >
-            <BarChart2 className="h-3.5 w-3.5" aria-hidden="true" />
-            {showCharts ? 'Hide Visual Charts' : 'Show Visual Charts'}
-          </Button>
+            <Button
+              variant="outline"
+              onClick={fetchRequests}
+              disabled={refreshing}
+              className="bg-white border-slate-200 hover:bg-slate-50 gap-1.5 text-xs font-medium text-slate-700 h-9 cursor-pointer shadow-2xs"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 text-[#095c7b] ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+              Refresh
+            </Button>
 
-          <Button
-            variant="outline"
-            onClick={fetchRequests}
-            disabled={refreshing}
-            className="bg-white border-slate-200 hover:bg-slate-50 gap-1.5 text-xs font-medium text-slate-700 h-9 cursor-pointer shadow-2xs"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 text-[#095c7b] ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
-            Refresh
-          </Button>
-
-          <Button
-            onClick={exportToCSV}
-            className="bg-[#095c7b] text-white hover:bg-[#074760] gap-1.5 text-xs shadow-xs font-semibold h-9 cursor-pointer"
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" /> Export CSV
-          </Button>
-        </div>
-      </div>
+            <Button
+              onClick={exportToCSV}
+              className="bg-[#095c7b] text-white hover:bg-[#074760] gap-1.5 text-xs shadow-xs font-semibold h-9 cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" /> Export CSV
+            </Button>
+          </>
+        }
+      />
 
       {/* TOP FILTERS SECTION (POSITIONED ON TOP SO GRAPHS & KPIS REACT INSTANTLY) */}
       <Card className="bg-white/95 backdrop-blur-sm border-slate-200/80 shadow-sm rounded-2xl overflow-hidden">

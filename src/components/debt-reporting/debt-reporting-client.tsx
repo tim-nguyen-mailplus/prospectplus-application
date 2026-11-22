@@ -280,86 +280,77 @@ export default function DebtReportingClient() {
 
   return (
     <div className="min-h-screen bg-[#d0dfcd] p-4 md:p-6 space-y-5 print:bg-white print:p-0">
-      {/* Executive Header Card */}
-      <Card className="bg-white border-slate-200/90 shadow-sm rounded-xl">
-        <CardContent className="p-4 md:p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="h-9 w-9 rounded-lg bg-[#095c7b] text-white flex items-center justify-center shrink-0">
-                <BarChart3 className="h-5 w-5" />
-              </div>
-              <div>
-                <h1 className="text-xl md:text-2xl font-bold text-slate-900 tracking-tight">
-                  Debt &amp; Collections Executive Report
-                </h1>
-                <p className="text-xs md:text-sm text-slate-500">
-                  Debtor call activity, post-call invoice recovery, and Promise-to-Pay accountability
-                </p>
-              </div>
-            </div>
-          </div>
+      {/* Executive Header */}
+      <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
+        <div>
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+            Debt &amp; Collections Executive Report
+          </h1>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+            Track debtor calls, recovered invoices, and promise-to-pay follow-ups.
+          </p>
+        </div>
 
-          <div className="flex flex-wrap items-center gap-2 print:hidden">
-            <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200 h-8 px-2.5">
-              <Calendar className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
-              {appliedFilters.startDate} to {appliedFilters.endDate}
-            </Badge>
-            <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 h-8 px-2.5">
-              {appliedFilters.attributionWindowDays}-Day Attribution Window
-            </Badge>
+        <div className="flex flex-wrap items-center gap-2 print:hidden shrink-0">
+          <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200 h-8 px-2.5">
+            <Calendar className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
+            {appliedFilters.startDate} to {appliedFilters.endDate}
+          </Badge>
+          <Badge variant="outline" className="bg-emerald-50 text-emerald-800 border-emerald-200 h-8 px-2.5">
+            {appliedFilters.attributionWindowDays}-Day Attribution Window
+          </Badge>
 
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 bg-white cursor-pointer"
-              onClick={() => setPresentationMode((v) => !v)}
-            >
-              {presentationMode ? (
-                <>
-                  <Minimize2 className="h-3.5 w-3.5 mr-1.5" />
-                  Exit Presentation
-                </>
-              ) : (
-                <>
-                  <Maximize2 className="h-3.5 w-3.5 mr-1.5" />
-                  Presentation Mode
-                </>
-              )}
-            </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 bg-white cursor-pointer"
+            onClick={() => setPresentationMode((v) => !v)}
+          >
+            {presentationMode ? (
+              <>
+                <Minimize2 className="h-3.5 w-3.5 mr-1.5" />
+                Exit Presentation
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-3.5 w-3.5 mr-1.5" />
+                Presentation Mode
+              </>
+            )}
+          </Button>
 
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 bg-white cursor-pointer"
-              onClick={() => window.print()}
-            >
-              <Printer className="h-3.5 w-3.5 mr-1.5" />
-              Print / PDF
-            </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 bg-white cursor-pointer"
+            onClick={() => window.print()}
+          >
+            <Printer className="h-3.5 w-3.5 mr-1.5" />
+            Print / PDF
+          </Button>
 
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 bg-white cursor-pointer"
-              disabled={!report}
-              onClick={handleExportCsv}
-            >
-              <Download className="h-3.5 w-3.5 mr-1.5" />
-              Export CSV
-            </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 bg-white cursor-pointer"
+            disabled={!report}
+            onClick={handleExportCsv}
+          >
+            <Download className="h-3.5 w-3.5 mr-1.5" />
+            Export CSV
+          </Button>
 
-            <Button
-              size="sm"
-              className="h-8 bg-[#095c7b] hover:bg-[#074a63] text-white cursor-pointer"
-              disabled={refreshing || loading}
-              onClick={() => fetchReport(appliedFilters, true)}
-            >
-              <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${refreshing ? 'animate-spin' : ''}`} />
-              Refresh
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
+          <Button
+            size="sm"
+            className="h-8 bg-[#095c7b] hover:bg-[#074a63] text-white cursor-pointer"
+            disabled={refreshing || loading}
+            onClick={() => fetchReport(appliedFilters, true)}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${refreshing ? 'animate-spin' : ''}`} />
+            Refresh
+          </Button>
+        </div>
+      </header>
 
       {/* Searchable Filter Bar (hidden in Presentation Mode & Print) */}
       {!presentationMode && (

@@ -1073,35 +1073,30 @@ export function AppointmentReportingClient() {
   return (
     <div className="space-y-6 pb-16">
       {/* Top Header & Action Controls */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-[#095c7b] to-slate-900 text-white p-6 rounded-2xl shadow-xl">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
         <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-white/10 backdrop-blur-sm border border-white/20">
-              <CalendarCheck className="h-6 w-6 text-cyan-300" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-black tracking-tight text-white flex items-center gap-2">
-                Appointment Reporting
-                <Badge className="bg-cyan-400/20 text-cyan-200 border-cyan-400/30 text-xs font-semibold px-2.5 py-0.5">
-                  Analytics & Outcomes
-                </Badge>
-              </h1>
-              <p className="text-sm text-cyan-100/80 mt-0.5">
-                Complete overview of booked appointments, scheduled dates, AM assignments, outcomes, and post-appointment lead status transitions.
-              </p>
-            </div>
+          <div className="mb-1.5 flex items-center gap-2">
+            <Badge className="bg-white text-[#095c7b] border border-[#095c7b]/20 text-xs font-semibold px-2.5 py-0.5 shadow-2xs">
+              Analytics &amp; Outcomes
+            </Badge>
           </div>
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+            Appointment Reporting
+          </h1>
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+            Complete overview of booked appointments, scheduled dates, AM assignments, outcomes, and post-appointment lead status transitions.
+          </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <Button
             variant="outline"
             size="sm"
             onClick={() => fetchData(true)}
             disabled={refreshing}
-            className="bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-sm transition-all text-xs font-semibold"
+            className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 transition-all text-xs font-semibold"
           >
-            <RefreshCw className={cn("h-4 w-4 mr-1.5", refreshing && "animate-spin")} />
+            <RefreshCw className={cn("h-4 w-4 mr-1.5 text-[#095c7b]", refreshing && "animate-spin")} />
             {refreshing ? 'Refreshing...' : 'Refresh Data'}
           </Button>
 
@@ -1109,9 +1104,9 @@ export function AppointmentReportingClient() {
             variant="outline"
             size="sm"
             onClick={handleExportCSV}
-            className="bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-sm transition-all text-xs font-semibold"
+            className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 transition-all text-xs font-semibold"
           >
-            <FileSpreadsheet className="h-4 w-4 mr-1.5 text-emerald-400" />
+            <FileSpreadsheet className="h-4 w-4 mr-1.5 text-emerald-600" />
             Export CSV ({filteredAppointments.length})
           </Button>
 

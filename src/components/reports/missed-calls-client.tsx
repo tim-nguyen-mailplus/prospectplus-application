@@ -588,17 +588,17 @@ export default function MissedCallsClient() {
     <TooltipProvider>
       <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b pb-5">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
           <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white">
-                Aircall Inbound & Missed Calls Reporting
-              </h1>
-              <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-400 font-semibold px-2.5 py-0.5">
+            <div className="mb-1.5 flex items-center gap-2">
+              <Badge variant="outline" className="bg-white text-emerald-700 border-emerald-200 font-semibold px-2.5 py-0.5 shadow-2xs">
                 Live Aircall Sync
               </Badge>
             </div>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+            <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
+              Aircall Inbound &amp; Missed Calls Reporting
+            </h1>
+            <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
               Track inbound and missed calls, view full activity timelines (when call happened vs when followed up), and group by caller phone number.
             </p>
           </div>
@@ -757,11 +757,10 @@ export default function MissedCallsClient() {
                 <Button
                   onClick={handleApplyFilters}
                   disabled={loading}
-                  className={`h-9 px-4 text-xs font-semibold gap-2 transition-all duration-200 shadow-sm ${
-                    hasUnappliedFilters
-                      ? 'bg-amber-500 hover:bg-amber-600 text-white ring-2 ring-amber-300 dark:ring-amber-800 scale-[1.02]'
-                      : 'bg-[#095c7b] hover:bg-[#07475e] text-white'
-                  }`}
+                  className={`h-9 px-4 text-xs font-semibold gap-2 transition-all duration-200 shadow-sm ${hasUnappliedFilters
+                    ? 'bg-amber-500 hover:bg-amber-600 text-white ring-2 ring-amber-300 dark:ring-amber-800 scale-[1.02]'
+                    : 'bg-[#095c7b] hover:bg-[#07475e] text-white'
+                    }`}
                 >
                   <Filter className="h-3.5 w-3.5" />
                   <span>{hasUnappliedFilters ? 'Apply Filters (Unsaved Changes)' : 'Apply Filters'}</span>
@@ -867,13 +866,12 @@ export default function MissedCallsClient() {
             </CardHeader>
             <CardContent>
               <div className="flex items-baseline gap-2">
-                <span className={`text-2xl font-bold ${
-                  (reportData?.summary.followupRate ?? 100) >= 80
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : (reportData?.summary.followupRate ?? 100) >= 50
+                <span className={`text-2xl font-bold ${(reportData?.summary.followupRate ?? 100) >= 80
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : (reportData?.summary.followupRate ?? 100) >= 50
                     ? 'text-amber-600 dark:text-amber-400'
                     : 'text-red-600 dark:text-red-400'
-                }`}>
+                  }`}>
                   {loading ? '-' : `${reportData?.summary.followupRate ?? 100}%`}
                 </span>
                 <span className="text-xs text-slate-500">followed up</span>
@@ -926,31 +924,28 @@ export default function MissedCallsClient() {
               <div className="flex gap-2">
                 <button
                   onClick={() => setActiveTab('calls')}
-                  className={`pb-3 px-3 text-sm font-medium border-b-2 transition-colors ${
-                    activeTab === 'calls'
-                      ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400 font-semibold'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
-                  }`}
+                  className={`pb-3 px-3 text-sm font-medium border-b-2 transition-colors ${activeTab === 'calls'
+                    ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400 font-semibold'
+                    : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                    }`}
                 >
                   Inbound Calls Log ({filteredCalls.length} calls • {groupedCallsByPhone.length} callers)
                 </button>
                 <button
                   onClick={() => setActiveTab('lines')}
-                  className={`pb-3 px-3 text-sm font-medium border-b-2 transition-colors ${
-                    activeTab === 'lines'
-                      ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400 font-semibold'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
-                  }`}
+                  className={`pb-3 px-3 text-sm font-medium border-b-2 transition-colors ${activeTab === 'lines'
+                    ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400 font-semibold'
+                    : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                    }`}
                 >
                   Line & User Breakdown ({reportData?.numbersBreakdown.length || 0})
                 </button>
                 <button
                   onClick={() => setActiveTab('analytics')}
-                  className={`pb-3 px-3 text-sm font-medium border-b-2 transition-colors ${
-                    activeTab === 'analytics'
-                      ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400 font-semibold'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
-                  }`}
+                  className={`pb-3 px-3 text-sm font-medium border-b-2 transition-colors ${activeTab === 'analytics'
+                    ? 'border-blue-600 text-blue-600 dark:text-blue-400 dark:border-blue-400 font-semibold'
+                    : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                    }`}
                 >
                   Visual Analytics & Peak Times
                 </button>
@@ -975,11 +970,10 @@ export default function MissedCallsClient() {
                     <div className="flex items-center bg-slate-200/80 dark:bg-slate-800 p-0.5 rounded-lg text-xs">
                       <button
                         onClick={() => setViewMode('grouped')}
-                        className={`px-2.5 py-1 rounded-md font-medium flex items-center gap-1.5 transition-all ${
-                          viewMode === 'grouped'
-                            ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-xs font-semibold'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                        }`}
+                        className={`px-2.5 py-1 rounded-md font-medium flex items-center gap-1.5 transition-all ${viewMode === 'grouped'
+                          ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-xs font-semibold'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                          }`}
                         title="Group calls by inbound caller phone number"
                       >
                         <Layers className="h-3.5 w-3.5" />
@@ -987,11 +981,10 @@ export default function MissedCallsClient() {
                       </button>
                       <button
                         onClick={() => setViewMode('flat')}
-                        className={`px-2.5 py-1 rounded-md font-medium flex items-center gap-1.5 transition-all ${
-                          viewMode === 'flat'
-                            ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-xs font-semibold'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                        }`}
+                        className={`px-2.5 py-1 rounded-md font-medium flex items-center gap-1.5 transition-all ${viewMode === 'flat'
+                          ? 'bg-white dark:bg-slate-700 text-blue-700 dark:text-blue-300 shadow-xs font-semibold'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                          }`}
                         title="Flat list of all individual calls"
                       >
                         <List className="h-3.5 w-3.5" />
@@ -1054,11 +1047,10 @@ export default function MissedCallsClient() {
                               {/* Group Header Row */}
                               <div
                                 onClick={() => toggleGroupExpand(group.callerNumber)}
-                                className={`p-3.5 sm:p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 cursor-pointer hover:bg-slate-50/90 dark:hover:bg-slate-800/60 ${
-                                  hasUnreturned
-                                    ? 'bg-red-50/30 dark:bg-red-950/10'
-                                    : 'bg-white dark:bg-slate-900'
-                                }`}
+                                className={`p-3.5 sm:p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 cursor-pointer hover:bg-slate-50/90 dark:hover:bg-slate-800/60 ${hasUnreturned
+                                  ? 'bg-red-50/30 dark:bg-red-950/10'
+                                  : 'bg-white dark:bg-slate-900'
+                                  }`}
                               >
                                 <div className="flex items-center gap-3 flex-1">
                                   <button
@@ -1616,13 +1608,12 @@ export default function MissedCallsClient() {
                               <TableCell className="text-center text-xs">
                                 <Badge
                                   variant="outline"
-                                  className={`text-[11px] font-semibold ${
-                                    line.missedRate > 30
-                                      ? 'bg-red-50 text-red-700 border-red-200'
-                                      : line.missedRate > 15
+                                  className={`text-[11px] font-semibold ${line.missedRate > 30
+                                    ? 'bg-red-50 text-red-700 border-red-200'
+                                    : line.missedRate > 15
                                       ? 'bg-amber-50 text-amber-700 border-amber-200'
                                       : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                  }`}
+                                    }`}
                                 >
                                   {line.missedRate}%
                                 </Badge>
@@ -1630,13 +1621,12 @@ export default function MissedCallsClient() {
                               <TableCell className="text-center text-xs">
                                 <Badge
                                   variant="outline"
-                                  className={`text-[11px] font-semibold ${
-                                    line.followupRate >= 80
-                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                      : line.followupRate >= 50
+                                  className={`text-[11px] font-semibold ${line.followupRate >= 80
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : line.followupRate >= 50
                                       ? 'bg-amber-50 text-amber-700 border-amber-200'
                                       : 'bg-red-50 text-red-700 border-red-200'
-                                  }`}
+                                    }`}
                                 >
                                   {line.followupRate}%
                                 </Badge>

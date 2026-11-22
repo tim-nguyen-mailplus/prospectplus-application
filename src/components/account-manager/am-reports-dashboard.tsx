@@ -3,16 +3,17 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { usePerformance } from '@/hooks/use-performance';
+import { PageHeader } from '@/components/ui/page-header';
 import { collection, query, where, getDocs, collectionGroup } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { Lead, UserProfile, Activity, Appointment, LeadStatus, Franchisee } from '@/lib/types';
 import { buildFranchiseeLookup, buildFranchiseeFilterOptions, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import { calculateMonthlyValue as calculateMonthlyValueUtil } from '@/lib/mrr';
-type ExtendedAppointment = Appointment & { 
-    lead?: Lead; 
-    leadName?: string; 
-    leadStatus?: string; 
-    dialerAssigned?: string; 
+type ExtendedAppointment = Appointment & {
+    lead?: Lead;
+    leadName?: string;
+    leadStatus?: string;
+    dialerAssigned?: string;
     discoveryData?: any;
     prospectPlusId?: string;
     duetime?: string;
@@ -48,144 +49,144 @@ import { getLeadInitialBucket, calculateAmStageMetrics, calculateLeadStageDurati
 import { AnimatedNumber } from '@/components/ui/animated-number';
 
 export function isSecureCashLead(lead: Lead | any): boolean {
-  if (!lead) return false;
-  const aType = String(lead.accountType || '').toLowerCase().trim();
-  if (aType === 'secure cash' || aType === 'securecash' || aType === 'sc') return true;
+    if (!lead) return false;
+    const aType = String(lead.accountType || '').toLowerCase().trim();
+    if (aType === 'secure cash' || aType === 'securecash' || aType === 'sc') return true;
 
-  const sources = [
-    lead.source,
-    lead.leadSource,
-    lead.customerSource,
-    lead.utmSource,
-    lead.campaign,
-    lead.customerCampaign
-  ];
-  for (const s of sources) {
-    if (!s) continue;
-    const str = String(s).toLowerCase().trim();
-    if (str === 'secure cash' || str === 'securecash' || str === 'sc' || str.includes('secure cash') || str.includes('securecash')) {
-      return true;
+    const sources = [
+        lead.source,
+        lead.leadSource,
+        lead.customerSource,
+        lead.utmSource,
+        lead.campaign,
+        lead.customerCampaign
+    ];
+    for (const s of sources) {
+        if (!s) continue;
+        const str = String(s).toLowerCase().trim();
+        if (str === 'secure cash' || str === 'securecash' || str === 'sc' || str.includes('secure cash') || str.includes('securecash')) {
+            return true;
+        }
     }
-  }
 
-  const name = String(lead.companyName || '').trim();
-  if (/^\[?(?:sc|secure\s*cash)\]?\s*[-:–—\s]/i.test(name) || /^sc\b/i.test(name)) {
-    return true;
-  }
+    const name = String(lead.companyName || '').trim();
+    if (/^\[?(?:sc|secure\s*cash)\]?\s*[-:–—\s]/i.test(name) || /^sc\b/i.test(name)) {
+        return true;
+    }
 
-  return false;
+    return false;
 }
 
 export function isNeoPostLead(lead: Lead | any): boolean {
-  if (!lead) return false;
-  const aType = String(lead.accountType || '').toLowerCase().trim();
-  if (aType === 'neopost' || aType === 'neo post' || aType === 'np') return true;
+    if (!lead) return false;
+    const aType = String(lead.accountType || '').toLowerCase().trim();
+    if (aType === 'neopost' || aType === 'neo post' || aType === 'np') return true;
 
-  const sources = [
-    lead.source,
-    lead.leadSource,
-    lead.customerSource,
-    lead.utmSource,
-    lead.campaign,
-    lead.customerCampaign
-  ];
-  for (const s of sources) {
-    if (!s) continue;
-    const str = String(s).toLowerCase().trim();
-    if (str === 'neopost' || str === 'neo post' || str === '207048' || str === 'np' || str.includes('neopost')) {
-      return true;
+    const sources = [
+        lead.source,
+        lead.leadSource,
+        lead.customerSource,
+        lead.utmSource,
+        lead.campaign,
+        lead.customerCampaign
+    ];
+    for (const s of sources) {
+        if (!s) continue;
+        const str = String(s).toLowerCase().trim();
+        if (str === 'neopost' || str === 'neo post' || str === '207048' || str === 'np' || str.includes('neopost')) {
+            return true;
+        }
     }
-  }
 
-  const name = String(lead.companyName || '').trim();
-  if (/^\[?(?:neopost|neo\s*post|np)\]?\s*[-:–—\s]/i.test(name)) {
-    return true;
-  }
+    const name = String(lead.companyName || '').trim();
+    if (/^\[?(?:neopost|neo\s*post|np)\]?\s*[-:–—\s]/i.test(name)) {
+        return true;
+    }
 
-  return false;
+    return false;
 }
 
 export function getLeadAccountType(lead: Lead): 'Secure Cash' | 'NeoPost' | 'Corporate / Multisite' | 'J2' | 'BAU' {
-  if (isSecureCashLead(lead)) {
-    return 'Secure Cash';
-  }
-  if (isNeoPostLead(lead)) {
-    return 'NeoPost';
-  }
-  if (
-    lead.accountType === 'Corporate / Multisite' ||
-    lead.accountType === 'Corporate' ||
-    lead.accountType === 'Multisite' ||
-    lead.selectedServiceOption === 'corporate' ||
-    lead.bucket === 'multisite' ||
-    lead.isParentLead ||
-    lead.isChildLead ||
-    !!lead.parentLeadId
-  ) {
-    return 'Corporate / Multisite';
-  }
-  if (lead.accountType === 'J2') {
-    return 'J2';
-  }
-  if (lead.accountType === 'BAU' || lead.accountType === 'Standard') {
+    if (isSecureCashLead(lead)) {
+        return 'Secure Cash';
+    }
+    if (isNeoPostLead(lead)) {
+        return 'NeoPost';
+    }
+    if (
+        lead.accountType === 'Corporate / Multisite' ||
+        lead.accountType === 'Corporate' ||
+        lead.accountType === 'Multisite' ||
+        lead.selectedServiceOption === 'corporate' ||
+        lead.bucket === 'multisite' ||
+        lead.isParentLead ||
+        lead.isChildLead ||
+        !!lead.parentLeadId
+    ) {
+        return 'Corporate / Multisite';
+    }
+    if (lead.accountType === 'J2') {
+        return 'J2';
+    }
+    if (lead.accountType === 'BAU' || lead.accountType === 'Standard') {
+        return 'BAU';
+    }
+
+    const isOutbound =
+        lead.wasOutbound === true ||
+        lead.originalBucket?.toLowerCase() === 'outbound' ||
+        lead.bucket?.toLowerCase() === 'outbound' ||
+        !!lead.dialerAssigned ||
+        getLeadInitialBucket(lead) === 'Outbound';
+
+    if (isOutbound) {
+        return 'J2';
+    }
+
     return 'BAU';
-  }
-
-  const isOutbound = 
-    lead.wasOutbound === true || 
-    lead.originalBucket?.toLowerCase() === 'outbound' || 
-    lead.bucket?.toLowerCase() === 'outbound' || 
-    !!lead.dialerAssigned || 
-    getLeadInitialBucket(lead) === 'Outbound';
-
-  if (isOutbound) {
-    return 'J2';
-  }
-
-  return 'BAU';
 }
 
 const SectionHelp = ({ content }: { content: React.ReactNode }) => (
-  <Popover>
-    <PopoverTrigger asChild>
-      <button 
-        type="button" 
-        className="inline-flex items-center justify-center rounded-full w-4.5 h-4.5 text-muted-foreground hover:text-[#095c7b] hover:bg-[#095c7b]/10 transition-colors focus:outline-none shrink-0"
-      >
-        <Info className="w-3.5 h-3.5" />
-      </button>
-    </PopoverTrigger>
-    <PopoverContent className="w-64 p-3 text-xs bg-popover text-popover-foreground border border-border shadow-md rounded-lg z-50">
-      {content}
-    </PopoverContent>
-  </Popover>
+    <Popover>
+        <PopoverTrigger asChild>
+            <button
+                type="button"
+                className="inline-flex items-center justify-center rounded-full w-4.5 h-4.5 text-muted-foreground hover:text-[#095c7b] hover:bg-[#095c7b]/10 transition-colors focus:outline-none shrink-0"
+            >
+                <Info className="w-3.5 h-3.5" />
+            </button>
+        </PopoverTrigger>
+        <PopoverContent className="w-64 p-3 text-xs bg-popover text-popover-foreground border border-border shadow-md rounded-lg z-50">
+            {content}
+        </PopoverContent>
+    </Popover>
 );
 
 const StatCard = ({ title, value, icon: Icon, description, onClick, helpContent, className }: { title: string; value: string | number | React.ReactNode; icon: React.ElementType; description?: React.ReactNode; onClick?: () => void; helpContent?: React.ReactNode; className?: string }) => (
-  <Card className={cn("group relative overflow-hidden rounded-2xl border border-slate-200/80 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md bg-white dark:from-slate-900 dark:to-slate-900/80", onClick && "cursor-pointer hover:border-[#095c7b]/40 active:scale-[0.99]", className)} onClick={onClick}>
-    <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] via-sky-500 to-[#103d39] transition-all duration-500 group-hover:h-1.5 opacity-90 group-hover:opacity-100" />
-    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 pt-4">
-      <CardTitle className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-        <span>{title}</span>
-        {helpContent && <SectionHelp content={helpContent} />}
-      </CardTitle>
-      <div className="p-2 bg-[#095c7b]/10 rounded-xl transition-all duration-300 group-hover:scale-105 group-hover:bg-[#095c7b] group-hover:text-white text-[#095c7b]">
-        <Icon className="h-4 w-4" />
-      </div>
-    </CardHeader>
-    <CardContent className="pb-4">
-      <div className="text-2xl font-extrabold tabular-nums tracking-tight text-slate-900 dark:text-sky-400">
-        {typeof value === 'number' ? (
-          <AnimatedNumber value={value} />
-        ) : typeof value === 'string' && !isNaN(Number(value)) ? (
-          <AnimatedNumber value={Number(value)} />
-        ) : (
-          value
-        )}
-      </div>
-      {description && <p className="text-[11px] text-slate-500 mt-1 font-medium">{description}</p>}
-    </CardContent>
-  </Card>
+    <Card className={cn("group relative overflow-hidden rounded-2xl border border-slate-200/80 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md bg-white dark:from-slate-900 dark:to-slate-900/80", onClick && "cursor-pointer hover:border-[#095c7b]/40 active:scale-[0.99]", className)} onClick={onClick}>
+        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] via-sky-500 to-[#103d39] transition-all duration-500 group-hover:h-1.5 opacity-90 group-hover:opacity-100" />
+        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 pt-4">
+            <CardTitle className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                <span>{title}</span>
+                {helpContent && <SectionHelp content={helpContent} />}
+            </CardTitle>
+            <div className="p-2 bg-[#095c7b]/10 rounded-xl transition-all duration-300 group-hover:scale-105 group-hover:bg-[#095c7b] group-hover:text-white text-[#095c7b]">
+                <Icon className="h-4 w-4" />
+            </div>
+        </CardHeader>
+        <CardContent className="pb-4">
+            <div className="text-2xl font-extrabold tabular-nums tracking-tight text-slate-900 dark:text-sky-400">
+                {typeof value === 'number' ? (
+                    <AnimatedNumber value={value} />
+                ) : typeof value === 'string' && !isNaN(Number(value)) ? (
+                    <AnimatedNumber value={Number(value)} />
+                ) : (
+                    value
+                )}
+            </div>
+            {description && <p className="text-[11px] text-slate-500 mt-1 font-medium">{description}</p>}
+        </CardContent>
+    </Card>
 );
 
 import { format, parseISO, startOfMonth, endOfMonth, subMonths, isWithinInterval, startOfDay, endOfDay, isWeekend } from 'date-fns';
@@ -238,14 +239,14 @@ const parseDurationToMinutes = (durationStr?: string): number => {
     if (mMatch) minutes += parseInt(mMatch[1], 10);
     const sMatch = durationStr.match(/(\d+)\s*s/i);
     if (sMatch) minutes += parseInt(sMatch[1], 10) / 60;
-    
+
     if (durationStr.includes(':')) {
-       const parts = durationStr.split(':').map(Number);
-       if (parts.length === 3) {
-           minutes += parts[0] * 60 + parts[1] + (parts[2] || 0) / 60;
-       } else if (parts.length === 2) {
-           minutes += parts[0] + (parts[1] || 0) / 60;
-       }
+        const parts = durationStr.split(':').map(Number);
+        if (parts.length === 3) {
+            minutes += parts[0] * 60 + parts[1] + (parts[2] || 0) / 60;
+        } else if (parts.length === 2) {
+            minutes += parts[0] + (parts[1] || 0) / 60;
+        }
     }
     return minutes;
 };
@@ -253,7 +254,7 @@ const parseDurationToMinutes = (durationStr?: string): number => {
 export default function AMReportsDashboard() {
     const { userProfile, loading } = useAuth();
     const isFranchiseeRole = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
-    
+
     const [leads, setLeads] = useState<Lead[]>([]);
     const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
     const [invoices, setInvoices] = useState<ExtendedInvoice[]>([]);
@@ -411,7 +412,7 @@ export default function AMReportsDashboard() {
         }
     }, [drillDownData]);
 
-    
+
     // New Filters (Pending/Draft States bound to UI controls)
     const [selectedFranchisee, setSelectedFranchisee] = useState<string[]>([]);
     const [selectedBucket, setSelectedBucket] = useState<string[]>([]);
@@ -484,7 +485,7 @@ export default function AMReportsDashboard() {
         setAppliedActivityDateRange(activityDateRange);
         setAppliedLeadEnteredDateRange(leadEnteredDateRange);
     };
-    
+
     // UI State for Summary Tabs and Expandable Rows
     const [summaryTab, setSummaryTab] = useState<'am' | 'status' | 'franchisee'>('am');
     const { setLoadTime, setPageName, setIsCustom } = usePerformance();
@@ -498,7 +499,7 @@ export default function AMReportsDashboard() {
     const [expandedAuthors, setExpandedAuthors] = useState<Record<string, boolean>>({});
     const [expandedLeads, setExpandedLeads] = useState<Record<string, boolean>>({});
     const [expandedAmResponsiveness, setExpandedAmResponsiveness] = useState<Record<string, boolean>>({});
-    
+
     const toggleAuthor = (author: string) => {
         setExpandedAuthors(prev => ({ ...prev, [author]: !prev[author] }));
     };
@@ -510,14 +511,14 @@ export default function AMReportsDashboard() {
     const toggleAmResponsiveness = (amName: string) => {
         setExpandedAmResponsiveness(prev => ({ ...prev, [amName]: !prev[amName] }));
     };
-    
+
     const isAdmin = userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Sales Manager';
     const isAm = userProfile?.activeRole === 'Account Managers' || userProfile?.activeRole === 'Account Manager' || userProfile?.activeRole === 'account managers';
-    
+
     const getAmName = (am: UserProfile) => {
         return am.displayName || [am.firstName, am.lastName].filter(Boolean).join(' ') || am.email || am.uid;
     };
-    
+
     const loggedInAmName = userProfile ? getAmName(userProfile as UserProfile) : '';
 
     // Fetch Account Managers for dropdown (for admin and AM)
@@ -529,20 +530,20 @@ export default function AMReportsDashboard() {
                 const q1 = query(usersRef, where('assignedRoles', 'array-contains', 'Account Managers'));
                 const q2 = query(usersRef, where('assignedRoles', 'array-contains', 'Account Manager'));
                 const q3 = query(usersRef, where('assignedRoles', 'array-contains', 'account managers'));
-                
+
                 const [snap1, snap2, snap3] = await Promise.all([
                     getDocs(q1),
                     getDocs(q2),
                     getDocs(q3)
                 ]);
-                
+
                 const amMap = new Map<string, UserProfile>();
                 [snap1, snap2, snap3].forEach(snap => {
                     snap.docs.forEach(doc => {
                         amMap.set(doc.id, { uid: doc.id, ...doc.data() } as UserProfile);
                     });
                 });
-                
+
                 setAccountManagers(Array.from(amMap.values()));
             } catch (error) {
                 console.error("Failed to fetch account managers", error);
@@ -550,14 +551,14 @@ export default function AMReportsDashboard() {
         }
         if (isAdmin || isAm) fetchAMs();
     }, [isAdmin, isAm]);
-    
+
     useEffect(() => {
         if (loading || accountManagers.length === 0) return;
         if (!isAdmin && !isAm) {
-             setIsLoadingData(false);
-             return;
+            setIsLoadingData(false);
+            return;
         }
-        
+
         async function fetchPipeline() {
             setIsLoadingData(true);
             console.time("AM Reporting - Load Time");
@@ -566,10 +567,10 @@ export default function AMReportsDashboard() {
                 const leadsRef = collection(firestore, 'leads');
                 const companiesRef = collection(firestore, 'companies');
                 const buckets = ['account_manager', 'inbound', 'customer_success', 'marketing', 'nurture', 'multisite'];
-                
+
                 const qLeads = query(leadsRef, where('bucket', 'in', buckets));
                 const qCompanies = query(companiesRef);
-                
+
                 // Build a date-filtered query for the activity collection group
                 let activitiesQuery;
                 if (appliedActivityDateRange?.from) {
@@ -613,14 +614,14 @@ export default function AMReportsDashboard() {
                         return { docs: [] };
                     })
                 ]);
-                
+
                 const fetchedInvoices: ExtendedInvoice[] = invoicesSnap.docs.map(doc => ({
                     id: doc.id,
                     parentId: doc.ref.parent?.parent?.id,
                     ...doc.data()
                 } as ExtendedInvoice));
                 setInvoices(fetchedInvoices);
-                
+
                 const rawCompanies = snapCompanies.docs
                     .map(doc => {
                         const data = doc.data();
@@ -662,7 +663,7 @@ export default function AMReportsDashboard() {
                         }
                     });
                 }
-                
+
                 // Extract and map activities (excluding automated, CSV uploads, and Data Management status changes)
                 const activities = activitiesSnap.docs.map(doc => {
                     const data = doc.data() as Activity;
@@ -672,7 +673,7 @@ export default function AMReportsDashboard() {
                         leadId: doc.ref.parent.parent!.id
                     };
                 }).filter(act => isManualActivity(act));
-                
+
                 // Map activities to their respective leads
                 const activitiesMap: Record<string, Activity[]> = {};
                 activities.forEach(act => {
@@ -682,25 +683,25 @@ export default function AMReportsDashboard() {
                     const { leadId, ...activityData } = act;
                     activitiesMap[act.leadId].push(activityData as Activity);
                 });
-                
+
                 const leadsWithActivities = fetchedLeads.map(l => ({
                     ...l,
                     activity: activitiesMap[l.id] || []
                 }));
-                
+
                 const amNames = accountManagers.map(am => getAmName(am));
-                
+
                 const filteredLeads = leadsWithActivities.filter(l => {
                     if (isTestLeadOrCompany(l)) return false;
                     if (isParentSuffixLeadOrCompany(l)) return false;
                     const isDirectlyAm = l.bucket === 'account_manager' || l.bucket === 'inbound' || l.bucket === 'multisite';
                     const wasInAm = l.bucketHistory?.some(bh => bh.oldBucket === 'account_manager' || bh.oldBucket === 'inbound' || bh.oldBucket === 'multisite');
                     const hasAnyAmActivity = l.activity?.some(act => amNames.includes(act.author || ''));
-                    
+
                     const qualifiesForAmReport = isDirectlyAm || wasInAm || hasAnyAmActivity;
                     return qualifiesForAmReport;
                 });
-                
+
                 setLeads(filteredLeads);
                 setAllAppointments(fetchedAppointments);
             } catch (error) {
@@ -711,7 +712,7 @@ export default function AMReportsDashboard() {
                 setLoadTime(Math.round(performance.now() - startTimePerf));
             }
         }
-        
+
         fetchPipeline();
     }, [loading, isAm, isAdmin, accountManagers, appliedActivityDateRange]);
 
@@ -751,7 +752,7 @@ export default function AMReportsDashboard() {
             const signedActivity = lead.activity.find(act => {
                 const notes = act.notes || '';
                 const isSignNote = /Status changed to (Won|Signed)/i.test(notes) ||
-                                   /Signed customer|Converted to Signed|Contract Signed|SCF Signed|SCF Accepted/i.test(notes);
+                    /Signed customer|Converted to Signed|Contract Signed|SCF Signed|SCF Accepted/i.test(notes);
                 if (!isSignNote) return false;
                 const parsedActDate = parseDateString(act.date);
                 return parsedActDate && !isNaN(parsedActDate.getTime()) && parsedActDate >= fromDate && parsedActDate <= toDate;
@@ -785,11 +786,11 @@ export default function AMReportsDashboard() {
         }
         const applicableStatuses = ['Quote Sent', 'LocalMile Opportunity', 'LocalMile Pending', 'Trialing LocalMile', 'Free Trial', 'Trialing ShipMate'];
         const currentStatus = lead.customerStatus || lead.status;
-        
+
         if (!applicableStatuses.includes(currentStatus || '')) {
             return 0;
         }
-        
+
         return calculateRawLeadValue(lead);
     };
 
@@ -835,17 +836,17 @@ export default function AMReportsDashboard() {
             if (appliedBucket.length > 0 && lead.bucket && !appliedBucket.includes(lead.bucket)) return false;
             if (appliedLeadType.length > 0 && (lead.leadType || 'Unknown') && !appliedLeadType.includes(lead.leadType || 'Unknown')) return false;
             if (appliedAccountType.length > 0 && !appliedAccountType.includes(getLeadAccountType(lead))) return false;
-            
+
             if (appliedCampaign !== 'all' && (lead.campaign || (lead as any).customerCampaign) !== appliedCampaign) return false;
-            
+
             const status = isSignedLead(lead) ? 'Signed' : (lead.customerStatus || lead.status);
             if (appliedStatus.length > 0 && status && !appliedStatus.includes(status)) return false;
-            
+
             if (appliedLeadEnteredDateRange?.from) {
                 const enteredDate = parseDateString(lead.dateLeadEntered);
-                
+
                 if (!enteredDate || isNaN(enteredDate.getTime())) return false;
-                
+
                 const fromDate = startOfDay(appliedLeadEnteredDateRange.from);
                 const toDate = appliedLeadEnteredDateRange.to ? endOfDay(appliedLeadEnteredDateRange.to) : endOfDay(appliedLeadEnteredDateRange.from);
                 if (enteredDate < fromDate || enteredDate > toDate) return false;
@@ -888,7 +889,7 @@ export default function AMReportsDashboard() {
             if (appliedLeadType.length > 0 && (lead.leadType || 'Unknown') && !appliedLeadType.includes(lead.leadType || 'Unknown')) return false;
             if (appliedAccountType.length > 0 && !appliedAccountType.includes(getLeadAccountType(lead))) return false;
             if (appliedCampaign !== 'all' && (lead.campaign || (lead as any).customerCampaign) !== appliedCampaign) return false;
-            
+
             const status = isSignedLead(lead) ? 'Signed' : (lead.customerStatus || lead.status);
             if (appliedStatus.length > 0 && status && !appliedStatus.includes(status)) return false;
 
@@ -923,10 +924,10 @@ export default function AMReportsDashboard() {
                 if (appliedBucket.length > 0 && lead.bucket && !appliedBucket.includes(lead.bucket)) return false;
                 if (appliedLeadType.length > 0 && (lead.leadType || 'Unknown') && !appliedLeadType.includes(lead.leadType || 'Unknown')) return false;
                 if (appliedAccountType.length > 0 && !appliedAccountType.includes(getLeadAccountType(lead))) return false;
-                
+
                 const status = isSignedLead(lead) ? 'Signed' : (lead.customerStatus || lead.status);
                 if (appliedStatus.length > 0 && status && !appliedStatus.includes(status)) return false;
-                
+
                 if (appliedLeadEnteredDateRange?.from) {
                     const enteredDate = parseDateString(lead.dateLeadEntered);
                     if (!enteredDate || isNaN(enteredDate.getTime())) return false;
@@ -1033,11 +1034,11 @@ export default function AMReportsDashboard() {
         return {
             scheduled, cancelled, rescheduled, completed, noShow, overduePending,
             relevantAppointments,
-            perAm: Object.entries(perAm).map(([name, count]) => ({ name, count })).sort((a,b) => b.count - a.count),
-            perLead: Object.entries(perLead).map(([name, count]) => ({ name, count })).sort((a,b) => b.count - a.count),
-            byWeekCreated: Object.entries(byWeekCreated).map(([date, count]) => ({ date, count })).sort((a,b) => a.date.localeCompare(b.date)),
-            byDateScheduled: Object.entries(byDateScheduled).map(([date, count]) => ({ date, count })).sort((a,b) => a.date.localeCompare(b.date)),
-            byDateCreated: Object.entries(byDateCreated).map(([date, count]) => ({ date, count })).sort((a,b) => a.date.localeCompare(b.date)),
+            perAm: Object.entries(perAm).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
+            perLead: Object.entries(perLead).map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count),
+            byWeekCreated: Object.entries(byWeekCreated).map(([date, count]) => ({ date, count })).sort((a, b) => a.date.localeCompare(b.date)),
+            byDateScheduled: Object.entries(byDateScheduled).map(([date, count]) => ({ date, count })).sort((a, b) => a.date.localeCompare(b.date)),
+            byDateCreated: Object.entries(byDateCreated).map(([date, count]) => ({ date, count })).sort((a, b) => a.date.localeCompare(b.date)),
         };
     }, [allAppointments, leads, appliedCompanyName, appliedFranchisee, franchiseeLookup, appliedBucket, appliedLeadType, appliedStatus, appliedLeadEnteredDateRange, appliedActivityDateRange, appliedAm, accountManagers]);
 
@@ -1057,19 +1058,19 @@ export default function AMReportsDashboard() {
     const allActivities = useMemo(() => {
         const activities: FlatActivity[] = [];
         const amNames = accountManagers.map(am => getAmName(am));
-        
+
         displayedLeads.forEach(lead => {
             if (lead.activity) {
                 lead.activity.forEach(act => {
                     const rawAuthor = act.author || 'System';
                     const author = normalizeAuthorName(rawAuthor, amNames);
-                    
+
                     // Ensure the activity is authored by an AM
                     if (!amNames.includes(author)) return;
-                    
+
                     // If AM filter is applied, only include their activities
                     if (appliedAm.length > 0 && !appliedAm.some(target => target.toLowerCase() === author.toLowerCase())) return;
-                    
+
                     if (isActivityDateInRange(act.date)) {
                         activities.push({
                             id: act.id,
@@ -1091,12 +1092,12 @@ export default function AMReportsDashboard() {
 
     const groupedActivities = useMemo(() => {
         const authorGroups: Record<string, Record<string, { leadId: string; leadName: string; activities: FlatActivity[] }>> = {};
-        
+
         allActivities.forEach(act => {
             const author = act.author || 'Unknown Author';
             const leadId = act.leadId;
             const leadName = act.leadName || 'Unknown Lead';
-            
+
             if (!authorGroups[author]) {
                 authorGroups[author] = {};
             }
@@ -1109,7 +1110,7 @@ export default function AMReportsDashboard() {
             }
             authorGroups[author][leadId].activities.push(act);
         });
-        
+
         return Object.entries(authorGroups).map(([authorName, leadsMap]) => {
             const leads = Object.values(leadsMap).map(leadItem => {
                 const sortedActs = [...leadItem.activities].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
@@ -1119,10 +1120,10 @@ export default function AMReportsDashboard() {
                     latestActivityDate: sortedActs[0]?.date || ''
                 };
             }).sort((a, b) => new Date(b.latestActivityDate).getTime() - new Date(a.latestActivityDate).getTime());
-            
+
             const totalCount = leads.reduce((sum, l) => sum + l.activities.length, 0);
             const latestDate = leads[0]?.latestActivityDate || '';
-            
+
             return {
                 authorName,
                 leads,
@@ -1134,7 +1135,7 @@ export default function AMReportsDashboard() {
 
     const activityTrendData = useMemo(() => {
         const dailyCounts: Record<string, { date: string; Calls: number; Emails: number; Meetings: number; Updates: number; Total: number }> = {};
-        
+
         allActivities.forEach(act => {
             const dateStr = act.date.split('T')[0];
             if (!dailyCounts[dateStr]) {
@@ -1144,16 +1145,16 @@ export default function AMReportsDashboard() {
             else if (act.type === 'Email') dailyCounts[dateStr].Emails++;
             else if (act.type === 'Meeting') dailyCounts[dateStr].Meetings++;
             else dailyCounts[dateStr].Updates++;
-            
+
             dailyCounts[dateStr].Total++;
         });
-        
+
         return Object.values(dailyCounts).sort((a, b) => a.date.localeCompare(b.date));
     }, [allActivities]);
 
     const activityLeaderboardData = useMemo(() => {
         const counts: Record<string, { name: string; Calls: number; Emails: number; Meetings: number; Updates: number; Total: number }> = {};
-        
+
         allActivities.forEach(act => {
             if (!isManualActivity(act)) return;
 
@@ -1165,10 +1166,10 @@ export default function AMReportsDashboard() {
             else if (act.type === 'Email') counts[author].Emails++;
             else if (act.type === 'Meeting') counts[author].Meetings++;
             else counts[author].Updates++;
-            
+
             counts[author].Total++;
         });
-        
+
         return Object.values(counts).sort((a, b) => b.Total - a.Total);
     }, [allActivities]);
 
@@ -1178,7 +1179,7 @@ export default function AMReportsDashboard() {
         let totalEmails = 0;
         let totalMeetings = 0;
         let totalUpdates = 0;
-        
+
         const amCallStats: Record<string, { callCount: number; totalDurationMinutes: number }> = {};
         allActivities.forEach(act => {
             if (act.type === 'Call') totalCalls++;
@@ -1258,28 +1259,28 @@ export default function AMReportsDashboard() {
                     valueByAM[am].leadCount += 1;
                 }
             }
-            
+
             // For Activity vs Value Matrix
             const leadActivities = allActivities.filter(a => a.leadId === lead.id);
             const leadDuration = leadActivities.reduce((sum, act) => sum + act.durationMinutes, 0);
             totalDurationMinutes += leadDuration;
 
             if (!isLost && (rawVal > 0 || leadActivities.length > 0)) {
-                 const lastContactedAct = leadActivities.length > 0 ? leadActivities[0].date : null;
-                 valueByLead.push({
-                     id: lead.id,
-                     name: lead.companyName,
-                     am: lead.accountManagerAssigned || 'Unassigned',
-                     value: rawVal,
-                     status: status,
-                     leadType: leadType,
-                     activityCount: leadActivities.length,
-                     durationMinutes: leadDuration,
-                     lastContacted: lastContactedAct
-                 });
+                const lastContactedAct = leadActivities.length > 0 ? leadActivities[0].date : null;
+                valueByLead.push({
+                    id: lead.id,
+                    name: lead.companyName,
+                    am: lead.accountManagerAssigned || 'Unassigned',
+                    value: rawVal,
+                    status: status,
+                    leadType: leadType,
+                    activityCount: leadActivities.length,
+                    durationMinutes: leadDuration,
+                    lastContacted: lastContactedAct
+                });
             }
         });
-        
+
         // Sort leads by value desc for matrix
         valueByLead.sort((a, b) => b.value - a.value);
 
@@ -1362,9 +1363,9 @@ export default function AMReportsDashboard() {
             }
         });
 
-        const summaryByAM = Object.values(groupedByAM).sort((a,b) => b.totalValue !== a.totalValue ? b.totalValue - a.totalValue : b.totalActivities - a.totalActivities);
-        const summaryByStatus = Object.values(groupedByStatus).sort((a,b) => b.totalValue !== a.totalValue ? b.totalValue - a.totalValue : b.totalLeads - a.totalLeads);
-        const summaryByFranchisee = Object.values(groupedByFranchisee).sort((a,b) => b.totalValue !== a.totalValue ? b.totalValue - a.totalValue : b.totalLeads - a.totalLeads);
+        const summaryByAM = Object.values(groupedByAM).sort((a, b) => b.totalValue !== a.totalValue ? b.totalValue - a.totalValue : b.totalActivities - a.totalActivities);
+        const summaryByStatus = Object.values(groupedByStatus).sort((a, b) => b.totalValue !== a.totalValue ? b.totalValue - a.totalValue : b.totalLeads - a.totalLeads);
+        const summaryByFranchisee = Object.values(groupedByFranchisee).sort((a, b) => b.totalValue !== a.totalValue ? b.totalValue - a.totalValue : b.totalLeads - a.totalLeads);
 
         return {
             totalCalls,
@@ -1405,7 +1406,7 @@ export default function AMReportsDashboard() {
     const amResponsivenessMetrics = useMemo(() => {
         const amNames = accountManagers.map(am => getAmName(am));
         const metricsMap: Record<string, AmResponsivenessMetric> = {};
-        
+
         amNames.forEach(name => {
             metricsMap[name] = {
                 amName: name,
@@ -1420,11 +1421,11 @@ export default function AMReportsDashboard() {
         displayedLeads.forEach(lead => {
             const assignedAM = lead.accountManagerAssigned;
             if (!assignedAM) return;
-            
+
             if (!metricsMap[assignedAM]) return;
-            
+
             const amMetric = metricsMap[assignedAM];
-            
+
             let assignmentDate: Date | null = null;
             if (lead.bucketHistory && lead.bucketHistory.length > 0) {
                 const amHistory = [...lead.bucketHistory]
@@ -1453,11 +1454,11 @@ export default function AMReportsDashboard() {
             const amActivities = (lead.activity || [])
                 .filter(act => act.author === assignedAM && isActivityDateInRange(act.date))
                 .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-            
+
             const firstActivity = amActivities[0];
             const firstActivityDate = firstActivity ? new Date(firstActivity.date) : null;
             const hasActivity = amActivities.length > 0;
-            
+
             let timeToInteractHours: number | null = null;
             if (assignmentDate && firstActivityDate) {
                 const diffMs = firstActivityDate.getTime() - assignmentDate.getTime();
@@ -1470,7 +1471,7 @@ export default function AMReportsDashboard() {
             } else {
                 amMetric.leadsWithoutActivity++;
             }
-            
+
             amMetric.leadsDetails.push({
                 leadId: lead.id,
                 companyName: lead.companyName,
@@ -1480,7 +1481,7 @@ export default function AMReportsDashboard() {
                 hasActivity
             });
         });
-        
+
         Object.values(metricsMap).forEach(metric => {
             const interactedLeads = metric.leadsDetails.filter(d => d.timeToInteractHours !== null);
             if (interactedLeads.length > 0) {
@@ -1493,7 +1494,7 @@ export default function AMReportsDashboard() {
                 return b.assignmentDate.getTime() - a.assignmentDate.getTime();
             });
         });
-        
+
         const list = Object.values(metricsMap).sort((a, b) => b.totalLeads - a.totalLeads);
         if (appliedAm.length > 0) {
             return list.filter(m => appliedAm.some(target => target.toLowerCase() === m.amName.toLowerCase()));
@@ -1507,10 +1508,10 @@ export default function AMReportsDashboard() {
             status,
             value: item.value,
             leadCount: item.leadCount,
-            fill: status === 'Won' || status === 'Signed' ? 'hsl(var(--chart-2))' : 
-                  status === 'Quote Sent' ? 'hsl(var(--chart-1))' : 
-                  status.includes('LocalMile') ? 'hsl(var(--chart-3))' : 'hsl(var(--chart-4))'
-        })).sort((a,b) => b.value - a.value);
+            fill: status === 'Won' || status === 'Signed' ? 'hsl(var(--chart-2))' :
+                status === 'Quote Sent' ? 'hsl(var(--chart-1))' :
+                    status.includes('LocalMile') ? 'hsl(var(--chart-3))' : 'hsl(var(--chart-4))'
+        })).sort((a, b) => b.value - a.value);
     }, [metrics.valueByStatus]);
 
     const leadTypeChartData = useMemo(() => {
@@ -1518,9 +1519,9 @@ export default function AMReportsDashboard() {
             type,
             value: item.value,
             leadCount: item.leadCount,
-            fill: type === 'B2B' ? 'hsl(var(--chart-1))' : 
-                  type === 'B2C' ? 'hsl(var(--chart-2))' : 'hsl(var(--chart-5))'
-        })).sort((a,b) => b.value - a.value);
+            fill: type === 'B2B' ? 'hsl(var(--chart-1))' :
+                type === 'B2C' ? 'hsl(var(--chart-2))' : 'hsl(var(--chart-5))'
+        })).sort((a, b) => b.value - a.value);
     }, [metrics.valueByLeadType]);
 
     const bucketChartData = useMemo(() => {
@@ -1529,7 +1530,7 @@ export default function AMReportsDashboard() {
             value: item.value,
             leadCount: item.leadCount,
             fill: `hsl(var(--chart-${(idx % 5) + 1}))`
-        })).sort((a,b) => b.value - a.value);
+        })).sort((a, b) => b.value - a.value);
     }, [metrics.valueByBucket]);
 
     const amChartData = useMemo(() => {
@@ -1538,7 +1539,7 @@ export default function AMReportsDashboard() {
             value: item.value,
             leadCount: item.leadCount,
             fill: `hsl(var(--chart-${(idx % 5) + 1}))`
-        })).sort((a,b) => b.value - a.value);
+        })).sort((a, b) => b.value - a.value);
     }, [metrics.valueByAM]);
 
     // Signed Revenue & Customers Analysis Calculation
@@ -1619,9 +1620,9 @@ export default function AMReportsDashboard() {
             byAmMap[item.accountManager].leads.push(item.lead);
         });
 
-        const byBucket = Object.values(byBucketMap).map((b, idx) => ({ ...b, fill: `hsl(var(--chart-${(idx % 5) + 1}))` })).sort((a,b) => b.signedMrr - a.signedMrr);
-        const byLeadType = Object.values(byLeadTypeMap).map((t, idx) => ({ ...t, fill: `hsl(var(--chart-${((idx + 1) % 5) + 1}))` })).sort((a,b) => b.signedMrr - a.signedMrr);
-        const byAm = Object.values(byAmMap).map((a, idx) => ({ ...a, fill: `hsl(var(--chart-${((idx + 2) % 5) + 1}))` })).sort((a,b) => b.signedMrr - a.signedMrr);
+        const byBucket = Object.values(byBucketMap).map((b, idx) => ({ ...b, fill: `hsl(var(--chart-${(idx % 5) + 1}))` })).sort((a, b) => b.signedMrr - a.signedMrr);
+        const byLeadType = Object.values(byLeadTypeMap).map((t, idx) => ({ ...t, fill: `hsl(var(--chart-${((idx + 1) % 5) + 1}))` })).sort((a, b) => b.signedMrr - a.signedMrr);
+        const byAm = Object.values(byAmMap).map((a, idx) => ({ ...a, fill: `hsl(var(--chart-${((idx + 2) % 5) + 1}))` })).sort((a, b) => b.signedMrr - a.signedMrr);
 
         return {
             signedList: signedList.sort((a, b) => b.signedMrr - a.signedMrr),
@@ -1712,9 +1713,9 @@ export default function AMReportsDashboard() {
             byAmMap[item.accountManager].leads.push(item.lead);
         });
 
-        const byBucket = Object.values(byBucketMap).map((b, idx) => ({ ...b, fill: `hsl(var(--chart-${(idx % 5) + 1}))` })).sort((a,b) => b.lostMrr - a.lostMrr);
-        const byLeadType = Object.values(byLeadTypeMap).map((t, idx) => ({ ...t, fill: `hsl(var(--chart-${((idx + 1) % 5) + 1}))` })).sort((a,b) => b.lostMrr - a.lostMrr);
-        const byAm = Object.values(byAmMap).map((a, idx) => ({ ...a, fill: `hsl(var(--chart-${((idx + 2) % 5) + 1}))` })).sort((a,b) => b.lostMrr - a.lostMrr);
+        const byBucket = Object.values(byBucketMap).map((b, idx) => ({ ...b, fill: `hsl(var(--chart-${(idx % 5) + 1}))` })).sort((a, b) => b.lostMrr - a.lostMrr);
+        const byLeadType = Object.values(byLeadTypeMap).map((t, idx) => ({ ...t, fill: `hsl(var(--chart-${((idx + 1) % 5) + 1}))` })).sort((a, b) => b.lostMrr - a.lostMrr);
+        const byAm = Object.values(byAmMap).map((a, idx) => ({ ...a, fill: `hsl(var(--chart-${((idx + 2) % 5) + 1}))` })).sort((a, b) => b.lostMrr - a.lostMrr);
 
         return {
             lostList: lostList.sort((a, b) => b.lostMrr - a.lostMrr),
@@ -1737,14 +1738,14 @@ export default function AMReportsDashboard() {
         const status = (l.status || '').toLowerCase();
         const customerStatus = (l.customerStatus || '').toLowerCase();
         const nsStatus = (l.netsuiteLeadStatus || '').toLowerCase();
-        const isLost = 
-            status.includes('lost') || 
-            status.includes('unqualified') || 
-            customerStatus.includes('lost') || 
-            customerStatus.includes('unqualified') || 
-            nsStatus.includes('lost') || 
+        const isLost =
+            status.includes('lost') ||
+            status.includes('unqualified') ||
+            customerStatus.includes('lost') ||
+            customerStatus.includes('unqualified') ||
+            nsStatus.includes('lost') ||
             nsStatus.includes('unqualified');
-        
+
         if (!isLost) return false;
         const reason = (l.statusReason || (l as any).reason || (l as any).cancellationReason || (l as any).statusReasonDetails || '').toLowerCase();
         return reason.includes('out of territory');
@@ -1789,9 +1790,9 @@ export default function AMReportsDashboard() {
     }, [displayedLeads]);
 
     const summaryChartData = useMemo(() => {
-        const data = summaryTab === 'am' ? metrics.summaryByAM : 
-                     summaryTab === 'status' ? metrics.summaryByStatus : 
-                     metrics.summaryByFranchisee;
+        const data = summaryTab === 'am' ? metrics.summaryByAM :
+            summaryTab === 'status' ? metrics.summaryByStatus :
+                metrics.summaryByFranchisee;
         return data.map((d, idx) => ({
             name: d.key,
             value: d.totalValue,
@@ -1801,7 +1802,7 @@ export default function AMReportsDashboard() {
     }, [metrics, summaryTab]);
 
     const activityBreakdownData = useMemo(() => {
-        const topLeads = [...metrics.valueByLead].sort((a,b) => b.activityCount - a.activityCount).slice(0, 20);
+        const topLeads = [...metrics.valueByLead].sort((a, b) => b.activityCount - a.activityCount).slice(0, 20);
         return topLeads.map(lead => {
             const leadActivities = allActivities.filter(a => a.leadId === lead.id);
             let calls = 0, emails = 0, meetings = 0, updates = 0;
@@ -1833,18 +1834,18 @@ export default function AMReportsDashboard() {
     }, [metrics.valueByLead]);
 
     const outcomeChartData = useMemo(() => {
-        const statusData: Record<string, {status: string, activities: number, duration: number, value: number}> = {};
+        const statusData: Record<string, { status: string, activities: number, duration: number, value: number }> = {};
         metrics.valueByLead.forEach(l => {
             const stat = l.status || 'Unknown';
-            if (!statusData[stat]) statusData[stat] = {status: stat, activities: 0, duration: 0, value: 0};
+            if (!statusData[stat]) statusData[stat] = { status: stat, activities: 0, duration: 0, value: 0 };
             statusData[stat].activities += l.activityCount;
             statusData[stat].duration += l.durationMinutes;
             statusData[stat].value += l.value;
         });
-        return Object.values(statusData).sort((a,b) => b.activities - a.activities);
+        return Object.values(statusData).sort((a, b) => b.activities - a.activities);
     }, [metrics.valueByLead]);
 
-    
+
     const amOptions: Option[] = useMemo(() => {
         const names = new Set<string>();
         accountManagers.forEach(am => {
@@ -1913,7 +1914,7 @@ export default function AMReportsDashboard() {
         // 1. Pipeline Leads Overview
         const leadHeaders = [
             'Company Name', 'Prospect+ ID', 'Status', 'Account Manager', 'Account Type',
-            'Franchisee', 'Lead Type', 'Bucket', 'Date Entered/Accepted', 
+            'Franchisee', 'Lead Type', 'Bucket', 'Date Entered/Accepted',
             'Contact Name', 'Email', 'Phone', 'Monthly Value ($)'
         ];
         const leadRows = displayedLeads.map(l => {
@@ -2201,7 +2202,7 @@ export default function AMReportsDashboard() {
 
     const handleExportResponsivenessCSV = () => {
         const rows = amResponsivenessMetrics.map(m => {
-            const coveragePct = m.totalLeads > 0 
+            const coveragePct = m.totalLeads > 0
                 ? Math.round((m.leadsWithActivity / m.totalLeads) * 100)
                 : 0;
             return {
@@ -2393,31 +2394,25 @@ export default function AMReportsDashboard() {
     if (!isAdmin && !isAm) {
         return <div className="p-6">You do not have permission to view this page.</div>;
     }
-    
-    
+
+
     return (
         <div className="p-4 sm:p-6 h-full flex flex-col bg-[#d0dfcd] min-h-screen overflow-y-auto">
             {/* Executive Hero Header Banner */}
-            <header className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-slate-900 via-[#095c7b] to-slate-900 text-white p-5 sm:p-6 rounded-2xl shadow-xl border border-white/10">
-                <div className="flex items-start sm:items-center gap-3.5">
-                    <div className="p-3 bg-white/10 rounded-xl backdrop-blur-md border border-white/15 shadow-inner shrink-0">
-                        <ActivityIcon className="h-6 w-6 text-sky-300" />
-                    </div>
-                    <div>
-                        <div className="flex flex-wrap items-center gap-2.5">
-                            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Account Manager Reports</h1>
-                            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-sky-400/20 text-sky-200 border border-sky-400/30">
-                                Activity &amp; Pipeline Intelligence
-                            </span>
-                        </div>
-                        <p className="text-xs sm:text-sm text-sky-100/80 mt-1">Comprehensive Account Manager touchpoints, pipeline MRR valuation, and responsiveness telemetry.</p>
-                    </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
+            <PageHeader
+                className="mb-6"
+                eyebrow={
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-white text-[#095c7b] border border-[#095c7b]/20">
+                        Activity &amp; Pipeline Intelligence
+                    </span>
+                }
+                title="Account Manager Reports"
+                description="See Account Manager touchpoints, pipeline value, and response times."
+                actions={
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button variant="outline" className="bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-sm font-semibold shadow-sm text-xs h-9 rounded-xl cursor-pointer">
-                                <Download className="mr-2 h-3.5 w-3.5 text-sky-300" /> Export CSV Reports <ChevronDown className="ml-1.5 h-3.5 w-3.5 text-sky-200" />
+                            <Button variant="outline" className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 font-semibold shadow-xs text-xs h-9 rounded-xl cursor-pointer">
+                                <Download className="mr-2 h-3.5 w-3.5 text-[#095c7b]" /> Export CSV Reports <ChevronDown className="ml-1.5 h-3.5 w-3.5 text-slate-500" />
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="w-64 bg-white border border-slate-200 shadow-lg rounded-xl">
@@ -2482,11 +2477,11 @@ export default function AMReportsDashboard() {
                             </DropdownMenuItem>
                         </DropdownMenuContent>
                     </DropdownMenu>
-                </div>
-            </header>
-            
+                }
+            />
+
             <StatusOutcomeBanner className="mb-6" />
-            
+
             <Card id="step-am-filters" className="mb-6 border-slate-200/80 shadow-sm bg-white rounded-2xl overflow-hidden">
                 <CardHeader className="flex flex-row items-center justify-between py-3.5 px-5 bg-slate-50/60 border-b border-slate-100">
                     <div className="flex items-center gap-2.5 text-[#095c7b]">
@@ -2505,8 +2500,8 @@ export default function AMReportsDashboard() {
                             <Label className="text-xs text-slate-500">Company Name</Label>
                             <div className="relative">
                                 <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                                <Input 
-                                    placeholder="Search company or ID..." 
+                                <Input
+                                    placeholder="Search company or ID..."
                                     value={selectedCompanyName}
                                     onChange={(e) => setSelectedCompanyName(e.target.value)}
                                     onKeyDown={(e) => {
@@ -2530,11 +2525,11 @@ export default function AMReportsDashboard() {
                         </div>
                         <div className="space-y-2">
                             <Label className="text-xs text-slate-500">AM User</Label>
-                            <MultiSelectCombobox 
-                                options={amOptions} 
-                                selected={selectedAm} 
-                                onSelectedChange={setSelectedAm} 
-                                placeholder="All Account Managers..." 
+                            <MultiSelectCombobox
+                                options={amOptions}
+                                selected={selectedAm}
+                                onSelectedChange={setSelectedAm}
+                                placeholder="All Account Managers..."
                             />
                         </div>
                         <div className="space-y-2">
@@ -2560,7 +2555,7 @@ export default function AMReportsDashboard() {
                                     </PopoverContent>
                                 </Popover>
                                 {activityDateRange && (
-                                    <button 
+                                    <button
                                         onClick={(e) => {
                                             e.stopPropagation();
                                             setActivityDateRange(undefined);
@@ -2596,7 +2591,7 @@ export default function AMReportsDashboard() {
                                     </PopoverContent>
                                 </Popover>
                                 {leadEnteredDateRange && (
-                                    <button 
+                                    <button
                                         onClick={(e) => {
                                             e.stopPropagation();
                                             setLeadEnteredDateRange(undefined);
@@ -2612,39 +2607,39 @@ export default function AMReportsDashboard() {
                         {!isFranchiseeRole && (
                             <div className="space-y-2">
                                 <Label className="text-xs text-slate-500">Franchisee</Label>
-                                <MultiSelectCombobox 
-                                    options={franchiseeOptions} 
-                                    selected={selectedFranchisee} 
-                                    onSelectedChange={setSelectedFranchisee} 
-                                    placeholder="All Franchisees..." 
+                                <MultiSelectCombobox
+                                    options={franchiseeOptions}
+                                    selected={selectedFranchisee}
+                                    onSelectedChange={setSelectedFranchisee}
+                                    placeholder="All Franchisees..."
                                 />
                             </div>
                         )}
                         <div className="space-y-2">
                             <Label className="text-xs text-slate-500">Bucket</Label>
-                            <MultiSelectCombobox 
-                                options={bucketOptions} 
-                                selected={selectedBucket} 
-                                onSelectedChange={setSelectedBucket} 
-                                placeholder="All Buckets..." 
+                            <MultiSelectCombobox
+                                options={bucketOptions}
+                                selected={selectedBucket}
+                                onSelectedChange={setSelectedBucket}
+                                placeholder="All Buckets..."
                             />
                         </div>
                         <div className="space-y-2">
                             <Label className="text-xs text-slate-500">Status</Label>
-                            <MultiSelectCombobox 
-                                options={statusOptions} 
-                                selected={selectedStatus} 
-                                onSelectedChange={setSelectedStatus} 
-                                placeholder="All Statuses..." 
+                            <MultiSelectCombobox
+                                options={statusOptions}
+                                selected={selectedStatus}
+                                onSelectedChange={setSelectedStatus}
+                                placeholder="All Statuses..."
                             />
                         </div>
                         <div className="space-y-2">
                             <Label className="text-xs text-slate-500">Account Type</Label>
-                            <MultiSelectCombobox 
-                                options={accountTypeOptions} 
-                                selected={selectedAccountType} 
-                                onSelectedChange={setSelectedAccountType} 
-                                placeholder="All Account Types..." 
+                            <MultiSelectCombobox
+                                options={accountTypeOptions}
+                                selected={selectedAccountType}
+                                onSelectedChange={setSelectedAccountType}
+                                placeholder="All Account Types..."
                             />
                         </div>
                         {!isFranchiseeRole && (
@@ -2667,49 +2662,49 @@ export default function AMReportsDashboard() {
                         )}
                     </div>
                     <div className="flex justify-between items-center pt-2">
-                        <Button variant="ghost" onClick={clearFilters} className="h-9 text-xs"><X className="mr-2 h-3 w-3"/> Clear Filters</Button>
+                        <Button variant="ghost" onClick={clearFilters} className="h-9 text-xs"><X className="mr-2 h-3 w-3" /> Clear Filters</Button>
                         <div className="flex items-center gap-3">
                             {hasUnappliedFilters && (
                                 <span className="text-xs text-amber-600 font-medium animate-pulse">
                                     Pending changes...
                                 </span>
                             )}
-                            <Button 
-                                onClick={applyFilters} 
+                            <Button
+                                onClick={applyFilters}
                                 className={cn(
                                     "h-9 text-xs font-semibold px-4 transition-all duration-200",
-                                    hasUnappliedFilters 
-                                        ? "bg-amber-500 hover:bg-amber-600 text-white shadow-md scale-105" 
+                                    hasUnappliedFilters
+                                        ? "bg-amber-500 hover:bg-amber-600 text-white shadow-md scale-105"
                                         : "bg-[#095c7b] hover:bg-[#095c7b]/90 text-white"
                                 )}
                             >
-                                <Filter className="mr-2 h-3 w-3"/> Apply Filters
+                                <Filter className="mr-2 h-3 w-3" /> Apply Filters
                             </Button>
                         </div>
                     </div>
                 </CardContent>
             </Card>
 
-            
+
             {/* Previous Month Realization Cohort Hero Widget */}
             <PrevMonthCohortWidget summary={prevMonthSummary} className="mb-6" />
 
             {/* Top KPI Cards */}
             <div id="step-am-metrics" className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-6">
-                <StatCard 
-                    title="Filtered Leads" 
-                    value={displayedLeads.length} 
-                    icon={Users} 
+                <StatCard
+                    title="Filtered Leads"
+                    value={displayedLeads.length}
+                    icon={Users}
                     description="Matching all selected filters"
                     onClick={() => {
                         setDrillDownData({ title: "Filtered Leads", leads: displayedLeads });
                     }}
                     helpContent="Total number of leads assigned to Account Managers that match the selected filtering criteria."
                 />
-                <StatCard 
-                    title="Total Activities" 
-                    value={metrics.totalActivities} 
-                    icon={ActivityIcon} 
+                <StatCard
+                    title="Total Activities"
+                    value={metrics.totalActivities}
+                    icon={ActivityIcon}
                     description={metrics.totalActivities > 0 ? `${metrics.totalCalls} Calls · ${metrics.totalEmails} Emails · ${metrics.totalMeetings} Meets` : 'No activities found'}
                     onClick={() => {
                         const activeLeadIds = new Set(allActivities.map(a => a.leadId));
@@ -2718,10 +2713,10 @@ export default function AMReportsDashboard() {
                     }}
                     helpContent="Total number of touchpoint activities logged, including Calls, Emails, and Meetings during the selected period."
                 />
-                <StatCard 
-                    title="Leads with MRR" 
-                    value={metrics.activeLeadsWithMrrCount} 
-                    icon={TrendingUp} 
+                <StatCard
+                    title="Leads with MRR"
+                    value={metrics.activeLeadsWithMrrCount}
+                    icon={TrendingUp}
                     description="Active leads quoting MRR"
                     onClick={() => {
                         const mrrLeads = displayedLeads.filter(l => calculateMonthlyValue(l) > 0);
@@ -2729,10 +2724,10 @@ export default function AMReportsDashboard() {
                     }}
                     helpContent="Count of active assigned leads in pipeline (excluding Signed and Lost) that have a quoted MRR value."
                 />
-                <StatCard 
-                    title="Pipeline MRR" 
-                    value={`$${metrics.totalPipelineValue.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`} 
-                    icon={DollarSign} 
+                <StatCard
+                    title="Pipeline MRR"
+                    value={`$${metrics.totalPipelineValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                    icon={DollarSign}
                     description="Active Pipeline (Excl. Signed/Lost)"
                     onClick={() => {
                         const mrrLeads = displayedLeads.filter(l => calculateMonthlyValue(l) > 0);
@@ -2740,10 +2735,10 @@ export default function AMReportsDashboard() {
                     }}
                     helpContent="Active Monthly Recurring Revenue in pipeline based on quotes sent or active opportunities (excluding Signed and Lost leads)."
                 />
-                <StatCard 
-                    title="Signed Leads" 
-                    value={metrics.totalSignedLeadsCount} 
-                    icon={CheckCircle} 
+                <StatCard
+                    title="Signed Leads"
+                    value={metrics.totalSignedLeadsCount}
+                    icon={CheckCircle}
                     description="Converted & Won Customers"
                     onClick={() => {
                         const isLostLead = (l: Lead) => {
@@ -2757,10 +2752,10 @@ export default function AMReportsDashboard() {
                     }}
                     helpContent="Total count of active leads and companies that have been marked as Signed / Won (excluding Lost)."
                 />
-                <StatCard 
-                    title="Signed MRR" 
-                    value={`$${metrics.totalSignedMrr.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}`} 
-                    icon={DollarSign} 
+                <StatCard
+                    title="Signed MRR"
+                    value={`$${metrics.totalSignedMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                    icon={DollarSign}
                     description="Won / Closed Customer Revenue"
                     onClick={() => {
                         const isLostLead = (l: Lead) => {
@@ -2787,7 +2782,7 @@ export default function AMReportsDashboard() {
                     <TabsTrigger value="stage_durations" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs rounded-lg h-8 px-3 text-xs font-semibold text-slate-600 cursor-pointer transition-all">Stage Durations &amp; Velocity</TabsTrigger>
                     <TabsTrigger value="appointments" className="data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs rounded-lg h-8 px-3 text-xs font-semibold text-slate-600 cursor-pointer transition-all">Appointments</TabsTrigger>
                 </TabsList>
-                
+
                 <TabsContent value="overview" className="flex-1 mt-0">
                     <Card className="border-slate-200/80 bg-white rounded-2xl overflow-hidden shadow-sm h-full flex flex-col">
                         <CardHeader className="py-4 px-5 bg-slate-50/50 border-b border-slate-100">
@@ -2800,9 +2795,9 @@ export default function AMReportsDashboard() {
                                     <CardDescription className="text-xs text-slate-500 mt-0.5">Aggregate view of leads, monthly recurring revenue, and touchpoint activities.</CardDescription>
                                 </div>
                                 <div className="flex items-center gap-3 flex-wrap">
-                                    <Button 
-                                        variant="outline" 
-                                        size="sm" 
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
                                         className="h-8 text-xs font-semibold border-slate-200 text-[#095c7b] hover:bg-[#095c7b]/5 rounded-xl bg-white cursor-pointer"
                                         onClick={() => {
                                             const data = summaryTab === 'am' ? metrics.summaryByAM : (summaryTab === 'status' ? metrics.summaryByStatus : metrics.summaryByFranchisee);
@@ -2855,7 +2850,7 @@ export default function AMReportsDashboard() {
                                                             <div className="bg-white border border-slate-200 p-3 rounded-lg shadow-lg">
                                                                 <p className="font-medium text-slate-700">{payload[0].payload.name}</p>
                                                                 <p className="text-emerald-600 font-bold mt-1">
-                                                                    ${(payload[0].value as number).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                                                                    ${(payload[0].value as number).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                                 </p>
                                                                 <p className="text-[10px] text-muted-foreground mt-1">Click bar to view leads</p>
                                                             </div>
@@ -2864,9 +2859,9 @@ export default function AMReportsDashboard() {
                                                     return null;
                                                 }}
                                             />
-                                            <Bar 
-                                                dataKey="value" 
-                                                radius={[4, 4, 0, 0]} 
+                                            <Bar
+                                                dataKey="value"
+                                                radius={[4, 4, 0, 0]}
                                                 className="cursor-pointer"
                                                 onClick={(data) => {
                                                     if (data && data.name) {
@@ -2897,10 +2892,10 @@ export default function AMReportsDashboard() {
                                     </TableHeader>
                                     <TableBody>
                                         {(() => {
-                                            const data = summaryTab === 'am' ? metrics.summaryByAM : 
-                                                         summaryTab === 'status' ? metrics.summaryByStatus : 
-                                                         metrics.summaryByFranchisee;
-                                            
+                                            const data = summaryTab === 'am' ? metrics.summaryByAM :
+                                                summaryTab === 'status' ? metrics.summaryByStatus :
+                                                    metrics.summaryByFranchisee;
+
                                             if (data.length === 0) {
                                                 return (
                                                     <TableRow>
@@ -2908,12 +2903,12 @@ export default function AMReportsDashboard() {
                                                     </TableRow>
                                                 );
                                             }
-                                            
+
                                             return data.map((group) => {
                                                 const groupKey = `${summaryTab}-${group.key}`;
-                                                
+
                                                 return (
-                                                    <TableRow 
+                                                    <TableRow
                                                         key={groupKey}
                                                         className="cursor-pointer transition-colors bg-white hover:bg-[#095c7b]/5"
                                                         onClick={() => {
@@ -2928,7 +2923,7 @@ export default function AMReportsDashboard() {
                                                             {group.totalLeads}
                                                         </TableCell>
                                                         <TableCell className="text-right font-bold text-emerald-600">
-                                                            {group.totalValue > 0 ? `$${group.totalValue.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '-'}
+                                                            {group.totalValue > 0 ? `$${group.totalValue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '-'}
                                                         </TableCell>
                                                         <TableCell className="text-right">
                                                             <div className="flex flex-col items-end gap-1">
@@ -2968,9 +2963,9 @@ export default function AMReportsDashboard() {
                                     <Badge variant="secondary" className="text-xs font-bold tabular-nums bg-amber-50 text-amber-800 border border-amber-200">
                                         Total: {outOfTerritoryMetrics.totalLeads.length}
                                     </Badge>
-                                    <Button 
-                                        variant="outline" 
-                                        size="sm" 
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
                                         className="h-8 text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 rounded-xl bg-white cursor-pointer"
                                         onClick={handleExportOutOfTerritoryCSV}
                                     >
@@ -2982,7 +2977,7 @@ export default function AMReportsDashboard() {
                         <CardContent className="p-6 space-y-6">
                             {/* Stat tiles */}
                             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                <div 
+                                <div
                                     className="p-4 rounded-xl border bg-amber-50/50 border-amber-200 cursor-pointer hover:bg-amber-100/50 transition-colors"
                                     onClick={() => setDrillDownData({ title: "Total Out of Territory Leads", leads: outOfTerritoryMetrics.totalLeads })}
                                 >
@@ -2990,7 +2985,7 @@ export default function AMReportsDashboard() {
                                     <div className="text-2xl font-bold text-amber-900 mt-1">{outOfTerritoryMetrics.totalLeads.length}</div>
                                     <p className="text-xs text-amber-600 mt-1">Direct Status + Marked Lost</p>
                                 </div>
-                                <div 
+                                <div
                                     className="p-4 rounded-xl border bg-blue-50/50 border-blue-200 cursor-pointer hover:bg-blue-100/50 transition-colors"
                                     onClick={() => setDrillDownData({ title: "Direct Out of Territory Status Leads", leads: outOfTerritoryMetrics.directLeads })}
                                 >
@@ -2998,7 +2993,7 @@ export default function AMReportsDashboard() {
                                     <div className="text-2xl font-bold text-blue-900 mt-1">{outOfTerritoryMetrics.directLeads.length}</div>
                                     <p className="text-xs text-blue-600 mt-1">Status set to Out of Territory</p>
                                 </div>
-                                <div 
+                                <div
                                     className="p-4 rounded-xl border bg-rose-50/50 border-rose-200 cursor-pointer hover:bg-rose-100/50 transition-colors"
                                     onClick={() => setDrillDownData({ title: "Lost - Out of Territory Leads", leads: outOfTerritoryMetrics.lostLeads })}
                                 >
@@ -3025,27 +3020,27 @@ export default function AMReportsDashboard() {
                                             {outOfTerritoryMetrics.byAm.map((row) => (
                                                 <TableRow key={row.am} className="hover:bg-slate-50/80">
                                                     <TableCell className="font-semibold text-[#095c7b]">{row.am}</TableCell>
-                                                    <TableCell 
+                                                    <TableCell
                                                         className="text-right font-medium text-blue-600 cursor-pointer hover:underline"
                                                         onClick={() => setDrillDownData({ title: `${row.am} - Direct Out of Territory Status Leads`, leads: row.leads.filter(isDirectOutOfTerritory) })}
                                                     >
                                                         {row.direct}
                                                     </TableCell>
-                                                    <TableCell 
+                                                    <TableCell
                                                         className="text-right font-medium text-rose-600 cursor-pointer hover:underline"
                                                         onClick={() => setDrillDownData({ title: `${row.am} - Lost (Out of Territory Reason) Leads`, leads: row.leads.filter(isLostOutOfTerritory) })}
                                                     >
                                                         {row.lost}
                                                     </TableCell>
-                                                    <TableCell 
+                                                    <TableCell
                                                         className="text-right font-bold text-slate-900 cursor-pointer hover:underline"
                                                         onClick={() => setDrillDownData({ title: `${row.am} - Total Out of Territory Leads`, leads: row.leads })}
                                                     >
                                                         {row.total}
                                                     </TableCell>
                                                     <TableCell className="text-right">
-                                                        <Button 
-                                                            variant="ghost" 
+                                                        <Button
+                                                            variant="ghost"
                                                             size="sm"
                                                             className="h-7 text-xs font-semibold text-[#095c7b]"
                                                             onClick={() => setDrillDownData({ title: `${row.am} - Out of Territory Leads`, leads: row.leads })}
@@ -3066,7 +3061,7 @@ export default function AMReportsDashboard() {
                         </CardContent>
                     </Card>
                 </TabsContent>
-                
+
                 <TabsContent value="activities" className="flex-1 mt-0">
                     {/* Management Charts */}
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
@@ -3079,9 +3074,9 @@ export default function AMReportsDashboard() {
                                     </CardTitle>
                                     <CardDescription className="text-xs text-slate-500 mt-0.5">Total activities logged by each Account Manager in this period</CardDescription>
                                 </div>
-                                <Button 
-                                    variant="outline" 
-                                    size="sm" 
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     className="h-8 text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 rounded-xl bg-white cursor-pointer"
                                     onClick={handleExportActivityLeaderboardCSV}
                                 >
@@ -3097,11 +3092,11 @@ export default function AMReportsDashboard() {
                                             <YAxis tick={{ fill: '#64748b', fontSize: 11 }} axisLine={false} tickLine={false} />
                                             <Tooltip cursor={{ fill: 'rgba(9, 92, 123, 0.03)' }} />
                                             <Legend wrapperStyle={{ fontSize: 11 }} />
-                                            <Bar 
-                                                dataKey="Calls" 
-                                                stackId="a" 
-                                                fill="#3b82f6" 
-                                                name="Calls" 
+                                            <Bar
+                                                dataKey="Calls"
+                                                stackId="a"
+                                                fill="#3b82f6"
+                                                name="Calls"
                                                 className="cursor-pointer"
                                                 onClick={(data) => {
                                                     if (data && data.name) {
@@ -3111,11 +3106,11 @@ export default function AMReportsDashboard() {
                                                     }
                                                 }}
                                             />
-                                            <Bar 
-                                                dataKey="Emails" 
-                                                stackId="a" 
-                                                fill="#10b981" 
-                                                name="Emails" 
+                                            <Bar
+                                                dataKey="Emails"
+                                                stackId="a"
+                                                fill="#10b981"
+                                                name="Emails"
                                                 className="cursor-pointer"
                                                 onClick={(data) => {
                                                     if (data && data.name) {
@@ -3125,11 +3120,11 @@ export default function AMReportsDashboard() {
                                                     }
                                                 }}
                                             />
-                                            <Bar 
-                                                dataKey="Meetings" 
-                                                stackId="a" 
-                                                fill="#f59e0b" 
-                                                name="Meetings" 
+                                            <Bar
+                                                dataKey="Meetings"
+                                                stackId="a"
+                                                fill="#f59e0b"
+                                                name="Meetings"
                                                 className="cursor-pointer"
                                                 onClick={(data) => {
                                                     if (data && data.name) {
@@ -3139,11 +3134,11 @@ export default function AMReportsDashboard() {
                                                     }
                                                 }}
                                             />
-                                            <Bar 
-                                                dataKey="Updates" 
-                                                stackId="a" 
-                                                fill="#8b5cf6" 
-                                                name="Updates" 
+                                            <Bar
+                                                dataKey="Updates"
+                                                stackId="a"
+                                                fill="#8b5cf6"
+                                                name="Updates"
                                                 className="cursor-pointer"
                                                 onClick={(data) => {
                                                     if (data && data.name) {
@@ -3157,7 +3152,7 @@ export default function AMReportsDashboard() {
                                     </ResponsiveContainer>
                                 ) : (
                                     <div className="h-full flex items-center justify-center text-muted-foreground text-xs">No activity data available</div>
-                                ) }
+                                )}
                             </CardContent>
                         </Card>
 
@@ -3170,9 +3165,9 @@ export default function AMReportsDashboard() {
                                     </CardTitle>
                                     <CardDescription className="text-xs text-slate-500 mt-0.5">Daily volume of interactions logged by AMs</CardDescription>
                                 </div>
-                                <Button 
-                                    variant="outline" 
-                                    size="sm" 
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     className="h-8 text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 rounded-xl bg-white cursor-pointer"
                                     onClick={handleExportActivityTrendCSV}
                                 >
@@ -3218,9 +3213,9 @@ export default function AMReportsDashboard() {
                                     Analysis of completed calls (synced via Aircall with a valid Call ID) and their average duration.
                                 </CardDescription>
                             </div>
-                            <Button 
-                                variant="outline" 
-                                size="sm" 
+                            <Button
+                                variant="outline"
+                                size="sm"
                                 className="h-8 text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 rounded-xl bg-white cursor-pointer"
                                 onClick={handleExportAircallPerformanceCSV}
                             >
@@ -3252,7 +3247,7 @@ export default function AMReportsDashboard() {
                                                     const totalSecondsInt = Math.round((stats.totalDurationMinutes - totalMinutesInt) * 60);
                                                     const avgMinutesInt = Math.floor(avgMins);
                                                     const avgSecondsInt = Math.round((avgMins - avgMinutesInt) * 60);
-                                                    
+
                                                     return (
                                                         <TableRow key={amName} className="hover:bg-slate-50/50">
                                                             <TableCell className="font-semibold text-slate-800">{amName}</TableCell>
@@ -3279,9 +3274,9 @@ export default function AMReportsDashboard() {
                                 <CardTitle className="text-base font-bold text-slate-900">Grouped Activity Logs</CardTitle>
                                 <CardDescription className="text-xs text-slate-500 mt-0.5">Activities grouped by Account Manager and Lead for accountability tracking.</CardDescription>
                             </div>
-                            <Button 
-                                variant="outline" 
-                                size="sm" 
+                            <Button
+                                variant="outline"
+                                size="sm"
                                 className="h-8 text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 rounded-xl bg-white cursor-pointer"
                                 onClick={handleExportGroupedActivitiesCSV}
                             >
@@ -3300,7 +3295,7 @@ export default function AMReportsDashboard() {
                                         return (
                                             <Card key={group.authorName} className="border border-slate-200 overflow-hidden shadow-none">
                                                 {/* Author Level Header */}
-                                                <div 
+                                                <div
                                                     onClick={() => toggleAuthor(group.authorName)}
                                                     className="bg-slate-50/80 px-4 py-3 flex items-center justify-between cursor-pointer hover:bg-slate-100/80 transition-colors border-b border-slate-200/60"
                                                 >
@@ -3331,7 +3326,7 @@ export default function AMReportsDashboard() {
                                                             const isLeadExpanded = !!expandedLeads[leadKey];
                                                             return (
                                                                 <div key={leadItem.leadId} className="p-1">
-                                                                    <div 
+                                                                    <div
                                                                         onClick={() => toggleLead(leadKey)}
                                                                         className="flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-slate-100/50 rounded transition-colors"
                                                                     >
@@ -3368,12 +3363,11 @@ export default function AMReportsDashboard() {
                                                                                                 {format(new Date(act.date), 'MMM d, yyyy h:mm a')}
                                                                                             </TableCell>
                                                                                             <TableCell className="py-2">
-                                                                                                <Badge variant="outline" className={`text-[9px] px-1 py-0.5 ${
-                                                                                                    act.type === 'Call' ? 'bg-indigo-50 text-indigo-700 border-indigo-200/50' :
-                                                                                                    act.type === 'Email' ? 'bg-blue-50 text-blue-700 border-blue-200/50' :
-                                                                                                    act.type === 'Meeting' ? 'bg-emerald-50 text-emerald-700 border-emerald-200/50' :
-                                                                                                    'bg-slate-50 text-slate-700 border-slate-200/50'
-                                                                                                }`}>
+                                                                                                <Badge variant="outline" className={`text-[9px] px-1 py-0.5 ${act.type === 'Call' ? 'bg-indigo-50 text-indigo-700 border-indigo-200/50' :
+                                                                                                        act.type === 'Email' ? 'bg-blue-50 text-blue-700 border-blue-200/50' :
+                                                                                                            act.type === 'Meeting' ? 'bg-emerald-50 text-emerald-700 border-emerald-200/50' :
+                                                                                                                'bg-slate-50 text-slate-700 border-slate-200/50'
+                                                                                                    }`}>
                                                                                                     {act.type}
                                                                                                 </Badge>
                                                                                             </TableCell>
@@ -3408,9 +3402,9 @@ export default function AMReportsDashboard() {
                                 </CardTitle>
                                 <CardDescription className="text-xs text-slate-500 mt-0.5">Number of leads assigned, activity coverage, and average time taken to start interacting.</CardDescription>
                             </div>
-                            <Button 
-                                variant="outline" 
-                                size="sm" 
+                            <Button
+                                variant="outline"
+                                size="sm"
                                 className="h-8 text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-[#095c7b]/5 rounded-xl bg-white cursor-pointer"
                                 onClick={handleExportResponsivenessCSV}
                             >
@@ -3436,12 +3430,12 @@ export default function AMReportsDashboard() {
                                         </TableHeader>
                                         <TableBody>
                                             {amResponsivenessMetrics.map(amMetric => {
-                                                const coveragePct = amMetric.totalLeads > 0 
+                                                const coveragePct = amMetric.totalLeads > 0
                                                     ? Math.round((amMetric.leadsWithActivity / amMetric.totalLeads) * 100)
                                                     : 0;
 
                                                 return (
-                                                    <TableRow 
+                                                    <TableRow
                                                         key={amMetric.amName}
                                                         className="cursor-pointer hover:bg-slate-50 transition-colors"
                                                         onClick={() => {
@@ -3472,16 +3466,16 @@ export default function AMReportsDashboard() {
                         </CardContent>
                     </Card>
                 </TabsContent>
-                
+
                 <TabsContent value="revenue" className="flex-1 mt-0 space-y-4">
                     <div className="flex justify-between items-center bg-white/80 p-3 rounded-lg border border-[#095c7b]/10 backdrop-blur-sm">
                         <div>
                             <h2 className="text-base font-bold text-[#095c7b]">Revenue &amp; Pipeline MRR Breakdown</h2>
                             <p className="text-xs text-slate-500">Overview of active pipeline revenue distributions across statuses, lead types, buckets, and account managers.</p>
                         </div>
-                        <Button 
-                            variant="outline" 
-                            size="sm" 
+                        <Button
+                            variant="outline"
+                            size="sm"
                             className="h-8 text-xs font-semibold border-[#095c7b]/20 text-[#095c7b] hover:bg-[#095c7b]/10"
                             onClick={handleExportRevenueAnalysisCSV}
                         >
@@ -3498,9 +3492,9 @@ export default function AMReportsDashboard() {
                                     </CardTitle>
                                     <CardDescription>Distribution of potential MRR across lead statuses.</CardDescription>
                                 </div>
-                                <Button 
-                                    variant="outline" 
-                                    size="sm" 
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                     onClick={handleExportPipelineValueByStatusCSV}
                                 >
@@ -3523,7 +3517,7 @@ export default function AMReportsDashboard() {
                                                             <div className="bg-white border border-slate-200 p-3 rounded-lg shadow-lg">
                                                                 <p className="font-medium text-slate-700">{item.status}</p>
                                                                 <p className="text-emerald-600 font-bold mt-1">
-                                                                    ${(item.value as number).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                                                                    ${(item.value as number).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                                 </p>
                                                                 <p className="text-xs text-slate-500 mt-1 font-medium">
                                                                     {item.leadCount} lead{item.leadCount === 1 ? '' : 's'}
@@ -3533,8 +3527,8 @@ export default function AMReportsDashboard() {
                                                     }
                                                 }}
                                             />
-                                            <Bar 
-                                                dataKey="value" 
+                                            <Bar
+                                                dataKey="value"
                                                 radius={[4, 4, 0, 0]}
                                                 className="cursor-pointer"
                                                 onClick={(data) => {
@@ -3558,16 +3552,16 @@ export default function AMReportsDashboard() {
                                 )}
                             </CardContent>
                         </Card>
-                        
+
                         <Card className="border-[#095c7b]/10 shadow-sm">
                             <CardHeader className="flex flex-row items-center justify-between pb-2">
                                 <div>
                                     <CardTitle className="text-lg text-[#095c7b]">Pipeline Value by Lead Type</CardTitle>
                                     <CardDescription>Distribution of potential MRR across lead types (e.g., B2B, B2C).</CardDescription>
                                 </div>
-                                <Button 
-                                    variant="outline" 
-                                    size="sm" 
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                     onClick={handleExportPipelineValueByLeadTypeCSV}
                                 >
@@ -3590,7 +3584,7 @@ export default function AMReportsDashboard() {
                                                             <div className="bg-white border border-slate-200 p-3 rounded-lg shadow-lg">
                                                                 <p className="font-medium text-slate-700">{item.type}</p>
                                                                 <p className="text-emerald-600 font-bold mt-1">
-                                                                    ${(item.value as number).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                                                                    ${(item.value as number).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                                 </p>
                                                                 <p className="text-xs text-slate-500 mt-1 font-medium">
                                                                     {item.leadCount} lead{item.leadCount === 1 ? '' : 's'}
@@ -3601,8 +3595,8 @@ export default function AMReportsDashboard() {
                                                     return null;
                                                 }}
                                             />
-                                            <Bar 
-                                                dataKey="value" 
+                                            <Bar
+                                                dataKey="value"
                                                 radius={[4, 4, 0, 0]}
                                                 className="cursor-pointer"
                                                 onClick={(data) => {
@@ -3626,16 +3620,16 @@ export default function AMReportsDashboard() {
                                 )}
                             </CardContent>
                         </Card>
- 
+
                         <Card className="border-[#095c7b]/10 shadow-sm">
                             <CardHeader className="flex flex-row items-center justify-between pb-2">
                                 <div>
                                     <CardTitle className="text-lg text-[#095c7b]">Pipeline Value by Lead Bucket</CardTitle>
                                     <CardDescription>Distribution of potential MRR across lead buckets.</CardDescription>
                                 </div>
-                                <Button 
-                                    variant="outline" 
-                                    size="sm" 
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                     onClick={handleExportPipelineValueByBucketCSV}
                                 >
@@ -3658,7 +3652,7 @@ export default function AMReportsDashboard() {
                                                             <div className="bg-white border border-slate-200 p-3 rounded-lg shadow-lg">
                                                                 <p className="font-medium text-slate-700">{item.bucket}</p>
                                                                 <p className="text-emerald-600 font-bold mt-1">
-                                                                    ${(item.value as number).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                                                                    ${(item.value as number).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                                 </p>
                                                                 <p className="text-xs text-slate-500 mt-1 font-medium">
                                                                     {item.leadCount} lead{item.leadCount === 1 ? '' : 's'}
@@ -3669,8 +3663,8 @@ export default function AMReportsDashboard() {
                                                     return null;
                                                 }}
                                             />
-                                            <Bar 
-                                                dataKey="value" 
+                                            <Bar
+                                                dataKey="value"
                                                 radius={[4, 4, 0, 0]}
                                                 className="cursor-pointer"
                                                 onClick={(data) => {
@@ -3698,16 +3692,16 @@ export default function AMReportsDashboard() {
                                 )}
                             </CardContent>
                         </Card>
- 
+
                         <Card className="border-[#095c7b]/10 shadow-sm">
                             <CardHeader className="flex flex-row items-center justify-between pb-2">
                                 <div>
                                     <CardTitle className="text-lg text-[#095c7b]">Pipeline Value by Account Manager</CardTitle>
                                     <CardDescription>Distribution of potential MRR across assigned Account Managers.</CardDescription>
                                 </div>
-                                <Button 
-                                    variant="outline" 
-                                    size="sm" 
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                     onClick={handleExportPipelineValueByAmCSV}
                                 >
@@ -3730,7 +3724,7 @@ export default function AMReportsDashboard() {
                                                             <div className="bg-white border border-slate-200 p-3 rounded-lg shadow-lg">
                                                                 <p className="font-medium text-slate-700">{item.am}</p>
                                                                 <p className="text-emerald-600 font-bold mt-1">
-                                                                    ${(item.value as number).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                                                                    ${(item.value as number).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                                 </p>
                                                                 <p className="text-xs text-slate-500 mt-1 font-medium">
                                                                     {item.leadCount} lead{item.leadCount === 1 ? '' : 's'}
@@ -3741,8 +3735,8 @@ export default function AMReportsDashboard() {
                                                     return null;
                                                 }}
                                             />
-                                            <Bar 
-                                                dataKey="value" 
+                                            <Bar
+                                                dataKey="value"
                                                 radius={[4, 4, 0, 0]}
                                                 className="cursor-pointer"
                                                 onClick={(data) => {
@@ -3766,16 +3760,16 @@ export default function AMReportsDashboard() {
                                 )}
                             </CardContent>
                         </Card>
-                        
+
                         <Card className="border-[#095c7b]/10 shadow-sm lg:col-span-2">
                             <CardHeader className="flex flex-row items-center justify-between pb-2">
                                 <div>
                                     <CardTitle className="text-lg text-[#095c7b]">High Value Opportunities</CardTitle>
                                     <CardDescription>Top leads by Monthly Recurring Revenue.</CardDescription>
                                 </div>
-                                <Button 
-                                    variant="outline" 
-                                    size="sm" 
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                     onClick={handleExportHighValueLeadsCSV}
                                 >
@@ -3798,7 +3792,7 @@ export default function AMReportsDashboard() {
                                                 </div>
                                                 <div className="text-right">
                                                     <div className="font-bold text-emerald-600">
-                                                        ${lead.value.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                                                        ${lead.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                     </div>
                                                     <p className="text-[10px] text-slate-400 mt-0.5">{lead.activityCount} Activities</p>
                                                 </div>
@@ -3826,9 +3820,9 @@ export default function AMReportsDashboard() {
                                         </CardDescription>
                                     </div>
                                     <div className="flex items-center gap-3 shrink-0">
-                                        <Button 
-                                            variant="outline" 
-                                            size="sm" 
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
                                             className="text-xs text-emerald-800 border-emerald-300 hover:bg-emerald-100/50"
                                             onClick={handleExportSignedRevenueCSV}
                                         >
@@ -3841,7 +3835,7 @@ export default function AMReportsDashboard() {
                                         <div className="bg-emerald-100/80 px-3 py-1.5 rounded-lg border border-emerald-200 text-right">
                                             <div className="text-[10px] uppercase font-bold text-emerald-800 tracking-wider">Total Signed MRR</div>
                                             <div className="text-base font-extrabold text-emerald-700">
-                                                ${signedLeadsData.totalSignedMrr.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                                                ${signedLeadsData.totalSignedMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                             </div>
                                         </div>
                                     </div>
@@ -3868,7 +3862,7 @@ export default function AMReportsDashboard() {
                                                                     return (
                                                                         <div className="bg-white border border-slate-200 p-2.5 rounded shadow-md text-xs">
                                                                             <p className="font-bold text-slate-800">{item.bucket}</p>
-                                                                            <p className="text-emerald-600 font-semibold mt-1">Signed MRR: ${item.signedMrr.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</p>
+                                                                            <p className="text-emerald-600 font-semibold mt-1">Signed MRR: ${item.signedMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                                                                             <p className="text-slate-500">{item.count} Signed Customer{item.count === 1 ? '' : 's'}</p>
                                                                         </div>
                                                                     );
@@ -3876,10 +3870,10 @@ export default function AMReportsDashboard() {
                                                                 return null;
                                                             }}
                                                         />
-                                                        <Bar 
-                                                            dataKey="signedMrr" 
-                                                            fill="#059669" 
-                                                            radius={[4, 4, 0, 0]} 
+                                                        <Bar
+                                                            dataKey="signedMrr"
+                                                            fill="#059669"
+                                                            radius={[4, 4, 0, 0]}
                                                             className="cursor-pointer"
                                                             onClick={(data) => {
                                                                 if (data && data.bucket) {
@@ -3916,7 +3910,7 @@ export default function AMReportsDashboard() {
                                                                     return (
                                                                         <div className="bg-white border border-slate-200 p-2.5 rounded shadow-md text-xs">
                                                                             <p className="font-bold text-slate-800">{item.type}</p>
-                                                                            <p className="text-emerald-600 font-semibold mt-1">Signed MRR: ${item.signedMrr.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</p>
+                                                                            <p className="text-emerald-600 font-semibold mt-1">Signed MRR: ${item.signedMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                                                                             <p className="text-slate-500">{item.count} Signed Customer{item.count === 1 ? '' : 's'}</p>
                                                                         </div>
                                                                     );
@@ -3924,10 +3918,10 @@ export default function AMReportsDashboard() {
                                                                 return null;
                                                             }}
                                                         />
-                                                        <Bar 
-                                                            dataKey="signedMrr" 
-                                                            fill="#10b981" 
-                                                            radius={[4, 4, 0, 0]} 
+                                                        <Bar
+                                                            dataKey="signedMrr"
+                                                            fill="#10b981"
+                                                            radius={[4, 4, 0, 0]}
                                                             className="cursor-pointer"
                                                             onClick={(data) => {
                                                                 if (data && data.type) {
@@ -3964,7 +3958,7 @@ export default function AMReportsDashboard() {
                                                                     return (
                                                                         <div className="bg-white border border-slate-200 p-2.5 rounded shadow-md text-xs">
                                                                             <p className="font-bold text-slate-800">{item.am}</p>
-                                                                            <p className="text-emerald-600 font-semibold mt-1">Signed MRR: ${item.signedMrr.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</p>
+                                                                            <p className="text-emerald-600 font-semibold mt-1">Signed MRR: ${item.signedMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                                                                             <p className="text-slate-500">{item.count} Signed Customer{item.count === 1 ? '' : 's'}</p>
                                                                         </div>
                                                                     );
@@ -3972,10 +3966,10 @@ export default function AMReportsDashboard() {
                                                                 return null;
                                                             }}
                                                         />
-                                                        <Bar 
-                                                            dataKey="signedMrr" 
-                                                            fill="#047857" 
-                                                            radius={[4, 4, 0, 0]} 
+                                                        <Bar
+                                                            dataKey="signedMrr"
+                                                            fill="#047857"
+                                                            radius={[4, 4, 0, 0]}
                                                             className="cursor-pointer"
                                                             onClick={(data) => {
                                                                 if (data && data.am) {
@@ -4026,12 +4020,12 @@ export default function AMReportsDashboard() {
                                                             <TableCell className="text-slate-600">{item.leadType}</TableCell>
                                                             <TableCell><Badge variant="secondary" className="bg-emerald-100 text-emerald-700 text-[10px]">{item.status}</Badge></TableCell>
                                                             <TableCell className="text-right font-bold text-emerald-600">
-                                                                ${item.signedMrr.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                                                                ${item.signedMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                             </TableCell>
                                                             <TableCell className="text-center">
-                                                                <Button 
-                                                                    variant="ghost" 
-                                                                    size="sm" 
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
                                                                     className="h-6 px-2 text-xs text-[#095c7b] hover:bg-[#095c7b]/10"
                                                                     onClick={() => window.open((item.lead as any).isCompany ? `/companies/${item.id}` : `/leads/${item.id}`, '_blank')}
                                                                 >
@@ -4062,9 +4056,9 @@ export default function AMReportsDashboard() {
                                         </CardDescription>
                                     </div>
                                     <div className="flex items-center gap-3 shrink-0">
-                                        <Button 
-                                            variant="outline" 
-                                            size="sm" 
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
                                             className="text-xs text-rose-800 border-rose-300 hover:bg-rose-100/50"
                                             onClick={handleExportLostRevenueCSV}
                                         >
@@ -4077,7 +4071,7 @@ export default function AMReportsDashboard() {
                                         <div className="bg-rose-100/80 px-3 py-1.5 rounded-lg border border-rose-200 text-right">
                                             <div className="text-[10px] uppercase font-bold text-rose-800 tracking-wider">Total Lost MRR</div>
                                             <div className="text-base font-extrabold text-rose-700">
-                                                ${lostLeadsData.totalLostMrr.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                                                ${lostLeadsData.totalLostMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                             </div>
                                         </div>
                                     </div>
@@ -4104,7 +4098,7 @@ export default function AMReportsDashboard() {
                                                                     return (
                                                                         <div className="bg-white border border-slate-200 p-2.5 rounded shadow-md text-xs">
                                                                             <p className="font-bold text-slate-800">{item.bucket}</p>
-                                                                            <p className="text-rose-600 font-semibold mt-1">Lost MRR: ${item.lostMrr.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</p>
+                                                                            <p className="text-rose-600 font-semibold mt-1">Lost MRR: ${item.lostMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                                                                             <p className="text-slate-500">{item.count} Lost Lead{item.count === 1 ? '' : 's'}</p>
                                                                         </div>
                                                                     );
@@ -4112,10 +4106,10 @@ export default function AMReportsDashboard() {
                                                                 return null;
                                                             }}
                                                         />
-                                                        <Bar 
-                                                            dataKey="lostMrr" 
-                                                            fill="#e11d48" 
-                                                            radius={[4, 4, 0, 0]} 
+                                                        <Bar
+                                                            dataKey="lostMrr"
+                                                            fill="#e11d48"
+                                                            radius={[4, 4, 0, 0]}
                                                             className="cursor-pointer"
                                                             onClick={(data) => {
                                                                 if (data && data.bucket) {
@@ -4152,7 +4146,7 @@ export default function AMReportsDashboard() {
                                                                     return (
                                                                         <div className="bg-white border border-slate-200 p-2.5 rounded shadow-md text-xs">
                                                                             <p className="font-bold text-slate-800">{item.type}</p>
-                                                                            <p className="text-rose-600 font-semibold mt-1">Lost MRR: ${item.lostMrr.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</p>
+                                                                            <p className="text-rose-600 font-semibold mt-1">Lost MRR: ${item.lostMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                                                                             <p className="text-slate-500">{item.count} Lost Lead{item.count === 1 ? '' : 's'}</p>
                                                                         </div>
                                                                     );
@@ -4160,10 +4154,10 @@ export default function AMReportsDashboard() {
                                                                 return null;
                                                             }}
                                                         />
-                                                        <Bar 
-                                                            dataKey="lostMrr" 
-                                                            fill="#f43f5e" 
-                                                            radius={[4, 4, 0, 0]} 
+                                                        <Bar
+                                                            dataKey="lostMrr"
+                                                            fill="#f43f5e"
+                                                            radius={[4, 4, 0, 0]}
                                                             className="cursor-pointer"
                                                             onClick={(data) => {
                                                                 if (data && data.type) {
@@ -4200,7 +4194,7 @@ export default function AMReportsDashboard() {
                                                                     return (
                                                                         <div className="bg-white border border-slate-200 p-2.5 rounded shadow-md text-xs">
                                                                             <p className="font-bold text-slate-800">{item.am}</p>
-                                                                            <p className="text-rose-600 font-semibold mt-1">Lost MRR: ${item.lostMrr.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</p>
+                                                                            <p className="text-rose-600 font-semibold mt-1">Lost MRR: ${item.lostMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                                                                             <p className="text-slate-500">{item.count} Lost Lead{item.count === 1 ? '' : 's'}</p>
                                                                         </div>
                                                                     );
@@ -4208,10 +4202,10 @@ export default function AMReportsDashboard() {
                                                                 return null;
                                                             }}
                                                         />
-                                                        <Bar 
-                                                            dataKey="lostMrr" 
-                                                            fill="#be123c" 
-                                                            radius={[4, 4, 0, 0]} 
+                                                        <Bar
+                                                            dataKey="lostMrr"
+                                                            fill="#be123c"
+                                                            radius={[4, 4, 0, 0]}
                                                             className="cursor-pointer"
                                                             onClick={(data) => {
                                                                 if (data && data.am) {
@@ -4262,12 +4256,12 @@ export default function AMReportsDashboard() {
                                                             <TableCell className="text-slate-600">{item.leadType}</TableCell>
                                                             <TableCell><Badge variant="secondary" className="bg-rose-100 text-rose-700 text-[10px]">{item.status}</Badge></TableCell>
                                                             <TableCell className="text-right font-bold text-rose-600">
-                                                                ${item.lostMrr.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}
+                                                                ${item.lostMrr.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                             </TableCell>
                                                             <TableCell className="text-center">
-                                                                <Button 
-                                                                    variant="ghost" 
-                                                                    size="sm" 
+                                                                <Button
+                                                                    variant="ghost"
+                                                                    size="sm"
                                                                     className="h-6 px-2 text-xs text-[#095c7b] hover:bg-[#095c7b]/10"
                                                                     onClick={() => window.open(`/leads/${item.id}`, '_blank')}
                                                                 >
@@ -4296,9 +4290,9 @@ export default function AMReportsDashboard() {
                                 </CardTitle>
                                 <CardDescription>Correlation between AM effort (activities) and resulting Deal Value (MRR).</CardDescription>
                             </div>
-                            <Button 
-                                variant="outline" 
-                                size="sm" 
+                            <Button
+                                variant="outline"
+                                size="sm"
                                 className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                 onClick={handleExportEffortMatrixCSV}
                             >
@@ -4313,7 +4307,7 @@ export default function AMReportsDashboard() {
                                         <XAxis type="number" dataKey="activities" name="Activities" tick={{ fill: '#64748b' }} label={{ value: 'Total Activities', offset: -10, position: 'insideBottom', fill: '#64748b', fontSize: 12 }} />
                                         <YAxis type="number" dataKey="value" name="Pipeline MRR" tickFormatter={(val) => `$${val}`} tick={{ fill: '#64748b' }} label={{ value: 'Pipeline MRR ($)', angle: -90, position: 'insideLeft', fill: '#64748b', fontSize: 12 }} />
                                         <ZAxis type="number" dataKey="duration" range={[50, 400]} name="Duration (Mins)" />
-                                        <Tooltip 
+                                        <Tooltip
                                             cursor={{ strokeDasharray: '3 3' }}
                                             content={({ active, payload }) => {
                                                 if (active && payload && payload.length) {
@@ -4348,9 +4342,9 @@ export default function AMReportsDashboard() {
                                 <CardTitle className="text-lg text-[#095c7b]">Activity Breakdown per Lead</CardTitle>
                                 <CardDescription>Top 20 Leads by Activity Volume broken down by interaction type.</CardDescription>
                             </div>
-                            <Button 
-                                variant="outline" 
-                                size="sm" 
+                            <Button
+                                variant="outline"
+                                size="sm"
                                 className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                 onClick={handleExportActivityBreakdownCSV}
                             >
@@ -4364,7 +4358,7 @@ export default function AMReportsDashboard() {
                                         <CartesianGrid strokeDasharray="3 3" vertical={false} />
                                         <XAxis dataKey="name" angle={-45} textAnchor="end" tick={{ fill: '#64748b', fontSize: 11 }} interval={0} />
                                         <YAxis />
-                                        <Tooltip 
+                                        <Tooltip
                                             content={({ active, payload, label }) => {
                                                 if (active && payload && payload.length) {
                                                     const total = payload.reduce((sum, entry) => sum + (entry.value as number), 0);
@@ -4374,7 +4368,7 @@ export default function AMReportsDashboard() {
                                                             <p className="font-bold text-[#095c7b] mb-2">{label}</p>
                                                             {payload.map((entry: any, index: number) => (
                                                                 <div key={index} className="flex justify-between text-sm mb-1">
-                                                                    <span style={{color: entry.color}}>{entry.name}:</span>
+                                                                    <span style={{ color: entry.color }}>{entry.name}:</span>
                                                                     <span className="font-medium">{entry.value}</span>
                                                                 </div>
                                                             ))}
@@ -4392,10 +4386,10 @@ export default function AMReportsDashboard() {
                                                 return null;
                                             }}
                                         />
-                                        <Bar 
-                                            dataKey="Calls" 
-                                            stackId="a" 
-                                            fill="hsl(var(--chart-1))" 
+                                        <Bar
+                                            dataKey="Calls"
+                                            stackId="a"
+                                            fill="hsl(var(--chart-1))"
                                             className="cursor-pointer"
                                             onClick={(data) => {
                                                 if (data && data.name) {
@@ -4404,10 +4398,10 @@ export default function AMReportsDashboard() {
                                                 }
                                             }}
                                         />
-                                        <Bar 
-                                            dataKey="Emails" 
-                                            stackId="a" 
-                                            fill="hsl(var(--chart-2))" 
+                                        <Bar
+                                            dataKey="Emails"
+                                            stackId="a"
+                                            fill="hsl(var(--chart-2))"
                                             className="cursor-pointer"
                                             onClick={(data) => {
                                                 if (data && data.name) {
@@ -4416,10 +4410,10 @@ export default function AMReportsDashboard() {
                                                 }
                                             }}
                                         />
-                                        <Bar 
-                                            dataKey="Meetings" 
-                                            stackId="a" 
-                                            fill="hsl(var(--chart-3))" 
+                                        <Bar
+                                            dataKey="Meetings"
+                                            stackId="a"
+                                            fill="hsl(var(--chart-3))"
                                             className="cursor-pointer"
                                             onClick={(data) => {
                                                 if (data && data.name) {
@@ -4428,10 +4422,10 @@ export default function AMReportsDashboard() {
                                                 }
                                             }}
                                         />
-                                        <Bar 
-                                            dataKey="Updates" 
-                                            stackId="a" 
-                                            fill="hsl(var(--chart-4))" 
+                                        <Bar
+                                            dataKey="Updates"
+                                            stackId="a"
+                                            fill="hsl(var(--chart-4))"
                                             className="cursor-pointer"
                                             onClick={(data) => {
                                                 if (data && data.name) {
@@ -4456,9 +4450,9 @@ export default function AMReportsDashboard() {
                                 <CardTitle className="text-lg text-[#095c7b]">Activity Outcomes (Customer Status)</CardTitle>
                                 <CardDescription>How much effort (activities & duration) is spent in each lead status bucket.</CardDescription>
                             </div>
-                            <Button 
-                                variant="outline" 
-                                size="sm" 
+                            <Button
+                                variant="outline"
+                                size="sm"
                                 className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                 onClick={handleExportOutcomesCSV}
                             >
@@ -4473,7 +4467,7 @@ export default function AMReportsDashboard() {
                                         <XAxis dataKey="status" angle={-45} textAnchor="end" tick={{ fill: '#64748b', fontSize: 11 }} interval={0} />
                                         <YAxis yAxisId="left" name="Activities" tick={{ fill: '#64748b' }} />
                                         <YAxis yAxisId="right" orientation="right" name="Duration (Mins)" tick={{ fill: '#64748b' }} />
-                                        <Tooltip 
+                                        <Tooltip
                                             content={({ active, payload, label }) => {
                                                 if (active && payload && payload.length) {
                                                     const acts = payload.find((p: any) => p.dataKey === 'activities')?.value || 0;
@@ -4558,9 +4552,9 @@ export default function AMReportsDashboard() {
                                         </CardTitle>
                                         <CardDescription>Number of days leads stay at each active status by Account Manager (excluding Lost and Won/Signed)</CardDescription>
                                     </div>
-                                    <Button 
-                                        variant="outline" 
-                                        size="sm" 
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
                                         className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                         onClick={handleExportStageDurationsComparisonCSV}
                                     >
@@ -4583,7 +4577,7 @@ export default function AMReportsDashboard() {
                                         </TableHeader>
                                         <TableBody>
                                             {activeAmList.map(am => (
-                                                <TableRow 
+                                                <TableRow
                                                     key={am.amName}
                                                     className="hover:bg-slate-50 cursor-pointer transition-colors"
                                                     onClick={() => {
@@ -4672,9 +4666,9 @@ export default function AMReportsDashboard() {
                                             <CardTitle className="text-base text-[#095c7b]">Stage Duration Comparison (Days)</CardTitle>
                                             <CardDescription>Average days spent in ALL active pipeline statuses per AM (excluding Won & Lost)</CardDescription>
                                         </div>
-                                        <Button 
-                                            variant="outline" 
-                                            size="sm" 
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
                                             className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                             onClick={handleExportStageDurationsComparisonCSV}
                                         >
@@ -4691,18 +4685,18 @@ export default function AMReportsDashboard() {
                                                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
                                                     <XAxis dataKey="name" tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} />
                                                     <YAxis tick={{ fontSize: 12, fill: '#64748b' }} axisLine={false} tickLine={false} label={{ value: 'Avg Days', angle: -90, position: 'insideLeft' }} />
-                                                    <Tooltip 
+                                                    <Tooltip
                                                         formatter={(value: any, name: any) => [`${value} days`, `${name}`]}
                                                         cursor={{ fill: 'rgba(9, 92, 123, 0.05)' }}
                                                     />
                                                     <Legend verticalAlign="top" height={36} wrapperStyle={{ fontSize: '11px' }} />
                                                     {activeStatusKeys.map((st, idx) => (
-                                                        <Bar 
-                                                            key={st} 
-                                                            dataKey={st} 
-                                                            name={st} 
-                                                            fill={STATUS_BAR_COLORS[st] || PALETTE[idx % PALETTE.length]} 
-                                                            radius={[4, 4, 0, 0]} 
+                                                        <Bar
+                                                            key={st}
+                                                            dataKey={st}
+                                                            name={st}
+                                                            fill={STATUS_BAR_COLORS[st] || PALETTE[idx % PALETTE.length]}
+                                                            radius={[4, 4, 0, 0]}
                                                         />
                                                     ))}
                                                 </BarChart>
@@ -4731,9 +4725,9 @@ export default function AMReportsDashboard() {
                                     <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-300 font-bold">
                                         {amStageAnalytics.summary.staleLeads.length} Total Stale
                                     </Badge>
-                                    <Button 
-                                        variant="outline" 
-                                        size="sm" 
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
                                         className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                         onClick={handleExportStaleLeadsCSV}
                                     >
@@ -4799,9 +4793,9 @@ export default function AMReportsDashboard() {
                                     </p>
                                 </div>
                             </div>
-                            <Button 
-                                variant="destructive" 
-                                size="sm" 
+                            <Button
+                                variant="destructive"
+                                size="sm"
                                 className="font-semibold whitespace-nowrap shrink-0"
                                 onClick={() => {
                                     const appsWithLeads = appointmentMetrics.overduePending.map(app => ({
@@ -4820,10 +4814,10 @@ export default function AMReportsDashboard() {
                     )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 mb-6">
-                        <StatCard 
-                            title="Overdue Pending" 
-                            value={appointmentMetrics.overduePending.length} 
-                            icon={AlertTriangle} 
+                        <StatCard
+                            title="Overdue Pending"
+                            value={appointmentMetrics.overduePending.length}
+                            icon={AlertTriangle}
                             description="Past date, missing outcome"
                             helpContent="Appointments that have passed their meeting date but were not updated from Pending status."
                             className="border-rose-300 bg-rose-50/80 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200"
@@ -4838,10 +4832,10 @@ export default function AMReportsDashboard() {
                                 });
                             }}
                         />
-                        <StatCard 
-                            title="Scheduled Appointments" 
-                            value={appointmentMetrics.scheduled} 
-                            icon={CalendarIconLucide} 
+                        <StatCard
+                            title="Scheduled Appointments"
+                            value={appointmentMetrics.scheduled}
+                            icon={CalendarIconLucide}
                             description="Appointments in Pending status"
                             helpContent="Active appointments currently in scheduled or pending status."
                             onClick={() => {
@@ -4856,10 +4850,10 @@ export default function AMReportsDashboard() {
                                 });
                             }}
                         />
-                        <StatCard 
-                            title="Cancelled Appointments" 
-                            value={appointmentMetrics.cancelled} 
-                            icon={CalendarIconLucide} 
+                        <StatCard
+                            title="Cancelled Appointments"
+                            value={appointmentMetrics.cancelled}
+                            icon={CalendarIconLucide}
                             description="Appointments in Cancelled status"
                             helpContent="Appointments that have been explicitly cancelled by the lead or account manager."
                             onClick={() => {
@@ -4874,10 +4868,10 @@ export default function AMReportsDashboard() {
                                 });
                             }}
                         />
-                        <StatCard 
-                            title="No Show Appointments" 
-                            value={appointmentMetrics.noShow} 
-                            icon={CalendarIconLucide} 
+                        <StatCard
+                            title="No Show Appointments"
+                            value={appointmentMetrics.noShow}
+                            icon={CalendarIconLucide}
                             description="Appointments marked as No Show"
                             helpContent="Appointments where the prospect did not show up for the meeting."
                             onClick={() => {
@@ -4892,10 +4886,10 @@ export default function AMReportsDashboard() {
                                 });
                             }}
                         />
-                        <StatCard 
-                            title="Rescheduled Appointments" 
-                            value={appointmentMetrics.rescheduled} 
-                            icon={CalendarIconLucide} 
+                        <StatCard
+                            title="Rescheduled Appointments"
+                            value={appointmentMetrics.rescheduled}
+                            icon={CalendarIconLucide}
                             description="Appointments in Rescheduled status"
                             helpContent="Appointments that were rescheduled to a future date."
                             onClick={() => {
@@ -4910,10 +4904,10 @@ export default function AMReportsDashboard() {
                                 });
                             }}
                         />
-                        <StatCard 
-                            title="Completed Appointments" 
-                            value={appointmentMetrics.completed} 
-                            icon={CalendarIconLucide} 
+                        <StatCard
+                            title="Completed Appointments"
+                            value={appointmentMetrics.completed}
+                            icon={CalendarIconLucide}
                             description="Appointments in Completed status"
                             helpContent="Appointments that have been successfully completed."
                             onClick={() => {
@@ -4929,14 +4923,14 @@ export default function AMReportsDashboard() {
                             }}
                         />
                     </div>
-                    
+
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 h-[400px] mb-6">
                         <Card className="border-[#095c7b]/10 shadow-sm h-full flex flex-col">
                             <CardHeader className="pb-3 border-b border-[#095c7b]/10 flex flex-row items-center justify-between">
                                 <CardTitle className="text-lg text-[#095c7b]">Appointments per Account Manager</CardTitle>
-                                <Button 
-                                    variant="outline" 
-                                    size="sm" 
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                     onClick={handleExportAppointmentsPerAmCSV}
                                 >
@@ -4951,11 +4945,11 @@ export default function AMReportsDashboard() {
                                             <XAxis dataKey="name" angle={-45} textAnchor="end" tick={{ fill: '#64748b', fontSize: 11 }} interval={0} />
                                             <YAxis />
                                             <Tooltip />
-                                            <Bar 
-                                                dataKey="count" 
-                                                fill="hsl(var(--chart-1))" 
-                                                name="Appointments" 
-                                                radius={[4, 4, 0, 0]} 
+                                            <Bar
+                                                dataKey="count"
+                                                fill="hsl(var(--chart-1))"
+                                                name="Appointments"
+                                                radius={[4, 4, 0, 0]}
                                                 className="cursor-pointer"
                                                 onClick={(data) => {
                                                     if (data && data.name) {
@@ -4973,13 +4967,13 @@ export default function AMReportsDashboard() {
                                 )}
                             </CardContent>
                         </Card>
-                        
+
                         <Card className="border-[#095c7b]/10 shadow-sm h-full flex flex-col">
                             <CardHeader className="pb-3 border-b border-[#095c7b]/10 flex flex-row items-center justify-between">
                                 <CardTitle className="text-lg text-[#095c7b]">Appointments Created by Week</CardTitle>
-                                <Button 
-                                    variant="outline" 
-                                    size="sm" 
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                     onClick={handleExportAppointmentsByWeekCSV}
                                 >
@@ -5008,9 +5002,9 @@ export default function AMReportsDashboard() {
                         <Card className="border-[#095c7b]/10 shadow-sm h-full flex flex-col">
                             <CardHeader className="pb-3 border-b border-[#095c7b]/10 flex flex-row items-center justify-between">
                                 <CardTitle className="text-lg text-[#095c7b]">Appointments by Date Scheduled</CardTitle>
-                                <Button 
-                                    variant="outline" 
-                                    size="sm" 
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                     onClick={handleExportAppointmentsByDateScheduledCSV}
                                 >
@@ -5037,9 +5031,9 @@ export default function AMReportsDashboard() {
                         <Card className="border-[#095c7b]/10 shadow-sm h-full flex flex-col">
                             <CardHeader className="pb-3 border-b border-[#095c7b]/10 flex flex-row items-center justify-between">
                                 <CardTitle className="text-lg text-[#095c7b]">Appointments per Lead (Top 20)</CardTitle>
-                                <Button 
-                                    variant="outline" 
-                                    size="sm" 
+                                <Button
+                                    variant="outline"
+                                    size="sm"
                                     className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                     onClick={handleExportAppointmentsPerLeadCSV}
                                 >
@@ -5085,9 +5079,9 @@ export default function AMReportsDashboard() {
                                 </CardTitle>
                                 <CardDescription>Initial pre-appointment bucket breakdown per Account Manager</CardDescription>
                             </div>
-                            <Button 
-                                variant="outline" 
-                                size="sm" 
+                            <Button
+                                variant="outline"
+                                size="sm"
                                 className="text-xs text-[#095c7b] border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                 onClick={handleExportOriginBreakdownCSV}
                             >
@@ -5116,19 +5110,19 @@ export default function AMReportsDashboard() {
                                         const fieldSalesCount = ob['Field Sales']?.total || 0;
                                         const marketingCount = (ob['Marketing']?.total || 0) + (ob['Nurture']?.total || 0);
                                         const lpoCount = (ob['LPO']?.total || 0) + (ob['Customer Success']?.total || 0);
-                                        
+
                                         return (
                                             <TableRow key={am.amName} className="hover:bg-slate-50">
                                                 <TableCell className="font-bold text-[#095c7b]">{am.amName}</TableCell>
-                                                <TableCell 
+                                                <TableCell
                                                     className="text-center font-bold text-[#095c7b] cursor-pointer hover:underline hover:bg-[#095c7b]/10 transition-colors"
                                                     onClick={() => setDrillDownData({ title: `${am.amName} - Total Booked Leads`, leads: am.leads || [] })}
                                                 >
                                                     {am.totalLeads}
                                                 </TableCell>
                                                 <TableCell className="text-center">
-                                                    <Badge 
-                                                        variant="outline" 
+                                                    <Badge
+                                                        variant="outline"
                                                         className="bg-blue-50 text-blue-700 border-blue-200 font-semibold cursor-pointer hover:bg-blue-100 transition-colors"
                                                         onClick={() => setDrillDownData({ title: `${am.amName} - Outbound Origin Leads`, leads: ob['Outbound']?.leads || [] })}
                                                     >
@@ -5136,8 +5130,8 @@ export default function AMReportsDashboard() {
                                                     </Badge>
                                                 </TableCell>
                                                 <TableCell className="text-center">
-                                                    <Badge 
-                                                        variant="outline" 
+                                                    <Badge
+                                                        variant="outline"
                                                         className="bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold cursor-pointer hover:bg-emerald-100 transition-colors"
                                                         onClick={() => setDrillDownData({ title: `${am.amName} - Inbound Origin Leads`, leads: ob['Inbound']?.leads || [] })}
                                                     >
@@ -5145,8 +5139,8 @@ export default function AMReportsDashboard() {
                                                     </Badge>
                                                 </TableCell>
                                                 <TableCell className="text-center">
-                                                    <Badge 
-                                                        variant="outline" 
+                                                    <Badge
+                                                        variant="outline"
                                                         className="bg-indigo-50 text-indigo-700 border-indigo-200 font-semibold cursor-pointer hover:bg-indigo-100 transition-colors"
                                                         onClick={() => setDrillDownData({ title: `${am.amName} - Field Sales Origin Leads`, leads: ob['Field Sales']?.leads || [] })}
                                                     >
@@ -5154,30 +5148,30 @@ export default function AMReportsDashboard() {
                                                     </Badge>
                                                 </TableCell>
                                                 <TableCell className="text-center">
-                                                    <Badge 
-                                                        variant="outline" 
+                                                    <Badge
+                                                        variant="outline"
                                                         className="bg-purple-50 text-purple-700 border-purple-200 font-semibold cursor-pointer hover:bg-purple-100 transition-colors"
-                                                        onClick={() => setDrillDownData({ 
-                                                            title: `${am.amName} - Marketing / Nurture Origin Leads`, 
-                                                            leads: [...(ob['Marketing']?.leads || []), ...(ob['Nurture']?.leads || [])] 
+                                                        onClick={() => setDrillDownData({
+                                                            title: `${am.amName} - Marketing / Nurture Origin Leads`,
+                                                            leads: [...(ob['Marketing']?.leads || []), ...(ob['Nurture']?.leads || [])]
                                                         })}
                                                     >
                                                         {marketingCount}
                                                     </Badge>
                                                 </TableCell>
                                                 <TableCell className="text-center">
-                                                    <Badge 
-                                                        variant="outline" 
+                                                    <Badge
+                                                        variant="outline"
                                                         className="bg-amber-50 text-amber-700 border-amber-200 font-semibold cursor-pointer hover:bg-amber-100 transition-colors"
-                                                        onClick={() => setDrillDownData({ 
-                                                            title: `${am.amName} - LPO / Other Origin Leads`, 
+                                                        onClick={() => setDrillDownData({
+                                                            title: `${am.amName} - LPO / Other Origin Leads`,
                                                             leads: Object.entries(ob).filter(([k]) => !['Outbound', 'Inbound', 'Field Sales', 'Marketing', 'Nurture'].includes(k)).flatMap(([_, v]) => v.leads || [])
                                                         })}
                                                     >
                                                         {lpoCount}
                                                     </Badge>
                                                 </TableCell>
-                                                <TableCell 
+                                                <TableCell
                                                     className="text-center font-bold text-emerald-600 cursor-pointer hover:underline hover:bg-emerald-50 transition-colors"
                                                     onClick={() => {
                                                         const wonLeads = (am.leads || []).filter(l => {
@@ -5207,9 +5201,9 @@ export default function AMReportsDashboard() {
                                 <DialogTitle className="text-xl font-bold text-[#095c7b]">{drillDownData?.title}</DialogTitle>
                                 <DialogDescription>Showing {filteredDrillDownLeads.length} leads matching this metric.</DialogDescription>
                             </div>
-                            <Button 
-                                variant="outline" 
-                                size="sm" 
+                            <Button
+                                variant="outline"
+                                size="sm"
                                 className="border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                 onClick={() => drillDownData && handleExportData(filteredDrillDownLeads, drillDownData.title.toLowerCase().replace(/\s+/g, '_'))}
                             >
@@ -5310,7 +5304,7 @@ export default function AMReportsDashboard() {
                                             </TableCell>
                                             <TableCell className="text-sm">{(() => { const dateVal = getLeadDisplayDateValue(lead); return dateVal ? safeFormatDate(dateVal, 'dd/MM/yyyy') : '-'; })()}</TableCell>
                                             <TableCell className="text-right font-semibold text-emerald-600 text-sm">
-                                                {mrrVal > 0 ? `$${mrrVal.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}` : '-'}
+                                                {mrrVal > 0 ? `$${mrrVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '-'}
                                             </TableCell>
                                             <TableCell className="text-right">
                                                 <Button variant="ghost" size="sm" asChild>
@@ -5343,9 +5337,9 @@ export default function AMReportsDashboard() {
                                 <DialogTitle className="text-xl font-bold text-[#095c7b]">{drillDownAppointments?.title}</DialogTitle>
                                 <DialogDescription>Showing {filteredDrillDownAppointments.length} appointments.</DialogDescription>
                             </div>
-                            <Button 
-                                variant="outline" 
-                                size="sm" 
+                            <Button
+                                variant="outline"
+                                size="sm"
                                 className="border-[#095c7b]/20 hover:bg-[#095c7b]/5"
                                 onClick={() => drillDownAppointments && handleExportAppointments(filteredDrillDownAppointments, drillDownAppointments.title.toLowerCase().replace(/\s+/g, '_'))}
                             >
