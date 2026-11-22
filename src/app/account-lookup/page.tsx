@@ -295,34 +295,29 @@ export default function AccountLookupPage() {
   return (
     <div className="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8 space-y-6 font-sans">
       {/* Top Header & Scope Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-slate-200/80">
+      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="px-2.5 py-0.5 text-[11px] font-bold tracking-wider uppercase bg-[#095c7b]/10 text-[#095c7b] rounded-full border border-[#095c7b]/20">
-              PROSPECT+ CRM · UNIVERSAL LOOKUP
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+          <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
             {greeting}
           </h1>
-          <p className="text-sm text-slate-500 mt-1 max-w-2xl">
-            Universal Lookup — query across multi-site groups, signed accounts, leads, AirCall interactions, parcels, and tickets in one unified search.
+          <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
+            Find any account, lead, call note, parcel, or ticket in one place.
           </p>
         </div>
 
         {/* Quick Scope Badges */}
         <div className="hidden sm:flex flex-wrap items-center gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-slate-200 shadow-xs text-slate-700 font-medium">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-[#1A3D33]/10 shadow-xs text-[#1A3D33] font-medium">
             <Building className="h-3.5 w-3.5 text-[#095c7b]" /> Multi-Sites
           </span>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-slate-200 shadow-xs text-slate-700 font-medium">
-            <Phone className="h-3.5 w-3.5 text-blue-600" /> AirCall Records
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-[#1A3D33]/10 shadow-xs text-[#1A3D33] font-medium">
+            <Phone className="h-3.5 w-3.5 text-[#095c7b]" /> AirCall Records
           </span>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-slate-200 shadow-xs text-slate-700 font-medium">
-            <Package className="h-3.5 w-3.5 text-amber-600" /> Parcels
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white border border-[#1A3D33]/10 shadow-xs text-[#1A3D33] font-medium">
+            <Package className="h-3.5 w-3.5 text-[#095c7b]" /> Parcels
           </span>
         </div>
-      </div>
+      </header>
 
       {/* Main Responsive Grid Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
