@@ -36,6 +36,7 @@ async function checkCatalogViewAuth(requestorUid?: string): Promise<boolean> {
     'superadmin',
     'super user',
     'finance',
+    'debt management',
     'finance manager',
     'finanace manager',
   ];

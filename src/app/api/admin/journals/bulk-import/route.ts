@@ -13,6 +13,8 @@ const ALLOWED_ROLES = new Set([
   'admin',
   'owner',
   'finance',
+  'debt management',
+  'debt_management',
   'finance_manager',
   'manager',
 ]);
@@ -41,7 +43,7 @@ async function isAuthorizedRequest(req: NextRequest): Promise<{
     const userDoc = await adminApp.firestore().collection('users').doc(uid).get();
     const userData = userDoc.data() || {};
     const role = String(userData.activeRole || userData.role || '').toLowerCase().trim();
-    if (isFranchiseeRole(userData) && !['admin', 'owner', 'finance', 'finance_manager'].includes(role)) {
+    if (isFranchiseeRole(userData) && !['admin', 'owner', 'finance', 'debt management', 'debt_management', 'finance_manager'].includes(role)) {
       return { authorized: false };
     }
     if (ALLOWED_ROLES.has(role)) {

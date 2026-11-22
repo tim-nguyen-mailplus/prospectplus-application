@@ -498,6 +498,7 @@ export default function FranchiseeLeaveRegisterClient() {
       'account manager',
       'account managers',
       'finance',
+      'debt management',
       'finance manager',
     ];
     if (

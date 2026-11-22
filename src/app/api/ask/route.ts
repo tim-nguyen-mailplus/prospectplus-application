@@ -449,7 +449,7 @@ export async function POST(request: NextRequest) {
 
     const privilegedRoles = [
       'admin', 'outbound admin', 'super user', 'superadmin', 'sales manager',
-      'lead gen admin', 'field sales admin', 'operations', 'data admin', 'finance', 'finance manager'
+      'lead gen admin', 'field sales admin', 'operations', 'data admin', 'finance', 'debt management', 'finance manager'
     ];
 
     const isPrivileged = privilegedRoles.includes(role.toLowerCase()) ||

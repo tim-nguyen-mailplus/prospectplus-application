@@ -337,6 +337,7 @@ function isInternalStaffOrAdmin(userProfile: UserProfile, isSuperAdmin: boolean)
     'account manager',
     'account managers',
     'finance',
+    'debt management',
     'finance manager',
   ];
 

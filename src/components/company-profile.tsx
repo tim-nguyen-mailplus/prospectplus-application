@@ -155,7 +155,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const { toast } = useToast();
   const isAdmin = userProfile?.activeRole === 'admin' || userProfile?.role === 'admin' || isSuperAdmin;
   const isFinance = Boolean(
-    userProfile?.activeRole && ['finance', 'finance manager', 'finanace manager'].includes(userProfile.activeRole.toLowerCase())
+    userProfile?.activeRole && ['finance', 'debt management', 'finance manager', 'finanace manager'].includes(userProfile.activeRole.toLowerCase())
   );
   const canManageInvoicingRules = canEditCompanyInvoicingAndFuelRules(userProfile, isSuperAdmin);
   const [company, setCompany] = useState<Lead>(initialCompany);

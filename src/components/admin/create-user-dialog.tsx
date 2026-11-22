@@ -40,7 +40,7 @@ const formSchema = z.object({
   lastName: z.string().min(1, 'Last name is required.'),
   email: z.string().email('A valid email is required.'),
   password: z.string().min(6, 'Password must be at least 6 characters.'),
-  role: z.enum(['user', 'Outbound Admin', 'admin', 'Field Sales', 'Field Sales Admin', 'Lead Gen', 'Lead Gen Admin', 'Franchisee', 'Dashback', 'Sales Manager', 'Account Managers', 'Marketing Manager', 'Customer Success', 'Customer Service', 'Operations', 'Finance', 'Finanace Manager', 'Finance Manager', 'Data Admin']),
+  role: z.enum(['user', 'Outbound Admin', 'admin', 'Field Sales', 'Field Sales Admin', 'Lead Gen', 'Lead Gen Admin', 'Franchisee', 'Dashback', 'Sales Manager', 'Account Managers', 'Marketing Manager', 'Customer Success', 'Customer Service', 'Operations', 'Finance', 'Debt Management', 'Finanace Manager', 'Finance Manager', 'Data Admin']),
   phoneNumber: z.string().optional(),
   mobileNumber: z.string().optional(),
   aircallPhoneNumber: z.string().optional(),
@@ -380,6 +380,7 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                         <SelectItem value="Customer Service">Customer Service</SelectItem>
                         <SelectItem value="Operations">Operations</SelectItem>
                         <SelectItem value="Finance">Finance</SelectItem>
+                        <SelectItem value="Debt Management">Debt Management</SelectItem>
                         <SelectItem value="Finanace Manager">Finanace Manager</SelectItem>
                         <SelectItem value="Finance Manager">Finance Manager</SelectItem>
                         <SelectItem value="Data Admin">Data Admin</SelectItem>

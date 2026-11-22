@@ -259,6 +259,8 @@ async function runDebtManagementTests() {
   assert.equal(canAccessDebtManagement({ activeRole: 'Finance Manager' }, false), true, 'Finance manager activeRole must have access');
   assert.equal(canAccessDebtManagement({ role: 'Finance' }, false), true, 'Finance must have access');
   assert.equal(canAccessDebtManagement({ activeRole: 'Finance' }, false), true, 'Finance activeRole must have access');
+  assert.equal(canAccessDebtManagement({ role: 'Debt Management' }, false), true, 'Debt Management must have access');
+  assert.equal(canAccessDebtManagement({ activeRole: 'Debt Management' }, false), true, 'Debt Management activeRole must have access');
 
   // Denied: All other roles
   assert.equal(canAccessDebtManagement({ role: 'Franchisee' }, false), false, 'Franchisee must be blocked');
@@ -276,6 +278,8 @@ async function runDebtManagementTests() {
   assert.equal(canManageDebtAllocations({ role: 'admin' }, true), true);
   assert.equal(canManageDebtAllocations({ role: 'Finance' }, false), false, 'Regular Finance user must NOT have allocation/reassignment permissions');
   assert.equal(canManageDebtAllocations({ activeRole: 'Finance' }, false), false);
+  assert.equal(canManageDebtAllocations({ role: 'Debt Management' }, false), false, 'Debt Management user must NOT have allocation/reassignment permissions');
+  assert.equal(canManageDebtAllocations({ activeRole: 'Debt Management' }, false), false);
   assert.equal(canManageDebtAllocations({ role: 'Sales Manager' }, false), false);
   assert.equal(canManageDebtAllocations({ role: 'Franchisee' }, false), false);
   passed++;

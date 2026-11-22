@@ -28,6 +28,8 @@ const ALLOWED_ROLES = new Set([
   'admin',
   'owner',
   'finance',
+  'debt management',
+  'debt_management',
   'finance_manager',
   'manager',
 ]);

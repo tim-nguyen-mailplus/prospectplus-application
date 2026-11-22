@@ -30,9 +30,9 @@ import {
   OverviewKpiCard,
   OverviewLeaderboardCard,
   OverviewProgressCard,
-  OverviewSkeleton,
   OverviewTodayCard,
 } from '@/components/overview/overview-primitives';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -224,7 +224,7 @@ export default function CsDeskOverviewDashboard() {
   };
 
   if (authLoading || loadingData) {
-    return <OverviewSkeleton />;
+    return <FullScreenLoader />;
   }
 
   const effectiveName = getUserDisplayName(effectiveUser);
@@ -248,13 +248,12 @@ export default function CsDeskOverviewDashboard() {
       item.kind === 'appointment'
         ? `Appointment: ${item.companyName}`
         : `${item.title} — ${item.companyName}`,
-    subtitle: `${item.timeLabel} · ${
-      item.kind === 'appointment'
+    subtitle: `${item.timeLabel} · ${item.kind === 'appointment'
         ? item.title
         : item.kind === 'ticket-followup'
           ? 'Ticket follow-up due today'
           : 'Task due today'
-    }`,
+      }`,
     href: item.kind === 'ticket-followup' ? '/admin/tickets' : `/leads/${item.leadId}`,
     isCompleted: item.isCompleted,
   }));

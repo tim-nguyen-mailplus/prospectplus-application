@@ -191,6 +191,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'customerInvoicing', label: 'Customer Invoicing', category: 'Finance & Accounting', route: '/admin/customer-invoicing' },
   { id: 'franchiseeCommission', label: 'Franchisee Commission', category: 'Finance & Accounting', route: '/admin/franchisee-commission' },
   { id: 'financialReporting', label: 'Financial Management Report', category: 'Finance & Accounting', route: '/financial-reporting' },
+  { id: 'debtManagementOverview', label: 'Debt Overview', category: 'Finance & Accounting', route: '/admin/debt-management/overview' },
   { id: 'debtManagement', label: 'Debt Management & Collections', category: 'Finance & Accounting', route: '/admin/debt-management' },
   { id: 'debtReporting', label: 'Debt Collections Report', category: 'Finance & Accounting', route: '/admin/debt-reporting' },
 
@@ -285,6 +286,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/admin/customer-invoicing', defaultLabel: 'Customer Invoicing', defaultHref: '/admin/customer-invoicing', defaultGroup: 'finance-accounting', iconName: 'FileText', featureId: 'customerInvoicing' },
 
   // Debt Management
+  { id: '/admin/debt-management/overview', defaultLabel: 'Debt Overview', defaultHref: '/admin/debt-management/overview', defaultGroup: 'debt-management', iconName: 'LayoutDashboard', featureId: 'debtManagement' },
   { id: '/admin/debt-management', defaultLabel: 'Debt Management & Collections', defaultHref: '/admin/debt-management', defaultGroup: 'debt-management', iconName: 'PhoneCall', featureId: 'debtManagement' },
 
   // Search & AI

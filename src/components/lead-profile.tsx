@@ -6281,7 +6281,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const isAdmin = userProfile?.activeRole === 'admin' || (userProfile?.activeRole as string)?.toLowerCase() === 'admin' || userProfile?.role === 'admin' || (userProfile?.activeRole as string)?.toLowerCase() === 'superadmin' || (userProfile?.role as string)?.toLowerCase() === 'superadmin' || isSuperAdmin;
   const canReprocessNetSuite1900 = isAdmin || isSuperAdmin;
   const isFinance = Boolean(
-    userProfile?.activeRole && ['finance', 'finance manager', 'finanace manager'].includes(userProfile.activeRole.toLowerCase())
+    userProfile?.activeRole && ['finance', 'debt management', 'finance manager', 'finanace manager'].includes(userProfile.activeRole.toLowerCase())
   );
   const canManageInvoicingRules = canManageCompanyInvoicingRules(userProfile, isSuperAdmin);
   const isAdminUser = isAdmin || (userProfile?.activeRole as string) === 'super user' || (userProfile?.activeRole as string) === 'Admin' || userProfile?.assignedRoles?.some((r: string) => ['admin', 'super user', 'account manager admin', 'superadmin'].includes(r.toLowerCase()));

@@ -32,9 +32,9 @@ import {
   OverviewKpiCard,
   OverviewLeaderboardCard,
   OverviewProgressCard,
-  OverviewSkeleton,
   OverviewTodayCard,
 } from '@/components/overview/overview-primitives';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -226,7 +226,7 @@ export default function AmOverviewDashboard() {
   };
 
   if (authLoading || loadingData) {
-    return <OverviewSkeleton />;
+    return <FullScreenLoader />;
   }
 
   const effectiveName = getUserDisplayName(effectiveAm);

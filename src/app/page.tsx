@@ -55,6 +55,16 @@ export default function HomePage() {
       }
 
       if (
+        activeRole === 'Debt Management' ||
+        lowerRole === 'debt management' ||
+        lowerRole === 'debt_management' ||
+        lowerRole === 'debt-management'
+      ) {
+        router.replace('/admin/debt-management/overview');
+        return;
+      }
+
+      if (
         activeRole === 'Account Manager' ||
         activeRole === 'Account Managers' ||
         lowerRole === 'account manager' ||

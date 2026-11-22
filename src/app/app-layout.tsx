@@ -540,6 +540,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/financial-reporting': { label: 'Financial Management Report', category: 'Finance & Accounting', icon: TrendingUp, href: '/financial-reporting' },
     '/admin/debt-reporting': { label: 'Debt Collections Report', category: 'Finance & Accounting', icon: BarChart3, href: '/admin/debt-reporting' },
     '/admin/customer-invoicing': { label: 'Customer Invoicing', category: 'Finance & Accounting', icon: DollarSign, href: '/admin/customer-invoicing' },
+    '/admin/debt-management/overview': { label: 'Debt Overview', category: 'Debt Management', icon: LayoutDashboard, href: '/admin/debt-management/overview' },
     '/admin/debt-management': { label: 'Debt Management & Collections', category: 'Debt Management', icon: PhoneCall, href: '/admin/debt-management' },
     '/admin/accounts-enquiries': { label: 'Accounts Enquiries', category: 'Debt Management', icon: Mail, href: '/admin/accounts-enquiries' },
     '/admin/mailbox': { label: 'AI Mailbox', category: 'Dashboards', icon: Sparkles, href: '/admin/mailbox' },
@@ -1180,6 +1181,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       }
       case 'debt-management':
         return canDebt ? [
+          { href: '/admin/debt-management/overview', label: 'Debt Overview', icon: LayoutDashboard },
           { href: '/admin/debt-management', label: 'Debt Management & Collections', icon: PhoneCall },
           { href: '/admin/accounts-enquiries', label: 'Accounts Enquiries', icon: Mail },
         ] : [];
@@ -3138,6 +3140,7 @@ const CUSTOM_TIMER_PATHS = [
   '/account-manager/pipeline',
   '/customer-success/overview',
   '/admin/tickets/overview',
+  '/admin/debt-management/overview',
   '/account-manager/reports',
   '/franchisee-home',
   '/franchisee-leads'
@@ -3158,6 +3161,7 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/admin/franchisee-commission') return 'Franchisee Commission';
   if (path === '/financial-reporting') return 'Financial Management Report';
   if (path === '/admin/debt-reporting') return 'Debt Collections Report';
+  if (path === '/admin/debt-management/overview') return 'Debt Overview';
   if (path === '/admin/debt-management') return 'Debt Management & Collections';
   if (path === '/admin/accounts-enquiries/reporting') return 'Accounts Enquiries Report';
   if (path === '/admin/accounts-enquiries') return 'Accounts Enquiries';

@@ -25,6 +25,7 @@ const ALLOWED_ROLES = new Set([
   'finance manager',
   'finanace manager',
   'finance',
+  'debt management',
 ]);
 
 async function verifyTemplateImportAccess(

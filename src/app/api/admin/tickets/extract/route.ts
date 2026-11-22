@@ -107,6 +107,7 @@ async function authorizeUser(req: NextRequest, explicitUid?: string) {
       'franchisee',
       'sales manager',
       'finance',
+      'debt management',
     ];
 
     let hasPermission =

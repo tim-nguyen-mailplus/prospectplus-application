@@ -534,6 +534,7 @@ export function canAccessCustomerInvoicing(
     'admin',
     'superadmin',
     'finance',
+    'debt management',
     'finance manager',
     'finanace manager',
   ];
@@ -649,6 +650,7 @@ export function canEditCompanyInvoicingAndFuelRules(
     'super admin',
     'super user',
     'finance',
+    'debt management',
     'finance manager',
     'finanace manager',
   ];
@@ -971,6 +973,7 @@ export function canAccessAccountingAndFinance(
     'finance manager',
     'finanace manager',
     'finance',
+    'debt management',
   ];
 
   const activeRoleLower = String(
@@ -1305,6 +1308,7 @@ export function canAccessDebtManagement(
     'finance manager',
     'finanace manager',
     'finance',
+    'debt management',
   ];
 
   const activeRoleLower = String(

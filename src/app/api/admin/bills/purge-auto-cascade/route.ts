@@ -60,7 +60,7 @@ async function isAuthorizedRequest(req: NextRequest, requestorUid?: string): Pro
       ? uData.assignedRoles.map((r: any) => String(r).trim().toLowerCase())
       : [];
 
-    const allowedRoles = ['admin', 'superadmin', 'super_admin', 'super admin', 'finance', 'finance manager'];
+    const allowedRoles = ['admin', 'superadmin', 'super_admin', 'super admin', 'finance', 'debt management', 'finance manager'];
     return allowedRoles.includes(role) || assignedRoles.some((r) => allowedRoles.includes(r));
   } catch (error) {
     console.error('[Purge Auto-Cascade] Authorization verification error:', error);

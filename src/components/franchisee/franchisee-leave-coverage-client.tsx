@@ -191,6 +191,7 @@ export default function FranchiseeLeaveCoverageClient() {
       'national operations',
       'marketing manager',
       'finance',
+      'debt management',
     ];
     return adminRoles.some((r) => roleLower === r || assigned.includes(r));
   }, [isSuperAdmin, isInternalStaff, userProfile]);

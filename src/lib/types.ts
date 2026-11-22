@@ -654,7 +654,7 @@ export interface VisitNote {
   capturedTimezone?: string;
 }
 
-export type UserRole = 'user' | 'Outbound Admin' | 'admin' | 'Field Sales' | 'Field Sales Admin' | 'Lead Gen' | 'Lead Gen Admin' | 'Franchisee' | 'Sales Manager' | 'Dashback' | 'Account Managers' | 'Account Manager' | 'account managers' | 'dialers' | 'Dialer' | 'Marketing Manager' | 'Customer Success' | 'Customer Service' | 'super user' | 'Operations' | 'Finance' | 'Finanace Manager' | 'Finance Manager' | 'Data Admin';
+export type UserRole = 'user' | 'Outbound Admin' | 'admin' | 'Field Sales' | 'Field Sales Admin' | 'Lead Gen' | 'Lead Gen Admin' | 'Franchisee' | 'Sales Manager' | 'Dashback' | 'Account Managers' | 'Account Manager' | 'account managers' | 'dialers' | 'Dialer' | 'Marketing Manager' | 'Customer Success' | 'Customer Service' | 'super user' | 'Operations' | 'Finance' | 'Debt Management' | 'Finanace Manager' | 'Finance Manager' | 'Data Admin';
 
 export interface UserProfile {
   uid: string

@@ -57,6 +57,7 @@ async function isAuthorizedRequest(req: NextRequest, requestorUid?: string): Pro
       'super admin',
       'super user',
       'finance',
+      'debt management',
       'finance manager',
       'finanace manager',
       'operations manager',

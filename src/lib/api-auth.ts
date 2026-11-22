@@ -121,6 +121,7 @@ export function getRoleTier(roleName?: string): RateLimitTier {
   // Tier 6: Finance & Back-Office
   if (
     r === 'finance' ||
+    r === 'debt management' ||
     r === 'finance manager' ||
     r === 'finanace manager' ||
     r === 'dashback'

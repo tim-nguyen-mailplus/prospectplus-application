@@ -964,6 +964,7 @@ export function canCreateInvoiceFromCompanyProfile(
     'admin',
     'superadmin',
     'finance',
+    'debt management',
     'finance manager',
     'finanace manager',
   ];

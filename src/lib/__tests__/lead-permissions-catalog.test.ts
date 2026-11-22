@@ -49,6 +49,11 @@ function runTests() {
   assert.equal(canViewInvoicingCatalog({ uid: 'fin-2', activeRole: 'Finance' as any }), true);
   assert.equal(canManageInvoicingCatalog({ uid: 'fin-2', activeRole: 'Finance' as any }), false, 'Finance activeRole must NOT have manage/edit rights');
   assert.equal(canManageInvoicingCatalog({ uid: 'fin-3', assignedRoles: ['finance'] as any }), false);
+  assert.equal(canViewInvoicingCatalog({ uid: 'dm-1', role: 'debt management' as any }), true);
+  assert.equal(canManageInvoicingCatalog({ uid: 'dm-1', role: 'debt management' as any }), false, 'Debt Management role must NOT have manage/edit rights');
+  assert.equal(canViewInvoicingCatalog({ uid: 'dm-2', activeRole: 'Debt Management' as any }), true);
+  assert.equal(canManageInvoicingCatalog({ uid: 'dm-2', activeRole: 'Debt Management' as any }), false, 'Debt Management activeRole must NOT have manage/edit rights');
+  assert.equal(canManageInvoicingCatalog({ uid: 'dm-3', assignedRoles: ['debt management'] as any }), false);
   passed++;
 
   // 7. Non-finance non-admin roles: CANNOT VIEW and CANNOT EDIT

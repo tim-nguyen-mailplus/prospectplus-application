@@ -69,7 +69,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   franchiseeLeaveRegister: [
     'admin', 'superadmin', 'super user', 'Operations', 'Operations Manager',
     'Marketing Manager', 'Customer Service', 'Customer Success',
-    'Sales Manager', 'Account Manager', 'Account Managers', 'Finance', 'Finance Manager', 'Franchisee'
+    'Sales Manager', 'Account Manager', 'Account Managers', 'Finance', 'Debt Management', 'Finance Manager', 'Franchisee'
   ],
   territoryMap: ['superadmin', 'admin', 'Franchisee', 'franchisee', 'Executive', 'executive', 'Outbound Admin', 'outbound admin', 'Customer Service', 'customer service', 'customer_service', 'Customer Success', 'customer success', 'customer_success', 'Operations', 'operations'],
   topBarcodesUsers: ['superadmin', 'Marketing Manager', 'Customer Service', 'Customer Success', 'Sales Manager', 'Account Managers', 'Account Manager', 'Franchisee', 'franchisee'],
@@ -80,21 +80,21 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   cancellationReporting: ['admin', 'superadmin', 'Marketing Manager', 'marketing manager', 'Customer Success', 'customer success', 'customer_success', 'Customer Service', 'customer service'],
   posthogReporting: ['admin', 'superadmin', 'Marketing Manager', 'marketing manager'],
   revenueAnalysis: ['admin', 'superadmin', 'super user', 'Sales Manager', 'sales manager', 'sales_manager', 'Account Managers', 'Account Manager', 'account managers'],
-  customerInvoicing: ['admin', 'superadmin', 'Finance', 'Finance Manager', 'Finanace Manager', 'finance', 'finance manager'],
-  accountingAndFinance: ['admin', 'superadmin', 'super user', 'Finance', 'Finance Manager', 'Finanace Manager'],
-  franchiseeCommission: ['admin', 'superadmin', 'super user', 'Finance', 'Finance Manager', 'Finanace Manager'],
+  customerInvoicing: ['admin', 'superadmin', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager', 'finance', 'debt management', 'finance manager'],
+  accountingAndFinance: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
+  franchiseeCommission: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
   financialReporting: [
-    'admin', 'superadmin', 'super user', 'Finance', 'Finance Manager', 'Finanace Manager',
+    'admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager',
     'Sales Manager', 'Marketing Manager', 'Account Manager', 'Account Managers', 'Operations', 'Operations Manager'
   ],
-  debtManagement: ['admin', 'superadmin', 'super user', 'Finance', 'Finance Manager', 'Finanace Manager'],
-  debtReporting: ['admin', 'superadmin', 'super user', 'Finance', 'Finance Manager', 'Finanace Manager'],
+  debtManagement: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
+  debtReporting: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
   runSchedules: ['admin', 'superadmin', 'Operations', 'operations', 'Operations Manager', 'operations manager', 'Franchisee', 'franchisee'],
   askProspectPlus: [
     'admin', 'superadmin', 'super user', 'Sales Manager', 'Account Managers', 'Account Manager',
     'Customer Success', 'Customer Service', 'Marketing Manager', 'Operations', 'Operations Manager',
     'Outbound Admin', 'Lead Gen', 'Lead Gen Admin', 'Field Sales', 'Field Sales Admin', 'Dashback',
-    'Finance', 'Finance Manager', 'Finanace Manager', 'user', 'Dialer', 'dialers'
+    'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager', 'user', 'Dialer', 'dialers'
   ],
 };
 
@@ -113,9 +113,10 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
       try {
         const snapshot = await getDoc(matrixDocRef);
         if (!snapshot.exists()) {
-          await setDoc(matrixDocRef, { features: DEFAULT_ROLE_ACCESS });
+          await setDoc(matrixDocRef, { features: DEFAULT_ROLE_ACCESS, debtManagementRoleSeeded: true });
         } else {
-          const currentFeatures = snapshot.data()?.features || {};
+          const data = snapshot.data() || {};
+          const currentFeatures = data.features || {};
           let needsUpdate = false;
           for (const [key, defaultRoles] of Object.entries(DEFAULT_ROLE_ACCESS)) {
             if (currentFeatures[key] === undefined) {
@@ -123,8 +124,25 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
               needsUpdate = true;
             }
           }
+          // One-time seed: mirror existing Finance permissions to Debt Management
+          if (!data.debtManagementRoleSeeded) {
+            for (const [key, roles] of Object.entries(currentFeatures)) {
+              if (Array.isArray(roles)) {
+                const hasFinance = roles.some((r) => String(r).toLowerCase().trim() === 'finance');
+                const hasDebtMgmt = roles.some((r) => String(r).toLowerCase().trim() === 'debt management');
+                if (hasFinance && !hasDebtMgmt) {
+                  currentFeatures[key] = [...roles, 'Debt Management'];
+                }
+              }
+            }
+            needsUpdate = true;
+          }
           if (needsUpdate) {
-            await setDoc(matrixDocRef, { features: currentFeatures }, { merge: true });
+            await setDoc(
+              matrixDocRef,
+              { features: currentFeatures, debtManagementRoleSeeded: true },
+              { merge: true }
+            );
           }
         }
       } catch (e) {

@@ -2374,12 +2374,14 @@ export async function getWeeklyEnquiriesReport(
 
       const isFinance =
         role === 'finance' ||
+        role === 'debt management' ||
         role === 'finance manager' ||
         role === 'finanace manager' ||
         activeRole === 'finance' ||
+        activeRole === 'debt management' ||
         activeRole === 'finance manager' ||
         activeRole === 'finanace manager' ||
-        roles.some((r) => r === 'finance' || r === 'finance manager' || r === 'finanace manager');
+        roles.some((r) => r === 'finance' || r === 'debt management' || r === 'finance manager' || r === 'finanace manager');
 
       const isSarah =
         email === 'sarah.hart@mailplus.com.au' ||

@@ -228,7 +228,7 @@ export function UserManagementTable({
     if (r.includes('field sales')) {
       return 'bg-sky-50 text-sky-800 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800 font-medium';
     }
-    if (r.includes('finance')) {
+    if (r.includes('finance') || r.includes('debt management')) {
       return 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800 font-medium';
     }
     return 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700 font-medium';
@@ -1152,6 +1152,7 @@ export function UserManagementTable({
       'Marketing Manager',
       'Operations',
       'Finance',
+      'Debt Management',
       'Finance Manager',
       'Dashback',
       'Data Admin',
@@ -3038,7 +3039,7 @@ export function UserManagementTable({
                                 {[
                                   'user', 'Outbound Admin', 'admin', 'Field Sales', 'Field Sales Admin', 'Lead Gen', 'Lead Gen Admin',
                                   'Franchisee', 'Dashback', 'Sales Manager', 'Account Managers', 'Marketing Manager', 'Customer Success', 'Customer Service',
-                                  'Operations', 'Finance', 'Finanace Manager', 'Finance Manager', 'Data Admin'
+                                  'Operations', 'Finance', 'Debt Management', 'Finanace Manager', 'Finance Manager', 'Data Admin'
                                 ].map((role) => (
                                     <div key={role} className="flex items-center space-x-2">
                                         <Checkbox

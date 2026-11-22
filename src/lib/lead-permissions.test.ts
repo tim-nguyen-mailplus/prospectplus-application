@@ -47,6 +47,7 @@ function runTests() {
     'Field Sales Admin',
     'Dashback',
     'Finance',
+    'Debt Management',
     'Finance Manager',
     'user',
     'Dialer',
@@ -79,6 +80,7 @@ function runTests() {
   // 6. canAccessDebtReporting strictly allows Admins, SuperAdmins, and Finance Managers only
   assert.equal(canAccessDebtReporting(null), false);
   assert.equal(canAccessDebtReporting({ uid: 'u-fin', activeRole: 'Finance' as any }), false, 'Regular Finance (debtor) must be denied');
+  assert.equal(canAccessDebtReporting({ uid: 'u-dm', activeRole: 'Debt Management' as any }), false, 'Debt Management (copy of Finance) must be denied');
   assert.equal(canAccessDebtReporting({ uid: 'u-fran', activeRole: 'Franchisee' as any }), false, 'Franchisee must be denied');
   assert.equal(canAccessDebtReporting({ uid: 'u-am', activeRole: 'Account Manager' as any }), false, 'Account Manager must be denied');
   assert.equal(canAccessDebtReporting({ uid: 'u-dialer', activeRole: 'Dialer' as any }), false, 'Dialer must be denied');
