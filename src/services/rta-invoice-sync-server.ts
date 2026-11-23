@@ -10,6 +10,7 @@ const RTA_INVOICES_API_URL = 'https://app.mailplus.com.au/api/v2/invoices';
 export interface SyncRtaInvoicesOptions {
   limit?: number;
   scanLimit?: number;
+  pageSize?: number;
   dryRun?: boolean;
   concurrency?: number;
 }
@@ -17,6 +18,8 @@ export interface SyncRtaInvoicesOptions {
 export interface SyncRtaInvoicesResult {
   scanned: number;
   eligible: number;
+  totalEligible: number;
+  hasMore: boolean;
   synced: number;
   skipped: number;
   failed: number;
@@ -49,8 +52,12 @@ function getRtaGeneralApiKey(): string | undefined {
 export async function syncUnsyncedInvoicesToRta(
   options: SyncRtaInvoicesOptions = {}
 ): Promise<SyncRtaInvoicesResult> {
-  const limit = Math.max(1, Math.min(500, options.limit ?? 100));
-  const scanLimit = Math.max(limit, Math.min(5000, options.scanLimit ?? 2000));
+  const limit = Math.max(1, Math.min(2000, options.limit ?? 100));
+  const scanLimit =
+    options.scanLimit !== undefined && options.scanLimit > 0
+      ? Math.max(limit, Math.min(100000, options.scanLimit))
+      : Number.POSITIVE_INFINITY;
+  const pageSize = Math.max(100, Math.min(2000, options.pageSize ?? 1000));
   const concurrency = Math.max(1, Math.min(10, options.concurrency ?? 5));
   const dryRun = Boolean(options.dryRun);
 
@@ -61,51 +68,86 @@ export async function syncUnsyncedInvoicesToRta(
 
   const db = getFirestore(adminApp);
 
-  let docs: FirebaseFirestore.QueryDocumentSnapshot[];
-  try {
-    const snap = await db
-      .collectionGroup('invoices')
-      .orderBy('invoiceDate', 'desc')
-      .limit(scanLimit)
-      .get();
-    docs = snap.docs;
-  } catch (err) {
-    console.warn('[RTA Invoice Sync] Ordered collectionGroup query failed, falling back:', err);
-    const fallbackSnap = await db.collectionGroup('invoices').limit(scanLimit).get();
-    docs = fallbackSnap.docs;
-  }
-
   // Deduplicate mirrored docs across companies/{id}/invoices and leads/{id}/invoices
   const grouped = new Map<string, GroupedInvoiceTarget>();
+  let scanned = 0;
 
-  for (const docSnap of docs) {
-    const docId = docSnap.id;
-    const data = (docSnap.data() || {}) as Record<string, unknown>;
-    const isCompanyDoc = docSnap.ref.path.startsWith('companies/');
-    const docAlreadySynced = !isInvoiceEligibleForRtaSync(data);
+  const processDocs = (docs: FirebaseFirestore.QueryDocumentSnapshot[]) => {
+    for (const docSnap of docs) {
+      scanned++;
+      const docId = docSnap.id;
+      const data = (docSnap.data() || {}) as Record<string, unknown>;
+      const isCompanyDoc = docSnap.ref.path.startsWith('companies/');
+      const docAlreadySynced = !isInvoiceEligibleForRtaSync(data);
 
-    const existing = grouped.get(docId);
-    if (!existing) {
-      grouped.set(docId, {
-        docId,
-        data,
-        isCompanyDoc,
-        alreadySynced: docAlreadySynced,
-        refs: [docSnap.ref],
-      });
-    } else {
-      existing.refs.push(docSnap.ref);
-      if (docAlreadySynced) {
+      const existing = grouped.get(docId);
+      if (!existing) {
+        grouped.set(docId, {
+          docId,
+          data: docAlreadySynced ? {} : data,
+          isCompanyDoc,
+          alreadySynced: docAlreadySynced,
+          refs: docAlreadySynced ? [] : [docSnap.ref],
+        });
+      } else if (existing.alreadySynced || docAlreadySynced) {
         existing.alreadySynced = true;
-      }
-      if (isCompanyDoc && !existing.isCompanyDoc) {
-        existing.data = data;
-        existing.isCompanyDoc = true;
+        existing.data = {};
+        existing.refs = [];
+      } else {
+        existing.refs.push(docSnap.ref);
+        if (isCompanyDoc && !existing.isCompanyDoc) {
+          existing.data = data;
+          existing.isCompanyDoc = true;
+        }
       }
     }
+  };
+
+  let useOrderedQuery = true;
+  let lastDoc: FirebaseFirestore.QueryDocumentSnapshot | undefined;
+
+  while (scanned < scanLimit) {
+    const remainingBudget = Number.isFinite(scanLimit) ? scanLimit - scanned : pageSize;
+    const batchLimit = Math.min(pageSize, remainingBudget);
+    if (batchLimit <= 0) break;
+
+    let docs: FirebaseFirestore.QueryDocumentSnapshot[];
+    if (useOrderedQuery) {
+      try {
+        let query = db
+          .collectionGroup('invoices')
+          .orderBy('invoiceDate', 'desc')
+          .limit(batchLimit);
+        if (lastDoc) {
+          query = query.startAfter(lastDoc);
+        }
+        const snap = await query.get();
+        docs = snap.docs;
+      } catch (err) {
+        console.warn('[RTA Invoice Sync] Ordered collectionGroup query failed, falling back:', err);
+        useOrderedQuery = false;
+        lastDoc = undefined;
+        grouped.clear();
+        scanned = 0;
+        continue;
+      }
+    } else {
+      let query = db.collectionGroup('invoices').limit(batchLimit);
+      if (lastDoc) {
+        query = query.startAfter(lastDoc);
+      }
+      const fallbackSnap = await query.get();
+      docs = fallbackSnap.docs;
+    }
+
+    if (docs.length === 0) break;
+    processDocs(docs);
+    lastDoc = docs[docs.length - 1];
+    if (docs.length < batchLimit) break;
   }
 
   const eligibleTargets: GroupedInvoiceTarget[] = [];
+  let totalEligible = 0;
   let skipped = 0;
 
   for (const target of grouped.values()) {
@@ -113,15 +155,20 @@ export async function syncUnsyncedInvoicesToRta(
       skipped++;
       continue;
     }
+    totalEligible++;
     if (eligibleTargets.length < limit) {
       eligibleTargets.push(target);
     }
   }
 
+  const hasMore = totalEligible > eligibleTargets.length;
+
   if (dryRun) {
     return {
-      scanned: docs.length,
+      scanned,
       eligible: eligibleTargets.length,
+      totalEligible,
+      hasMore,
       synced: 0,
       skipped,
       failed: 0,
@@ -208,8 +255,10 @@ export async function syncUnsyncedInvoicesToRta(
   }
 
   return {
-    scanned: docs.length,
+    scanned,
     eligible: eligibleTargets.length,
+    totalEligible,
+    hasMore,
     synced,
     skipped,
     failed,

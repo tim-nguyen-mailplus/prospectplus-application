@@ -21,8 +21,9 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const limit = parseBoundedInt(searchParams.get('limit'), 100, 1, 500);
-    const scanLimit = parseBoundedInt(searchParams.get('scanLimit'), 2000, 1, 5000);
+    const limit = parseBoundedInt(searchParams.get('limit'), 100, 1, 2000);
+    const rawScanLimit = searchParams.get('scanLimit');
+    const scanLimit = rawScanLimit ? parseBoundedInt(rawScanLimit, 2000, 1, 100000) : undefined;
     const dryRun = searchParams.get('dryRun') === 'true';
 
     const result = await syncUnsyncedInvoicesToRta({ limit, scanLimit, dryRun });
