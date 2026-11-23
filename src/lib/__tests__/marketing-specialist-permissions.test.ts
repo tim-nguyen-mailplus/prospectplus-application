@@ -9,6 +9,12 @@ import {
   canAccessAmLeaveSettings,
   canAccessAmCalendars,
   canAccessLocationsImport,
+  isLeadActionableForUser,
+  canReassignLead,
+  canChangeBucket,
+  isAccountOrSalesManager,
+  canEditSignedCustomerAddress,
+  canChangeFranchisee,
 } from '../lead-permissions';
 
 const ALLEYNA_UID = 'a543AEr3TcaHyj4c1Gh0fJoQ6UB2';
@@ -106,6 +112,17 @@ function runTests() {
   assert.equal(canAccessAmLeaveSettings(mksProfile, true), false);
   assert.equal(canAccessAmCalendars(mksProfile, true), false);
   assert.equal(canAccessLocationsImport(mksProfile, true), false);
+  passed++;
+
+  // 6. Lead Profile admin capabilities enabled for Marketing Specialist
+  const sampleLead: any = { id: 'lead-1', bucket: 'outbound', status: 'New' };
+  const signedLead: any = { id: 'lead-2', bucket: 'account_manager', status: 'Won', customerStatus: 'Signed' };
+  assert.equal(isLeadActionableForUser(sampleLead, mksProfile as any, false), true);
+  assert.equal(canReassignLead(mksProfile as any, false), true);
+  assert.equal(canChangeBucket(mksProfile as any, false), true);
+  assert.equal(isAccountOrSalesManager(mksProfile as any, false), true);
+  assert.equal(canEditSignedCustomerAddress(mksProfile as any, false), true);
+  assert.equal(canChangeFranchisee(signedLead, mksProfile as any, false), true);
   passed++;
 
   console.log(`All ${passed} marketing-specialist-permissions test suites passed cleanly!`);

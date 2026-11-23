@@ -25,7 +25,8 @@ export function isLeadActionableForUser(
     roleLower === 'sales manager' ||
     roleLower === 'outbound admin' ||
     roleLower === 'lead gen admin' ||
-    roleLower === 'marketing manager'
+    roleLower === 'marketing manager' ||
+    roleLower === 'marketing specialist'
   ) {
     return true;
   }
@@ -134,7 +135,8 @@ export function isAccountOrSalesManager(userProfile?: UserProfile | null, isSupe
     'sales manager',
     'admin',
     'superadmin',
-    'super user'
+    'super user',
+    'marketing specialist'
   ];
 
   return allowedRoles.includes(roleLower) || assignedRoles.some(r => allowedRoles.includes(r));
@@ -156,6 +158,7 @@ export function canReassignLead(
     'outbound admin',
     'lead gen admin',
     'marketing manager',
+    'marketing specialist',
     'account manager',
     'account managers'
   ];
@@ -177,6 +180,7 @@ export function canChangeBucket(
     'sales manager',
     'lead gen admin',
     'marketing manager',
+    'marketing specialist',
     'account manager',
     'account managers'
   ];
@@ -207,7 +211,7 @@ export function canEditSignedCustomerAddress(
   if (isSuperAdmin || (userProfile as any)?.superAdmin || (userProfile as any)?.isSuperAdmin) return true;
 
   const roleLower = (userProfile.activeRole || userProfile.role || '').toLowerCase().trim();
-  return roleLower === 'admin' || roleLower === 'superadmin';
+  return roleLower === 'admin' || roleLower === 'superadmin' || roleLower === 'marketing specialist';
 }
 
 export function isFranchiseeRole(userProfile: Partial<UserProfile> | null | undefined): boolean {
@@ -435,7 +439,11 @@ export function canChangeFranchisee(
 
   const role = userProfile.activeRole || userProfile.role || '';
   const roleLower = role.toLowerCase().trim();
-  const isStrictAdmin = isSuperAdmin || roleLower === 'admin' || roleLower === 'superadmin';
+  const isStrictAdmin =
+    isSuperAdmin ||
+    roleLower === 'admin' ||
+    roleLower === 'superadmin' ||
+    roleLower === 'marketing specialist';
 
   // For signed customers, ONLY users with role as 'admin' or 'superadmin' (or isSuperAdmin) can change franchisee
   if (isSignedCustomer(lead)) {

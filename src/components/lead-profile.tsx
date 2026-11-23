@@ -108,7 +108,7 @@ import { rekeyLeadToNetSuite } from '@/services/rekey-lead'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
 import { encryptLeadId } from '@/lib/localmile-security'
-import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canEditSignedCustomerAddress, canManageRtaCustomerStatus } from '@/lib/lead-permissions'
+import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canEditSignedCustomerAddress, canManageRtaCustomerStatus, isMarketingSpecialistRole } from '@/lib/lead-permissions'
 import { AccessDenied } from '@/components/access-denied'
 import { checkHasAmpo, checkHasAmStreet, checkHasSofAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order'
 import { Pencil } from 'lucide-react'
@@ -6284,7 +6284,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
     userProfile?.activeRole && ['finance', 'debt management', 'finance manager', 'finanace manager'].includes(userProfile.activeRole.toLowerCase())
   );
   const canManageInvoicingRules = canManageCompanyInvoicingRules(userProfile, isSuperAdmin);
-  const isAdminUser = isAdmin || (userProfile?.activeRole as string) === 'super user' || (userProfile?.activeRole as string) === 'Admin' || userProfile?.assignedRoles?.some((r: string) => ['admin', 'super user', 'account manager admin', 'superadmin'].includes(r.toLowerCase()));
+  const isAdminUser = isAdmin || isMarketingSpecialistRole(userProfile) || (userProfile?.activeRole as string) === 'super user' || (userProfile?.activeRole as string) === 'Admin' || userProfile?.assignedRoles?.some((r: string) => ['admin', 'super user', 'account manager admin', 'superadmin'].includes(r.toLowerCase()));
   const isSalesManager = userProfile?.activeRole === 'Sales Manager' || (userProfile?.activeRole as string)?.toLowerCase() === 'sales manager';
   const isLeadGenAdmin = userProfile?.activeRole === 'Lead Gen Admin' || (userProfile?.activeRole as string)?.toLowerCase() === 'lead gen admin';
   const isFieldSales = userProfile?.activeRole === 'Field Sales' || userProfile?.activeRole === 'Dashback' || userProfile?.activeRole === 'Field Sales Admin';
@@ -10086,7 +10086,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                           Resend Auth Email
                                         </Button>
                                       )}
-                                      {userProfile?.activeRole === 'admin' && (
+                                      {(userProfile?.activeRole === 'admin' || isMarketingSpecialistRole(userProfile)) && (
                                         <Button
                                           variant="outline"
                                           size="sm"
@@ -10655,7 +10655,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                 </a>
                               </Button>
                             )}
-                            {(userProfile?.activeRole === 'admin' || userProfile?.activeRole?.toLowerCase() === 'admin' || isSuperAdmin || canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid)) && (
+                            {(userProfile?.activeRole === 'admin' || userProfile?.activeRole?.toLowerCase() === 'admin' || isSuperAdmin || isMarketingSpecialistRole(userProfile) || canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid)) && (
                               <Button
                                 variant="outline"
                                 size="sm"
