@@ -871,7 +871,23 @@ export async function uploadAndAcceptManualScfAction(params: UploadAndAcceptManu
     if (isRetention) {
       leadUpdates.customerStatus = 'Won';
       leadUpdates.status = 'Won';
+      leadUpdates.netsuiteLeadStatus = 'CUSTOMER - Signed';
       leadUpdates.cancellationRequested = false;
+      leadUpdates.scheduledCancellation = null;
+      leadUpdates.cancellationDate = null;
+      leadUpdates.cancellationdate = null;
+      leadUpdates.cancellationReason = null;
+      leadUpdates.cancellationReasonId = null;
+      leadUpdates.cancellationTheme = null;
+      leadUpdates.cancellationThemeId = null;
+      leadUpdates.cancellationCategory = null;
+      leadUpdates.cancellationWhyId = null;
+      leadUpdates.cancellationType = null;
+      leadUpdates.cancellationProcessedAt = null;
+      leadUpdates.cancellationProcessedBy = null;
+      leadUpdates.serviceCancelledOnDate = null;
+      leadUpdates.serviceCancelledBy = null;
+      leadUpdates.cancellationReminderSent = false;
       leadUpdates.bucket = 'customer_success';
     } else if (isCompanyDoc) {
       if (isLostCustomer || currentStatus === 'Quote Accepted' || currentStatus === 'Quote Sent' || !isAlreadySigned) {

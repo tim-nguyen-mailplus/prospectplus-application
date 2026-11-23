@@ -89,25 +89,25 @@ export async function GET(request: Request) {
                 <tr>
                   <td width="32" valign="top" style="padding: 6px 0; font-size: 16px;">📊</td>
                   <td valign="top" style="padding: 6px 0; font-size: 14px; color: #334155; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                    <strong style="color: #0f172a;">ProspectPlus CRM (59 Releases):</strong> Financial Management Reporting &amp; Customer/Invoice Ledgers, Redesigned Executive Dashboard (signed/cancelled drilldowns &amp; credit visibility), Franchisee Commission Workspace &amp; Thursday Bank Transfers, Debt Management &amp; Collections Workspace, 4 Bulk CSV Importers (Invoices, Vendor Bills, Credit Memos/Bill Credits, Payments), Franchisee Operator Directory, and External REST <code>/api/v1</code> APIs.
+                    <strong style="color: #0f172a;">ProspectPlus CRM (67 Releases):</strong> Role Overview Dashboards (Account Manager, CS, Debt Management), Granular RBAC &amp; Superadmin User Impersonation, Invoices Workbench &amp; Invoicing Completion, Accounts Enquiries Master Reporting &amp; Email Compiler, RTA Activation/Deactivation &amp; Sync, AirCall Unassigned Calls &amp; Mobile Logging, Journal P&amp;L Reconciliation, and Debt Contact Verification.
                   </td>
                 </tr>
                 <tr>
                   <td width="32" valign="top" style="padding: 6px 0; font-size: 16px;">🚚</td>
                   <td valign="top" style="padding: 6px 0; font-size: 14px; color: #334155; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                    <strong style="color: #0f172a;">LocalMile Plus (2 Major Suites):</strong> Operator Proof of Delivery (POD) Upload Portal, Parent Proofs Viewer, Operator Auth Provisioning &amp; Revocation, Branded Password Reset, and Extras Report Export.
+                    <strong style="color: #0f172a;">LocalMile Plus (1 Release):</strong> Operator Proofs Viewer &amp; CSV Export, Subcustomer Summary Export, and Updated Brand Assets.
                   </td>
                 </tr>
                 <tr>
                   <td width="32" valign="top" style="padding: 6px 0; font-size: 16px;">🏤</td>
                   <td valign="top" style="padding: 6px 0; font-size: 14px; color: #334155; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                    <strong style="color: #0f172a;">LPO Plus (Account Governance):</strong> LPO &amp; Subcustomer Deletion Modals, Active Job Business Rule Checks, and Unprefixed Company Name Handling.
+                    <strong style="color: #0f172a;">LPO Plus (1 Release):</strong> Updated LPO Plus and L Plus Brand Logo Assets.
                   </td>
                 </tr>
                 <tr>
                   <td width="32" valign="top" style="padding: 6px 0; font-size: 16px;">🌐</td>
                   <td valign="top" style="padding: 6px 0; font-size: 14px; color: #334155; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-                    <strong style="color: #0f172a;">MailPlus Corporate Website (5 Releases):</strong> AIP Surcharge Calculation Formula &amp; Monthly Applicable Rate Breakdown, Clause 3o(vi) Temporary Limitation Provisions, and AI/LLM Discovery (<code>llms.txt</code>) &amp; Structured Schema SEO.
+                    <strong style="color: #0f172a;">MailPlus Corporate Website (5 Releases):</strong> November 2026 Fuel Surcharge Table Updates, Surcharge Calculation Method Wording Refinement, and Shipping Surcharge History Trim.
                   </td>
                 </tr>
               </table>

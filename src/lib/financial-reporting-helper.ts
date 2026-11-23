@@ -3698,6 +3698,28 @@ export function computeFinancialReport(
   };
 }
 
+const FRANCHISEE_SALES_JOURNAL_PATTERN =
+  /\bfranchisee?\s+sales?\b|\bfranchise\s+(?:territory\s+)?income\b/i;
+
+/**
+ * Returns true when a manual journal entry relates to franchisee/franchise sales
+ * or franchise territory income (e.g. NetSuite 42110) and must be ignored in P&L.
+ */
+export function isFranchiseeSalesJournal(journal: ManualJournalEntry): boolean {
+  const headerTexts = [journal.headerMemo, journal.journalMapping];
+  if (headerTexts.some((t) => t && FRANCHISEE_SALES_JOURNAL_PATTERN.test(String(t)))) {
+    return true;
+  }
+
+  const lines = Array.isArray(journal.lines) ? journal.lines : [];
+  return lines.some((line) => {
+    const code = String(line.accountCode || '').trim();
+    if (code === '42110') return true;
+    const lineTexts = [line.account, line.accountName, line.memo, line.journalMapping];
+    return lineTexts.some((t) => t && FRANCHISEE_SALES_JOURNAL_PATTERN.test(String(t)));
+  });
+}
+
 /**
  * Builds a Finance-Manager-grade P&L Ledger combining Gross Invoices (+) and
  * Credit Memos (-) as distinct chronological entries with zero double-counting.
@@ -4127,6 +4149,10 @@ export function buildPnLLedger(
 
       const jStatus = String(j.status || 'Posted').trim();
       if (selectedStatusesSet && !selectedStatusesSet.has(jStatus.toLowerCase())) {
+        continue;
+      }
+
+      if (isFranchiseeSalesJournal(j)) {
         continue;
       }
 

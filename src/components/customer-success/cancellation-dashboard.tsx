@@ -631,10 +631,27 @@ export default function CancellationDashboard() {
       ]);
 
       const saveUpdates: any = {
+        status: 'Won',
         customerStatus: 'Won',
+        netsuiteLeadStatus: 'CUSTOMER - Signed',
         bucket: 'customer_success',
         services: finalServices,
         cancellationRequested: false,
+        scheduledCancellation: null,
+        cancellationDate: null,
+        cancellationdate: null,
+        cancellationReason: null,
+        cancellationReasonId: null,
+        cancellationTheme: null,
+        cancellationThemeId: null,
+        cancellationCategory: null,
+        cancellationWhyId: null,
+        cancellationType: null,
+        cancellationProcessedAt: null,
+        cancellationProcessedBy: null,
+        serviceCancelledOnDate: null,
+        serviceCancelledBy: null,
+        cancellationReminderSent: false,
         updatedAt: processedAt,
       };
 

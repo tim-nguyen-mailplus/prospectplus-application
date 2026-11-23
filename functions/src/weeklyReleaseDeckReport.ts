@@ -67,14 +67,21 @@ export const sendWeeklyReleaseDeckReport = functions
           if (Array.isArray(data.recipients) && data.recipients.length > 0) {
             recipients = data.recipients;
           }
-          if (typeof data.fileName === 'string' && data.fileName.trim()) {
-            fileName = data.fileName.trim();
-          }
-          if (typeof data.deckHtml === 'string' && data.deckHtml.trim()) {
-            deckHtml = data.deckHtml;
-          }
-          if (typeof data.emailHtml === 'string' && data.emailHtml.trim()) {
-            customEmailHtml = data.emailHtml;
+          const isCurrentPeriod = typeof data.periodLabel === 'string' && data.periodLabel.trim() === rangeLabel;
+          if (isCurrentPeriod) {
+            if (typeof data.fileName === 'string' && data.fileName.trim()) {
+              fileName = data.fileName.trim();
+            }
+            if (typeof data.deckHtml === 'string' && data.deckHtml.trim()) {
+              deckHtml = data.deckHtml;
+            }
+            if (typeof data.emailHtml === 'string' && data.emailHtml.trim()) {
+              customEmailHtml = data.emailHtml;
+            }
+          } else {
+            functions.logger.info(
+              `Firestore settings/weekly_release_deck periodLabel ("${data.periodLabel || ''}") does not match current window ("${rangeLabel}"); ignoring stale cached deck/email/fileName.`
+            );
           }
         }
       }

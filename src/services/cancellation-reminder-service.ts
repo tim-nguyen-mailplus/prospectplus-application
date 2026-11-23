@@ -219,6 +219,13 @@ export async function sendDueCancellationReminderEmails(): Promise<CancellationR
 
     for (const docSnap of csSnap.docs) {
       const data = docSnap.data();
+
+      // Never process saved / retained customers as cancellations
+      const reqStatus = String(data.status || '').trim().toLowerCase();
+      if (reqStatus === 'saved' || data.savedDate || data.saveStrategy) {
+        continue;
+      }
+
       const cancelDateYmd = normalizeDateToYmd(data.cancellationDate || data.trueServiceCancellationDate);
 
       if (cancelDateYmd !== tomorrowYmd) {
@@ -313,6 +320,13 @@ export async function sendDueCancellationReminderEmails(): Promise<CancellationR
 
     for (const docSnap of cancelSnap.docs) {
       const data = docSnap.data();
+
+      // Never process saved / retained customers as cancellations
+      const cancelStatus = String(data.status || '').trim().toLowerCase();
+      if (cancelStatus === 'saved' || data.savedDate || data.saveStrategy) {
+        continue;
+      }
+
       const cancelDateYmd = normalizeDateToYmd(data.cancellationDate || data.trueServiceCancellationDate);
 
       if (cancelDateYmd !== tomorrowYmd) {

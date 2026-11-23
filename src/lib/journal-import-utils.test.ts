@@ -268,4 +268,129 @@ describe('journal-import-utils', () => {
     assert.equal(nonBauResult.totals.journalsCount, 0);
     assert.equal(nonBauResult.totals.journalsNetExGst, 0);
   });
+
+  it('ignores journals regarding franchisee sales in P&L ledger', () => {
+    const baseJournal = (overrides: Partial<ManualJournalEntry>): ManualJournalEntry => ({
+      id: 'JNL-FS-1',
+      internalId: '900001',
+      documentNumber: 'JNL90001',
+      entryDate: '2026-10-20',
+      entryMonth: '2026-10',
+      status: 'Approved for Posting',
+      headerMemo: 'Regular adjustment',
+      totalDebit: 1000,
+      totalCredit: 1000,
+      netImpact: 0,
+      lineCount: 2,
+      lines: [
+        {
+          lineNumber: 1,
+          account: '41122 Operating income : Product Sales - Star Track',
+          accountCode: '41122',
+          accountName: 'Operating income',
+          accountClass: 'Revenue',
+          memo: 'Regular adjustment',
+          debit: 0,
+          credit: 1000,
+          netImpact: 1000,
+        },
+        {
+          lineNumber: 2,
+          account: '20005 General Accruals',
+          accountCode: '20005',
+          accountName: 'General Accruals',
+          accountClass: 'Liability',
+          memo: 'Regular adjustment',
+          debit: 1000,
+          credit: 0,
+          netImpact: -1000,
+        },
+      ],
+      hiddenFromFranchisees: true,
+      source: 'csv_journal_import',
+      createdAt: '2026-11-19T00:00:00Z',
+      updatedAt: '2026-11-19T00:00:00Z',
+      ...overrides,
+    });
+
+    const regularJnl = baseJournal({ id: 'JNL-REG', documentNumber: 'JNL90000' });
+    const headerMemoJnl = baseJournal({
+      id: 'JNL-FS-HDR',
+      documentNumber: 'JNL90001',
+      headerMemo: 'Franchisee Sales Oct 2026',
+    });
+    const mappingJnl = baseJournal({
+      id: 'JNL-FS-MAP',
+      documentNumber: 'JNL90002',
+      journalMapping: 'Franchise Sales',
+    });
+    const accountCodeJnl = baseJournal({
+      id: 'JNL-FS-ACC',
+      documentNumber: 'JNL90003',
+      lines: [
+        {
+          lineNumber: 1,
+          account: '42110 Franchise Territory Income : Franchise Income - On Charges',
+          accountCode: '42110',
+          accountName: 'Franchise Territory Income',
+          accountClass: 'Revenue',
+          memo: 'Territory on-charge',
+          debit: 0,
+          credit: 2500,
+          netImpact: 2500,
+        },
+        {
+          lineNumber: 2,
+          account: '20005 General Accruals',
+          accountCode: '20005',
+          accountName: 'General Accruals',
+          accountClass: 'Liability',
+          memo: 'Territory on-charge',
+          debit: 2500,
+          credit: 0,
+          netImpact: -2500,
+        },
+      ],
+    });
+    const lineMemoJnl = baseJournal({
+      id: 'JNL-FS-LINE',
+      documentNumber: 'JNL90004',
+      lines: [
+        {
+          lineNumber: 1,
+          account: '41122 Operating income',
+          accountCode: '41122',
+          accountName: 'Operating income',
+          accountClass: 'Revenue',
+          memo: 'Adjustment for franchisee sale settlement',
+          debit: 0,
+          credit: 3000,
+          netImpact: 3000,
+        },
+        {
+          lineNumber: 2,
+          account: '20005 General Accruals',
+          accountCode: '20005',
+          accountName: 'General Accruals',
+          accountClass: 'Liability',
+          memo: 'Adjustment for franchisee sale settlement',
+          debit: 3000,
+          credit: 0,
+          netImpact: -3000,
+        },
+      ],
+    });
+
+    const result = buildPnLLedger([], [], [], new Map(), {
+      month: '2026-10',
+      entryType: 'journal',
+      journals: [regularJnl, headerMemoJnl, mappingJnl, accountCodeJnl, lineMemoJnl],
+      includeJournals: true,
+    });
+
+    assert.equal(result.rows.length, 1);
+    assert.equal(result.rows[0].documentId, 'JNL90000');
+    assert.equal(result.totals.journalsCount, 1);
+    assert.equal(result.totals.journalsNetExGst, 1000);
+  });
 });

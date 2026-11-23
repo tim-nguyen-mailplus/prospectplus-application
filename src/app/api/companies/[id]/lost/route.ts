@@ -173,9 +173,10 @@ export async function PATCH(
       .where('leadId', '==', companyId)
       .get();
 
-    // Check if there is an existing cancellation for this company within the last 45 days or in Pending status
+    // Check if there is an existing cancellation for this company within the last 45 days or in Pending status (never overwrite Saved records)
     const pendingDoc = existingCancellations.docs.find(d => d.data().status === 'Pending');
     const recentDoc = pendingDoc || existingCancellations.docs.find(d => {
+      if (d.data().status === 'Saved') return false;
       const dTime = new Date(d.data().requestedDate || d.data().processedAt || d.data().createdAt?.toDate?.() || 0).getTime();
       return Math.abs(Date.now() - dTime) < 45 * 24 * 60 * 60 * 1000;
     });
