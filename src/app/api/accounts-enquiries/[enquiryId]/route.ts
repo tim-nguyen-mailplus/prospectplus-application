@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getAuth } from 'firebase-admin/auth';
+import { adminApp } from '@/lib/firebase-admin';
+import { adminDb } from '@/services/firebase-server';
+import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { canDeleteAccountsEnquiry } from '@/lib/lead-permissions';
 import {
+  deleteAccountsEnquiry,
   getAccountsEnquiryById,
   updateAccountsEnquiryDetails,
   updateAccountsEnquiryStatus,
@@ -36,6 +42,15 @@ export async function PATCH(
     const actor = body.actor || 'accounts@mailplus.com.au';
 
     if (body?.status) {
+      if (body.status === 'closed_no_change' && (!body.notes || !String(body.notes).trim())) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Notes are required when closing an enquiry without any change.',
+          },
+          { status: 400 }
+        );
+      }
       const enquiry = await updateAccountsEnquiryStatus(enquiryId, {
         status: body.status,
         notes: body.notes,
@@ -112,3 +127,40 @@ export async function PATCH(
 }
 
 export const POST = PATCH;
+
+export async function DELETE(
+  req: NextRequest,
+  context: { params: Promise<{ enquiryId: string }> }
+) {
+  try {
+    const authHeader = req.headers.get('Authorization');
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const idToken = authHeader.slice(7);
+    const decoded = await getAuth(adminApp).verifyIdToken(idToken);
+    const uid = decoded.uid;
+
+    const userSnap = await adminDb.collection('users').doc(uid).get();
+    const userData = userSnap.exists ? { uid, ...userSnap.data() } : { uid };
+
+    if (!canDeleteAccountsEnquiry(userData, SUPER_ADMIN_UIDS.includes(uid))) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Only Admins and SuperAdmins can delete account enquiries.',
+        },
+        { status: 403 }
+      );
+    }
+
+    const { enquiryId } = await context.params;
+    await deleteAccountsEnquiry(enquiryId);
+    return NextResponse.json({ success: true });
+  } catch (error: any) {
+    const message = error?.message || 'Failed to delete enquiry';
+    const status = message === 'Enquiry not found' ? 404 : 500;
+    return NextResponse.json({ success: false, error: message }, { status });
+  }
+}

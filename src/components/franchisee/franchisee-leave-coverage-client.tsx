@@ -54,6 +54,8 @@ import {
   CoveringOperatorDetail,
   normalizeOperatorsOnLeave,
   formatAusDateDisplay,
+  getLeaveCycleActionedKeys,
+  isFranchiseeUnactionedForCycle,
 } from '@/lib/franchisee-leave-types';
 import {
   AustralianState,
@@ -472,43 +474,10 @@ export default function FranchiseeLeaveCoverageClient() {
       return [] as Franchisee[];
     }
 
-    const actionedKeys = new Set<string>();
-
-    // 1. Leave entries overlapping the active Christmas cycle (non-cancelled)
-    entries.forEach((entry) => {
-      if (entry.status === 'Cancelled') return;
-      if (entry.endDate < activeCycle.startDate || entry.startDate > activeCycle.endDate) return;
-      if (entry.franchiseeId) actionedKeys.add(String(entry.franchiseeId).trim().toLowerCase());
-      if (entry.franchiseeName) actionedKeys.add(entry.franchiseeName.trim().toLowerCase());
-    });
-
-    // 2. Working As Normal declarations for the active Christmas cycle
-    noLeaveRecords.forEach((rec) => {
-      if (rec.status !== 'active') return;
-      const matchesCycle =
-        rec.periodKey === activeCycle.id ||
-        (rec.periodName && activeCycle.name && rec.periodName === activeCycle.name);
-      if (!matchesCycle) return;
-      if (rec.franchiseeId) actionedKeys.add(String(rec.franchiseeId).trim().toLowerCase());
-      if (rec.franchiseeName) actionedKeys.add(rec.franchiseeName.trim().toLowerCase());
-    });
+    const actionedKeys = getLeaveCycleActionedKeys(entries, noLeaveRecords, activeCycle);
 
     return allFranchisees
-      .filter((fran) => {
-        const statusLower = String((fran as any).status || '').toLowerCase().trim();
-        if (statusLower === 'inactive' || statusLower === 'archived' || (fran as any).isArchived) {
-          return false;
-        }
-        const keys = [
-          fran.id,
-          fran.internalId,
-          fran.prospectPlusId,
-          fran.name,
-        ]
-          .filter(Boolean)
-          .map((v) => String(v).trim().toLowerCase());
-        return !keys.some((k) => actionedKeys.has(k));
-      })
+      .filter((fran) => isFranchiseeUnactionedForCycle(fran, actionedKeys))
       .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true }));
   }, [isFranchiseeRole, isChristmasCycleActive, activeCycle, allFranchisees, entries, noLeaveRecords]);
 

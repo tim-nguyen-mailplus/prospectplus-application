@@ -88,6 +88,11 @@ function getStatusPill(row: ReportRow): { label: string; cls: string } {
         label: 'Closed — Saved',
         cls: 'bg-emerald-50 text-emerald-800 border-emerald-200',
       };
+    case 'closed_no_change':
+      return {
+        label: 'Closed — No Change',
+        cls: 'bg-slate-100 text-slate-700 border-slate-300',
+      };
     case 'cancelled':
       return {
         label: 'Closed — Cancelled',

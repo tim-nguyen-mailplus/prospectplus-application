@@ -76,6 +76,7 @@ export type AccountsEnquiryStatus =
   | 'saved'
   | 'saved_service_change'
   | 'service_change_completed'
+  | 'closed_no_change'
   | 'cancelled';
 
 export type AccountsEnquiryOwner = 'Accounts' | 'Sarah' | 'Franchisee';

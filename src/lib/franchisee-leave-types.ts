@@ -333,3 +333,60 @@ export function operatorsOnLeaveToCoveringDetails(
       coverageNotes: op.coverageNotes || '',
     }));
 }
+
+/**
+ * Computes the normalized lowercase set of franchisee identifiers (IDs and names)
+ * that have already actioned a given leave cycle (either via a non-cancelled leave entry
+ * overlapping the cycle window or an active Working As Normal declaration).
+ */
+export function getLeaveCycleActionedKeys(
+  entries: FranchiseeLeaveEntry[],
+  noLeaveRecords: FranchiseeNoLeaveRecord[],
+  activeCycle: FranchiseeLeaveCycle | null | undefined
+): Set<string> {
+  const actionedKeys = new Set<string>();
+  if (!activeCycle) return actionedKeys;
+
+  entries.forEach((entry) => {
+    if (entry.status === 'Cancelled') return;
+    if (entry.endDate < activeCycle.startDate || entry.startDate > activeCycle.endDate) return;
+    if (entry.franchiseeId) actionedKeys.add(String(entry.franchiseeId).trim().toLowerCase());
+    if (entry.franchiseeName) actionedKeys.add(entry.franchiseeName.trim().toLowerCase());
+  });
+
+  noLeaveRecords.forEach((rec) => {
+    if (rec.status !== 'active') return;
+    const matchesCycle =
+      rec.periodKey === activeCycle.id ||
+      (rec.periodName && activeCycle.name && rec.periodName === activeCycle.name);
+    if (!matchesCycle) return;
+    if (rec.franchiseeId) actionedKeys.add(String(rec.franchiseeId).trim().toLowerCase());
+    if (rec.franchiseeName) actionedKeys.add(rec.franchiseeName.trim().toLowerCase());
+  });
+
+  return actionedKeys;
+}
+
+/**
+ * Returns true if the given active franchisee has not actioned the leave cycle.
+ */
+export function isFranchiseeUnactionedForCycle(
+  fran: {
+    id?: string;
+    internalId?: string;
+    prospectPlusId?: string;
+    name?: string;
+    status?: string;
+    isArchived?: boolean;
+  },
+  actionedKeys: Set<string>
+): boolean {
+  const statusLower = String(fran.status || '').toLowerCase().trim();
+  if (statusLower === 'inactive' || statusLower === 'archived' || fran.isArchived) {
+    return false;
+  }
+  const keys = [fran.id, fran.internalId, fran.prospectPlusId, fran.name]
+    .filter(Boolean)
+    .map((v) => String(v).trim().toLowerCase());
+  return !keys.some((k) => actionedKeys.has(k));
+}

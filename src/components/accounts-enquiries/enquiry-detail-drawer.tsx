@@ -8,6 +8,16 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -25,6 +35,7 @@ import {
 import { ProofAttachmentsInput } from './proof-attachments-input';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
+import { canDeleteAccountsEnquiry } from '@/lib/lead-permissions';
 import {
   AccountsEnquiry,
   AccountsEnquiryTypeConfig,
@@ -60,12 +71,14 @@ import {
   Pencil,
   MessageSquarePlus,
   RotateCcw,
+  Trash2,
   X,
 } from 'lucide-react';
 
 export interface EnquiryDetailPanelProps {
   enquiry: AccountsEnquiry | null;
   onUpdated: (updated: AccountsEnquiry) => void;
+  onDeleted?: (deletedId: string) => void;
   onClose?: () => void;
   onPrev?: () => void;
   onNext?: () => void;
@@ -82,15 +95,17 @@ interface EnquiryDetailDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onUpdated: (updated: AccountsEnquiry) => void;
+  onDeleted?: (deletedId: string) => void;
 }
 
 type ActionTab = 'resolve' | 'email' | 'escalate';
-type ResolutionMode = 'current_rate' | 'offered_rate' | 'custom_rate';
+type ResolutionMode = 'current_rate' | 'offered_rate' | 'custom_rate' | 'close_no_change';
 type ResolutionMethod = 'phone' | 'email_yes' | 'franchisee_honoured';
 
 export function EnquiryDetailPanel({
   enquiry,
   onUpdated,
+  onDeleted,
   onClose,
   onPrev,
   onNext,
@@ -101,8 +116,10 @@ export function EnquiryDetailPanel({
   defaultEditMode = false,
 }: EnquiryDetailPanelProps) {
   const { toast } = useToast();
-  const { user, userProfile } = useAuth();
+  const { user, userProfile, isSuperAdmin } = useAuth();
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
   const customRateInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -117,6 +134,7 @@ export function EnquiryDetailPanel({
     new Date().toISOString().slice(0, 10)
   );
   const [resolveNotes, setResolveNotes] = useState('');
+  const [resolveNotesTouched, setResolveNotesTouched] = useState(false);
   const [csFollowUpNotes, setCsFollowUpNotes] = useState('');
   const [franchiseeOutcomeNotes, setFranchiseeOutcomeNotes] = useState('');
   const [escalateNotes, setEscalateNotes] = useState('');
@@ -138,9 +156,6 @@ export function EnquiryDetailPanel({
   >([]);
   const [emailTouched, setEmailTouched] = useState(false);
   const [offeredRateInput, setOfferedRateInput] = useState('22.8');
-  const [acceptBtnLabel, setAcceptBtnLabel] = useState('');
-  const [declineBtnLabel, setDeclineBtnLabel] = useState('Decline Offer');
-  const [customMessage, setCustomMessage] = useState('');
   const [campaignTemplates, setCampaignTemplates] = useState<
     Array<{ id: string; name: string; subject: string; body: string }>
   >([]);
@@ -254,6 +269,8 @@ export function EnquiryDetailPanel({
     setDraftNextStepComments(enquiry.nextStepComments || '');
     setQuickNoteText('');
     setResolveNotes('');
+    setResolveNotesTouched(false);
+    setDeleteDialogOpen(false);
     setCsFollowUpNotes('');
     setFranchiseeOutcomeNotes('');
     setEscalateNotes('');
@@ -379,9 +396,6 @@ export function EnquiryDetailPanel({
     setOfferedRateInput(rateStr);
     setNewRateInput(rateStr);
     setNewRateTouched(false);
-    setAcceptBtnLabel(`Accept ${rateStr}% Rate`);
-    setDeclineBtnLabel('Decline Offer');
-    setCustomMessage('');
     setIsEmailSubjectEdited(false);
     setResolveNotes('');
     setCsFollowUpNotes('');
@@ -431,7 +445,6 @@ export function EnquiryDetailPanel({
         offeredRate: effectiveRate,
         invoiceNumber: enquiry?.invoiceNumber,
         invoiceMonth,
-        customMessage,
         senderName,
         senderEmail: user?.email || undefined,
         accountManagerName: enquiry?.accountManager,
@@ -447,7 +460,6 @@ export function EnquiryDetailPanel({
       offeredRateInput,
       enquiry,
       emailTo,
-      customMessage,
     ]
   );
 
@@ -618,6 +630,17 @@ export function EnquiryDetailPanel({
   };
 
   const handleResolveSubmit = () => {
+    if (resolutionMode === 'close_no_change') {
+      setResolveNotesTouched(true);
+      if (!resolveNotes.trim()) return;
+      patchStatus(
+        'closed_no_change',
+        'Closed (No Change)',
+        resolveNotes.trim()
+      );
+      return;
+    }
+
     if (resolutionMode === 'current_rate') {
       const defaultNote = `Resolved at current rate (${currentRate}%)`;
       patchStatus(
@@ -651,6 +674,37 @@ export function EnquiryDetailPanel({
       },
       `Resolved at ${rateToApply}% & rate synced`
     );
+  };
+
+  const canDelete = canDeleteAccountsEnquiry(userProfile, isSuperAdmin);
+
+  const handleDeleteEnquiry = async () => {
+    if (!canDelete || !user) return;
+    setDeleting(true);
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch(`/api/accounts-enquiries/${enquiry.id}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to delete enquiry');
+      }
+      setDeleteDialogOpen(false);
+      toast({ title: 'Enquiry deleted permanently' });
+      onDeleted?.(enquiry.id);
+    } catch (err: any) {
+      toast({
+        title: 'Delete failed',
+        description: err?.message || 'Could not delete this enquiry.',
+        variant: 'destructive',
+      });
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -689,6 +743,19 @@ export function EnquiryDetailPanel({
               <Pencil className="h-3 w-3" aria-hidden="true" />
               {editEnquiryOpen ? 'Close Edit' : 'Edit Enquiry'}
             </Button>
+            {canDelete && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy || deleting}
+                onClick={() => setDeleteDialogOpen(true)}
+                className="h-7 px-2.5 text-xs gap-1 text-rose-600 border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+              >
+                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                Delete
+              </Button>
+            )}
             {(onPrev || onNext) && (
               <div className="flex items-center border border-slate-200 rounded-md overflow-hidden mr-1">
                 <button
@@ -1380,8 +1447,8 @@ export function EnquiryDetailPanel({
                     Resolve Enquiry
                   </h3>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    Close this enquiry by keeping the current rate or applying a new
-                    agreed rate.
+                    Close this enquiry by keeping the current rate, applying a new
+                    agreed rate, or closing without any change.
                   </p>
                 </div>
 
@@ -1389,7 +1456,7 @@ export function EnquiryDetailPanel({
                 <div
                   role="radiogroup"
                   aria-label="Resolution rate option"
-                  className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
                 >
                   <button
                     type="button"
@@ -1458,9 +1525,34 @@ export function EnquiryDetailPanel({
                       Any agreed rate
                     </p>
                   </button>
+
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={resolutionMode === 'close_no_change'}
+                    onClick={() => setResolutionMode('close_no_change')}
+                    className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${resolutionMode === 'close_no_change'
+                      ? 'border-slate-700 bg-slate-100/80'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                      }`}
+                  >
+                    <div className="text-xs font-semibold text-slate-900">
+                      Close / Cancel
+                    </div>
+                    <div className="text-base font-bold text-slate-700 mt-0.5">
+                      No Change
+                    </div>
+                    <p className="text-[11px] text-slate-600 mt-1">
+                      Close without any change
+                    </p>
+                  </button>
                 </div>
 
-                {resolutionMode === 'current_rate' ? (
+                {resolutionMode === 'close_no_change' ? (
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
+                    Closes this enquiry without changing any rate, NetSuite record, or creating a cancellation ticket. Notes are required.
+                  </div>
+                ) : resolutionMode === 'current_rate' ? (
                   <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 px-3.5 py-2.5 flex items-center justify-between text-xs">
                     <span className="text-emerald-900 font-medium">
                       Revenue retained at current {currentRate}% rate
@@ -1639,31 +1731,52 @@ export function EnquiryDetailPanel({
                     className="text-xs font-medium text-slate-700"
                   >
                     Resolution Notes
+                    {resolutionMode === 'close_no_change' && (
+                      <span className="text-rose-600 ml-0.5">*</span>
+                    )}
                   </Label>
                   <Textarea
                     id="resolve-notes"
                     value={resolveNotes}
                     onChange={(e) => setResolveNotes(e.target.value)}
+                    onBlur={() => setResolveNotesTouched(true)}
+                    aria-invalid={
+                      resolutionMode === 'close_no_change' &&
+                      resolveNotesTouched &&
+                      !resolveNotes.trim()
+                    }
                     placeholder={
-                      resolutionMode === 'current_rate'
-                        ? 'e.g. Explained surcharge calculation on phone; customer happy to continue.'
-                        : 'e.g. Customer agreed to revised rate via phone/email.'
+                      resolutionMode === 'close_no_change'
+                        ? 'Required: explain why this enquiry is being closed/cancelled without changes...'
+                        : resolutionMode === 'current_rate'
+                          ? 'e.g. Explained surcharge calculation on phone; customer happy to continue.'
+                          : 'e.g. Customer agreed to revised rate via phone/email.'
                     }
                     rows={2}
                     className="mt-1 text-sm"
                   />
+                  {resolutionMode === 'close_no_change' &&
+                    resolveNotesTouched &&
+                    !resolveNotes.trim() && (
+                      <p className="mt-1 text-xs text-rose-600">
+                        Notes are required when closing an enquiry without any change.
+                      </p>
+                    )}
                 </div>
 
                 <Button
                   type="button"
                   disabled={
                     busy ||
-                    (resolutionMode === 'custom_rate' && Boolean(newRateError))
+                    (resolutionMode === 'custom_rate' && Boolean(newRateError)) ||
+                    (resolutionMode === 'close_no_change' && !resolveNotes.trim())
                   }
                   onClick={handleResolveSubmit}
-                  className={`w-full text-white ${resolutionMode === 'current_rate'
-                    ? 'bg-[#095c7b] hover:bg-[#07475f]'
-                    : 'bg-emerald-600 hover:bg-emerald-700'
+                  className={`w-full text-white ${resolutionMode === 'close_no_change'
+                    ? 'bg-slate-800 hover:bg-slate-900'
+                    : resolutionMode === 'current_rate'
+                      ? 'bg-[#095c7b] hover:bg-[#07475f]'
+                      : 'bg-emerald-600 hover:bg-emerald-700'
                     }`}
                 >
                   {busy ? (
@@ -1674,12 +1787,14 @@ export function EnquiryDetailPanel({
                   ) : (
                     <CheckCircle2 className="h-4 w-4 mr-2" aria-hidden="true" />
                   )}
-                  {resolutionMode === 'current_rate'
-                    ? `Resolve at ${currentRate}% (Current Rate)`
-                    : resolutionMode === 'offered_rate'
-                      ? `Apply ${offeredRate}% & Resolve`
-                      : `Apply ${newRateError ? '...' : `${parsedNewRate}%`
-                      } Custom Rate & Resolve`}
+                  {resolutionMode === 'close_no_change'
+                    ? 'Close Enquiry (No Change)'
+                    : resolutionMode === 'current_rate'
+                      ? `Resolve at ${currentRate}% (Current Rate)`
+                      : resolutionMode === 'offered_rate'
+                        ? `Apply ${offeredRate}% & Resolve`
+                        : `Apply ${newRateError ? '...' : `${parsedNewRate}%`
+                        } Custom Rate & Resolve`}
                 </Button>
               </div>
             </TabsContent>
@@ -1696,11 +1811,11 @@ export function EnquiryDetailPanel({
                     Fuel Surcharge Templates
                   </h3>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    Select an email template from the{' '}
+                    Select a predefined email template from the{' '}
                     <strong className="font-semibold">
                       Fuel Surcharge Templates
                     </strong>{' '}
-                    campaign bucket or send a one-time interactive rate offer.
+                    campaign bucket.
                   </p>
                 </div>
 
@@ -1752,25 +1867,32 @@ export function EnquiryDetailPanel({
                     >
                       Recipient Email
                     </Label>
-                    {companyContacts.length > 0 && (
+                    {companyContacts.filter((c) => Boolean(c.email)).length > 0 && (
                       <div className="flex flex-wrap gap-1 mt-1 mb-1">
-                        {companyContacts.map((c) => {
-                          const selected =
-                            emailTo.trim().toLowerCase() === c.email.toLowerCase();
-                          return (
-                            <button
-                              key={c.email}
-                              type="button"
-                              onClick={() => setEmailTo(c.email)}
-                              className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors ${selected
-                                ? 'bg-[#095c7b] text-white border-[#095c7b]'
-                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                                }`}
-                            >
-                              {c.name ? `${c.name} (${c.email})` : c.email}
-                            </button>
-                          );
-                        })}
+                        {companyContacts
+                          .filter((c) => Boolean(c.email))
+                          .map((c) => {
+                            const selected =
+                              emailTo.trim().toLowerCase() === c.email.toLowerCase();
+                            const label = c.name
+                              ? `${c.name} (${c.email})`
+                              : c.role
+                                ? `${c.role} (${c.email})`
+                                : c.email;
+                            return (
+                              <button
+                                key={c.email}
+                                type="button"
+                                onClick={() => setEmailTo(c.email)}
+                                className={`text-[11px] px-2 py-0.5 rounded-full border transition-colors ${selected
+                                  ? 'bg-[#095c7b] text-white border-[#095c7b]'
+                                  : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                  }`}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })}
                       </div>
                     )}
                     <Input
@@ -1893,57 +2015,6 @@ export function EnquiryDetailPanel({
                       />
                     </div>
                   )}
-
-                  <div>
-                    <Label
-                      htmlFor="accept-btn-label"
-                      className="text-xs font-medium text-slate-700"
-                    >
-                      Accept Button Label
-                    </Label>
-                    <Input
-                      id="accept-btn-label"
-                      value={acceptBtnLabel}
-                      onChange={(e) => setAcceptBtnLabel(e.target.value)}
-                      disabled={Boolean(enquiry.offerSentAt)}
-                      placeholder="e.g. Accept 22.8% Rate"
-                      className="mt-1 h-9 text-sm"
-                    />
-                  </div>
-
-                  <div>
-                    <Label
-                      htmlFor="decline-btn-label"
-                      className="text-xs font-medium text-slate-700"
-                    >
-                      Decline Button Label
-                    </Label>
-                    <Input
-                      id="decline-btn-label"
-                      value={declineBtnLabel}
-                      onChange={(e) => setDeclineBtnLabel(e.target.value)}
-                      disabled={Boolean(enquiry.offerSentAt)}
-                      placeholder="e.g. Decline Offer"
-                      className="mt-1 h-9 text-sm"
-                    />
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <Label
-                      htmlFor="custom-email-note"
-                      className="text-xs font-medium text-slate-700"
-                    >
-                      Optional Custom Note
-                    </Label>
-                    <Textarea
-                      id="custom-email-note"
-                      value={customMessage}
-                      onChange={(e) => setCustomMessage(e.target.value)}
-                      placeholder="Personal note included in the email..."
-                      rows={2}
-                      className="mt-1 text-sm"
-                    />
-                  </div>
                 </div>
 
                 <EmailAttachmentsInput
@@ -1987,7 +2058,6 @@ export function EnquiryDetailPanel({
                           to: emailTo.trim(),
                           cc: emailCc.trim() || undefined,
                           subject: emailSubject.trim() || undefined,
-                          customMessage,
                           offeredRate:
                             offeredRateInput !== ''
                               ? Number(offeredRateInput)
@@ -2006,47 +2076,6 @@ export function EnquiryDetailPanel({
                   >
                     <Send className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
                     Send Selected Template
-                  </Button>
-
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={
-                      busy || Boolean(emailError) || Boolean(enquiry.offerSentAt)
-                    }
-                    onClick={() => {
-                      setEmailTouched(true);
-                      if (emailError) return;
-                      callEndpoint(
-                        `/api/accounts-enquiries/${enquiry.id}/send-email`,
-                        {
-                          template: 'offer_22_8',
-                          to: emailTo.trim(),
-                          cc: emailCc.trim() || undefined,
-                          customMessage,
-                          offeredRate:
-                            offeredRateInput !== ''
-                              ? Number(offeredRateInput)
-                              : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE,
-                          acceptButtonLabel: acceptBtnLabel,
-                          declineButtonLabel: declineBtnLabel,
-                          attachments:
-                            customerEmailAttachments.length > 0
-                              ? customerEmailAttachments.map(({ name, url }) => ({
-                                  name,
-                                  url,
-                                }))
-                              : undefined,
-                        },
-                        `Sent ${offeredRateInput || offeredRate}% offer`
-                      );
-                    }}
-                  >
-                    <Send className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                    {enquiry.offerSentAt
-                      ? `${offeredRate}% Offer Sent`
-                      : `Send ${offeredRateInput || offeredRate}% Offer (Once)`}
                   </Button>
                 </div>
               </div>
@@ -2858,6 +2887,39 @@ export function EnquiryDetailPanel({
           </div>
         </div>
       </div>
+
+      <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+        <AlertDialogContent className="bg-white">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete Account Enquiry</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to permanently delete the enquiry for{' '}
+              <span className="font-semibold text-slate-900">
+                {enquiry.companyName}
+              </span>
+              ? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                handleDeleteEnquiry();
+              }}
+              className="bg-rose-600 hover:bg-rose-700 text-white"
+            >
+              {deleting ? (
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" />
+              ) : (
+                <Trash2 className="h-4 w-4 mr-2" aria-hidden="true" />
+              )}
+              Delete Enquiry
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
@@ -2867,6 +2929,7 @@ export function EnquiryDetailDrawer({
   open,
   onOpenChange,
   onUpdated,
+  onDeleted,
 }: EnquiryDetailDrawerProps) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -2879,6 +2942,7 @@ export function EnquiryDetailDrawer({
           enquiry={enquiry}
           active={open}
           onUpdated={onUpdated}
+          onDeleted={onDeleted}
         />
       </SheetContent>
     </Sheet>

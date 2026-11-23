@@ -478,7 +478,7 @@ export function normalizeRoleName(role?: string | null): string {
   return String(role || '').toLowerCase().replace(/_/g, ' ').trim();
 }
 
-const ROUTE_FEATURE_PREFIXES: Array<{ prefix: string; featureId: string }> = [
+const ROUTE_FEATURE_PREFIXES: Array<{ prefix: string; featureId: string; exact?: boolean }> = [
   { prefix: '/admin/dashboard', featureId: 'executiveDashboard' },
   { prefix: '/admin/mailbox', featureId: 'aiMailbox' },
   { prefix: '/admin/chart-of-accounts', featureId: 'accountingAndFinance' },
@@ -502,7 +502,7 @@ const ROUTE_FEATURE_PREFIXES: Array<{ prefix: string; featureId: string }> = [
   { prefix: '/leads/new', featureId: 'newLead' },
   { prefix: '/leads/archive', featureId: 'archivedLeads' },
   { prefix: '/leads/map', featureId: 'routesCoverage' },
-  { prefix: '/leads', featureId: 'outboundLeads' },
+  { prefix: '/leads', featureId: 'outboundLeads', exact: true },
   { prefix: '/inbound-leads', featureId: 'inboundLeads' },
   { prefix: '/admin/marketing/import-leads', featureId: 'importLeads' },
   { prefix: '/franchisee-lead-verification', featureId: 'franchiseeVerification' },
@@ -580,7 +580,7 @@ const ROUTE_FEATURE_PREFIXES: Array<{ prefix: string; featureId: string }> = [
 export function getFeatureIdForPath(path: string): string | null {
   if (!path) return null;
   for (const entry of ROUTE_FEATURE_PREFIXES) {
-    if (path === entry.prefix || path.startsWith(entry.prefix + '/')) {
+    if (entry.exact ? path === entry.prefix : (path === entry.prefix || path.startsWith(entry.prefix + '/'))) {
       return entry.featureId;
     }
   }

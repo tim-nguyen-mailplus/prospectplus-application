@@ -17,6 +17,15 @@ import { salesReps } from '@/lib/constants';
 import { ResendUnopenedDialog } from '@/components/marketing/resend-unopened-dialog';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { isFranchiseeExcluded, isLeadOrCompanyExcluded } from '@/lib/campaign-audience-filter';
+import {
+  FranchiseeBulkSelector,
+  FranchiseeDirectoryItem,
+  CampaignCohortData,
+} from '@/components/marketing/franchisee-bulk-selector';
+import {
+  getLeaveCycleActionedKeys,
+  isFranchiseeUnactionedForCycle,
+} from '@/lib/franchisee-leave-types';
 
 interface Template {
   id: string;
@@ -275,6 +284,12 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
   const [customerExclusionOptions, setCustomerExclusionOptions] = useState<{ value: string; label: string; sublabel?: string }[]>([]);
   const [franchiseeIdToName, setFranchiseeIdToName] = useState<Record<string, string>>({});
   const [franchiseeNameToIds, setFranchiseeNameToIds] = useState<Record<string, string[]>>({});
+  const [franchiseeDirectory, setFranchiseeDirectory] = useState<FranchiseeDirectoryItem[]>([]);
+  const [leaveCycleName, setLeaveCycleName] = useState<string>('');
+  const [unactionedLeaveNames, setUnactionedLeaveNames] = useState<string[]>([]);
+  const [actionedLeaveNames, setActionedLeaveNames] = useState<string[]>([]);
+  const [loadingLeaveCohort, setLoadingLeaveCohort] = useState<boolean>(false);
+  const [hasLoadedLeaveCohort, setHasLoadedLeaveCohort] = useState<boolean>(false);
 
   // Calculation metrics
   const [scannedRecipients, setScannedRecipients] = useState(0);
@@ -302,6 +317,84 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     fetchCampaignsAndTemplates();
     scanUniqueLeadFields();
   }, []);
+
+  // Load Leave Register compliance cohort when targeting franchisees
+  useEffect(() => {
+    if (targetAudience !== 'franchisees' || hasLoadedLeaveCohort || franchiseeDirectory.length === 0 || !user) {
+      return;
+    }
+    let cancelled = false;
+    const loadLeaveCohort = async () => {
+      setLoadingLeaveCohort(true);
+      try {
+        const idToken = await user.getIdToken();
+        const res = await fetch('/api/franchisee-leave', {
+          headers: { Authorization: `Bearer ${idToken}` },
+        });
+        const data = await res.json();
+        if (cancelled || !res.ok || !data?.success) return;
+
+        const cycle = data.activeCycle || null;
+        setLeaveCycleName(cycle?.name || '');
+
+        const actionedKeys = getLeaveCycleActionedKeys(
+          data.entries || [],
+          data.noLeaveRecords || [],
+          cycle
+        );
+
+        const unactioned: string[] = [];
+        const actioned: string[] = [];
+        franchiseeDirectory.forEach((f) => {
+          const st = String(f.status || '').toLowerCase().trim();
+          if (st === 'inactive' || st === 'archived' || f.isArchived) return;
+          if (isFranchiseeUnactionedForCycle(f, actionedKeys)) {
+            unactioned.push(f.name);
+          } else {
+            actioned.push(f.name);
+          }
+        });
+        setUnactionedLeaveNames(unactioned);
+        setActionedLeaveNames(actioned);
+        setHasLoadedLeaveCohort(true);
+      } catch (err) {
+        console.warn('Leave Register cohort load warning:', err);
+      } finally {
+        if (!cancelled) setLoadingLeaveCohort(false);
+      }
+    };
+    loadLeaveCohort();
+    return () => {
+      cancelled = true;
+    };
+  }, [targetAudience, hasLoadedLeaveCohort, franchiseeDirectory, user]);
+
+  const fetchCampaignCohort = async (campaignId: string): Promise<CampaignCohortData | null> => {
+    if (!user || !campaignId) return null;
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch(`/api/campaigns/franchisee-cohort?campaignId=${encodeURIComponent(campaignId)}`, {
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        toast({
+          title: 'Failed to load campaign cohort',
+          description: data?.message || 'Could not analyze campaign deliveries.',
+          variant: 'destructive',
+        });
+        return null;
+      }
+      return data as CampaignCohortData;
+    } catch (err: any) {
+      toast({
+        title: 'Failed to load campaign cohort',
+        description: err?.message || 'Network error while loading campaign deliveries.',
+        variant: 'destructive',
+      });
+      return null;
+    }
+  };
 
   // Real-time verification of custom sender email with Microsoft 365
   useEffect(() => {
@@ -742,6 +835,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
       try {
         const franSnap = await getDocs(collection(firestore, 'franchisees'));
+        const dirItems: FranchiseeDirectoryItem[] = [];
         franSnap.docs.forEach(fDoc => {
           const fData = fDoc.data();
           const name = (fData?.name || '').trim();
@@ -750,6 +844,22 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
             const docId = fDoc.id;
             const internalId = fData?.internalId ? String(fData.internalId).trim() : '';
             const franchiseeId = fData?.franchiseeId ? String(fData.franchiseeId).trim() : '';
+            const prospectPlusId = fData?.prospectPlusId ? String(fData.prospectPlusId).trim() : '';
+            const territories = Array.isArray(fData?.territoryJson) ? fData.territoryJson : [];
+            const primaryState =
+              String(fData?.state || territories[0]?.state || '').trim().toUpperCase() || undefined;
+
+            dirItems.push({
+              id: docId,
+              internalId: internalId || undefined,
+              prospectPlusId: prospectPlusId || undefined,
+              name,
+              email: fData?.email ? String(fData.email).trim() : undefined,
+              state: primaryState,
+              salesRepAssigned: fData?.salesRepAssigned ? String(fData.salesRepAssigned).trim() : undefined,
+              status: fData?.status ? String(fData.status).trim() : undefined,
+              isArchived: Boolean(fData?.isArchived),
+            });
 
             if (docId) idToNameMap[docId] = name;
             if (internalId) idToNameMap[internalId] = name;
@@ -762,6 +872,15 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
             nameToIdsMap[name] = existingIds;
           }
         });
+
+        setFranchiseeDirectory(
+          dirItems.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }))
+        );
+        // Hydrate franchisee options immediately so the dropdown never flashes "No options found"
+        const immediateFranchisees = Array.from(franNames)
+          .filter(n => Boolean(n && !/^\d+$/.test(n.trim())))
+          .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base', numeric: true }));
+        setUniqueFranchisees(immediateFranchisees);
       } catch (fErr) {
         console.warn('Franchisee list scan warning:', fErr);
       }
@@ -2302,17 +2421,6 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                               {targetAudience === 'franchisees' && (
                                 <>
                                   <div className="space-y-1">
-                                    <label className="text-[11px] font-semibold text-slate-700">Target Franchisees</label>
-                                    <MultiSelectCombobox
-                                      options={uniqueFranchisees.map(f => ({ label: f, value: f }))}
-                                      selected={filterSelectedFranchisees}
-                                      onSelectedChange={setFilterSelectedFranchisees}
-                                      placeholder="All Franchisees"
-                                      className="bg-white text-xs min-h-9"
-                                    />
-                                  </div>
-                                  
-                                  <div className="space-y-1">
                                     <label className="text-[11px] font-semibold text-slate-700">State Filter</label>
                                     <Select value={filterFranchiseeState} onValueChange={setFilterFranchiseeState}>
                                       <SelectTrigger className="bg-white text-xs h-9">
@@ -2331,43 +2439,61 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                       </SelectContent>
                                     </Select>
                                   </div>
+
+                                  <FranchiseeBulkSelector
+                                    directory={franchiseeDirectory}
+                                    selectedFranchisees={filterSelectedFranchisees}
+                                    excludedFranchisees={filterExcludedFranchisees}
+                                    onSelectedChange={setFilterSelectedFranchisees}
+                                    onExcludedChange={setFilterExcludedFranchisees}
+                                    leaveCycleName={leaveCycleName}
+                                    unactionedLeaveNames={unactionedLeaveNames}
+                                    actionedLeaveNames={actionedLeaveNames}
+                                    loadingLeaveCohort={loadingLeaveCohort}
+                                    priorCampaigns={campaigns.filter((c): c is Campaign & { id: string } => Boolean(c.id))}
+                                    onFetchCampaignCohort={fetchCampaignCohort}
+                                    stateFilter={filterFranchiseeState}
+                                    onStateFilterChange={setFilterFranchiseeState}
+                                    salesRepFilter={filterSalesRep}
+                                  />
                                 </>
                               )}
                             </div>
 
-                            {/* Exclusions (Franchisees & Customers) */}
-                            <div className="pt-2 border-t border-slate-200/80 space-y-2">
-                              <div className="flex items-center justify-between">
-                                <span className="text-[11px] font-semibold text-rose-700 flex items-center gap-1.5">
-                                  <ShieldAlert className="h-3.5 w-3.5 text-rose-600" />
-                                  Exclusions (Optional)
-                                </span>
-                                {(filterExcludedFranchisees.length > 0 || filterExcludedCustomers.length > 0) && (
-                                  <span className="text-[10px] font-medium text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
-                                    {filterExcludedFranchisees.length + filterExcludedCustomers.length} excluded
+                            {/* Exclusions (Franchisees & Customers) for non-franchisee audiences */}
+                            {targetAudience !== 'franchisees' && (
+                              <div className="pt-2 border-t border-slate-200/80 space-y-2">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[11px] font-semibold text-rose-700 flex items-center gap-1.5">
+                                    <ShieldAlert className="h-3.5 w-3.5 text-rose-600" />
+                                    Exclusions (Optional)
                                   </span>
-                                )}
-                              </div>
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                {!isFranchisee && (
-                                  <div className="space-y-1">
-                                    <label className="text-[11px] font-semibold text-slate-700">
-                                      Exclude Franchisees
-                                    </label>
-                                    <MultiSelectCombobox
-                                      options={uniqueFranchisees.map(f => ({ label: f, value: f }))}
-                                      selected={filterExcludedFranchisees}
-                                      onSelectedChange={setFilterExcludedFranchisees}
-                                      placeholder="None excluded..."
-                                      searchPlaceholder="Search franchisee to exclude..."
-                                      emptyMessage="No franchisees found"
-                                      sortAlphabetically={true}
-                                      className="bg-white text-xs min-h-9"
-                                    />
-                                  </div>
-                                )}
+                                  {(filterExcludedFranchisees.length > 0 || filterExcludedCustomers.length > 0) && (
+                                    <span className="text-[10px] font-medium text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
+                                      {filterExcludedFranchisees.length + filterExcludedCustomers.length} excluded
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  {!isFranchisee && (
+                                    <div className="space-y-1">
+                                      <label className="text-[11px] font-semibold text-slate-700">
+                                        Exclude Franchisees
+                                      </label>
+                                      <MultiSelectCombobox
+                                        options={uniqueFranchisees.map(f => ({ label: f, value: f }))}
+                                        selected={filterExcludedFranchisees}
+                                        onSelectedChange={setFilterExcludedFranchisees}
+                                        placeholder="None excluded..."
+                                        searchPlaceholder="Search franchisee to exclude..."
+                                        emptyMessage="No franchisees found"
+                                        sortAlphabetically={true}
+                                        showBulkActions={true}
+                                        className="bg-white text-xs min-h-9"
+                                      />
+                                    </div>
+                                  )}
 
-                                {targetAudience !== 'franchisees' && (
                                   <div className="space-y-1">
                                     <label className="text-[11px] font-semibold text-slate-700">
                                       Exclude Customers / Leads
@@ -2381,12 +2507,13 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                                       emptyMessage="No matching customers found"
                                       sortAlphabetically={true}
                                       maxRenderedOptions={100}
+                                      showBulkActions={true}
                                       className="bg-white text-xs min-h-9"
                                     />
                                   </div>
-                                )}
+                                </div>
                               </div>
-                            </div>
+                            )}
                           </div>
 
                           {/* Reactive Audience Size Calculator & Inline Pool Preview */}
@@ -2412,7 +2539,11 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                               <div className="flex flex-col sm:flex-row sm:items-center justify-between p-3.5 border border-dashed border-slate-300 rounded-lg bg-slate-50/70 gap-3">
                                 <div className="space-y-0.5">
                                   <span className="text-xs font-medium text-slate-700 block">Audience pool not calculated yet</span>
-                                  <span className="text-[11px] text-slate-500 block">Click calculate to verify matching leads &amp; signed customers before dispatch.</span>
+                                  <span className="text-[11px] text-slate-500 block">
+                                    {targetAudience === 'franchisees'
+                                      ? 'Click calculate to verify matching franchisees & active inboxes before dispatch.'
+                                      : 'Click calculate to verify matching leads & signed customers before dispatch.'}
+                                  </span>
                                 </div>
                                 <Button 
                                   type="button" 

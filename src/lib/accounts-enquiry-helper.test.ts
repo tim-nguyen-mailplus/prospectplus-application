@@ -9,8 +9,10 @@ import {
   evaluateStraightToSarah,
   getStatusMetadata,
   isEligibleForThreeDayReminder,
+  isOpenEnquiry,
 } from './accounts-enquiry-helper';
 import { AccountsEnquiry } from './accounts-enquiry-types';
+import { canDeleteAccountsEnquiry } from './lead-permissions';
 
 test('evaluateStraightToSarah triggers on $500+ monthly spend and explicit reasons', () => {
   const lowSpend = evaluateStraightToSarah({
@@ -251,4 +253,21 @@ test('calculateWorkingDaysBetween and Ex Fuel & GST helpers compute Excel metric
   const aveExFuelGst = deriveAveInvValueExFuelGst(1460.8, 32.8);
   assert.equal(aveExFuelGst, 1000);
   assert.equal(deriveSurchargeBilledEst(aveExFuelGst, 32.8), 328);
+});
+
+test('closed_no_change status metadata and isOpenEnquiry behave as a closed Accounts status', () => {
+  const meta = getStatusMetadata('closed_no_change');
+  assert.equal(meta.label, 'Closed (No Change)');
+  assert.equal(meta.owner, 'Accounts');
+  assert.equal(meta.colorCode, 'slate');
+  assert.equal(isOpenEnquiry({ status: 'closed_no_change' }), false);
+});
+
+test('canDeleteAccountsEnquiry restricts deletion strictly to admins and superadmins', () => {
+  assert.equal(canDeleteAccountsEnquiry({ uid: 'u1', role: 'admin' as any }), true);
+  assert.equal(canDeleteAccountsEnquiry({ uid: 'u2', activeRole: 'superadmin' as any }), true);
+  assert.equal(canDeleteAccountsEnquiry({ uid: 'u3', role: 'user' as any }, true), true);
+  assert.equal(canDeleteAccountsEnquiry({ uid: 'u4', role: 'Finance Manager' as any }), false);
+  assert.equal(canDeleteAccountsEnquiry({ uid: 'u5', role: 'Account Manager' as any }), false);
+  assert.equal(canDeleteAccountsEnquiry(null, false), false);
 });

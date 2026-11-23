@@ -18,6 +18,7 @@ import {
 } from '@/lib/accounts-enquiry-types';
 import {
   ENQUIRY_TYPE_LABELS,
+  FINAL_CLOSED_STATUSES,
   getEnquiryTypeLabel,
   getEnquiryTypes,
   getStatusMetadata,
@@ -220,15 +221,8 @@ export function AccountsEnquiriesDashboard() {
     const financeAction = enquiries.filter(isFinanceOpen).length;
     const withCs = enquiries.filter(isCsOpen).length;
     const franchiseeFollowup = enquiries.filter(isFranchiseeOpen).length;
-    const closed = enquiries.filter((e) =>
-      [
-        'resolved_full_rate',
-        'offer_applied',
-        'saved',
-        'saved_service_change',
-        'service_change_completed',
-        'cancelled',
-      ].includes(e.status) && !e.isParallelOwnership
+    const closed = enquiries.filter(
+      (e) => FINAL_CLOSED_STATUSES.includes(e.status) && !e.isParallelOwnership
     ).length;
     return {
       financeAction,
@@ -266,14 +260,7 @@ export function AccountsEnquiriesDashboard() {
       } else if (queueScope === 'closed') {
         if (
           item.isParallelOwnership ||
-          ![
-            'resolved_full_rate',
-            'offer_applied',
-            'saved',
-            'saved_service_change',
-            'service_change_completed',
-            'cancelled',
-          ].includes(item.status)
+          !FINAL_CLOSED_STATUSES.includes(item.status)
         ) {
           return false;
         }
@@ -799,6 +786,11 @@ export function AccountsEnquiriesDashboard() {
                   enquiry={selectedEnquiry}
                   defaultEditMode={openInEditMode}
                   onUpdated={handleUpdated}
+                  onDeleted={(deletedId) => {
+                    setEnquiries((prev) => prev.filter((item) => item.id !== deletedId));
+                    setSelectedEnquiry((prev) => (prev?.id === deletedId ? null : prev));
+                    setOpenInEditMode(false);
+                  }}
                   onClose={() => {
                     setSelectedEnquiry(null);
                     setOpenInEditMode(false);

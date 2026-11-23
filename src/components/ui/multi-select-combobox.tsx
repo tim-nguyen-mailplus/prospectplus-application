@@ -36,6 +36,8 @@ interface MultiSelectComboboxProps {
   emptyMessage?: string;
   sortAlphabetically?: boolean;
   maxRenderedOptions?: number;
+  showBulkActions?: boolean;
+  maxVisibleChips?: number;
 }
 
 function sortOptions(items: Option[]): Option[] {
@@ -75,6 +77,8 @@ export function MultiSelectCombobox({
   emptyMessage = 'No options found',
   sortAlphabetically = true,
   maxRenderedOptions,
+  showBulkActions = false,
+  maxVisibleChips = 6,
 }: MultiSelectComboboxProps) {
   const [open, setOpen] = React.useState(false);
   const [searchQuery, setSearchQuery] = React.useState('');
@@ -113,6 +117,21 @@ export function MultiSelectCombobox({
     onSelectedChange([]);
   };
 
+  const handleSelectVisible = () => {
+    const query = searchQuery.toLowerCase().trim();
+    const matching = query
+      ? options.filter((opt) =>
+          `${opt.label} ${opt.value} ${opt.sublabel || ''}`.toLowerCase().includes(query)
+        )
+      : options;
+    const next = new Set(selected);
+    matching.forEach((opt) => next.add(opt.value));
+    onSelectedChange(Array.from(next));
+  };
+
+  const visibleChips = selected.length > maxVisibleChips ? selected.slice(0, maxVisibleChips) : selected;
+  const hiddenChipCount = selected.length > maxVisibleChips ? selected.length - maxVisibleChips : 0;
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -128,38 +147,48 @@ export function MultiSelectCombobox({
         >
           <div className="flex gap-1 flex-wrap items-center min-w-0 flex-1">
             {selected.length > 0 ? (
-              selected.map((value) => {
-                const option = options.find((opt) => opt.value === value);
-                const displayLabel = option?.label || resolveFranchiseeDisplayName(value) || value;
-                return (
-                  <Badge
-                    key={value}
-                    variant="secondary"
-                    className="mr-1 flex items-center gap-1 max-w-full min-w-0 text-[11px] py-0 px-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-200"
-                  >
-                    <span className="truncate block flex-1">{displayLabel}</span>
-                    <div
-                      role="button"
-                      aria-label={`Remove ${displayLabel}`}
-                      tabIndex={0}
-                      className="appearance-none rounded-full outline-none ring-offset-background hover:bg-slate-300 dark:hover:bg-slate-700 p-0.5 shrink-0 transition-colors"
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          handleSelect(value);
-                        }
-                      }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleSelect(value);
-                      }}
+              <>
+                {visibleChips.map((value) => {
+                  const option = options.find((opt) => opt.value === value);
+                  const displayLabel = option?.label || resolveFranchiseeDisplayName(value) || value;
+                  return (
+                    <Badge
+                      key={value}
+                      variant="secondary"
+                      className="mr-0.5 flex items-center gap-1 max-w-full min-w-0 text-[11px] py-0 px-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-200"
                     >
-                      <X className="h-2.5 w-2.5" />
-                      <span className="sr-only">Remove {displayLabel}</span>
-                    </div>
+                      <span className="truncate block flex-1">{displayLabel}</span>
+                      <div
+                        role="button"
+                        aria-label={`Remove ${displayLabel}`}
+                        tabIndex={0}
+                        className="appearance-none rounded-full outline-none ring-offset-background hover:bg-slate-300 dark:hover:bg-slate-700 p-0.5 shrink-0 transition-colors"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleSelect(value);
+                          }
+                        }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSelect(value);
+                        }}
+                      >
+                        <X className="h-2.5 w-2.5" />
+                        <span className="sr-only">Remove {displayLabel}</span>
+                      </div>
+                    </Badge>
+                  );
+                })}
+                {hiddenChipCount > 0 && (
+                  <Badge
+                    variant="secondary"
+                    className="text-[11px] py-0 px-1.5 bg-[#095c7b]/10 text-[#095c7b] font-semibold shrink-0"
+                  >
+                    +{hiddenChipCount} more
                   </Badge>
-                );
-              })
+                )}
+              </>
             ) : (
               <span className="text-slate-400 dark:text-slate-500">{placeholder}</span>
             )}
@@ -197,25 +226,49 @@ export function MultiSelectCombobox({
           }}
           className="w-full"
         >
-          <div className="flex items-center border-b border-slate-100 dark:border-slate-800 px-3 bg-slate-50/70 dark:bg-slate-800/40">
-            <Search className="mr-2 h-3.5 w-3.5 shrink-0 text-slate-400" />
+          <div className="relative border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
             <CommandInput
               value={searchQuery}
               onValueChange={setSearchQuery}
               placeholder={searchPlaceholder}
-              className="h-9 w-full bg-transparent text-xs outline-none placeholder:text-slate-400 border-0 focus:ring-0"
+              className="h-9 w-full bg-transparent text-xs outline-none placeholder:text-slate-400 border-0 focus:ring-0 pr-7"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="text-slate-400 hover:text-slate-600 p-1"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
                 aria-label="Clear search"
               >
                 <X className="h-3 w-3" />
               </button>
             )}
           </div>
+          {showBulkActions && options.length > 0 && (
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/40 text-[11px]">
+              <span className="text-slate-500 font-medium">
+                {selected.length} / {options.length} selected
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSelectVisible}
+                  className="text-[#095c7b] hover:underline font-semibold cursor-pointer"
+                >
+                  {searchQuery.trim() ? 'Select matching' : 'Select all'}
+                </button>
+                {selected.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectedChange([])}
+                    className="text-rose-600 hover:underline font-medium cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           <CommandList className="max-h-60 overflow-y-auto overscroll-contain p-1 text-xs">
             <CommandEmpty className="py-6 text-center text-xs text-slate-500 space-y-1">
               <Search className="h-4 w-4 mx-auto text-slate-400 stroke-1" />

@@ -170,6 +170,13 @@ export const STATUS_METADATA_MAP: Record<AccountsEnquiryStatus, StatusMetadata> 
     badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200',
     rowClass: 'bg-indigo-50/50',
   },
+  closed_no_change: {
+    label: 'Closed (No Change)',
+    owner: 'Accounts',
+    colorCode: 'slate',
+    badgeClass: 'bg-slate-100 text-slate-800 border-slate-300',
+    rowClass: 'bg-slate-50/70',
+  },
   cancelled: {
     label: 'Processed for Cancellation',
     owner: 'Sarah',
@@ -185,6 +192,7 @@ export const FINAL_CLOSED_STATUSES: AccountsEnquiryStatus[] = [
   'saved',
   'saved_service_change',
   'service_change_completed',
+  'closed_no_change',
   'cancelled',
 ];
 
@@ -603,7 +611,7 @@ export function calculateWeeklyEnquiryMetrics(
       existingCloser.closedCount += 1;
       if (item.status === 'cancelled') {
         existingCloser.cancelledCount += 1;
-      } else {
+      } else if (item.status !== 'closed_no_change') {
         existingCloser.savedCount += 1;
       }
       closerMap.set(closer, existingCloser);
@@ -818,6 +826,8 @@ export function calculateWeeklyEnquiryMetrics(
         ? 'Saved (Service Change)'
         : item.status === 'service_change_completed'
         ? 'Service Change Completed'
+        : item.status === 'closed_no_change'
+        ? 'Closed (No Change)'
         : item.status === 'cancelled'
         ? 'Cancelled'
         : item.csTrack?.outcome;

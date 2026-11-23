@@ -1402,6 +1402,52 @@ export function canManageAccountsEnquiryTypes(
   );
 }
 
+/**
+ * Checks whether a user is authorized to delete an Accounts Enquiry.
+ * Restricted strictly to Admins and SuperAdmins.
+ */
+export function canDeleteAccountsEnquiry(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false
+): boolean {
+  const uid = String(userProfile?.uid || '').trim();
+  if (
+    isSuperAdmin ||
+    (uid && SUPER_ADMIN_UIDS.includes(uid)) ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin)
+  ) {
+    return true;
+  }
+  if (!userProfile) return false;
+
+  const allowedRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super_admin',
+    'super user',
+  ];
+
+  const activeRoleLower = String(
+    userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  if (activeRoleLower) {
+    return allowedRoles.includes(activeRoleLower);
+  }
+
+  const assignedRoles = Array.isArray((userProfile as any)?.assignedRoles)
+    ? (userProfile as any).assignedRoles
+    : [];
+
+  return assignedRoles.some((r: any) =>
+    allowedRoles.includes(String(r).toLowerCase().trim())
+  );
+}
+
 export function canAccessDebtManagement(
   userProfile?: UserProfile | Partial<UserProfile> | null,
   isSuperAdmin: boolean = false,

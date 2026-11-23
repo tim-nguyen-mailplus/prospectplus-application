@@ -20,7 +20,24 @@ export default function CompanyProfilePage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
-  const hasAccess = canView('signedCustomers') || (userProfile?.activeRole && ['admin', 'Marketing Manager', 'Field Sales', 'Field Sales Admin', 'Lead Gen Admin', 'Lead Gen', 'user', 'Dashback', 'Operations', 'operations', 'Operations Manager', 'operations manager'].includes(userProfile.activeRole));
+  const normalizedRole = (userProfile?.activeRole || '').toLowerCase().replace(/_/g, ' ').trim();
+  const hasAccess = canView('signedCustomers') || [
+    'admin',
+    'marketing manager',
+    'field sales',
+    'field sales admin',
+    'lead gen admin',
+    'lead gen',
+    'user',
+    'dashback',
+    'operations',
+    'operations manager',
+    'account manager',
+    'account managers',
+    'sales manager',
+    'customer success',
+    'customer service',
+  ].includes(normalizedRole);
 
   useEffect(() => {
     const { id } = params;

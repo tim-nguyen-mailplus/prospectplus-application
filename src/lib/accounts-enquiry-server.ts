@@ -36,6 +36,7 @@ import {
   ENQUIRY_TYPE_LABELS,
   evaluateParallelTracks,
   evaluateStraightToSarah,
+  FINAL_CLOSED_STATUSES,
   getEnquiryTypeLabel,
   getEnquiryTypes,
   getStatusMetadata,
@@ -295,6 +296,16 @@ export async function getCustomerContactsForEnquiry(input: {
   }
 
   // 2. Parent document contact fields
+  addContact({
+    email: data.customerEmail,
+    role: 'Accounts Email',
+    source: 'company_field',
+  });
+  addContact({
+    email: data.accountsEmail,
+    role: 'Accounts Email',
+    source: 'company_field',
+  });
   addContact({
     email: data.customerServiceEmail,
     name: data.contactName,
@@ -1906,13 +1917,13 @@ export async function updateAccountsEnquiryStatus(
   const enquiry = await getAccountsEnquiryById(enquiryId);
   if (!enquiry) throw new Error('Enquiry not found');
 
+  if (input.status === 'closed_no_change' && !input.notes?.trim()) {
+    throw new Error('Notes are required when closing an enquiry without any change.');
+  }
+
   const nowIso = new Date().toISOString();
   const meta = getStatusMetadata(input.status, enquiry.sarahFollowUpAttempts.length);
-  const isFinal =
-    input.status === 'resolved_full_rate' ||
-    input.status === 'offer_applied' ||
-    input.status === 'saved' ||
-    input.status === 'cancelled';
+  const isFinal = FINAL_CLOSED_STATUSES.includes(input.status);
 
   const updates: Partial<AccountsEnquiry> = {
     status: input.status,
@@ -1923,6 +1934,7 @@ export async function updateAccountsEnquiryStatus(
     ...(input.status === 'resolved_full_rate' && enquiry.finalSurchargeRate === undefined
       ? { finalSurchargeRate: enquiry.currentFuelSurchargeRate }
       : {}),
+    ...(input.status === 'closed_no_change' ? { isParallelOwnership: false } : {}),
     previousState: {
       status: enquiry.status,
       owner: enquiry.owner,
@@ -1964,6 +1976,15 @@ export async function updateAccountsEnquiryStatus(
   }
 
   return { ...enquiry, ...updates };
+}
+
+export async function deleteAccountsEnquiry(enquiryId: string): Promise<void> {
+  const docRef = adminDb.collection(COLLECTION).doc(enquiryId);
+  const snap = await docRef.get();
+  if (!snap.exists) {
+    throw new Error('Enquiry not found');
+  }
+  await docRef.delete();
 }
 
 export async function updateAccountsEnquiryDetails(
