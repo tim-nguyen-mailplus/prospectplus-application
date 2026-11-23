@@ -13,7 +13,7 @@ export default function CampaignsPage() {
 
   const activeRoleNorm = (userProfile?.activeRole || '').toLowerCase().replace(/_/g, ' ').trim();
   const isAllowed =
-    (userProfile?.activeRole && ['admin', 'Marketing Manager', 'Dashback', 'super user'].includes(userProfile.activeRole)) ||
+    (userProfile?.activeRole && ['admin', 'Marketing Manager', 'Marketing Specialist', 'Dashback', 'super user'].includes(userProfile.activeRole)) ||
     activeRoleNorm === 'customer service' ||
     activeRoleNorm === 'customer success' ||
     user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';

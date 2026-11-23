@@ -10,7 +10,7 @@ export default function LeadCampaignsPage() {
   const { user, userProfile, loading } = useAuth();
   const router = useRouter();
 
-  const isAllowed = (userProfile?.activeRole && ['admin', 'Marketing Manager', 'Dashback', 'super user'].includes(userProfile.activeRole)) || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
+  const isAllowed = (userProfile?.activeRole && ['admin', 'Marketing Manager', 'Marketing Specialist', 'Dashback', 'super user'].includes(userProfile.activeRole)) || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
 
   useEffect(() => {
     if (!loading && !isAllowed) {
