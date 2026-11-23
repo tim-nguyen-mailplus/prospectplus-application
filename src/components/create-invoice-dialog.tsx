@@ -1,11 +1,11 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { 
-  Dialog, 
-  DialogContent, 
-  DialogHeader, 
-  DialogTitle, 
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
   DialogDescription,
   DialogFooter
 } from '@/components/ui/dialog';
@@ -14,13 +14,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import { 
-  Table, 
-  TableBody, 
-  TableCell, 
-  TableHead, 
-  TableHeader, 
-  TableRow 
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow
 } from '@/components/ui/table';
 import {
   DropdownMenu,
@@ -42,26 +42,26 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { 
-  Calendar, 
-  Plus, 
-  Trash2, 
-  Loader2, 
-  AlertCircle, 
-  Sparkles, 
-  DollarSign, 
-  HelpCircle, 
-  Lock, 
-  Layers, 
-  Search, 
-  Check, 
-  ChevronsUpDown, 
-  ChevronDown, 
-  Eye, 
-  Building2, 
-  FileText, 
-  MapPin, 
-  Edit3, 
+import {
+  Calendar,
+  Plus,
+  Trash2,
+  Loader2,
+  AlertCircle,
+  Sparkles,
+  DollarSign,
+  HelpCircle,
+  Lock,
+  Layers,
+  Search,
+  Check,
+  ChevronsUpDown,
+  ChevronDown,
+  Eye,
+  Building2,
+  FileText,
+  MapPin,
+  Edit3,
   RotateCcw,
   Mail,
   Copy,
@@ -110,14 +110,14 @@ import {
   isExcludedCustomerInvoicingInvoice,
   deleteCompanyInvoiceFromFirebase,
 } from '@/services/firebase';
-import { 
-  calculateServiceWorkingDays, 
-  normalizeState, 
+import {
+  calculateServiceWorkingDays,
+  normalizeState,
   normalizeFrequencyDays,
-  ServiceFrequencyCalculation 
+  ServiceFrequencyCalculation
 } from '@/lib/australian-state-holidays';
-import { 
-  STANDARD_NETSUITE_SERVICES, 
+import {
+  STANDARD_NETSUITE_SERVICES,
   AVAILABLE_SERVICES as DEFAULT_SERVICES,
   AVAILABLE_EXTRAS as DEFAULT_EXTRAS,
   resolveServiceCatalogItem,
@@ -211,6 +211,7 @@ export interface CreateInvoiceWorkbenchProps {
   onCancel?: () => void;
   initialBillingMonth?: string; // YYYY-MM
   existingMonthInvoice?: any | null;
+  isMonthLocked?: boolean;
   customerQueue?: CustomerQueueItem[];
   onNavigateCustomer?: (customerId: string) => void;
   onBackToInvoicingHub?: () => void;
@@ -230,15 +231,15 @@ export function resolveFranchiseeDetails(
   if (!comp) return null;
 
   // 1. Direct franchisee_id from company document (Absolute Primary Source of Truth)
-  const directId = 
-    comp.franchisee_id || 
-    comp.franchiseeId || 
-    comp.franchiseeInternalId || 
+  const directId =
+    comp.franchisee_id ||
+    comp.franchiseeId ||
+    comp.franchiseeInternalId ||
     comp.franchisee_internal_id;
 
   if (directId && String(directId).trim() && String(directId).trim() !== 'Unassigned') {
     const cleanId = String(directId).trim();
-    const found = franchisees.find(f => 
+    const found = franchisees.find(f =>
       String(f.internalId || '').trim() === cleanId ||
       String(f.id || '').trim() === cleanId ||
       String((f as any).prospectPlusId || '').trim() === cleanId ||
@@ -254,7 +255,7 @@ export function resolveFranchiseeDetails(
   // 2. Check if comp.franchisee is actually numeric ID (e.g. "71187521")
   if (comp.franchisee && !isNaN(Number(comp.franchisee)) && String(comp.franchisee).trim() !== '') {
     const cleanId = String(comp.franchisee).trim();
-    const found = franchisees.find(f => 
+    const found = franchisees.find(f =>
       String(f.internalId || '').trim() === cleanId ||
       String(f.id || '').trim() === cleanId
     );
@@ -270,7 +271,7 @@ export function resolveFranchiseeDetails(
       const lId = lf.franchiseeId || lf.internalId || lf.id;
       if (lId) {
         const cleanId = String(lId).trim();
-        const found = franchisees.find(f => 
+        const found = franchisees.find(f =>
           String(f.internalId || '').trim() === cleanId ||
           String(f.id || '').trim() === cleanId
         );
@@ -283,7 +284,7 @@ export function resolveFranchiseeDetails(
   if (Array.isArray(comp.linkedFranchiseeIds) && comp.linkedFranchiseeIds.length > 0) {
     const firstId = String(comp.linkedFranchiseeIds[0]).trim();
     if (firstId) {
-      const found = franchisees.find(f => 
+      const found = franchisees.find(f =>
         String(f.internalId || '').trim() === firstId ||
         String(f.id || '').trim() === firstId
       );
@@ -298,7 +299,7 @@ export function resolveFranchiseeDetails(
     const rawName = nameCandidate.trim().toLowerCase();
 
     // 4a. Exact name or internalId match
-    let matched = franchisees.find(f => 
+    let matched = franchisees.find(f =>
       (f.name || '').trim().toLowerCase() === rawName ||
       String(f.internalId || '').trim().toLowerCase() === rawName ||
       String(f.id || '').trim().toLowerCase() === rawName
@@ -327,7 +328,7 @@ export function resolveFranchiseeDetails(
   const userFranId = userProf?.franchiseeId || userProf?.franchiseeInternalId || userProf?.activeFranchiseeId;
   if (userFranId) {
     const cleanId = String(userFranId).trim();
-    const found = franchisees.find(f => 
+    const found = franchisees.find(f =>
       String(f.internalId || '').trim() === cleanId ||
       String(f.id || '').trim() === cleanId
     );
@@ -393,7 +394,7 @@ function LineRateInput({
 
   if (isFixed) {
     return (
-      <div 
+      <div
         className="h-7 px-2 flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-md text-xs font-mono font-bold text-slate-700 cursor-not-allowed select-none"
         title="Rate is fixed in service catalog"
       >
@@ -405,9 +406,8 @@ function LineRateInput({
   }
 
   return (
-    <div className={`h-7 flex items-center border rounded-md bg-white shadow-xs hover:border-[#095c7b] focus-within:border-[#095c7b] focus-within:ring-1 focus-within:ring-[#095c7b]/30 overflow-hidden transition-all ${
-      numVal <= 0 ? 'border-amber-400 ring-1 ring-amber-400/20' : 'border-slate-300'
-    }`}>
+    <div className={`h-7 flex items-center border rounded-md bg-white shadow-xs hover:border-[#095c7b] focus-within:border-[#095c7b] focus-within:ring-1 focus-within:ring-[#095c7b]/30 overflow-hidden transition-all ${numVal <= 0 ? 'border-amber-400 ring-1 ring-amber-400/20' : 'border-slate-300'
+      }`}>
       <span className="h-full bg-slate-50 text-slate-500 text-[11px] font-bold px-1.5 flex items-center border-r border-slate-200 select-none">
         $
       </span>
@@ -528,7 +528,7 @@ function LineQtyInput({
 
 export function CreateInvoiceWorkbench({
   open = true,
-  onOpenChange = () => {},
+  onOpenChange = () => { },
   company,
   onInvoiceCreated,
   onInvoiceDeleted,
@@ -537,6 +537,7 @@ export function CreateInvoiceWorkbench({
   onCancel,
   initialBillingMonth,
   existingMonthInvoice = null,
+  isMonthLocked = false,
   customerQueue = [],
   onNavigateCustomer,
   onBackToInvoicingHub,
@@ -566,7 +567,7 @@ export function CreateInvoiceWorkbench({
       if (saved === 'true') {
         setAutoAdvanceQueue(true);
       }
-    } catch {}
+    } catch { }
   }, []);
 
   const handleToggleAutoAdvance = () => {
@@ -574,7 +575,7 @@ export function CreateInvoiceWorkbench({
       const next = !prev;
       try {
         window.localStorage.setItem('mp_invoice_auto_advance', String(next));
-      } catch {}
+      } catch { }
       if (!next && autoAdvanceTimerRef.current) {
         clearTimeout(autoAdvanceTimerRef.current);
         autoAdvanceTimerRef.current = null;
@@ -675,22 +676,26 @@ export function CreateInvoiceWorkbench({
   }, [company?.id, activeBillingYearMonth, validExistingMonthInvoice, deletedInvoiceOverride]);
 
   const hasExistingInvoice = Boolean(submittedInvoiceId || validExistingMonthInvoice);
-  const isInvoiceLocked = Boolean(hasExistingInvoice && !isEditingExistingInvoice);
+  const isPeriodCompletedLocked = Boolean(
+    isMonthLocked || (validExistingMonthInvoice as any)?.isLocked
+  );
+  const isInvoiceLocked = Boolean(
+    (hasExistingInvoice && !isEditingExistingInvoice) || isPeriodCompletedLocked
+  );
 
   const handleDeleteLockedInvoice = async () => {
-    if (!canDeleteInvoice || isDeletingSubmittedInvoice) return;
+    if (!canDeleteInvoice || isDeletingSubmittedInvoice || isPeriodCompletedLocked) return;
     const targetId = String(
       submittedInvoiceId ||
-        validExistingMonthInvoice?.id ||
-        validExistingMonthInvoice?.documentId ||
-        validExistingMonthInvoice?.invoiceDocumentID ||
-        ''
+      validExistingMonthInvoice?.id ||
+      validExistingMonthInvoice?.documentId ||
+      validExistingMonthInvoice?.invoiceDocumentID ||
+      ''
     ).trim();
     if (!targetId) return;
 
     const confirmed = window.confirm(
-      `Are you sure you want to permanently delete invoice #${targetId} for ${
-        company.companyName || 'this customer'
+      `Are you sure you want to permanently delete invoice #${targetId} for ${company.companyName || 'this customer'
       }?`
     );
     if (!confirmed) return;
@@ -875,7 +880,7 @@ export function CreateInvoiceWorkbench({
   const [loadingFranchisees, setLoadingFranchisees] = useState<boolean>(false);
   const [isFranchiseePickerOpen, setIsFranchiseePickerOpen] = useState<boolean>(false);
   const [franchiseeFilterQuery, setFranchiseeFilterQuery] = useState<string>('');
-  
+
   // Editable fields
   const [customerPo, setCustomerPo] = useState<string>('');
   const [location, setLocation] = useState<string>('');
@@ -904,9 +909,9 @@ export function CreateInvoiceWorkbench({
   const [liveMaapBankAcctNo, setLiveMaapBankAcctNo] = useState<string>(
     String(
       company.maapBankAcctNo ||
-        (company as any)?.maap_bank_acct_no ||
-        (company as any)?.maapBankAccountNo ||
-        ''
+      (company as any)?.maap_bank_acct_no ||
+      (company as any)?.maapBankAccountNo ||
+      ''
     ).trim()
   );
   const [isEditingAddress, setIsEditingAddress] = useState<boolean>(false);
@@ -933,12 +938,12 @@ export function CreateInvoiceWorkbench({
   const displayFranchiseeWithPrefix = useMemo(() => {
     const targetComp = (isSecureCashParent && previewTarget === 'linked' && linkedCompany) ? linkedCompany : company;
     const rawName = String(
-      franchiseeName || 
-      targetComp?.franchisee || 
-      (targetComp as any)?.franchiseeName || 
-      (targetComp as any)?.partner || 
-      (targetComp as any)?.territoryName || 
-      company?.franchisee || 
+      franchiseeName ||
+      targetComp?.franchisee ||
+      (targetComp as any)?.franchiseeName ||
+      (targetComp as any)?.partner ||
+      (targetComp as any)?.territoryName ||
+      company?.franchisee ||
       ''
     ).trim();
     const cleanName = rawName.replace(/^mail\s*plus\s*/i, '').trim();
@@ -1031,6 +1036,8 @@ export function CreateInvoiceWorkbench({
   // Row popover open state for item picker
   const [activePickerRowId, setActivePickerRowId] = useState<string | null>(null);
   const [pickerSearchQuery, setPickerSearchQuery] = useState<string>('');
+  const [serviceMenuSearch, setServiceMenuSearch] = useState<string>('');
+  const [extraMenuSearch, setExtraMenuSearch] = useState<string>('');
   const [expandedMemoRowIds, setExpandedMemoRowIds] = useState<Record<string, boolean>>({});
   const [rateDecisionByLineId, setRateDecisionByLineId] = useState<Record<string, 'moving_forward' | 'one_off'>>({});
   const [isRateDiffDialogOpen, setIsRateDiffDialogOpen] = useState<boolean>(false);
@@ -1354,7 +1361,7 @@ export function CreateInvoiceWorkbench({
         }
 
         const nextFreq = nextDays.length > 0 ? nextDays.join(',') : '';
-        
+
         let newQty = 0;
         let calc: ServiceFrequencyCalculation | undefined;
         if (nextFreq && startDateStr && endDateStr) {
@@ -1466,10 +1473,10 @@ export function CreateInvoiceWorkbench({
               ) {
                 return null;
               }
-              const basePrice = data.basePrice != null && !isNaN(Number(data.basePrice)) 
-                ? Number(data.basePrice) 
+              const basePrice = data.basePrice != null && !isNaN(Number(data.basePrice))
+                ? Number(data.basePrice)
                 : (data.defaultRate != null && !isNaN(Number(data.defaultRate)) ? Number(data.defaultRate) : null);
-              
+
               // Fixed rate extras: ONLY items under category 'Extras' with a predefined positive basePrice or explicit isFixedRate
               // Service items are never fixed-rate so their rates can always be entered or edited per month
               const isFixed = isExtra && (Boolean(data.isFixedRate) || (rawCat === 'Extras' && basePrice != null && basePrice > 0));
@@ -1573,7 +1580,7 @@ export function CreateInvoiceWorkbench({
     );
     if (!franchiseeFilterQuery.trim()) return list;
     const q = franchiseeFilterQuery.toLowerCase().trim();
-    return list.filter(f => 
+    return list.filter(f =>
       (f.name || '').toLowerCase().includes(q) ||
       String(f.internalId || '').toLowerCase().includes(q) ||
       String(f.id || '').toLowerCase().includes(q)
@@ -1593,7 +1600,7 @@ export function CreateInvoiceWorkbench({
       updateDoc(compRef, {
         franchisee_id: resolvedId,
         franchisee: f.name
-      }).catch(() => {});
+      }).catch(() => { });
     }
   };
 
@@ -1904,55 +1911,55 @@ export function CreateInvoiceWorkbench({
         );
       })
       .map((l, idx) => {
-      const cat = resolveServiceCatalogItem(l, activeCatalog);
-      const resolvedItemId = cat?.netsuiteItemId || cat?.itemId || String(l.itemId || '').trim();
-      const resolvedItemName = cat?.netsuiteItemName || cat?.itemName || String(l.itemName || '').trim();
-      const resolvedCode = cat?.code || String(l.itemCode || l.itemName || '').trim();
+        const cat = resolveServiceCatalogItem(l, activeCatalog);
+        const resolvedItemId = cat?.netsuiteItemId || cat?.itemId || String(l.itemId || '').trim();
+        const resolvedItemName = cat?.netsuiteItemName || cat?.itemName || String(l.itemName || '').trim();
+        const resolvedCode = cat?.code || String(l.itemCode || l.itemName || '').trim();
 
-      const resolvedItemType = (cat?.itemType === 'extra' || l.itemType === 'extra') ? 'extra' : 'service';
-      const resolvedRate = Number(l.rate || 0) > 0
-        ? Number(l.rate)
-        : (resolvedItemType === 'service' ? (getCompanyServiceRate(resolvedCode || resolvedItemName) ?? 0) : 0);
+        const resolvedItemType = (cat?.itemType === 'extra' || l.itemType === 'extra') ? 'extra' : 'service';
+        const resolvedRate = Number(l.rate || 0) > 0
+          ? Number(l.rate)
+          : (resolvedItemType === 'service' ? (getCompanyServiceRate(resolvedCode || resolvedItemName) ?? 0) : 0);
 
-      const isAdhocFreq = normalizeFrequencyDays(l.frequency) === 'Adhoc';
-      const resolvedFrequency = isAdhocFreq ? 'Adhoc' : (l.frequency || '');
+        const isAdhocFreq = normalizeFrequencyDays(l.frequency) === 'Adhoc';
+        const resolvedFrequency = isAdhocFreq ? 'Adhoc' : (l.frequency || '');
 
-      let qty = l.qty || 0;
-      let amount = l.amount || 0;
-      let calc: ServiceFrequencyCalculation | undefined;
+        let qty = l.qty || 0;
+        let amount = l.amount || 0;
+        let calc: ServiceFrequencyCalculation | undefined;
 
-      if (l.isAutoCalculated && resolvedFrequency && !isAdhocFreq && resolvedItemType === 'service') {
-        calc = calculateServiceWorkingDays(sStart, sEnd, resolvedFrequency, customerState);
-        qty = calc.billableDaysCount;
-        amount = Number((qty * resolvedRate).toFixed(2));
-      } else {
-        amount = Number((qty * resolvedRate).toFixed(2));
-      }
+        if (l.isAutoCalculated && resolvedFrequency && !isAdhocFreq && resolvedItemType === 'service') {
+          calc = calculateServiceWorkingDays(sStart, sEnd, resolvedFrequency, customerState);
+          qty = calc.billableDaysCount;
+          amount = Number((qty * resolvedRate).toFixed(2));
+        } else {
+          amount = Number((qty * resolvedRate).toFixed(2));
+        }
 
-      const isAllowedOnParent = isSecureCashParentAllowedService(resolvedCode || resolvedItemName);
-      const target: 'parent' | 'linked' = isSecureCashParent
-        ? (isAllowedOnParent ? 'parent' : 'linked')
-        : ((l as any).billingTarget || 'parent');
+        const isAllowedOnParent = isSecureCashParentAllowedService(resolvedCode || resolvedItemName);
+        const target: 'parent' | 'linked' = isSecureCashParent
+          ? (isAllowedOnParent ? 'parent' : 'linked')
+          : ((l as any).billingTarget || 'parent');
 
-      return {
-        id: l.id || `line-tmpl-${idx}-${resolvedItemId || resolvedCode}`,
-        itemId: resolvedItemId,
-        itemName: resolvedItemName,
-        itemCode: resolvedCode,
-        displayName: resolvedItemName || l.displayName || l.itemName || '',
-        itemType: resolvedItemType,
-        isFixedRate: resolvedItemType === 'extra' ? Boolean(l.isFixedRate) : false,
-        frequency: resolvedFrequency,
-        qty,
-        rate: resolvedRate,
-        amount,
-        itemDetails: l.itemDetails || '',
-        isAutoCalculated: Boolean(l.isAutoCalculated) && !isAdhocFreq,
-        calcBreakdown: calc,
-        billingTarget: target,
-        gstApplicable: l.gstApplicable ?? (cat?.gstApplicable ?? 'Yes')
-      };
-    });
+        return {
+          id: l.id || `line-tmpl-${idx}-${resolvedItemId || resolvedCode}`,
+          itemId: resolvedItemId,
+          itemName: resolvedItemName,
+          itemCode: resolvedCode,
+          displayName: resolvedItemName || l.displayName || l.itemName || '',
+          itemType: resolvedItemType,
+          isFixedRate: resolvedItemType === 'extra' ? Boolean(l.isFixedRate) : false,
+          frequency: resolvedFrequency,
+          qty,
+          rate: resolvedRate,
+          amount,
+          itemDetails: l.itemDetails || '',
+          isAutoCalculated: Boolean(l.isAutoCalculated) && !isAdhocFreq,
+          calcBreakdown: calc,
+          billingTarget: target,
+          gstApplicable: l.gstApplicable ?? (cat?.gstApplicable ?? 'Yes')
+        };
+      });
 
     setLines(deduplicateDraftLines(mappedLines, activeCatalog));
   }, [customerState, isSecureCashParent, catalogItems, company, isCompanyAccountAdminFeeApplicable, deduplicateDraftLines, getCompanyServiceRate]);
@@ -1994,10 +2001,10 @@ export function CreateInvoiceWorkbench({
     setIsRateDiffDialogOpen(false);
 
     // 1. Resolve NetSuite Customer ID (Same value as companyId / company.id)
-    const resolvedCustomerId = 
-      company.id || 
-      company.internalid || 
-      company.internalId || 
+    const resolvedCustomerId =
+      company.id ||
+      company.internalid ||
+      company.internalId ||
       company.customerEntityId;
     setCustomerId(String(resolvedCustomerId || '').trim());
 
@@ -2013,15 +2020,15 @@ export function CreateInvoiceWorkbench({
         updateDoc(compRef, {
           franchisee_id: resolvedFran.id,
           franchisee: resolvedFran.name
-        }).catch(() => {});
+        }).catch(() => { });
       }
     } else {
       const directFallbackId = String(
-        company.franchisee_id || 
-        (company as any).franchiseeId || 
-        (company as any).franchiseeInternalId || 
-        userProfile?.franchiseeId || 
-        userProfile?.franchiseeInternalId || 
+        company.franchisee_id ||
+        (company as any).franchiseeId ||
+        (company as any).franchiseeInternalId ||
+        userProfile?.franchiseeId ||
+        userProfile?.franchiseeInternalId ||
         ''
       ).trim();
       setFranchiseeId(directFallbackId);
@@ -2131,16 +2138,16 @@ export function CreateInvoiceWorkbench({
     setLiveMaapBankAcctNo(
       String(
         company.maapBankAcctNo ||
-          (company as any)?.maap_bank_acct_no ||
-          (company as any)?.maapBankAccountNo ||
-          ''
+        (company as any)?.maap_bank_acct_no ||
+        (company as any)?.maapBankAccountNo ||
+        ''
       ).trim()
     );
-    const initialPo = 
-      (company as any).customerPO || 
-      (company as any).customerPo || 
-      (company as any).poNumber || 
-      (company as any).purchaseOrderNumber || 
+    const initialPo =
+      (company as any).customerPO ||
+      (company as any).customerPo ||
+      (company as any).poNumber ||
+      (company as any).purchaseOrderNumber ||
       '';
     setCustomerPo(String(initialPo || '').trim());
 
@@ -2432,9 +2439,9 @@ export function CreateInvoiceWorkbench({
     if (!validExistingMonthInvoice || loadingTemplate) return;
     const invKey = String(
       validExistingMonthInvoice.id ||
-        validExistingMonthInvoice.invoiceDocumentID ||
-        validExistingMonthInvoice.documentId ||
-        ''
+      validExistingMonthInvoice.invoiceDocumentID ||
+      validExistingMonthInvoice.documentId ||
+      ''
     );
     if (!invKey || appliedExistingInvoiceIdRef.current === invKey) return;
     appliedExistingInvoiceIdRef.current = invKey;
@@ -2710,11 +2717,11 @@ export function CreateInvoiceWorkbench({
     const calc = isAdhocFreq
       ? undefined
       : calculateServiceWorkingDays(
-          startDateStr,
-          endDateStr,
-          resolvedFreq,
-          customerState
-        );
+        startDateStr,
+        endDateStr,
+        resolvedFreq,
+        customerState
+      );
 
     const finalItemId = selected.netsuiteItemId || selected.itemId;
     const finalItemName = selected.netsuiteItemName || selected.itemName;
@@ -3225,11 +3232,11 @@ export function CreateInvoiceWorkbench({
       try {
         const targetInvId = String(
           validExistingMonthInvoice?.invoiceInternalID ||
-            validExistingMonthInvoice?.id ||
-            validExistingMonthInvoice?.documentId ||
-            validExistingMonthInvoice?.invoiceDocumentID ||
-            submittedInvoiceId ||
-            ''
+          validExistingMonthInvoice?.id ||
+          validExistingMonthInvoice?.documentId ||
+          validExistingMonthInvoice?.invoiceDocumentID ||
+          submittedInvoiceId ||
+          ''
         )
           .trim()
           .replace(/^#/, '');
@@ -3264,10 +3271,10 @@ export function CreateInvoiceWorkbench({
           customerInvoiceTerms: selectedTerms,
           maapBankAcctNo: String(
             liveMaapBankAcctNo ||
-              company.maapBankAcctNo ||
-              (company as any)?.maap_bank_acct_no ||
-              (company as any)?.maapBankAccountNo ||
-              ''
+            company.maapBankAcctNo ||
+            (company as any)?.maap_bank_acct_no ||
+            (company as any)?.maapBankAccountNo ||
+            ''
           ).trim(),
           invoiceType: invoiceType,
           billingAddress: {
@@ -3369,8 +3376,8 @@ export function CreateInvoiceWorkbench({
             const freqVal = normFreq === 'Adhoc'
               ? 'Adhoc'
               : (Array.isArray(normFreq) && normFreq.length > 0
-                  ? normFreq
-                  : (l.frequency ? (l.frequency.includes(',') ? l.frequency.split(',').map(s => s.trim()) : [l.frequency.trim()]) : []));
+                ? normFreq
+                : (l.frequency ? (l.frequency.includes(',') ? l.frequency.split(',').map(s => s.trim()) : [l.frequency.trim()]) : []));
             const shouldUpdateRate = shouldUpdateLineRateMovingForward(l.id);
             if (match) {
               if (canonicalCode) match.name = canonicalCode as any;
@@ -3491,10 +3498,10 @@ export function CreateInvoiceWorkbench({
             customerInvoiceTerms: selectedTerms,
             maapBankAcctNo: String(
               liveMaapBankAcctNo ||
-                company.maapBankAcctNo ||
-                (company as any)?.maap_bank_acct_no ||
-                (company as any)?.maapBankAccountNo ||
-                ''
+              company.maapBankAcctNo ||
+              (company as any)?.maap_bank_acct_no ||
+              (company as any)?.maapBankAccountNo ||
+              ''
             ).trim(),
             invoiceType: invoiceType,
             billingAddress: {
@@ -3571,13 +3578,13 @@ export function CreateInvoiceWorkbench({
             customerInvoiceTerms: selectedTerms,
             maapBankAcctNo: String(
               linkedCompany?.maapBankAcctNo ||
-                (linkedCompany as any)?.maap_bank_acct_no ||
-                (linkedCompany as any)?.maapBankAccountNo ||
-                liveMaapBankAcctNo ||
-                company.maapBankAcctNo ||
-                (company as any)?.maap_bank_acct_no ||
-                (company as any)?.maapBankAccountNo ||
-                ''
+              (linkedCompany as any)?.maap_bank_acct_no ||
+              (linkedCompany as any)?.maapBankAccountNo ||
+              liveMaapBankAcctNo ||
+              company.maapBankAcctNo ||
+              (company as any)?.maap_bank_acct_no ||
+              (company as any)?.maapBankAccountNo ||
+              ''
             ).trim(),
             invoiceType: invoiceType,
             billingAddress: {
@@ -3650,8 +3657,8 @@ export function CreateInvoiceWorkbench({
             const freqVal = normFreq === 'Adhoc'
               ? 'Adhoc'
               : (Array.isArray(normFreq) && normFreq.length > 0
-                  ? normFreq
-                  : (l.frequency ? (l.frequency.includes(',') ? l.frequency.split(',').map(s => s.trim()) : [l.frequency.trim()]) : []));
+                ? normFreq
+                : (l.frequency ? (l.frequency.includes(',') ? l.frequency.split(',').map(s => s.trim()) : [l.frequency.trim()]) : []));
             const shouldUpdateRate = shouldUpdateLineRateMovingForward(l.id);
             if (match) {
               if (canonicalCode) match.name = canonicalCode as any;
@@ -3778,10 +3785,10 @@ export function CreateInvoiceWorkbench({
         customerInvoiceTerms: selectedTerms,
         maapBankAcctNo: String(
           liveMaapBankAcctNo ||
-            company.maapBankAcctNo ||
-            (company as any)?.maap_bank_acct_no ||
-            (company as any)?.maapBankAccountNo ||
-            ''
+          company.maapBankAcctNo ||
+          (company as any)?.maap_bank_acct_no ||
+          (company as any)?.maapBankAccountNo ||
+          ''
         ).trim(),
         invoiceType: invoiceType,
         billingAddress: {
@@ -3901,8 +3908,8 @@ export function CreateInvoiceWorkbench({
           const freqVal = normFreq === 'Adhoc'
             ? 'Adhoc'
             : (Array.isArray(normFreq) && normFreq.length > 0
-                ? normFreq
-                : (l.frequency ? (l.frequency.includes(',') ? l.frequency.split(',').map(s => s.trim()) : [l.frequency.trim()]) : []));
+              ? normFreq
+              : (l.frequency ? (l.frequency.includes(',') ? l.frequency.split(',').map(s => s.trim()) : [l.frequency.trim()]) : []));
           const shouldUpdateRate = shouldUpdateLineRateMovingForward(l.id);
           if (match) {
             if (canonicalCode) match.name = canonicalCode as any;
@@ -4113,7 +4120,7 @@ export function CreateInvoiceWorkbench({
     const recipient = 'ankith.ravindran@mailplus.com.au';
     const actionLabel = isEditingExistingInvoice ? 'Update' : 'Creation';
     const subject = encodeURIComponent(`NetSuite Invoice ${actionLabel} Error - ${company?.companyName || 'Customer'} (ID: ${company?.id || customerId})`);
-    
+
     const bodyContent = [
       `Hi Ankith,`,
       ``,
@@ -4241,14 +4248,14 @@ export function CreateInvoiceWorkbench({
   }
 
   // Filtered items for popover search
-  const filteredServices = availableServices.filter(s => 
+  const filteredServices = availableServices.filter(s =>
     s.itemName.toLowerCase().includes(pickerSearchQuery.toLowerCase()) ||
     (s.code || '').toLowerCase().includes(pickerSearchQuery.toLowerCase()) ||
     (s.netsuiteItemId || '').toLowerCase().includes(pickerSearchQuery.toLowerCase()) ||
     (s.description || '').toLowerCase().includes(pickerSearchQuery.toLowerCase())
   );
 
-  const filteredExtras = availableExtras.filter(e => 
+  const filteredExtras = availableExtras.filter(e =>
     e.itemName.toLowerCase().includes(pickerSearchQuery.toLowerCase()) ||
     (e.code || '').toLowerCase().includes(pickerSearchQuery.toLowerCase()) ||
     (e.netsuiteItemId || '').toLowerCase().includes(pickerSearchQuery.toLowerCase()) ||
@@ -4278,8 +4285,8 @@ export function CreateInvoiceWorkbench({
     if (isInvoiceLocked && validExistingMonthInvoice) {
       const storedDue = String(
         (validExistingMonthInvoice as any)?.dueDate ||
-          (validExistingMonthInvoice as any)?.invoiceDueDate ||
-          ''
+        (validExistingMonthInvoice as any)?.invoiceDueDate ||
+        ''
       ).trim();
       if (storedDue) return storedDue;
     }
@@ -4309,7 +4316,7 @@ export function CreateInvoiceWorkbench({
           return format(addDays(dateObj, days), 'd/M/yyyy');
         }
       }
-    } catch {}
+    } catch { }
     return format(addDays(new Date(), days), 'd/M/yyyy');
   }, [isInvoiceLocked, validExistingMonthInvoice, invoiceDateStr, endDateStr, selectedTerms, defaultTermsFromCompany]);
 
@@ -4349,28 +4356,28 @@ export function CreateInvoiceWorkbench({
     if (isInvoiceLocked && validExistingMonthInvoice) {
       const frozenMaap = String(
         (validExistingMonthInvoice as any)?.maapBankAcctNo ||
-          (validExistingMonthInvoice as any)?.maap_bank_acct_no ||
-          (validExistingMonthInvoice as any)?.maapBankAccountNo ||
-          (validExistingMonthInvoice as any)?.accountNo ||
-          ''
+        (validExistingMonthInvoice as any)?.maap_bank_acct_no ||
+        (validExistingMonthInvoice as any)?.maapBankAccountNo ||
+        (validExistingMonthInvoice as any)?.accountNo ||
+        ''
       ).trim();
       if (frozenMaap) return frozenMaap;
     }
     if (isSecureCashParent && previewTarget === 'linked' && linkedCompany) {
       const linkedMaap = String(
         linkedCompany.maapBankAcctNo ||
-          (linkedCompany as any)?.maap_bank_acct_no ||
-          (linkedCompany as any)?.maapBankAccountNo ||
-          ''
+        (linkedCompany as any)?.maap_bank_acct_no ||
+        (linkedCompany as any)?.maapBankAccountNo ||
+        ''
       ).trim();
       if (linkedMaap) return linkedMaap;
     }
     return String(
       liveMaapBankAcctNo ||
-        company.maapBankAcctNo ||
-        (company as any)?.maap_bank_acct_no ||
-        (company as any)?.maapBankAccountNo ||
-        ''
+      company.maapBankAcctNo ||
+      (company as any)?.maap_bank_acct_no ||
+      (company as any)?.maapBankAccountNo ||
+      ''
     ).trim();
   }, [
     isInvoiceLocked,
@@ -4390,10 +4397,10 @@ export function CreateInvoiceWorkbench({
   ) => {
     const availableForGroup = isParentGroup
       ? secureCashAllowedServices.filter(s =>
-          s.itemName.toLowerCase().includes(pickerSearchQuery.toLowerCase()) ||
-          (s.code || '').toLowerCase().includes(pickerSearchQuery.toLowerCase()) ||
-          (s.netsuiteItemId || '').toLowerCase().includes(pickerSearchQuery.toLowerCase())
-        )
+        s.itemName.toLowerCase().includes(pickerSearchQuery.toLowerCase()) ||
+        (s.code || '').toLowerCase().includes(pickerSearchQuery.toLowerCase()) ||
+        (s.netsuiteItemId || '').toLowerCase().includes(pickerSearchQuery.toLowerCase())
+      )
       : filteredServices;
 
     const extrasForGroup = isParentGroup ? [] : filteredExtras;
@@ -4427,20 +4434,20 @@ export function CreateInvoiceWorkbench({
               : hasMemoText;
 
           return (
-            <div 
+            <div
               key={line.id}
               className="bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-3 space-y-2 transition-all shadow-xs hover:shadow-sm"
             >
               {/* Row 1 (Header): Item Badge, Full-Width Item Selector Popover, + Memo Toggle, Delete Action */}
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
-                  <Badge 
-                    variant="outline" 
+                  <Badge
+                    variant="outline"
                     className={isService ? "bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 font-semibold text-[10px] px-1.5 py-0.5 shrink-0" : "bg-amber-50 text-amber-800 border-amber-300 font-semibold text-[10px] px-1.5 py-0.5 shrink-0"}
                   >
                     {isService ? 'Service' : 'Extra'}
                   </Badge>
-                  
+
                   {/* Searchable Item Selector Popover */}
                   <Popover
                     open={activePickerRowId === line.id}
@@ -4484,9 +4491,8 @@ export function CreateInvoiceWorkbench({
                                     key={srv.itemId + (srv.code || srv.itemName)}
                                     type="button"
                                     onClick={() => handleSelectItem(line.id, srv)}
-                                    className={`w-full text-left px-2 py-1.5 rounded text-xs flex items-center justify-between hover:bg-slate-100 transition-colors ${
-                                      line.itemName === srv.itemName ? 'bg-[#095c7b]/10 text-[#095c7b] font-semibold' : 'text-slate-700'
-                                    }`}
+                                    className={`w-full text-left px-2 py-1.5 rounded text-xs flex items-center justify-between hover:bg-slate-100 transition-colors ${line.itemName === srv.itemName ? 'bg-[#095c7b]/10 text-[#095c7b] font-semibold' : 'text-slate-700'
+                                      }`}
                                   >
                                     <div className="flex flex-col truncate mr-2">
                                       <span className="truncate font-semibold text-slate-900">{srv.netsuiteItemName || srv.itemName}</span>
@@ -4522,9 +4528,8 @@ export function CreateInvoiceWorkbench({
                                   key={ext.itemId + (ext.code || ext.itemName)}
                                   type="button"
                                   onClick={() => handleSelectItem(line.id, ext)}
-                                  className={`w-full text-left px-2 py-1.5 rounded text-xs flex items-center justify-between hover:bg-amber-50/60 transition-colors ${
-                                    line.itemName === ext.itemName ? 'bg-amber-100 text-amber-900 font-semibold' : 'text-slate-700'
-                                  }`}
+                                  className={`w-full text-left px-2 py-1.5 rounded text-xs flex items-center justify-between hover:bg-amber-50/60 transition-colors ${line.itemName === ext.itemName ? 'bg-amber-100 text-amber-900 font-semibold' : 'text-slate-700'
+                                    }`}
                                 >
                                   <div className="flex flex-col truncate mr-2">
                                     <div className="flex items-center gap-1.5 truncate">
@@ -4573,14 +4578,13 @@ export function CreateInvoiceWorkbench({
                       hasMemoText && !isMemoExpanded
                         ? `Memo: ${line.itemDetails}`
                         : isMemoExpanded
-                        ? 'Hide memo field'
-                        : 'Add optional line memo or description'
+                          ? 'Hide memo field'
+                          : 'Add optional line memo or description'
                     }
-                    className={`h-6 px-2 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 border transition-colors ${
-                      isMemoExpanded || hasMemoText
-                        ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 hover:bg-[#095c7b]/15'
-                        : 'bg-slate-50 text-slate-500 border-slate-200/80 hover:text-[#095c7b] hover:border-slate-300 hover:bg-slate-100'
-                    }`}
+                    className={`h-6 px-2 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 border transition-colors ${isMemoExpanded || hasMemoText
+                      ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 hover:bg-[#095c7b]/15'
+                      : 'bg-slate-50 text-slate-500 border-slate-200/80 hover:text-[#095c7b] hover:border-slate-300 hover:bg-slate-100'
+                      }`}
                   >
                     {isMemoExpanded || hasMemoText ? (
                       <>
@@ -4626,11 +4630,10 @@ export function CreateInvoiceWorkbench({
                             type="button"
                             onClick={() => toggleWeekdayInFrequency(line.id, day)}
                             title={`Toggle ${day}`}
-                            className={`w-6 h-6 rounded-md text-[10px] font-bold transition-all flex items-center justify-center ${
-                              isSelected
-                                ? 'bg-[#095c7b] text-white shadow-xs hover:bg-[#084e68]'
-                                : 'bg-slate-100 hover:bg-slate-200 text-slate-500 border border-slate-200'
-                            }`}
+                            className={`w-6 h-6 rounded-md text-[10px] font-bold transition-all flex items-center justify-center ${isSelected
+                              ? 'bg-[#095c7b] text-white shadow-xs hover:bg-[#084e68]'
+                              : 'bg-slate-100 hover:bg-slate-200 text-slate-500 border border-slate-200'
+                              }`}
                           >
                             {dayInitial}
                           </button>
@@ -4640,11 +4643,10 @@ export function CreateInvoiceWorkbench({
                         type="button"
                         onClick={() => updateLine(line.id, 'frequency', norm === 'Adhoc' ? '' : 'Adhoc')}
                         title="Toggle Adhoc frequency"
-                        className={`h-6 px-2 rounded-md text-[10px] font-bold transition-all flex items-center justify-center ${
-                          norm === 'Adhoc'
-                            ? 'bg-[#095c7b] text-white shadow-xs hover:bg-[#084e68]'
-                            : 'bg-slate-100 hover:bg-slate-200 text-slate-500 border border-slate-200'
-                        }`}
+                        className={`h-6 px-2 rounded-md text-[10px] font-bold transition-all flex items-center justify-center ${norm === 'Adhoc'
+                          ? 'bg-[#095c7b] text-white shadow-xs hover:bg-[#084e68]'
+                          : 'bg-slate-100 hover:bg-slate-200 text-slate-500 border border-slate-200'
+                          }`}
                       >
                         Adhoc
                       </button>
@@ -4701,7 +4703,7 @@ export function CreateInvoiceWorkbench({
                     </DropdownMenu>
 
                     {line.calcBreakdown && line.calcBreakdown.excludedHolidays.length > 0 && (
-                      <div 
+                      <div
                         className="text-[10px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md inline-flex items-center gap-1 truncate max-w-full"
                         title={line.calcBreakdown.excludedHolidays.map(h => `${h.name} (${h.date})`).join(', ')}
                       >
@@ -4759,11 +4761,10 @@ export function CreateInvoiceWorkbench({
                     <button
                       type="button"
                       onClick={() => updateLine(line.id, 'gstApplicable', isGstApplied ? 'No' : 'Yes')}
-                      className={`h-7 px-2 rounded-md text-[10px] font-bold border transition-colors cursor-pointer flex items-center gap-1 ${
-                        isGstApplied
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
-                          : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200'
-                      }`}
+                      className={`h-7 px-2 rounded-md text-[10px] font-bold border transition-colors cursor-pointer flex items-center gap-1 ${isGstApplied
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
+                        : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200'
+                        }`}
                       title={isGstApplied ? 'GST applied (10%). Click to set GST Free.' : 'GST Free (0%). Click to apply 10% GST.'}
                     >
                       <span>{isGstApplied ? '10%' : 'Free'}</span>
@@ -4808,11 +4809,10 @@ export function CreateInvoiceWorkbench({
                           [line.id]: 'one_off',
                         }))
                       }
-                      className={`h-6 px-2.5 rounded-md text-[10px] font-bold border transition-all cursor-pointer ${
-                        lineRateDecision === 'one_off'
-                          ? 'bg-amber-700 text-white border-amber-700 shadow-xs'
-                          : 'bg-white text-amber-900 border-amber-300 hover:bg-amber-100'
-                      }`}
+                      className={`h-6 px-2.5 rounded-md text-[10px] font-bold border transition-all cursor-pointer ${lineRateDecision === 'one_off'
+                        ? 'bg-amber-700 text-white border-amber-700 shadow-xs'
+                        : 'bg-white text-amber-900 border-amber-300 hover:bg-amber-100'
+                        }`}
                     >
                       {lineRateDecision === 'one_off' ? '✓ 1-Off Rate (Current Invoice Only)' : '1-Off Rate (Current Invoice Only)'}
                     </button>
@@ -4824,11 +4824,10 @@ export function CreateInvoiceWorkbench({
                           [line.id]: 'moving_forward',
                         }))
                       }
-                      className={`h-6 px-2.5 rounded-md text-[10px] font-bold border transition-all cursor-pointer ${
-                        lineRateDecision === 'moving_forward'
-                          ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-xs'
-                          : 'bg-white text-[#095c7b] border-[#095c7b]/40 hover:bg-[#095c7b]/10'
-                      }`}
+                      className={`h-6 px-2.5 rounded-md text-[10px] font-bold border transition-all cursor-pointer ${lineRateDecision === 'moving_forward'
+                        ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-xs'
+                        : 'bg-white text-[#095c7b] border-[#095c7b]/40 hover:bg-[#095c7b]/10'
+                        }`}
                     >
                       {lineRateDecision === 'moving_forward' ? '✓ Update Moving Forward' : 'Update Moving Forward'}
                     </button>
@@ -4872,799 +4871,681 @@ export function CreateInvoiceWorkbench({
   const workbenchMainContent = (
     <>
       {errorMessage && (
-          <div className="mt-3 bg-red-50/95 border-2 border-red-300 rounded-xl p-4 text-xs shadow-sm space-y-3">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="p-2 bg-red-100 rounded-lg text-red-700 shrink-0 mt-0.5">
-                  <AlertCircle className="w-5 h-5" />
+        <div className="mt-3 bg-red-50/95 border-2 border-red-300 rounded-xl p-4 text-xs shadow-sm space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <div className="p-2 bg-red-100 rounded-lg text-red-700 shrink-0 mt-0.5">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <div className="text-sm font-bold text-red-900">
+                  {isEditingExistingInvoice ? 'NetSuite Invoice Update Failed' : 'NetSuite Invoice Creation Failed'}
                 </div>
-                <div className="space-y-1">
-                  <div className="text-sm font-bold text-red-900">
-                    {isEditingExistingInvoice ? 'NetSuite Invoice Update Failed' : 'NetSuite Invoice Creation Failed'}
-                  </div>
-                  <div className="text-xs font-semibold text-red-800 break-words leading-relaxed">
-                    {errorMessage}
-                  </div>
-                  <div className="text-xs text-red-700 mt-2 flex flex-wrap items-center gap-1.5 pt-1 border-t border-red-200/70">
-                    <span>Please contact <strong>Ankith Ravindran</strong> at</span>
-                    <a 
-                      href={`mailto:ankith.ravindran@mailplus.com.au?subject=${encodeURIComponent(`NetSuite Invoice Error - ${company?.companyName || 'Customer'} (ID: ${company?.id || customerId})`)}`}
-                      className="font-bold underline text-red-900 hover:text-red-950 inline-flex items-center gap-1"
-                    >
-                      ankith.ravindran@mailplus.com.au
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  </div>
+                <div className="text-xs font-semibold text-red-800 break-words leading-relaxed">
+                  {errorMessage}
                 </div>
-              </div>
-
-              <div className="flex items-center gap-2 shrink-0 self-end sm:self-start">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={handleCopyError}
-                  className="h-8 text-xs font-semibold bg-white hover:bg-red-50 border-red-200 text-red-800 gap-1.5 shadow-xs"
-                  title="Copy error report to clipboard"
-                >
-                  {copiedError ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedError ? 'Copied' : 'Copy Error'}
-                </Button>
-
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={handleTakeScreenshot}
-                  disabled={capturingScreenshot}
-                  className="h-8 text-xs font-semibold bg-white hover:bg-red-50 border-red-200 text-red-800 gap-1.5 shadow-xs"
-                  title="Capture & download screenshot of error"
-                >
-                  {capturingScreenshot ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
-                  {capturingScreenshot ? 'Capturing...' : 'Screenshot'}
-                </Button>
-
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={handleSendEmail}
-                  className="h-8 text-xs font-bold bg-red-700 hover:bg-red-800 text-white gap-1.5 shadow-xs"
-                  title="Send pre-filled error email directly to Ankith Ravindran"
-                >
-                  <Mail className="w-3.5 h-3.5" />
-                  Send Email
-                </Button>
-              </div>
-            </div>
-
-            {errorDetails?.rawResponse && (
-              <details className="mt-2 pt-2 border-t border-red-200/80">
-                <summary className="text-[11px] font-semibold text-red-800 cursor-pointer hover:underline">
-                  View Technical NetSuite Diagnostic Output
-                </summary>
-                <pre className="mt-1.5 p-2 bg-white/90 border border-red-200 rounded text-[10px] font-mono text-red-950 overflow-x-auto max-h-36">
-                  {typeof errorDetails.rawResponse === 'object' ? JSON.stringify(errorDetails.rawResponse, null, 2) : String(errorDetails.rawResponse)}
-                </pre>
-              </details>
-            )}
-          </div>
-        )}
-
-        {/* Post-Submission Read-Only Lock Banner */}
-        {isInvoiceLocked && (
-          <div className="mt-3 rounded-xl border-2 border-emerald-300 bg-emerald-50/90 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex items-start sm:items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                <Lock className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-sm font-bold text-emerald-950">
-                    Invoice Submitted for {currentBillingMonth}
-                  </h3>
-                  <Badge className="bg-emerald-600 text-white text-[11px] font-mono">
-                    #{submittedInvoiceId}
-                  </Badge>
-                </div>
-                <p className="text-xs text-emerald-800 mt-0.5">
-                  Click <strong>Edit Invoice</strong> to modify line items in NetSuite, or use the navigation controls to continue invoicing your next customer.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {isAutoAdvancing && nextUninvoicedCustomer && (
-                <div className="inline-flex items-center gap-2 bg-[#095c7b]/10 border border-[#095c7b]/30 text-[#095c7b] rounded-lg px-3 py-1.5 text-xs font-semibold animate-pulse">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                  <span className="truncate max-w-[200px]">
-                    Jumping to {nextUninvoicedCustomer.companyName}...
-                  </span>
-                  <button
-                    type="button"
-                    onClick={cancelPendingAutoAdvance}
-                    className="ml-1 px-2 py-0.5 rounded bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 text-[11px] font-bold transition-colors cursor-pointer"
+                <div className="text-xs text-red-700 mt-2 flex flex-wrap items-center gap-1.5 pt-1 border-t border-red-200/70">
+                  <span>Please contact <strong>Ankith Ravindran</strong> at</span>
+                  <a
+                    href={`mailto:ankith.ravindran@mailplus.com.au?subject=${encodeURIComponent(`NetSuite Invoice Error - ${company?.companyName || 'Customer'} (ID: ${company?.id || customerId})`)}`}
+                    className="font-bold underline text-red-900 hover:text-red-950 inline-flex items-center gap-1"
                   >
-                    Stay Here
-                  </button>
+                    ankith.ravindran@mailplus.com.au
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
                 </div>
-              )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 self-end sm:self-start">
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={handleStartEditExistingInvoice}
-                className="border-[#095c7b]/40 bg-white text-[#095c7b] hover:bg-[#095c7b]/10 font-bold text-xs h-9 px-3.5 gap-1.5 shadow-2xs"
+                onClick={handleCopyError}
+                className="h-8 text-xs font-semibold bg-white hover:bg-red-50 border-red-200 text-red-800 gap-1.5 shadow-xs"
+                title="Copy error report to clipboard"
               >
-                <Edit3 className="w-3.5 h-3.5" />
-                Edit Invoice
+                {copiedError ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedError ? 'Copied' : 'Copy Error'}
               </Button>
-              {nextUninvoicedCustomer && onNavigateCustomer && (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() => {
-                    cancelPendingAutoAdvance();
-                    onNavigateCustomer(nextUninvoicedCustomer.id);
-                  }}
-                  className="bg-[#095c7b] hover:bg-[#07475f] text-white font-bold text-xs h-9 px-3.5 gap-1.5 shadow-sm"
-                >
-                  <SkipForward className="w-3.5 h-3.5 text-[#eaf143]" />
-                  Next Uninvoiced: {nextUninvoicedCustomer.companyName}
-                </Button>
-              )}
-              {!nextUninvoicedCustomer && nextCustomer && onNavigateCustomer && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => onNavigateCustomer(nextCustomer.id)}
-                  className="border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100 font-semibold text-xs h-9"
-                >
-                  Next Customer
-                  <ChevronRight className="w-3.5 h-3.5 ml-1" />
-                </Button>
-              )}
-              {canDeleteInvoice && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={isDeletingSubmittedInvoice}
-                  onClick={handleDeleteLockedInvoice}
-                  className="border-rose-300 bg-white text-rose-600 hover:bg-rose-50 hover:text-rose-700 font-semibold text-xs h-9 px-3 gap-1.5"
-                >
-                  {isDeletingSubmittedInvoice ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      Deleting...
-                    </>
-                  ) : (
-                    <>
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Delete Invoice
-                    </>
-                  )}
-                </Button>
-              )}
-              {onCompleteMonthlyInvoicing && (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={onCompleteMonthlyInvoicing}
-                  className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs h-9 px-3.5 gap-1.5"
-                >
-                  <MailCheck className="w-3.5 h-3.5" />
-                  Complete Monthly Invoicing
-                </Button>
-              )}
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleTakeScreenshot}
+                disabled={capturingScreenshot}
+                className="h-8 text-xs font-semibold bg-white hover:bg-red-50 border-red-200 text-red-800 gap-1.5 shadow-xs"
+                title="Capture & download screenshot of error"
+              >
+                {capturingScreenshot ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
+                {capturingScreenshot ? 'Capturing...' : 'Screenshot'}
+              </Button>
+
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSendEmail}
+                className="h-8 text-xs font-bold bg-red-700 hover:bg-red-800 text-white gap-1.5 shadow-xs"
+                title="Send pre-filled error email directly to Ankith Ravindran"
+              >
+                <Mail className="w-3.5 h-3.5" />
+                Send Email
+              </Button>
             </div>
           </div>
-        )}
 
-        {/* Active Edit Mode Banner for Existing Invoice */}
-        {isEditingExistingInvoice && hasExistingInvoice && (
-          <div className="mt-3 rounded-xl border-2 border-amber-300 bg-amber-50/90 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="flex items-start sm:items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
-                <Edit3 className="w-5 h-5" />
-              </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-sm font-bold text-amber-950">
-                    Editing NetSuite Invoice #{submittedInvoiceId}
-                  </h3>
-                  <Badge className="bg-amber-600 text-white text-[11px]">
-                    Edit Mode
-                  </Badge>
-                </div>
-                <p className="text-xs text-amber-900 mt-0.5">
-                  Adjust quantities, rates, or line items below (setting Qty to 0 or deleting a line removes it in NetSuite), then click <strong>Update Invoice</strong>.
-                </p>
-              </div>
+          {errorDetails?.rawResponse && (
+            <details className="mt-2 pt-2 border-t border-red-200/80">
+              <summary className="text-[11px] font-semibold text-red-800 cursor-pointer hover:underline">
+                View Technical NetSuite Diagnostic Output
+              </summary>
+              <pre className="mt-1.5 p-2 bg-white/90 border border-red-200 rounded text-[10px] font-mono text-red-950 overflow-x-auto max-h-36">
+                {typeof errorDetails.rawResponse === 'object' ? JSON.stringify(errorDetails.rawResponse, null, 2) : String(errorDetails.rawResponse)}
+              </pre>
+            </details>
+          )}
+        </div>
+      )}
+
+      {/* Post-Submission Read-Only Lock Banner */}
+      {isInvoiceLocked && (
+        <div className="mt-3 rounded-xl border-2 border-emerald-300 bg-emerald-50/90 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+              <Lock className="w-5 h-5" />
             </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm font-bold text-emerald-950">
+                  Invoice Submitted for {currentBillingMonth}
+                </h3>
+                <Badge className="bg-emerald-600 text-white text-[11px] font-mono">
+                  #{submittedInvoiceId}
+                </Badge>
+              </div>
+              <p className="text-xs text-emerald-800 mt-0.5">
+                Click <strong>Edit Invoice</strong> to modify line items in NetSuite, or use the navigation controls to continue invoicing your next customer.
+              </p>
+            </div>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isAutoAdvancing && nextUninvoicedCustomer && (
+              <div className="inline-flex items-center gap-2 bg-[#095c7b]/10 border border-[#095c7b]/30 text-[#095c7b] rounded-lg px-3 py-1.5 text-xs font-semibold animate-pulse">
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                <span className="truncate max-w-[200px]">
+                  Jumping to {nextUninvoicedCustomer.companyName}...
+                </span>
+                <button
+                  type="button"
+                  onClick={cancelPendingAutoAdvance}
+                  className="ml-1 px-2 py-0.5 rounded bg-white text-slate-700 hover:bg-slate-100 border border-slate-200 text-[11px] font-bold transition-colors cursor-pointer"
+                >
+                  Stay Here
+                </button>
+              </div>
+            )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleStartEditExistingInvoice}
+              className="border-[#095c7b]/40 bg-white text-[#095c7b] hover:bg-[#095c7b]/10 font-bold text-xs h-9 px-3.5 gap-1.5 shadow-2xs"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              Edit Invoice
+            </Button>
+            {nextUninvoicedCustomer && onNavigateCustomer && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  cancelPendingAutoAdvance();
+                  onNavigateCustomer(nextUninvoicedCustomer.id);
+                }}
+                className="bg-[#095c7b] hover:bg-[#07475f] text-white font-bold text-xs h-9 px-3.5 gap-1.5 shadow-sm"
+              >
+                <SkipForward className="w-3.5 h-3.5 text-[#eaf143]" />
+                Next Uninvoiced: {nextUninvoicedCustomer.companyName}
+              </Button>
+            )}
+            {!nextUninvoicedCustomer && nextCustomer && onNavigateCustomer && (
               <Button
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={submitting}
-                onClick={handleCancelEditExistingInvoice}
-                className="bg-white border-amber-300 text-amber-950 hover:bg-amber-100 font-semibold text-xs h-9 px-3"
+                onClick={() => onNavigateCustomer(nextCustomer.id)}
+                className="border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100 font-semibold text-xs h-9"
               >
-                Cancel Edit
+                Next Customer
+                <ChevronRight className="w-3.5 h-3.5 ml-1" />
               </Button>
+            )}
+            {canDeleteInvoice && !isPeriodCompletedLocked && (
               <Button
                 type="button"
                 size="sm"
-                disabled={submitting}
-                onClick={handleSubmitInvoice}
-                className="bg-[#095c7b] hover:bg-[#07475f] text-white font-bold text-xs h-9 px-4 gap-1.5 shadow-sm"
+                variant="outline"
+                disabled={isDeletingSubmittedInvoice}
+                onClick={handleDeleteLockedInvoice}
+                className="border-rose-300 bg-white text-rose-600 hover:bg-rose-50 hover:text-rose-700 font-semibold text-xs h-9 px-3 gap-1.5"
               >
-                {submitting ? (
+                {isDeletingSubmittedInvoice ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Updating NetSuite...
+                    Deleting...
                   </>
                 ) : (
                   <>
-                    <Save className="w-3.5 h-3.5" />
-                    Update Invoice (${invoiceGrandTotalIncGst.toFixed(2)} AUD)
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Delete Invoice
                   </>
                 )}
               </Button>
-            </div>
+            )}
+            {onCompleteMonthlyInvoicing && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={onCompleteMonthlyInvoicing}
+                className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs h-9 px-3.5 gap-1.5"
+              >
+                <MailCheck className="w-3.5 h-3.5" />
+                Complete Monthly Invoicing
+              </Button>
+            )}
           </div>
-        )}
+        </div>
+      )}
 
-        {/* 2-Column Split-View: Left Form Editor, Right Live Invoice Document */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-3">
-          {/* ================= LEFT COLUMN: FORM EDITOR (7 Cols) ================= */}
-          <div className={`lg:col-span-7 space-y-4 ${isInvoiceLocked ? 'pointer-events-none opacity-75 select-none' : ''}`}>
-            {/* Card 1: Customer Details */}
-            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wide">
-                  <Building2 className="w-4 h-4 text-[#095c7b]" />
-                  Customer Information
-                </div>
-                <Badge variant="outline" className="text-[10px] text-slate-500 border-slate-200">
-                  Auto-synced
+      {/* Active Edit Mode Banner for Existing Invoice */}
+      {isEditingExistingInvoice && hasExistingInvoice && (
+        <div className="mt-3 rounded-xl border-2 border-amber-300 bg-amber-50/90 p-4 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0">
+              <Edit3 className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm font-bold text-amber-950">
+                  Editing NetSuite Invoice #{submittedInvoiceId}
+                </h3>
+                <Badge className="bg-amber-600 text-white text-[11px]">
+                  Edit Mode
                 </Badge>
               </div>
+              <p className="text-xs text-amber-900 mt-0.5">
+                Adjust quantities, rates, or line items below (setting Qty to 0 or deleting a line removes it in NetSuite), then click <strong>Update Invoice</strong>.
+              </p>
+            </div>
+          </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                <div className="sm:col-span-6">
-                  <Label className="text-xs font-semibold text-slate-700">Customer Name</Label>
-                  <div className="text-xs font-bold text-slate-900 truncate mt-1 p-2 bg-slate-50 border border-slate-200 rounded-md">
-                    {company.companyName || 'Valued Customer'}
-                  </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={submitting}
+              onClick={handleCancelEditExistingInvoice}
+              className="bg-white border-amber-300 text-amber-950 hover:bg-amber-100 font-semibold text-xs h-9 px-3"
+            >
+              Cancel Edit
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={submitting}
+              onClick={handleSubmitInvoice}
+              className="bg-[#095c7b] hover:bg-[#07475f] text-white font-bold text-xs h-9 px-4 gap-1.5 shadow-sm"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  Updating NetSuite...
+                </>
+              ) : (
+                <>
+                  <Save className="w-3.5 h-3.5" />
+                  Update Invoice (${invoiceGrandTotalIncGst.toFixed(2)} AUD)
+                </>
+              )}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* 2-Column Split-View: Left Form Editor, Right Live Invoice Document */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-3">
+        {/* ================= LEFT COLUMN: FORM EDITOR (7 Cols) ================= */}
+        <div className={`lg:col-span-7 space-y-4 ${isInvoiceLocked ? 'pointer-events-none opacity-75 select-none' : ''}`}>
+          {/* Card 1: Customer Details */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wide">
+                <Building2 className="w-4 h-4 text-[#095c7b]" />
+                Customer Information
+              </div>
+              <Badge variant="outline" className="text-[10px] text-slate-500 border-slate-200">
+                Auto-synced
+              </Badge>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div className="sm:col-span-5">
+                <div className="min-h-[20px] flex items-center">
+                  <Label className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+                    Customer Name
+                  </Label>
+                </div>
+                <Input
+                  value={company.companyName || 'Valued Customer'}
+                  readOnly
+                  title={company.companyName || 'Valued Customer'}
+                  className="h-8 text-xs font-semibold text-slate-900 bg-slate-50 border-slate-200 mt-1 truncate cursor-default focus-visible:ring-0"
+                />
+              </div>
+
+              <div className="sm:col-span-4">
+                <div className="min-h-[20px] flex items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 whitespace-nowrap">
+                    <MapPin className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
+                    Franchisee / Territory
+                  </Label>
+                  <span
+                    className="text-[10px] text-slate-500 flex items-center gap-0.5 whitespace-nowrap shrink-0"
+                    title="Locked to customer's assigned territory"
+                  >
+                    <Lock className="w-2.5 h-2.5 text-slate-400" /> Locked
+                  </span>
                 </div>
 
-                <div className="sm:col-span-6">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-[#095c7b]" />
-                      Franchisee / Territory
-                      {franchiseeId ? (
-                        <Badge variant="outline" className="text-[10px] font-mono font-semibold text-emerald-700 bg-emerald-50 border-emerald-200 py-0 h-4">
-                          ID: {franchiseeId}
-                        </Badge>
-                      ) : (
-                        <Badge variant="outline" className="text-[10px] font-medium text-amber-700 bg-amber-50 border-amber-300 py-0 h-4">
-                          Select Franchisee
-                        </Badge>
-                      )}
-                    </Label>
-                    {isFranchiseeRole && (
-                      <span className="text-[10px] text-slate-400 flex items-center gap-0.5" title="Locked for Franchisee role">
-                        <Lock className="w-2.5 h-2.5 text-slate-400" /> Locked
-                      </span>
-                    )}
-                  </div>
-
-                  {isFranchiseeRole ? (
-                    <div className="relative flex items-center mt-1">
-                      <Input
-                        value={franchiseeName ? `${franchiseeName} (${franchiseeId})` : (franchiseeId || 'Assigned Franchisee')}
-                        disabled
-                        className="h-8 text-xs font-medium bg-slate-100 text-slate-700 cursor-not-allowed pr-7 border-slate-300"
-                      />
-                      <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-2 pointer-events-none" />
-                    </div>
-                  ) : (
-                    <Popover open={isFranchiseePickerOpen} onOpenChange={setIsFranchiseePickerOpen}>
-                      <PopoverTrigger asChild>
-                        <Button
-                          variant="outline"
-                          role="combobox"
-                          aria-expanded={isFranchiseePickerOpen}
-                          className="w-full h-8 mt-1 justify-between text-xs bg-white border-slate-300 px-2.5 font-normal hover:bg-slate-50"
-                        >
-                          <span className="truncate font-medium text-slate-800">
-                            {franchiseeName ? (
-                              <span className="flex items-center gap-1.5">
-                                <span className="font-semibold text-slate-800">{franchiseeName}</span>
-                                {franchiseeId && <span className="text-slate-400 font-mono text-[10px]">({franchiseeId})</span>}
-                              </span>
-                            ) : franchiseeId ? (
-                              <span className="font-mono text-slate-700 font-medium">Franchisee ID: {franchiseeId}</span>
-                            ) : (
-                              <span className="text-amber-600 font-medium flex items-center gap-1">
-                                <AlertCircle className="w-3 h-3" /> Select Franchisee...
-                              </span>
-                            )}
-                          </span>
-                          <ChevronsUpDown className="ml-2 h-3.5 w-3.5 shrink-0 opacity-50" />
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-[340px] p-2 bg-white shadow-xl border border-slate-200 z-[100]" align="start">
-                        <div className="space-y-2">
-                          <div className="relative">
-                            <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-                            <Input
-                              placeholder="Search franchisee name or ID..."
-                              value={franchiseeFilterQuery}
-                              onChange={e => setFranchiseeFilterQuery(e.target.value)}
-                              className="h-8 text-xs pl-8 pr-2 bg-slate-50 border-slate-200"
-                              autoFocus
-                            />
-                          </div>
-                          <div className="max-h-[220px] overflow-y-auto space-y-1 divide-y divide-slate-100">
-                            {filteredFranchisees.length === 0 ? (
-                              <div className="p-3 text-center text-xs text-slate-500">
-                                {loadingFranchisees ? 'Loading franchisees...' : 'No franchisees found'}
-                              </div>
-                            ) : (
-                              filteredFranchisees.map(f => {
-                                const fId = String(f.internalId || f.id || '');
-                                const isSelected = fId === franchiseeId || f.name === franchiseeName;
-                                return (
-                                  <button
-                                    key={f.id || f.internalId || f.name}
-                                    type="button"
-                                    onClick={() => handleSelectFranchisee(f)}
-                                    className={`w-full text-left p-2 rounded-md text-xs flex items-center justify-between transition-colors ${
-                                      isSelected ? 'bg-[#095c7b]/10 text-[#095c7b] font-semibold' : 'hover:bg-slate-100 text-slate-700'
-                                    }`}
-                                  >
-                                    <div className="truncate pr-2">
-                                      <div className="font-medium truncate">{f.name}</div>
-                                      <div className="text-[10px] text-slate-400 font-mono">ID: {fId || 'N/A'}</div>
-                                    </div>
-                                    {isSelected && <Check className="w-4 h-4 text-[#095c7b] shrink-0" />}
-                                  </button>
-                                );
-                              })
-                            )}
-                          </div>
-                        </div>
-                      </PopoverContent>
-                    </Popover>
-                  )}
-                </div>
-
-                <div className="sm:col-span-4">
-                  <Label className="text-xs font-semibold text-slate-700">Customer PO#</Label>
+                <div className="relative flex items-center mt-1">
                   <Input
-                    value={customerPo}
-                    onChange={e => setCustomerPo(e.target.value)}
-                    placeholder="e.g. PO-98421"
-                    className="h-8 text-xs mt-1 bg-white border-slate-300"
+                    value={
+                      franchiseeName
+                        ? `${franchiseeName}${franchiseeId ? ` (${franchiseeId})` : ''}`
+                        : franchiseeId
+                        ? `Franchisee ID: ${franchiseeId}`
+                        : 'Assigned Franchisee'
+                    }
+                    disabled
+                    className="h-8 text-xs font-medium bg-slate-100 text-slate-700 cursor-not-allowed pr-7 border-slate-300"
                   />
-                </div>
-
-                <div className="sm:col-span-5">
-                  <Label className="text-xs font-semibold text-slate-700">Location / Dept</Label>
-                  <div className="grid grid-cols-2 gap-1 mt-1">
-                    <Input
-                      value={location}
-                      onChange={e => setLocation(e.target.value)}
-                      placeholder="Loc"
-                      className="h-8 text-xs bg-white border-slate-300"
-                    />
-                    <Input
-                      value={department}
-                      onChange={e => setDepartment(e.target.value)}
-                      placeholder="Dept"
-                      className="h-8 text-xs bg-white border-slate-300"
-                    />
-                  </div>
-                </div>
-
-                <div className="sm:col-span-3">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-xs font-semibold text-slate-700">Invoice Type</Label>
-                    {isFranchiseeRole && (
-                      <span className="text-[10px] text-slate-400 flex items-center gap-0.5" title="Locked for Franchisee role">
-                        <Lock className="w-2.5 h-2.5 text-slate-400" /> Locked
-                      </span>
-                    )}
-                  </div>
-                  {isFranchiseeRole ? (
-                    <div className="relative flex items-center mt-1">
-                      <Input
-                        value={invoiceType}
-                        disabled
-                        className="h-8 text-xs font-bold bg-slate-100 text-slate-700 cursor-not-allowed pr-7 border-slate-300"
-                      />
-                      <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-2 pointer-events-none" />
-                    </div>
-                  ) : (
-                    <Select
-                      value={invoiceType}
-                      onValueChange={(val) => {
-                        setInvoiceType(val);
-                        setHasUnsavedChanges(true);
-                      }}
-                    >
-                      <SelectTrigger className="h-8 text-xs mt-1 bg-white border-slate-300 font-semibold">
-                        <SelectValue placeholder="Select type" />
-                      </SelectTrigger>
-                      <SelectContent className="text-xs">
-                        <SelectItem value="Service">Service</SelectItem>
-                        <SelectItem value="Product">Product</SelectItem>
-                        <SelectItem value="Adhoc">Adhoc</SelectItem>
-                        <SelectItem value="Consumables">Consumables</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  )}
+                  <Lock className="w-3.5 h-3.5 text-slate-400 absolute right-2 pointer-events-none" />
                 </div>
               </div>
 
-              {/* Billing Address Selection & Override Section */}
-              <div className="border-t border-slate-100 pt-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                    <MapPin className="w-3.5 h-3.5 text-[#095c7b]" />
-                    <span>Billing Address on Invoice</span>
-                    {billingState && (
-                      <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-bold bg-slate-50 border-slate-200">
-                        {billingState}
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {/* Select Address Belonging to this Company */}
-                    <Popover
-                      open={isAddressPickerOpen}
-                      onOpenChange={(isOpen) => {
-                        setIsAddressPickerOpen(isOpen);
-                        if (!isOpen) setAddressFilterQuery('');
-                      }}
-                    >
-                      <PopoverTrigger asChild>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-6 text-[11px] px-2 gap-1 border-slate-300 text-[#095c7b] hover:bg-slate-50 font-medium"
-                        >
-                          <MapPin className="w-3 h-3 text-[#095c7b]" />
-                          <span>Select Company Address ({companyAddresses.length})</span>
-                          <ChevronDown className="w-2.5 h-2.5 opacity-60" />
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-80 sm:w-96 p-2.5 text-xs" align="end">
-                        <div className="space-y-2">
-                          <div className="font-semibold text-slate-800 flex items-center justify-between">
-                            <span className="text-xs">Saved Company Addresses</span>
-                            <span className="text-[10px] text-slate-500 font-normal truncate max-w-[150px]">
-                              {company.companyName}
-                            </span>
+              <div className="sm:col-span-3">
+                <div className="min-h-[20px] flex items-center">
+                  <Label className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+                    Customer PO#
+                  </Label>
+                </div>
+                <Input
+                  value={customerPo}
+                  onChange={e => setCustomerPo(e.target.value)}
+                  placeholder="e.g. PO-98421"
+                  className="h-8 text-xs mt-1 bg-white border-slate-300"
+                />
+              </div>
+            </div>
+
+            {/* Billing Address Selection & Override Section */}
+            <div className="border-t border-slate-100 pt-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                  <MapPin className="w-3.5 h-3.5 text-[#095c7b]" />
+                  <span>Billing Address on Invoice</span>
+                  {billingState && (
+                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 font-bold bg-slate-50 border-slate-200">
+                      {billingState}
+                    </Badge>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {/* Select Address Belonging to this Company */}
+                  <Popover
+                    open={isAddressPickerOpen}
+                    onOpenChange={(isOpen) => {
+                      setIsAddressPickerOpen(isOpen);
+                      if (!isOpen) setAddressFilterQuery('');
+                    }}
+                  >
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-6 text-[11px] px-2 gap-1 border-slate-300 text-[#095c7b] hover:bg-slate-50 font-medium"
+                      >
+                        <MapPin className="w-3 h-3 text-[#095c7b]" />
+                        <span>Select Company Address ({companyAddresses.length})</span>
+                        <ChevronDown className="w-2.5 h-2.5 opacity-60" />
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-80 sm:w-96 p-2.5 text-xs" align="end">
+                      <div className="space-y-2">
+                        <div className="font-semibold text-slate-800 flex items-center justify-between">
+                          <span className="text-xs">Saved Company Addresses</span>
+                          <span className="text-[10px] text-slate-500 font-normal truncate max-w-[150px]">
+                            {company.companyName}
+                          </span>
+                        </div>
+
+                        {companyAddresses.length > 3 && (
+                          <div className="flex items-center border border-slate-200 rounded px-2 bg-slate-50">
+                            <Search className="w-3.5 h-3.5 text-slate-400 mr-1.5 shrink-0" />
+                            <Input
+                              value={addressFilterQuery}
+                              onChange={(e) => setAddressFilterQuery(e.target.value)}
+                              placeholder="Filter company addresses & branches..."
+                              className="h-7 border-0 bg-transparent text-xs focus-visible:ring-0 px-0 shadow-none"
+                            />
                           </div>
+                        )}
 
-                          {companyAddresses.length > 3 && (
-                            <div className="flex items-center border border-slate-200 rounded px-2 bg-slate-50">
-                              <Search className="w-3.5 h-3.5 text-slate-400 mr-1.5 shrink-0" />
-                              <Input
-                                value={addressFilterQuery}
-                                onChange={(e) => setAddressFilterQuery(e.target.value)}
-                                placeholder="Filter company addresses & branches..."
-                                className="h-7 border-0 bg-transparent text-xs focus-visible:ring-0 px-0 shadow-none"
-                              />
+                        <div className="max-h-60 overflow-y-auto space-y-1.5 pr-0.5">
+                          {loadingCompanyAddresses ? (
+                            <div className="flex items-center justify-center py-4 text-slate-400 text-xs gap-1.5">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>Loading addresses...</span>
                             </div>
-                          )}
-
-                          <div className="max-h-60 overflow-y-auto space-y-1.5 pr-0.5">
-                            {loadingCompanyAddresses ? (
-                              <div className="flex items-center justify-center py-4 text-slate-400 text-xs gap-1.5">
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                <span>Loading addresses...</span>
-                              </div>
-                            ) : companyAddresses.filter(addr => {
+                          ) : companyAddresses.filter(addr => {
+                            if (!addressFilterQuery.trim()) return true;
+                            const q = addressFilterQuery.trim().toLowerCase();
+                            const text = `${addr.label} ${addr.companyName} ${addr.street1} ${addr.suburb} ${addr.state} ${addr.postcode} ${addr.abn}`.toLowerCase();
+                            return text.includes(q);
+                          }).length > 0 ? (
+                            companyAddresses
+                              .filter(addr => {
                                 if (!addressFilterQuery.trim()) return true;
                                 const q = addressFilterQuery.trim().toLowerCase();
                                 const text = `${addr.label} ${addr.companyName} ${addr.street1} ${addr.suburb} ${addr.state} ${addr.postcode} ${addr.abn}`.toLowerCase();
                                 return text.includes(q);
-                              }).length > 0 ? (
-                              companyAddresses
-                                .filter(addr => {
-                                  if (!addressFilterQuery.trim()) return true;
-                                  const q = addressFilterQuery.trim().toLowerCase();
-                                  const text = `${addr.label} ${addr.companyName} ${addr.street1} ${addr.suburb} ${addr.state} ${addr.postcode} ${addr.abn}`.toLowerCase();
-                                  return text.includes(q);
-                                })
-                                .map((addrItem) => {
-                                  const fullAddr = [addrItem.street1, addrItem.suburb, addrItem.state, addrItem.postcode]
-                                    .filter(Boolean)
-                                    .join(', ');
-                                  return (
-                                    <button
-                                      key={addrItem.id}
-                                      type="button"
-                                      onClick={() => {
-                                        setBillingName(addrItem.companyName);
-                                        setBillingPoBox(addrItem.poBox || '');
-                                        setBillingStreet1(addrItem.street1 || '');
-                                        setBillingStreet2(addrItem.street2 || '');
-                                        setBillingSuburb(addrItem.suburb || '');
-                                        setBillingState(addrItem.state || 'NSW');
-                                        setBillingPostcode(addrItem.postcode || '');
-                                        if (addrItem.abn) setBillingAbn(addrItem.abn);
-                                        setIsAddressPickerOpen(false);
-                                        toast({
-                                          title: 'Address Applied',
-                                          description: `Applied ${addrItem.label}`
-                                        });
-                                      }}
-                                      className="w-full text-left p-2 rounded-md hover:bg-[#095c7b]/10 border border-slate-100 hover:border-[#095c7b]/30 transition-all space-y-0.5 group"
-                                    >
-                                      <div className="flex items-center justify-between">
-                                        <span className="font-semibold text-slate-800 group-hover:text-[#095c7b] truncate">
-                                          {addrItem.label}
-                                        </span>
-                                        {addrItem.isDefault && (
-                                          <Badge variant="outline" className="text-[9px] px-1 py-0 bg-emerald-50 text-emerald-700 border-emerald-200">
-                                            Default
-                                          </Badge>
-                                        )}
-                                      </div>
-                                      <div className="text-[11px] text-slate-600 truncate">
-                                        {fullAddr || 'No street address recorded'}
-                                      </div>
-                                      {addrItem.poBox && (
-                                        <div className="text-[10px] text-slate-400 truncate">
-                                          {addrItem.poBox}
-                                        </div>
+                              })
+                              .map((addrItem) => {
+                                const fullAddr = [addrItem.street1, addrItem.suburb, addrItem.state, addrItem.postcode]
+                                  .filter(Boolean)
+                                  .join(', ');
+                                return (
+                                  <button
+                                    key={addrItem.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setBillingName(addrItem.companyName);
+                                      setBillingPoBox(addrItem.poBox || '');
+                                      setBillingStreet1(addrItem.street1 || '');
+                                      setBillingStreet2(addrItem.street2 || '');
+                                      setBillingSuburb(addrItem.suburb || '');
+                                      setBillingState(addrItem.state || 'NSW');
+                                      setBillingPostcode(addrItem.postcode || '');
+                                      if (addrItem.abn) setBillingAbn(addrItem.abn);
+                                      setIsAddressPickerOpen(false);
+                                      toast({
+                                        title: 'Address Applied',
+                                        description: `Applied ${addrItem.label}`
+                                      });
+                                    }}
+                                    className="w-full text-left p-2 rounded-md hover:bg-[#095c7b]/10 border border-slate-100 hover:border-[#095c7b]/30 transition-all space-y-0.5 group"
+                                  >
+                                    <div className="flex items-center justify-between">
+                                      <span className="font-semibold text-slate-800 group-hover:text-[#095c7b] truncate">
+                                        {addrItem.label}
+                                      </span>
+                                      {addrItem.isDefault && (
+                                        <Badge variant="outline" className="text-[9px] px-1 py-0 bg-emerald-50 text-emerald-700 border-emerald-200">
+                                          Default
+                                        </Badge>
                                       )}
-                                    </button>
-                                  );
-                                })
-                            ) : (
-                              <div className="text-center py-3 text-slate-400 text-xs">
-                                No matching addresses found for this company.
-                              </div>
-                            )}
-                          </div>
+                                    </div>
+                                    <div className="text-[11px] text-slate-600 truncate">
+                                      {fullAddr || 'No street address recorded'}
+                                    </div>
+                                    {addrItem.poBox && (
+                                      <div className="text-[10px] text-slate-400 truncate">
+                                        {addrItem.poBox}
+                                      </div>
+                                    )}
+                                  </button>
+                                );
+                              })
+                          ) : (
+                            <div className="text-center py-3 text-slate-400 text-xs">
+                              No matching addresses found for this company.
+                            </div>
+                          )}
                         </div>
-                      </PopoverContent>
-                    </Popover>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
 
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={isEditingAddress ? 'secondary' : 'outline'}
+                    onClick={() => setIsEditingAddress(!isEditingAddress)}
+                    className="h-6 text-[11px] px-2 gap-1 border-slate-300 text-slate-700 hover:bg-slate-100"
+                  >
+                    <Edit3 className="w-3 h-3 text-[#095c7b]" />
+                    <span>{isEditingAddress ? 'Done Editing' : 'Edit Fields'}</span>
+                  </Button>
+
+                  {isEditingAddress && (
                     <Button
                       type="button"
                       size="sm"
-                      variant={isEditingAddress ? 'secondary' : 'outline'}
-                      onClick={() => setIsEditingAddress(!isEditingAddress)}
-                      className="h-6 text-[11px] px-2 gap-1 border-slate-300 text-slate-700 hover:bg-slate-100"
+                      variant="ghost"
+                      onClick={handleResetAddress}
+                      className="h-6 text-[11px] px-1.5 text-slate-400 hover:text-slate-700"
+                      title="Reset to default company address"
                     >
-                      <Edit3 className="w-3 h-3 text-[#095c7b]" />
-                      <span>{isEditingAddress ? 'Done Editing' : 'Edit Fields'}</span>
+                      <RotateCcw className="w-3 h-3" />
                     </Button>
-
-                    {isEditingAddress && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={handleResetAddress}
-                        className="h-6 text-[11px] px-1.5 text-slate-400 hover:text-slate-700"
-                        title="Reset to default company address"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                      </Button>
-                    )}
-                  </div>
+                  )}
                 </div>
+              </div>
 
-                {/* Collapsible Address Editor Form */}
-                {isEditingAddress ? (
-                  <div className="bg-slate-50/80 p-3 rounded-lg border border-slate-200 space-y-2.5 mt-1 animate-in fade-in-50 duration-200">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div>
-                        <Label className="text-[10px] font-medium text-slate-600">Billing Name / Attention</Label>
-                        <Input
-                          value={billingName}
-                          onChange={e => setBillingName(e.target.value)}
-                          placeholder="e.g. Taylors Wines - Accounts Payable"
-                          className="h-7 text-xs mt-0.5 bg-white border-slate-300"
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-[10px] font-medium text-slate-600">PO Box (Optional)</Label>
-                        <Input
-                          value={billingPoBox}
-                          onChange={e => setBillingPoBox(e.target.value)}
-                          placeholder="e.g. PO BOX 7418"
-                          className="h-7 text-xs mt-0.5 bg-white border-slate-300"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div>
-                        <Label className="text-[10px] font-medium text-slate-600">Street Address Line 1</Label>
-                        <Input
-                          value={billingStreet1}
-                          onChange={e => setBillingStreet1(e.target.value)}
-                          placeholder="e.g. 10-12 Ralph St"
-                          className="h-7 text-xs mt-0.5 bg-white border-slate-300"
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-[10px] font-medium text-slate-600">Street Address Line 2 (Optional)</Label>
-                        <Input
-                          value={billingStreet2}
-                          onChange={e => setBillingStreet2(e.target.value)}
-                          placeholder="e.g. Level 2, Suite 4"
-                          className="h-7 text-xs mt-0.5 bg-white border-slate-300"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                      <div className="sm:col-span-2">
-                        <Label className="text-[10px] font-medium text-slate-600">Suburb / City</Label>
-                        <Input
-                          value={billingSuburb}
-                          onChange={e => setBillingSuburb(e.target.value)}
-                          placeholder="e.g. Alexandria"
-                          className="h-7 text-xs mt-0.5 bg-white border-slate-300"
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-[10px] font-medium text-slate-600">State</Label>
-                        <Input
-                          value={billingState}
-                          onChange={e => setBillingState(e.target.value.toUpperCase())}
-                          placeholder="NSW"
-                          className="h-7 text-xs font-bold mt-0.5 bg-white border-slate-300 uppercase"
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-[10px] font-medium text-slate-600">Postcode</Label>
-                        <Input
-                          value={billingPostcode}
-                          onChange={e => setBillingPostcode(e.target.value)}
-                          placeholder="2015"
-                          className="h-7 text-xs mt-0.5 bg-white border-slate-300"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="pt-1">
-                      <Label className="text-[10px] font-medium text-slate-600">Customer ABN (Optional - blank if unset)</Label>
+              {/* Collapsible Address Editor Form */}
+              {isEditingAddress ? (
+                <div className="bg-slate-50/80 p-3 rounded-lg border border-slate-200 space-y-2.5 mt-1 animate-in fade-in-50 duration-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <Label className="text-[10px] font-medium text-slate-600">Billing Name / Attention</Label>
                       <Input
-                        value={billingAbn}
-                        onChange={e => setBillingAbn(e.target.value)}
-                        placeholder="e.g. 12 345 678 901"
+                        value={billingName}
+                        onChange={e => setBillingName(e.target.value)}
+                        placeholder="e.g. Taylors Wines - Accounts Payable"
+                        className="h-7 text-xs mt-0.5 bg-white border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-[10px] font-medium text-slate-600">PO Box (Optional)</Label>
+                      <Input
+                        value={billingPoBox}
+                        onChange={e => setBillingPoBox(e.target.value)}
+                        placeholder="e.g. PO BOX 7418"
                         className="h-7 text-xs mt-0.5 bg-white border-slate-300"
                       />
                     </div>
                   </div>
-                ) : (
-                  /* Compact Preview of Current Billing Address */
-                  <div className="bg-slate-50/60 p-2.5 rounded-lg border border-slate-200/70 text-xs flex items-center justify-between">
-                    <div className="text-slate-700 truncate pr-2">
-                      <strong className="text-slate-900 font-semibold">{resolvedBillingAddress.companyName}</strong>
-                      {resolvedBillingAddress.poBox && <span className="text-slate-500"> &bull; {resolvedBillingAddress.poBox}</span>}
-                      {resolvedBillingAddress.street1 && <span className="text-slate-500"> &bull; {resolvedBillingAddress.street1}</span>}
-                      {resolvedBillingAddress.cityStatePostcode && <span className="text-slate-500"> &bull; {resolvedBillingAddress.cityStatePostcode}</span>}
-                      {resolvedBillingAddress.abn && <span className="text-slate-500"> &bull; ABN: {resolvedBillingAddress.abn}</span>}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <Label className="text-[10px] font-medium text-slate-600">Street Address Line 1</Label>
+                      <Input
+                        value={billingStreet1}
+                        onChange={e => setBillingStreet1(e.target.value)}
+                        placeholder="e.g. 10-12 Ralph St"
+                        className="h-7 text-xs mt-0.5 bg-white border-slate-300"
+                      />
                     </div>
-                    <Badge variant="outline" className="shrink-0 text-[10px] bg-white border-slate-200 text-slate-600">
-                      Live on Invoice
-                    </Badge>
+                    <div>
+                      <Label className="text-[10px] font-medium text-slate-600">Street Address Line 2 (Optional)</Label>
+                      <Input
+                        value={billingStreet2}
+                        onChange={e => setBillingStreet2(e.target.value)}
+                        placeholder="e.g. Level 2, Suite 4"
+                        className="h-7 text-xs mt-0.5 bg-white border-slate-300"
+                      />
+                    </div>
                   </div>
-                )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                    <div className="sm:col-span-2">
+                      <Label className="text-[10px] font-medium text-slate-600">Suburb / City</Label>
+                      <Input
+                        value={billingSuburb}
+                        onChange={e => setBillingSuburb(e.target.value)}
+                        placeholder="e.g. Alexandria"
+                        className="h-7 text-xs mt-0.5 bg-white border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-[10px] font-medium text-slate-600">State</Label>
+                      <Input
+                        value={billingState}
+                        onChange={e => setBillingState(e.target.value.toUpperCase())}
+                        placeholder="NSW"
+                        className="h-7 text-xs font-bold mt-0.5 bg-white border-slate-300 uppercase"
+                      />
+                    </div>
+                    <div>
+                      <Label className="text-[10px] font-medium text-slate-600">Postcode</Label>
+                      <Input
+                        value={billingPostcode}
+                        onChange={e => setBillingPostcode(e.target.value)}
+                        placeholder="2015"
+                        className="h-7 text-xs mt-0.5 bg-white border-slate-300"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="pt-1">
+                    <Label className="text-[10px] font-medium text-slate-600">Customer ABN (Optional - blank if unset)</Label>
+                    <Input
+                      value={billingAbn}
+                      onChange={e => setBillingAbn(e.target.value)}
+                      placeholder="e.g. 12 345 678 901"
+                      className="h-7 text-xs mt-0.5 bg-white border-slate-300"
+                    />
+                  </div>
+                </div>
+              ) : (
+                /* Compact Preview of Current Billing Address */
+                <div className="bg-slate-50/60 p-2.5 rounded-lg border border-slate-200/70 text-xs flex items-center justify-between">
+                  <div className="text-slate-700 truncate pr-2">
+                    <strong className="text-slate-900 font-semibold">{resolvedBillingAddress.companyName}</strong>
+                    {resolvedBillingAddress.poBox && <span className="text-slate-500"> &bull; {resolvedBillingAddress.poBox}</span>}
+                    {resolvedBillingAddress.street1 && <span className="text-slate-500"> &bull; {resolvedBillingAddress.street1}</span>}
+                    {resolvedBillingAddress.cityStatePostcode && <span className="text-slate-500"> &bull; {resolvedBillingAddress.cityStatePostcode}</span>}
+                    {resolvedBillingAddress.abn && <span className="text-slate-500"> &bull; ABN: {resolvedBillingAddress.abn}</span>}
+                  </div>
+                  <Badge variant="outline" className="shrink-0 text-[10px] bg-white border-slate-200 text-slate-600">
+                    Live on Invoice
+                  </Badge>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Card 2: Billing Period & Invoice Date */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wide">
+                <Calendar className="w-4 h-4 text-[#095c7b]" />
+                Billing Period & Invoice Date
               </div>
+              {isFranchiseeRole ? (
+                <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 text-[11px] gap-1 px-2.5 py-1 font-medium">
+                  <Lock className="w-3 h-3 text-slate-500" />
+                  Billing Range Locked
+                </Badge>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={periodPreset === 'lastMonth' ? 'default' : 'outline'}
+                    onClick={() => setPresetDates('lastMonth')}
+                    className={`h-7 text-xs ${periodPreset === 'lastMonth' ? 'bg-[#095c7b] text-white' : 'border-slate-300'}`}
+                  >
+                    Previous Month
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={periodPreset === 'thisMonth' ? 'default' : 'outline'}
+                    onClick={() => setPresetDates('thisMonth')}
+                    className={`h-7 text-xs ${periodPreset === 'thisMonth' ? 'bg-[#095c7b] text-white' : 'border-slate-300'}`}
+                  >
+                    Current Month
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={periodPreset === 'custom' ? 'default' : 'outline'}
+                    onClick={() => setPeriodPreset('custom')}
+                    className={`h-7 text-xs ${periodPreset === 'custom' ? 'bg-[#095c7b] text-white' : 'border-slate-300'}`}
+                  >
+                    Custom
+                  </Button>
+                </div>
+              )}
             </div>
 
-            {/* Card 2: Billing Period & Invoice Date */}
-            <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wide">
-                  <Calendar className="w-4 h-4 text-[#095c7b]" />
-                  Billing Period & Invoice Date
-                </div>
-                {isFranchiseeRole ? (
-                  <Badge variant="outline" className="bg-slate-100 text-slate-700 border-slate-300 text-[11px] gap-1 px-2.5 py-1 font-medium">
-                    <Lock className="w-3 h-3 text-slate-500" />
-                    Billing Range Locked
-                  </Badge>
-                ) : (
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={periodPreset === 'lastMonth' ? 'default' : 'outline'}
-                      onClick={() => setPresetDates('lastMonth')}
-                      className={`h-7 text-xs ${periodPreset === 'lastMonth' ? 'bg-[#095c7b] text-white' : 'border-slate-300'}`}
-                    >
-                      Previous Month
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={periodPreset === 'thisMonth' ? 'default' : 'outline'}
-                      onClick={() => setPresetDates('thisMonth')}
-                      className={`h-7 text-xs ${periodPreset === 'thisMonth' ? 'bg-[#095c7b] text-white' : 'border-slate-300'}`}
-                    >
-                      Current Month
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={periodPreset === 'custom' ? 'default' : 'outline'}
-                      onClick={() => setPeriodPreset('custom')}
-                      className={`h-7 text-xs ${periodPreset === 'custom' ? 'bg-[#095c7b] text-white' : 'border-slate-300'}`}
-                    >
-                      Custom
-                    </Button>
-                  </div>
-                )}
+            <div className={`grid grid-cols-1 sm:grid-cols-2 ${isFranchiseeRole ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} gap-3`}>
+              <div>
+                <Label className="text-xs font-medium text-slate-600 flex items-center justify-between">
+                  <span>Start Date</span>
+                  <span className="text-[10px] text-slate-400">DD/MM/YYYY</span>
+                </Label>
+                <Input
+                  value={startDateStr}
+                  disabled={isFranchiseeRole}
+                  onChange={e => {
+                    setStartDateStr(e.target.value);
+                    setPeriodPreset('custom');
+                  }}
+                  placeholder="01/09/2026"
+                  className="h-8 text-xs mt-1 border-slate-300 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
+                />
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div>
-                  <Label className="text-xs font-medium text-slate-600 flex items-center justify-between">
-                    <span>Start Date</span>
-                    <span className="text-[10px] text-slate-400">DD/MM/YYYY</span>
-                  </Label>
-                  <Input
-                    value={startDateStr}
-                    disabled={isFranchiseeRole}
-                    onChange={e => {
-                      setStartDateStr(e.target.value);
-                      setPeriodPreset('custom');
-                    }}
-                    placeholder="01/09/2026"
-                    className="h-8 text-xs mt-1 border-slate-300 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
-                  />
-                </div>
-                <div>
-                  <Label className="text-xs font-medium text-slate-600 flex items-center justify-between">
-                    <span>End Date</span>
-                    <span className="text-[10px] text-slate-400">DD/MM/YYYY</span>
-                  </Label>
-                  <Input
-                    value={endDateStr}
-                    disabled={isFranchiseeRole}
-                    onChange={e => {
-                      const newEnd = e.target.value;
-                      setEndDateStr(newEnd);
-                      setPeriodPreset('custom');
-                      if (!invoiceDateStr || invoiceDateStr === endDateStr) {
-                        setInvoiceDateStr(newEnd);
-                      }
-                    }}
-                    placeholder="30/09/2026"
-                    className="h-8 text-xs mt-1 border-slate-300 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
-                  />
-                </div>
-                <div>
-                  <Label className="text-xs font-medium text-slate-600 flex items-center justify-between">
-                    <span>Invoice Date</span>
-                    <span className="text-[10px] text-slate-400">DD/MM/YYYY</span>
-                  </Label>
-                  <Input
-                    value={invoiceDateStr}
-                    disabled={isFranchiseeRole}
-                    onChange={e => setInvoiceDateStr(e.target.value)}
-                    placeholder="30/09/2026"
-                    className="h-8 text-xs mt-1 border-slate-300 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
-                  />
-                </div>
+              <div>
+                <Label className="text-xs font-medium text-slate-600 flex items-center justify-between">
+                  <span>End Date</span>
+                  <span className="text-[10px] text-slate-400">DD/MM/YYYY</span>
+                </Label>
+                <Input
+                  value={endDateStr}
+                  disabled={isFranchiseeRole}
+                  onChange={e => {
+                    const newEnd = e.target.value;
+                    setEndDateStr(newEnd);
+                    setPeriodPreset('custom');
+                    if (!invoiceDateStr || invoiceDateStr === endDateStr) {
+                      setInvoiceDateStr(newEnd);
+                    }
+                  }}
+                  placeholder="30/09/2026"
+                  className="h-8 text-xs mt-1 border-slate-300 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
+                />
+              </div>
+              <div>
+                <Label className="text-xs font-medium text-slate-600 flex items-center justify-between">
+                  <span>Invoice Date</span>
+                  <span className="text-[10px] text-slate-400">DD/MM/YYYY</span>
+                </Label>
+                <Input
+                  value={invoiceDateStr}
+                  disabled={isFranchiseeRole}
+                  onChange={e => setInvoiceDateStr(e.target.value)}
+                  placeholder="30/09/2026"
+                  className="h-8 text-xs mt-1 border-slate-300 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed"
+                />
+              </div>
+              {!isFranchiseeRole && (
                 <div>
                   <Label className="text-xs font-medium text-slate-600 flex items-center justify-between">
                     <span>Payment Terms</span>
@@ -5697,8 +5578,10 @@ export function CreateInvoiceWorkbench({
                     </div>
                   )}
                 </div>
-              </div>
+              )}
+            </div>
 
+            {!isFranchiseeRole && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-500">
                 <div className="flex items-center gap-1.5">
                   <span className="text-slate-400">Calculated Payment Due Date:</span>
@@ -5711,240 +5594,127 @@ export function CreateInvoiceWorkbench({
                   </span>
                 )}
               </div>
+            )}
 
-              {isFranchiseeRole && (
-                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 bg-slate-50 p-2 rounded border border-slate-200">
-                  <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span>
-                    Billing period and invoice date are automatically defaulted and locked to the monthly cycle.
-                  </span>
+            {isFranchiseeRole && (
+              <div className="flex items-center gap-1.5 text-[11px] text-slate-500 bg-slate-50 p-2 rounded border border-slate-200">
+                <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span>
+                  Billing period and invoice date are automatically defaulted and locked to the monthly cycle.
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Card 3: Line Items Editor (High-Density Table View) */}
+          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+            {isSecureCashParent ? (
+              <>
+                {/* Secure Cash Dual-Account Notice Banner */}
+                <div className="p-3.5 bg-gradient-to-r from-emerald-50 via-teal-50 to-blue-50 border-b border-teal-200/80">
+                  <div className="flex items-start gap-2.5">
+                    <div className="p-1.5 bg-emerald-600/10 text-emerald-700 rounded-md shrink-0 mt-0.5">
+                      <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-slate-900">
+                          Secure Cash Multi-Account Billing Rule
+                        </span>
+                        <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-300 font-semibold text-[10px] py-0">
+                          Parent &bull; {company.companyName}
+                        </Badge>
+                      </div>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        For <strong>Secure Cash</strong> customers, only <strong>Counter Banking</strong> services can be billed to the parent company account. Any additional services (e.g. AMPO, PMPO, Satchels) or ancillary extras are automatically routed to the linked account (<strong className="text-slate-800">{linkedCompany?.companyName || company.linkedSpecialAccountName || 'Direct End Customer'}</strong>).
+                      </p>
+                    </div>
+                  </div>
                 </div>
-              )}
-            </div>
 
-            {/* Card 3: Line Items Editor (High-Density Table View) */}
-            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-              {isSecureCashParent ? (
-                <>
-                  {/* Secure Cash Dual-Account Notice Banner */}
-                  <div className="p-3.5 bg-gradient-to-r from-emerald-50 via-teal-50 to-blue-50 border-b border-teal-200/80">
-                    <div className="flex items-start gap-2.5">
-                      <div className="p-1.5 bg-emerald-600/10 text-emerald-700 rounded-md shrink-0 mt-0.5">
-                        <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                      </div>
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-slate-900">
-                            Secure Cash Multi-Account Billing Rule
-                          </span>
-                          <Badge variant="outline" className="bg-emerald-100 text-emerald-800 border-emerald-300 font-semibold text-[10px] py-0">
-                            Parent &bull; {company.companyName}
-                          </Badge>
-                        </div>
-                        <p className="text-[11px] text-slate-600 leading-relaxed">
-                          For <strong>Secure Cash</strong> customers, only <strong>Counter Banking</strong> services can be billed to the parent company account. Any additional services (e.g. AMPO, PMPO, Satchels) or ancillary extras are automatically routed to the linked account (<strong className="text-slate-800">{linkedCompany?.companyName || company.linkedSpecialAccountName || 'Direct End Customer'}</strong>).
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Section A: Parent Company Account (Counter Banking Only) */}
-                  <div className="border-b border-slate-200">
-                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 border-b border-slate-200">
-                      <div className="flex items-center gap-2">
-                        <Badge className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-[10px] px-2 py-0.5">
-                          Parent Account ({company.companyName})
-                        </Badge>
-                        <span className="text-xs font-bold text-slate-800">
-                          Counter Banking Only ({parentLines.length})
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="h-7 text-xs gap-1.5 border-emerald-300 hover:bg-emerald-50 text-emerald-800 font-semibold"
-                            >
-                              <Plus className="w-3.5 h-3.5 text-emerald-600" />
-                              Add Counter Banking
-                              <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-72 max-h-80 overflow-y-auto text-xs">
-                            <DropdownMenuLabel className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider">
-                              Allowed Counter Banking Services ({secureCashAllowedServices.length})
-                            </DropdownMenuLabel>
-                            <DropdownMenuSeparator />
-                            {secureCashAllowedServices.map(srv => {
-                              const companyRate = getCompanyServiceRate(srv);
-                              return (
-                                <DropdownMenuItem
-                                  key={srv.itemId + srv.itemName}
-                                  onClick={() => handleAddService(srv)}
-                                  className="cursor-pointer flex items-center justify-between py-1.5"
-                                >
-                                  <div className="truncate mr-2">
-                                    <span className="font-semibold text-slate-800 block truncate">{srv.itemName}</span>
-                                    {srv.code && (
-                                      <span className="text-[10px] text-slate-400 block truncate">{srv.code}</span>
-                                    )}
-                                  </div>
-                                  {companyRate !== null && companyRate > 0 && (
-                                    <span className="text-slate-500 shrink-0 font-medium">${companyRate.toFixed(2)}</span>
-                                  )}
-                                </DropdownMenuItem>
-                              );
-                            })}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
+                {/* Section A: Parent Company Account (Counter Banking Only) */}
+                <div className="border-b border-slate-200">
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 border-b border-slate-200">
+                    <div className="flex items-center gap-2">
+                      <Badge className="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold text-[10px] px-2 py-0.5">
+                        Parent Account ({company.companyName})
+                      </Badge>
+                      <span className="text-xs font-bold text-slate-800">
+                        Counter Banking Only ({parentLines.length})
+                      </span>
                     </div>
 
-                    {renderLinesTable(
-                      parentLines,
-                      true,
-                      "No Counter Banking services added to parent invoice. Use '+ Add Counter Banking' above to add."
-                    )}
-
-                    <div className="px-3.5 py-2 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between text-xs">
-                      <span className="text-slate-500 font-medium">Parent Invoice Subtotal (Ex GST):</span>
-                      <span className="font-bold text-slate-900">${parentGrandTotal.toFixed(2)} AUD</span>
-                    </div>
-                  </div>
-
-                  {/* Section B: Linked End Customer Account (All Other Services & Extras) */}
-                  <div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 border-b border-slate-200">
-                      <div className="flex items-center gap-2">
-                        <Badge variant="outline" className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 font-semibold text-[10px] px-2 py-0.5">
-                          Linked Account ({linkedCompany?.companyName || company.linkedSpecialAccountName || 'Direct End Customer'})
-                        </Badge>
-                        <span className="text-xs font-bold text-slate-800">
-                          Other Services &amp; Extras ({linkedLines.length})
-                        </span>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        {/* Dropdown for adding specific non-Counter Banking Services */}
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="h-7 text-xs gap-1.5 border-slate-300 hover:bg-slate-100 text-[#095c7b] font-semibold"
-                            >
-                              <Plus className="w-3.5 h-3.5 text-[#095c7b]" />
-                              Add Service
-                              <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-72 max-h-80 overflow-y-auto text-xs">
-                            <DropdownMenuLabel className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                              Additional Services ({linkedAvailableServices.length})
-                            </DropdownMenuLabel>
-                            <DropdownMenuSeparator />
-                            {linkedAvailableServices.map(srv => {
-                              const companyRate = getCompanyServiceRate(srv);
-                              return (
-                                <DropdownMenuItem
-                                  key={srv.itemId + srv.itemName}
-                                  onClick={() => handleAddService(srv)}
-                                  className="cursor-pointer flex items-center justify-between py-1.5"
-                                >
-                                  <div className="truncate mr-2">
-                                    <span className="font-semibold text-slate-800 block truncate">{srv.itemName}</span>
-                                    {srv.description && srv.description !== srv.itemName && (
-                                      <span className="text-[10px] text-slate-400 block truncate">{srv.description}</span>
-                                    )}
-                                  </div>
-                                  {companyRate !== null && companyRate > 0 && (
-                                    <span className="text-slate-500 shrink-0 font-medium">${companyRate.toFixed(2)}</span>
-                                  )}
-                                </DropdownMenuItem>
-                              );
-                            })}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-
-                        {/* Dropdown for adding Extras */}
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="h-7 text-xs gap-1.5 border-amber-300 hover:bg-amber-50 text-amber-800 font-semibold"
-                            >
-                              <Layers className="w-3.5 h-3.5 text-amber-600" />
-                              Add Extra
-                              <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-72 max-h-80 overflow-y-auto text-xs">
-                            <DropdownMenuLabel className="text-[11px] font-bold text-amber-700 uppercase tracking-wider">
-                              Extras &amp; Ancillary ({availableExtras.length})
-                            </DropdownMenuLabel>
-                            <DropdownMenuSeparator />
-                            {availableExtras.map(ext => (
+                    <div className="flex items-center gap-2">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs gap-1.5 border-emerald-300 hover:bg-emerald-50 text-emerald-800 font-semibold"
+                          >
+                            <Plus className="w-3.5 h-3.5 text-emerald-600" />
+                            Add Counter Banking
+                            <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-72 max-h-80 overflow-y-auto text-xs">
+                          <DropdownMenuLabel className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider">
+                            Allowed Counter Banking Services ({secureCashAllowedServices.length})
+                          </DropdownMenuLabel>
+                          <DropdownMenuSeparator />
+                          {secureCashAllowedServices.map(srv => {
+                            const companyRate = getCompanyServiceRate(srv);
+                            return (
                               <DropdownMenuItem
-                                key={ext.itemId + ext.itemName}
-                                onClick={() => handleAddExtra(ext)}
+                                key={srv.itemId + srv.itemName}
+                                onClick={() => handleAddService(srv)}
                                 className="cursor-pointer flex items-center justify-between py-1.5"
                               >
-                                <div className="flex items-center gap-1.5 truncate mr-2">
-                                  {ext.isFixedRate && (
-                                    <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+                                <div className="truncate mr-2">
+                                  <span className="font-semibold text-slate-800 block truncate">{srv.itemName}</span>
+                                  {srv.code && (
+                                    <span className="text-[10px] text-slate-400 block truncate">{srv.code}</span>
                                   )}
-                                  <div className="truncate">
-                                    <span className="font-semibold text-slate-800 block truncate">{ext.itemName}</span>
-                                    {ext.description && ext.description !== ext.itemName && (
-                                      <span className="text-[10px] text-slate-400 block truncate">{ext.description}</span>
-                                    )}
-                                  </div>
                                 </div>
-                                <span className="text-slate-600 font-medium shrink-0">
-                                  {ext.defaultRate > 0 ? `$${ext.defaultRate.toFixed(2)}` : 'Custom'}
-                                  {ext.isFixedRate && <span className="text-[10px] text-slate-400 ml-1">(fixed)</span>}
-                                </span>
+                                {companyRate !== null && companyRate > 0 && (
+                                  <span className="text-slate-500 shrink-0 font-medium">${companyRate.toFixed(2)}</span>
+                                )}
                               </DropdownMenuItem>
-                            ))}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    </div>
-
-                    {renderLinesTable(
-                      linkedLines,
-                      false,
-                      "No additional services or extras added for the linked account. Any non-Counter Banking item added will be billed to the linked account."
-                    )}
-
-                    <div className="px-3.5 py-2 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between text-xs">
-                      <span className="text-slate-500 font-medium">Linked Invoice Services Subtotal (Ex GST):</span>
-                      <span className="font-bold text-slate-900">${linkedLinesSubtotal.toFixed(2)} AUD</span>
+                            );
+                          })}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   </div>
-                </>
-              ) : (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 bg-slate-50 border-b border-slate-200">
+
+                  {renderLinesTable(
+                    parentLines,
+                    true,
+                    "No Counter Banking services added to parent invoice. Use '+ Add Counter Banking' above to add."
+                  )}
+
+                  <div className="px-3.5 py-2 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <span className="text-slate-500 font-medium">Parent Invoice Subtotal (Ex GST):</span>
+                    <span className="font-bold text-slate-900">${parentGrandTotal.toFixed(2)} AUD</span>
+                  </div>
+                </div>
+
+                {/* Section B: Linked End Customer Account (All Other Services & Extras) */}
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 p-3 bg-slate-50 border-b border-slate-200">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-                        Line Items ({lines.length})
-                      </span>
-                      <span className="text-[11px] text-slate-400">
-                        &bull; Interactive weekday schedule
+                      <Badge variant="outline" className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 font-semibold text-[10px] px-2 py-0.5">
+                        Linked Account ({linkedCompany?.companyName || company.linkedSpecialAccountName || 'Direct End Customer'})
+                      </Badge>
+                      <span className="text-xs font-bold text-slate-800">
+                        Other Services &amp; Extras ({linkedLines.length})
                       </span>
                     </div>
-                    
+
                     <div className="flex items-center gap-2">
-                      {/* Dropdown for adding specific Services */}
-                      <DropdownMenu>
+                      {/* Searchable Dropdown for adding specific non-Counter Banking Services */}
+                      <DropdownMenu onOpenChange={(isOpen) => { if (!isOpen) setServiceMenuSearch(''); }}>
                         <DropdownMenuTrigger asChild>
                           <Button
                             type="button"
@@ -5957,36 +5727,74 @@ export function CreateInvoiceWorkbench({
                             <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
                           </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-72 max-h-80 overflow-y-auto text-xs">
-                          <DropdownMenuLabel className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                            Services Catalog ({availableServices.length})
-                          </DropdownMenuLabel>
-                          <DropdownMenuSeparator />
-                          {availableServices.map(srv => {
-                            const companyRate = getCompanyServiceRate(srv);
-                            return (
-                              <DropdownMenuItem
-                                key={srv.itemId + srv.itemName}
-                                onClick={() => handleAddService(srv)}
-                                className="cursor-pointer flex items-center justify-between py-1.5"
-                              >
-                                <div className="truncate mr-2">
-                                  <span className="font-semibold text-slate-800 block truncate">{srv.itemName}</span>
-                                  {srv.description && srv.description !== srv.itemName && (
-                                    <span className="text-[10px] text-slate-400 block truncate">{srv.description}</span>
+                        <DropdownMenuContent align="end" className="w-72 p-0 text-xs">
+                          <div className="p-2 border-b border-slate-100 bg-white sticky top-0 z-10">
+                            <div className="relative">
+                              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <Input
+                                value={serviceMenuSearch}
+                                onChange={(e) => setServiceMenuSearch(e.target.value)}
+                                onKeyDown={(e) => e.stopPropagation()}
+                                onClick={(e) => e.stopPropagation()}
+                                placeholder="Search services..."
+                                className="h-7 pl-8 text-xs bg-slate-50 focus:bg-white border-slate-200"
+                                autoFocus
+                              />
+                            </div>
+                          </div>
+                          <div className="max-h-64 overflow-y-auto p-1">
+                            {(() => {
+                              const q = serviceMenuSearch.trim().toLowerCase();
+                              const filtered = q
+                                ? linkedAvailableServices.filter(
+                                    (srv) =>
+                                      srv.itemName.toLowerCase().includes(q) ||
+                                      (srv.description || '').toLowerCase().includes(q) ||
+                                      (srv.code || '').toLowerCase().includes(q) ||
+                                      String(srv.itemId || '').toLowerCase().includes(q)
+                                  )
+                                : linkedAvailableServices;
+                              return (
+                                <>
+                                  <DropdownMenuLabel className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                    Additional Services ({filtered.length})
+                                  </DropdownMenuLabel>
+                                  <DropdownMenuSeparator />
+                                  {filtered.length === 0 ? (
+                                    <div className="py-4 text-center text-[11px] text-slate-400">
+                                      No services matching &ldquo;{serviceMenuSearch}&rdquo;
+                                    </div>
+                                  ) : (
+                                    filtered.map(srv => {
+                                      const companyRate = getCompanyServiceRate(srv);
+                                      return (
+                                        <DropdownMenuItem
+                                          key={srv.itemId + srv.itemName}
+                                          onClick={() => handleAddService(srv)}
+                                          className="cursor-pointer flex items-center justify-between py-1.5"
+                                        >
+                                          <div className="truncate mr-2">
+                                            <span className="font-semibold text-slate-800 block truncate">{srv.itemName}</span>
+                                            {srv.description && srv.description !== srv.itemName && (
+                                              <span className="text-[10px] text-slate-400 block truncate">{srv.description}</span>
+                                            )}
+                                          </div>
+                                          {companyRate !== null && companyRate > 0 && (
+                                            <span className="text-slate-500 shrink-0 font-medium">${companyRate.toFixed(2)}</span>
+                                          )}
+                                        </DropdownMenuItem>
+                                      );
+                                    })
                                   )}
-                                </div>
-                                {companyRate !== null && companyRate > 0 && (
-                                  <span className="text-slate-500 shrink-0 font-medium">${companyRate.toFixed(2)}</span>
-                                )}
-                              </DropdownMenuItem>
-                            );
-                          })}
+                                </>
+                              );
+                            })()}
+                          </div>
                         </DropdownMenuContent>
                       </DropdownMenu>
 
-                      {/* Dropdown for adding Extras */}
-                      <DropdownMenu>
+                      {/* Searchable Dropdown for adding Extras */}
+                      <DropdownMenu onOpenChange={(isOpen) => { if (!isOpen) setExtraMenuSearch(''); }}>
                         <DropdownMenuTrigger asChild>
                           <Button
                             type="button"
@@ -5999,751 +5807,977 @@ export function CreateInvoiceWorkbench({
                             <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
                           </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-72 max-h-80 overflow-y-auto text-xs">
-                          <DropdownMenuLabel className="text-[11px] font-bold text-amber-700 uppercase tracking-wider">
-                            Extras &amp; Ancillary ({availableExtras.length})
-                          </DropdownMenuLabel>
-                          <DropdownMenuSeparator />
-                          {availableExtras.map(ext => (
-                            <DropdownMenuItem
-                              key={ext.itemId + ext.itemName}
-                              onClick={() => handleAddExtra(ext)}
-                              className="cursor-pointer flex items-center justify-between py-1.5"
-                            >
-                              <div className="flex items-center gap-1.5 truncate mr-2">
-                                {ext.isFixedRate && (
-                                  <Lock className="w-3 h-3 text-slate-400 shrink-0" />
-                                )}
-                                <div className="truncate">
-                                  <span className="font-semibold text-slate-800 block truncate">{ext.itemName}</span>
-                                  {ext.description && ext.description !== ext.itemName && (
-                                    <span className="text-[10px] text-slate-400 block truncate">{ext.description}</span>
+                        <DropdownMenuContent align="end" className="w-72 p-0 text-xs">
+                          <div className="p-2 border-b border-slate-100 bg-white sticky top-0 z-10">
+                            <div className="relative">
+                              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <Input
+                                value={extraMenuSearch}
+                                onChange={(e) => setExtraMenuSearch(e.target.value)}
+                                onKeyDown={(e) => e.stopPropagation()}
+                                onClick={(e) => e.stopPropagation()}
+                                placeholder="Search extras..."
+                                className="h-7 pl-8 text-xs bg-slate-50 focus:bg-white border-slate-200"
+                                autoFocus
+                              />
+                            </div>
+                          </div>
+                          <div className="max-h-64 overflow-y-auto p-1">
+                            {(() => {
+                              const q = extraMenuSearch.trim().toLowerCase();
+                              const filtered = q
+                                ? availableExtras.filter(
+                                    (ext) =>
+                                      ext.itemName.toLowerCase().includes(q) ||
+                                      (ext.description || '').toLowerCase().includes(q) ||
+                                      (ext.code || '').toLowerCase().includes(q) ||
+                                      String(ext.itemId || '').toLowerCase().includes(q)
+                                  )
+                                : availableExtras;
+                              return (
+                                <>
+                                  <DropdownMenuLabel className="text-[11px] font-bold text-amber-700 uppercase tracking-wider">
+                                    Extras &amp; Ancillary ({filtered.length})
+                                  </DropdownMenuLabel>
+                                  <DropdownMenuSeparator />
+                                  {filtered.length === 0 ? (
+                                    <div className="py-4 text-center text-[11px] text-slate-400">
+                                      No extras matching &ldquo;{extraMenuSearch}&rdquo;
+                                    </div>
+                                  ) : (
+                                    filtered.map(ext => (
+                                      <DropdownMenuItem
+                                        key={ext.itemId + ext.itemName}
+                                        onClick={() => handleAddExtra(ext)}
+                                        className="cursor-pointer flex items-center justify-between py-1.5"
+                                      >
+                                        <div className="flex items-center gap-1.5 truncate mr-2">
+                                          {ext.isFixedRate && (
+                                            <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+                                          )}
+                                          <div className="truncate">
+                                            <span className="font-semibold text-slate-800 block truncate">{ext.itemName}</span>
+                                            {ext.description && ext.description !== ext.itemName && (
+                                              <span className="text-[10px] text-slate-400 block truncate">{ext.description}</span>
+                                            )}
+                                          </div>
+                                        </div>
+                                        <span className="text-slate-600 font-medium shrink-0">
+                                          {ext.defaultRate > 0 ? `$${ext.defaultRate.toFixed(2)}` : 'Custom'}
+                                          {ext.isFixedRate && <span className="text-[10px] text-slate-400 ml-1">(fixed)</span>}
+                                        </span>
+                                      </DropdownMenuItem>
+                                    ))
                                   )}
-                                </div>
-                              </div>
-                              <span className="text-slate-600 font-medium shrink-0">
-                                {ext.defaultRate > 0 ? `$${ext.defaultRate.toFixed(2)}` : 'Custom'}
-                                {ext.isFixedRate && <span className="text-[10px] text-slate-400 ml-1">(fixed)</span>}
-                              </span>
-                            </DropdownMenuItem>
-                          ))}
+                                </>
+                              );
+                            })()}
+                          </div>
                         </DropdownMenuContent>
                       </DropdownMenu>
-
-                      {/* Save as Template Button */}
-                      {(!template || !isTemplateApplied) && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={handleSaveTemplate}
-                          disabled={savingTemplate || lines.length === 0}
-                          className="h-7 text-xs gap-1.5 border-teal-300 hover:bg-teal-50 text-teal-800 font-semibold"
-                          title="Save current invoice lines and settings as customer template"
-                        >
-                          {savingTemplate ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Bookmark className="w-3.5 h-3.5 text-teal-600" />
-                          )}
-                          Save as Template
-                        </Button>
-                      )}
                     </div>
                   </div>
 
-                  {/* Active Template Banner */}
-                  {loadingTemplate ? (
-                    <div className="bg-slate-50 border-b border-slate-200 p-2.5 px-3.5 flex items-center gap-2 text-xs text-slate-500">
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-600" />
-                      <span>Checking saved customer template...</span>
-                    </div>
-                  ) : template && isTemplateApplied ? (
-                    <div className="bg-gradient-to-r from-teal-50 via-slate-50 to-blue-50 border-b border-teal-200/80 p-2.5 px-3.5 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <div className="p-1.5 bg-teal-600/10 text-teal-700 rounded-md">
-                          <Bookmark className="w-4 h-4 text-teal-700" />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-xs font-bold text-slate-800">
-                              Saved Customer Invoice Template Applied
-                            </span>
-                            {hasUnsavedChanges ? (
-                              <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-300 font-medium py-0 h-4">
-                                Unsaved Changes
-                              </Badge>
-                            ) : (
-                              <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-300 font-medium py-0 h-4">
-                                Saved
-                              </Badge>
-                            )}
-                          </div>
-                          <div className="text-[10px] text-slate-500">
-                            Last updated {template.updatedAt ? format(new Date(template.updatedAt), 'dd MMM yyyy, h:mm a') : 'recently'}{template.updatedBy?.name ? ` by ${template.updatedBy.name}` : ''}
-                          </div>
-                        </div>
-                      </div>
+                  {renderLinesTable(
+                    linkedLines,
+                    false,
+                    "No additional services or extras added for the linked account. Any non-Counter Banking item added will be billed to the linked account."
+                  )}
 
-                      <div className="flex items-center gap-1.5">
+                  <div className="px-3.5 py-2 bg-slate-50/70 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <span className="text-slate-500 font-medium">Linked Invoice Services Subtotal (Ex GST):</span>
+                    <span className="font-bold text-slate-900">${linkedLinesSubtotal.toFixed(2)} AUD</span>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2 p-3.5 bg-slate-50 border-b border-slate-200">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+                      Line Items ({lines.length})
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      &bull; Interactive weekday schedule
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {/* Searchable Dropdown for adding specific Services */}
+                    <DropdownMenu onOpenChange={(isOpen) => { if (!isOpen) setServiceMenuSearch(''); }}>
+                      <DropdownMenuTrigger asChild>
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
-                          onClick={handleSaveTemplate}
-                          disabled={savingTemplate || lines.length === 0}
-                          className="h-6 text-[11px] px-2 gap-1 border-teal-300 bg-white hover:bg-teal-50 text-teal-800 font-semibold"
-                          title="Update template with current line items and rates"
+                          className="h-7 text-xs gap-1.5 border-slate-300 hover:bg-slate-100 text-[#095c7b] font-semibold"
                         >
-                          {savingTemplate ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3 text-teal-600" />}
-                          Update Template
+                          <Plus className="w-3.5 h-3.5 text-[#095c7b]" />
+                          Add Service
+                          <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
                         </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-72 p-0 text-xs">
+                        <div className="p-2 border-b border-slate-100 bg-white sticky top-0 z-10">
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <Input
+                              value={serviceMenuSearch}
+                              onChange={(e) => setServiceMenuSearch(e.target.value)}
+                              onKeyDown={(e) => e.stopPropagation()}
+                              onClick={(e) => e.stopPropagation()}
+                              placeholder="Search services..."
+                              className="h-7 pl-8 text-xs bg-slate-50 focus:bg-white border-slate-200"
+                              autoFocus
+                            />
+                          </div>
+                        </div>
+                        <div className="max-h-64 overflow-y-auto p-1">
+                          {(() => {
+                            const q = serviceMenuSearch.trim().toLowerCase();
+                            const filtered = q
+                              ? availableServices.filter(
+                                  (srv) =>
+                                    srv.itemName.toLowerCase().includes(q) ||
+                                    (srv.description || '').toLowerCase().includes(q) ||
+                                    (srv.code || '').toLowerCase().includes(q) ||
+                                    String(srv.itemId || '').toLowerCase().includes(q)
+                                )
+                              : availableServices;
+                            return (
+                              <>
+                                <DropdownMenuLabel className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                  Services Catalog ({filtered.length})
+                                </DropdownMenuLabel>
+                                <DropdownMenuSeparator />
+                                {filtered.length === 0 ? (
+                                  <div className="py-4 text-center text-[11px] text-slate-400">
+                                    No services matching &ldquo;{serviceMenuSearch}&rdquo;
+                                  </div>
+                                ) : (
+                                  filtered.map(srv => {
+                                    const companyRate = getCompanyServiceRate(srv);
+                                    return (
+                                      <DropdownMenuItem
+                                        key={srv.itemId + srv.itemName}
+                                        onClick={() => handleAddService(srv)}
+                                        className="cursor-pointer flex items-center justify-between py-1.5"
+                                      >
+                                        <div className="truncate mr-2">
+                                          <span className="font-semibold text-slate-800 block truncate">{srv.itemName}</span>
+                                          {srv.description && srv.description !== srv.itemName && (
+                                            <span className="text-[10px] text-slate-400 block truncate">{srv.description}</span>
+                                          )}
+                                        </div>
+                                        {companyRate !== null && companyRate > 0 && (
+                                          <span className="text-slate-500 shrink-0 font-medium">${companyRate.toFixed(2)}</span>
+                                        )}
+                                      </DropdownMenuItem>
+                                    );
+                                  })
+                                )}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
 
+                    {/* Searchable Dropdown for adding Extras */}
+                    <DropdownMenu onOpenChange={(isOpen) => { if (!isOpen) setExtraMenuSearch(''); }}>
+                      <DropdownMenuTrigger asChild>
                         <Button
                           type="button"
                           size="sm"
-                          variant="ghost"
-                          onClick={handleResetToDefaults}
-                          className="h-6 text-[11px] px-2 text-slate-600 hover:text-slate-900 font-normal"
-                          title="Discard template for this invoice and restore company defaults"
+                          variant="outline"
+                          className="h-7 text-xs gap-1.5 border-amber-300 hover:bg-amber-50 text-amber-800 font-semibold"
                         >
-                          <RotateCcw className="w-3 h-3 mr-1 opacity-70" />
-                          Reset to Defaults
+                          <Layers className="w-3.5 h-3.5 text-amber-600" />
+                          Add Extra
+                          <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
                         </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-72 p-0 text-xs">
+                        <div className="p-2 border-b border-slate-100 bg-white sticky top-0 z-10">
+                          <div className="relative">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <Input
+                              value={extraMenuSearch}
+                              onChange={(e) => setExtraMenuSearch(e.target.value)}
+                              onKeyDown={(e) => e.stopPropagation()}
+                              onClick={(e) => e.stopPropagation()}
+                              placeholder="Search extras..."
+                              className="h-7 pl-8 text-xs bg-slate-50 focus:bg-white border-slate-200"
+                              autoFocus
+                            />
+                          </div>
+                        </div>
+                        <div className="max-h-64 overflow-y-auto p-1">
+                          {(() => {
+                            const q = extraMenuSearch.trim().toLowerCase();
+                            const filtered = q
+                              ? availableExtras.filter(
+                                  (ext) =>
+                                    ext.itemName.toLowerCase().includes(q) ||
+                                    (ext.description || '').toLowerCase().includes(q) ||
+                                    (ext.code || '').toLowerCase().includes(q) ||
+                                    String(ext.itemId || '').toLowerCase().includes(q)
+                                )
+                              : availableExtras;
+                            return (
+                              <>
+                                <DropdownMenuLabel className="text-[11px] font-bold text-amber-700 uppercase tracking-wider">
+                                  Extras &amp; Ancillary ({filtered.length})
+                                </DropdownMenuLabel>
+                                <DropdownMenuSeparator />
+                                {filtered.length === 0 ? (
+                                  <div className="py-4 text-center text-[11px] text-slate-400">
+                                    No extras matching &ldquo;{extraMenuSearch}&rdquo;
+                                  </div>
+                                ) : (
+                                  filtered.map(ext => (
+                                    <DropdownMenuItem
+                                      key={ext.itemId + ext.itemName}
+                                      onClick={() => handleAddExtra(ext)}
+                                      className="cursor-pointer flex items-center justify-between py-1.5"
+                                    >
+                                      <div className="flex items-center gap-1.5 truncate mr-2">
+                                        {ext.isFixedRate && (
+                                          <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+                                        )}
+                                        <div className="truncate">
+                                          <span className="font-semibold text-slate-800 block truncate">{ext.itemName}</span>
+                                          {ext.description && ext.description !== ext.itemName && (
+                                            <span className="text-[10px] text-slate-400 block truncate">{ext.description}</span>
+                                          )}
+                                        </div>
+                                      </div>
+                                      <span className="text-slate-600 font-medium shrink-0">
+                                        {ext.defaultRate > 0 ? `$${ext.defaultRate.toFixed(2)}` : 'Custom'}
+                                        {ext.isFixedRate && <span className="text-[10px] text-slate-400 ml-1">(fixed)</span>}
+                                      </span>
+                                    </DropdownMenuItem>
+                                  ))
+                                )}
+                              </>
+                            );
+                          })()}
+                        </div>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
 
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setIsDeleteDialogOpen(true)}
-                          className="h-6 text-[11px] px-2 text-red-600 hover:text-red-800 hover:bg-red-50 font-normal"
-                          title="Delete saved template for this customer"
-                        >
-                          <Trash2 className="w-3 h-3 mr-1 text-red-500" />
-                          Delete Template
-                        </Button>
-                      </div>
-                    </div>
-                  ) : template && !isTemplateApplied ? (
-                    <div className="bg-slate-50 border-b border-slate-200 p-2 px-3.5 flex items-center justify-between text-xs">
-                      <span className="text-slate-600 text-[11px]">Company default services currently loaded.</span>
+                    {/* Save as Template Button */}
+                    {(!template || !isTemplateApplied) && (
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={() => applyTemplateToDialog(template, startDateStr, endDateStr)}
-                        className="h-6 text-[11px] px-2 text-[#095c7b] border-slate-300 hover:bg-white"
+                        onClick={handleSaveTemplate}
+                        disabled={savingTemplate || lines.length === 0}
+                        className="h-7 text-xs gap-1.5 border-teal-300 hover:bg-teal-50 text-teal-800 font-semibold"
+                        title="Save current invoice lines and settings as customer template"
                       >
-                        <Bookmark className="w-3 h-3 mr-1 text-[#095c7b]" />
-                        Re-apply Saved Template
+                        {savingTemplate ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Bookmark className="w-3.5 h-3.5 text-teal-600" />
+                        )}
+                        Save as Template
                       </Button>
-                    </div>
-                  ) : null}
-
-                  {renderLinesTable(
-                    lines,
-                    false,
-                    "There are no services configured for this customer. Use '+ Add Service' or '+ Add Extra' above to add line items."
-                  )}
-                </>
-              )}
-            </div>
-
-
-            {/* Card 4: Admin Fee */}
-            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Checkbox
-                    id="adminFeeCheck"
-                    checked={isAdminFeeAllowed ? includeAdminFee : false}
-                    disabled={!isAdminFeeAllowed}
-                    onCheckedChange={checked => {
-                      if (!isAdminFeeAllowed) return;
-                      setIncludeAdminFee(Boolean(checked));
-                      setHasUnsavedChanges(true);
-                    }}
-                  />
-                  <label
-                    htmlFor="adminFeeCheck"
-                    className={`text-xs font-semibold flex items-center gap-1.5 ${
-                      isAdminFeeAllowed
-                        ? 'text-slate-800 cursor-pointer'
-                        : 'text-slate-400 cursor-not-allowed select-none'
-                    }`}
-                  >
-                    Include Account Administration Fee
-                    {!isAdminFeeAllowed && <Lock className="w-3 h-3 text-slate-400" />}
-                  </label>
-                  {!isAdminFeeAllowed && (
-                    <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-300 ml-1">
-                      Blocked &bull; Not Applicable in Customer Settings
-                    </Badge>
-                  )}
-                  {isSecureCashParent && isAdminFeeAllowed && (
-                    <Badge variant="outline" className="text-[10px] bg-teal-50 text-teal-800 border-teal-300 ml-1">
-                      Billed to Linked Account
-                    </Badge>
-                  )}
+                    )}
+                  </div>
                 </div>
 
-                {isAdminFeeAllowed && includeAdminFee && (
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex items-center gap-1">
-                      <span className="text-xs text-slate-500">Rate: $</span>
-                      <Input
-                        type="text"
-                        value={adminFeeRate.toFixed(2)}
-                        disabled
-                        readOnly
-                        title="Account Administration Fee rate is fixed and cannot be edited while creating an invoice"
-                        className="h-7 w-20 text-xs text-center bg-slate-100 text-slate-700 font-bold cursor-not-allowed border-slate-300 px-2"
-                      />
-                      <Lock className="w-3 h-3 text-slate-400 -ml-0.5" />
+                {/* Active Template Banner */}
+                {loadingTemplate ? (
+                  <div className="bg-slate-50 border-b border-slate-200 p-2.5 px-3.5 flex items-center gap-2 text-xs text-slate-500">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-teal-600" />
+                    <span>Checking saved customer template...</span>
+                  </div>
+                ) : template && isTemplateApplied ? (
+                  <div className="bg-gradient-to-r from-teal-50 via-slate-50 to-blue-50 border-b border-teal-200/80 p-2.5 px-3.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <div className="p-1.5 bg-teal-600/10 text-teal-700 rounded-md">
+                        <Bookmark className="w-4 h-4 text-teal-700" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold text-slate-800">
+                            Saved Customer Invoice Template Applied
+                          </span>
+                          {hasUnsavedChanges ? (
+                            <Badge variant="outline" className="text-[10px] bg-amber-50 text-amber-700 border-amber-300 font-medium py-0 h-4">
+                              Unsaved Changes
+                            </Badge>
+                          ) : (
+                            <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-300 font-medium py-0 h-4">
+                              Saved
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-slate-500">
+                          Last updated {template.updatedAt ? format(new Date(template.updatedAt), 'dd MMM yyyy, h:mm a') : 'recently'}{template.updatedBy?.name ? ` by ${template.updatedBy.name}` : ''}
+                        </div>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-1">
-                      <span className="text-xs font-bold text-slate-800">
-                        = ${adminFeeTotal.toFixed(2)}
-                      </span>
-                      <span className="text-[10px] text-slate-500 font-medium">
-                        (${(adminFeeTotal * 1.10).toFixed(2)} inc GST)
-                      </span>
+
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={handleSaveTemplate}
+                        disabled={savingTemplate || lines.length === 0}
+                        className="h-6 text-[11px] px-2 gap-1 border-teal-300 bg-white hover:bg-teal-50 text-teal-800 font-semibold"
+                        title="Update template with current line items and rates"
+                      >
+                        {savingTemplate ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3 text-teal-600" />}
+                        Update Template
+                      </Button>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={handleResetToDefaults}
+                        className="h-6 text-[11px] px-2 text-slate-600 hover:text-slate-900 font-normal"
+                        title="Discard template for this invoice and restore company defaults"
+                      >
+                        <RotateCcw className="w-3 h-3 mr-1 opacity-70" />
+                        Reset to Defaults
+                      </Button>
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setIsDeleteDialogOpen(true)}
+                        className="h-6 text-[11px] px-2 text-red-600 hover:text-red-800 hover:bg-red-50 font-normal"
+                        title="Delete saved template for this customer"
+                      >
+                        <Trash2 className="w-3 h-3 mr-1 text-red-500" />
+                        Delete Template
+                      </Button>
                     </div>
                   </div>
+                ) : template && !isTemplateApplied ? (
+                  <div className="bg-slate-50 border-b border-slate-200 p-2 px-3.5 flex items-center justify-between text-xs">
+                    <span className="text-slate-600 text-[11px]">Company default services currently loaded.</span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => applyTemplateToDialog(template, startDateStr, endDateStr)}
+                      className="h-6 text-[11px] px-2 text-[#095c7b] border-slate-300 hover:bg-white"
+                    >
+                      <Bookmark className="w-3 h-3 mr-1 text-[#095c7b]" />
+                      Re-apply Saved Template
+                    </Button>
+                  </div>
+                ) : null}
+
+                {renderLinesTable(
+                  lines,
+                  false,
+                  "There are no services configured for this customer. Use '+ Add Service' or '+ Add Extra' above to add line items."
+                )}
+              </>
+            )}
+          </div>
+
+
+          {/* Card 4: Admin Fee */}
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="adminFeeCheck"
+                  checked={isAdminFeeAllowed ? includeAdminFee : false}
+                  disabled={!isAdminFeeAllowed}
+                  onCheckedChange={checked => {
+                    if (!isAdminFeeAllowed) return;
+                    setIncludeAdminFee(Boolean(checked));
+                    setHasUnsavedChanges(true);
+                  }}
+                />
+                <label
+                  htmlFor="adminFeeCheck"
+                  className={`text-xs font-semibold flex items-center gap-1.5 ${isAdminFeeAllowed
+                    ? 'text-slate-800 cursor-pointer'
+                    : 'text-slate-400 cursor-not-allowed select-none'
+                    }`}
+                >
+                  Include Account Administration Fee
+                  {!isAdminFeeAllowed && <Lock className="w-3 h-3 text-slate-400" />}
+                </label>
+                {!isAdminFeeAllowed && (
+                  <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-300 ml-1">
+                    Blocked &bull; Not Applicable in Customer Settings
+                  </Badge>
+                )}
+                {isSecureCashParent && isAdminFeeAllowed && (
+                  <Badge variant="outline" className="text-[10px] bg-teal-50 text-teal-800 border-teal-300 ml-1">
+                    Billed to Linked Account
+                  </Badge>
                 )}
               </div>
 
-              {!isAdminFeeAllowed && (
-                <div className="text-[11px] text-slate-400 italic">
-                  Account Administration Fee Not Applicable is set to &ldquo;Yes&rdquo; on the customer page and cannot be added.
-                </div>
-              )}
-
-              {isSecureCashParent && isAdminFeeAllowed && includeAdminFee && (
-                <div className="flex items-center gap-1.5 text-[11px] text-teal-800 bg-teal-50 border border-teal-200/80 rounded px-2.5 py-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
-                  <span>
-                    Per Secure Cash rules, the parent account only pays Counter Banking. The Account Admin Fee (${adminFeeTotal.toFixed(2)}) will be billed to the linked end-customer invoice ({linkedCompany?.companyName || company.linkedSpecialAccountName || 'Direct End Customer'}).
-                  </span>
-                </div>
-              )}
-
-              {isAdminFeeAllowed && includeAdminFee && lines.length === 0 && (
-                <div className="flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200/80 rounded px-2.5 py-1.5">
-                  <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                  <span>
-                    Invoices cannot be created with only an administration fee. Please add at least one service or extra line item above.
-                  </span>
+              {isAdminFeeAllowed && includeAdminFee && (
+                <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-1">
+                    <span className="text-xs text-slate-500">Rate: $</span>
+                    <Input
+                      type="text"
+                      value={adminFeeRate.toFixed(2)}
+                      disabled
+                      readOnly
+                      title="Account Administration Fee rate is fixed and cannot be edited while creating an invoice"
+                      className="h-7 w-20 text-xs text-center bg-slate-100 text-slate-700 font-bold cursor-not-allowed border-slate-300 px-2"
+                    />
+                    <Lock className="w-3 h-3 text-slate-400 -ml-0.5" />
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-xs font-bold text-slate-800">
+                      = ${adminFeeTotal.toFixed(2)}
+                    </span>
+                    <span className="text-[10px] text-slate-500 font-medium">
+                      (${(adminFeeTotal * 1.10).toFixed(2)} inc GST)
+                    </span>
+                  </div>
                 </div>
               )}
             </div>
 
-            {/* Card 5: Fuel Surcharge */}
-            <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Checkbox
-                    id="fuelSurchargeCheck"
-                    checked={isFuelSurchargeAllowed ? includeFuelSurcharge : false}
-                    disabled={!isFuelSurchargeAllowed}
-                    onCheckedChange={checked => {
-                      if (!isFuelSurchargeAllowed) return;
-                      setIncludeFuelSurcharge(Boolean(checked));
-                      setHasUnsavedChanges(true);
-                    }}
-                  />
-                  <label
-                    htmlFor="fuelSurchargeCheck"
-                    className={`text-xs font-semibold flex items-center gap-1.5 ${
-                      isFuelSurchargeAllowed
-                        ? 'text-slate-800 cursor-pointer'
-                        : 'text-slate-400 cursor-not-allowed select-none'
-                    }`}
-                  >
-                    Include Fuel Surcharge
-                    {!isFuelSurchargeAllowed && <Lock className="w-3 h-3 text-slate-400" />}
-                    {isFuelSurchargeAllowed && fuelSurchargeLoading && (
-                      <Loader2 className="w-3 h-3 animate-spin text-[#095c7b]" />
-                    )}
-                  </label>
-                  {!isFuelSurchargeAllowed && (
-                    <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-300 ml-1">
-                      Blocked &bull; Exempt in Customer Settings
-                    </Badge>
-                  )}
-                  {isSecureCashParent && isFuelSurchargeAllowed && (
-                    <Badge variant="outline" className="text-[10px] bg-teal-50 text-teal-800 border-teal-300 ml-1">
-                      Billed to Linked Account
-                    </Badge>
-                  )}
-                </div>
+            {!isAdminFeeAllowed && (
+              <div className="text-[11px] text-slate-400 italic">
+                Account Administration Fee Not Applicable is set to &ldquo;Yes&rdquo; on the customer page and cannot be added.
+              </div>
+            )}
 
-                {isFuelSurchargeAllowed && includeFuelSurcharge && (
-                  <div className="flex items-center gap-2.5">
-                    <div className="flex items-center gap-1">
-                      <span className="text-xs text-slate-500">Rate:</span>
-                      <Input
-                        type="text"
-                        value={`${fuelSurchargePercent.toFixed(2)}%`}
-                        disabled
-                        readOnly
-                        title="Fuel surcharge rate is locked and cannot be edited while creating an invoice"
-                        className="h-7 w-24 text-xs text-center bg-slate-100 text-slate-700 font-bold cursor-not-allowed border-slate-300 px-2"
-                      />
-                      <Lock className="w-3 h-3 text-slate-400 -ml-0.5" />
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <span className="text-xs font-bold text-slate-800">
-                        = ${fuelSurchargeAmount.toFixed(2)}
-                      </span>
-                      <span className="text-[10px] text-slate-500 font-medium">
-                        (${(fuelSurchargeAmount * 1.10).toFixed(2)} inc GST)
-                      </span>
-                    </div>
-                  </div>
+            {isSecureCashParent && isAdminFeeAllowed && includeAdminFee && (
+              <div className="flex items-center gap-1.5 text-[11px] text-teal-800 bg-teal-50 border border-teal-200/80 rounded px-2.5 py-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                <span>
+                  Per Secure Cash rules, the parent account only pays Counter Banking. The Account Admin Fee (${adminFeeTotal.toFixed(2)}) will be billed to the linked end-customer invoice ({linkedCompany?.companyName || company.linkedSpecialAccountName || 'Direct End Customer'}).
+                </span>
+              </div>
+            )}
+
+            {isAdminFeeAllowed && includeAdminFee && lines.length === 0 && (
+              <div className="flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200/80 rounded px-2.5 py-1.5">
+                <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>
+                  Invoices cannot be created with only an administration fee. Please add at least one service or extra line item above.
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Card 5: Fuel Surcharge */}
+          <div className="bg-white border border-slate-200 rounded-xl p-3.5 shadow-sm space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="fuelSurchargeCheck"
+                  checked={isFuelSurchargeAllowed ? includeFuelSurcharge : false}
+                  disabled={!isFuelSurchargeAllowed}
+                  onCheckedChange={checked => {
+                    if (!isFuelSurchargeAllowed) return;
+                    setIncludeFuelSurcharge(Boolean(checked));
+                    setHasUnsavedChanges(true);
+                  }}
+                />
+                <label
+                  htmlFor="fuelSurchargeCheck"
+                  className={`text-xs font-semibold flex items-center gap-1.5 ${isFuelSurchargeAllowed
+                    ? 'text-slate-800 cursor-pointer'
+                    : 'text-slate-400 cursor-not-allowed select-none'
+                    }`}
+                >
+                  Include Fuel Surcharge
+                  {!isFuelSurchargeAllowed && <Lock className="w-3 h-3 text-slate-400" />}
+                  {isFuelSurchargeAllowed && fuelSurchargeLoading && (
+                    <Loader2 className="w-3 h-3 animate-spin text-[#095c7b]" />
+                  )}
+                </label>
+                {!isFuelSurchargeAllowed && (
+                  <Badge variant="outline" className="text-[10px] bg-slate-100 text-slate-600 border-slate-300 ml-1">
+                    Blocked &bull; Exempt in Customer Settings
+                  </Badge>
+                )}
+                {isSecureCashParent && isFuelSurchargeAllowed && (
+                  <Badge variant="outline" className="text-[10px] bg-teal-50 text-teal-800 border-teal-300 ml-1">
+                    Billed to Linked Account
+                  </Badge>
                 )}
               </div>
 
               {isFuelSurchargeAllowed && includeFuelSurcharge && (
-                <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500 pt-1 border-t border-slate-100">
-                  <span>
-                    Calculated on {isSecureCashParent ? 'linked account services' : 'entire invoice'} (${(isSecureCashParent ? linkedLinesSubtotal : subtotalBeforeFuel).toFixed(2)})
-                  </span>
-                  {fuelSurchargeSource === 'company' ? (
-                    <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">
-                      Company Profile Rate ({fuelSurchargePercent.toFixed(2)}%)
-                    </Badge>
-                  ) : fuelSurchargeSource === 'mailplus' ? (
-                    <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
-                      MailPlus {fuelSurchargeSourceMonth || currentBillingMonth} Rate ({fuelSurchargePercent.toFixed(2)}%)
-                    </Badge>
-                  ) : null}
-                </div>
-              )}
-
-              {!isFuelSurchargeAllowed && (
-                <div className="text-[11px] text-slate-400 italic">
-                  Service Fuel Surcharge is set to &ldquo;No&rdquo; on the customer page and cannot be added.
+                <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-1">
+                    <span className="text-xs text-slate-500">Rate:</span>
+                    <Input
+                      type="text"
+                      value={`${fuelSurchargePercent.toFixed(2)}%`}
+                      disabled
+                      readOnly
+                      title="Fuel surcharge rate is locked and cannot be edited while creating an invoice"
+                      className="h-7 w-24 text-xs text-center bg-slate-100 text-slate-700 font-bold cursor-not-allowed border-slate-300 px-2"
+                    />
+                    <Lock className="w-3 h-3 text-slate-400 -ml-0.5" />
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="text-xs font-bold text-slate-800">
+                      = ${fuelSurchargeAmount.toFixed(2)}
+                    </span>
+                    <span className="text-[10px] text-slate-500 font-medium">
+                      (${(fuelSurchargeAmount * 1.10).toFixed(2)} inc GST)
+                    </span>
+                  </div>
                 </div>
               )}
             </div>
+
+            {isFuelSurchargeAllowed && includeFuelSurcharge && (
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500 pt-1 border-t border-slate-100">
+                <span>
+                  Calculated on {isSecureCashParent ? 'linked account services' : 'entire invoice'} (${(isSecureCashParent ? linkedLinesSubtotal : subtotalBeforeFuel).toFixed(2)})
+                </span>
+                {fuelSurchargeSource === 'company' ? (
+                  <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">
+                    Company Profile Rate ({fuelSurchargePercent.toFixed(2)}%)
+                  </Badge>
+                ) : fuelSurchargeSource === 'mailplus' ? (
+                  <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">
+                    MailPlus {fuelSurchargeSourceMonth || currentBillingMonth} Rate ({fuelSurchargePercent.toFixed(2)}%)
+                  </Badge>
+                ) : null}
+              </div>
+            )}
+
+            {!isFuelSurchargeAllowed && (
+              <div className="text-[11px] text-slate-400 italic">
+                Service Fuel Surcharge is set to &ldquo;No&rdquo; on the customer page and cannot be added.
+              </div>
+            )}
           </div>
+        </div>
 
-          {/* ================= RIGHT COLUMN: LIVE NETSUITE TAX INVOICE PREVIEW (5 Cols) ================= */}
-          <div className="lg:col-span-5">
-            <div className={`space-y-3 ${isStandalonePage ? 'lg:sticky lg:top-20 max-h-[calc(100vh-6rem)] overflow-y-auto pr-1' : 'sticky top-2'}`}>
-              <div className="flex items-center justify-between px-1">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase tracking-wide">
-                  <Eye className="w-4 h-4 text-[#095c7b]" />
-                  Live Tax Invoice Preview
+        {/* ================= RIGHT COLUMN: LIVE NETSUITE TAX INVOICE PREVIEW (5 Cols) ================= */}
+        <div className="lg:col-span-5">
+          <div className={`space-y-3 ${isStandalonePage ? 'lg:sticky lg:top-20 max-h-[calc(100vh-6rem)] overflow-y-auto pr-1' : 'sticky top-2'}`}>
+            <div className="flex items-center justify-between px-1">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 uppercase tracking-wide">
+                <Eye className="w-4 h-4 text-[#095c7b]" />
+                Live Tax Invoice Preview
+              </div>
+              <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 text-[10px] font-semibold">
+                Live NetSuite Sync
+              </Badge>
+            </div>
+
+            {/* Secure Cash Invoice Target Selector */}
+            {isSecureCashParent && (
+              <div className="flex items-center justify-between p-1 bg-slate-100 rounded-lg border border-slate-200 text-xs gap-1">
+                <button
+                  type="button"
+                  onClick={() => setPreviewTarget('parent')}
+                  className={`flex-1 py-1.5 px-2 rounded-md font-bold text-center transition-all flex items-center justify-center gap-1.5 ${previewTarget === 'parent'
+                    ? 'bg-white text-emerald-800 shadow-xs border border-emerald-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span className="truncate">Parent Invoice ({parentLines.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewTarget('linked')}
+                  className={`flex-1 py-1.5 px-2 rounded-md font-bold text-center transition-all flex items-center justify-center gap-1.5 ${previewTarget === 'linked'
+                    ? 'bg-white text-[#095c7b] shadow-xs border border-teal-200'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                  <Link2 className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
+                  <span className="truncate">Linked Invoice ({linkedLines.length}{includeAdminFee ? '+Fee' : ''})</span>
+                </button>
+              </div>
+            )}
+
+            {/* Realistic NetSuite Tax Invoice Document */}
+            <div className="bg-white border border-slate-300 rounded-lg p-5 shadow-sm text-xs space-y-4 font-sans text-slate-800">
+              {/* Header Logo & Tax Invoice title */}
+              <div className="flex items-start justify-between border-b border-slate-100 pb-3">
+                <div>
+                  {/* MailPlus Logo Badge */}
+                  <div className="inline-flex items-center bg-[#4a4f54] text-[#fcd34d] px-2.5 py-1 rounded">
+                    <span className="font-black text-sm tracking-tight text-[#fcd34d]">mail</span>
+                    <span className="font-bold text-sm tracking-tight text-white ml-0.5">plus</span>
+                  </div>
+                  {isSecureCashParent && (
+                    <div className="mt-1">
+                      <Badge variant="outline" className={previewTarget === 'parent' ? "bg-emerald-50 text-emerald-800 border-emerald-300 text-[9px] py-0" : "bg-teal-50 text-teal-800 border-teal-300 text-[9px] py-0"}>
+                        {previewTarget === 'parent' ? 'Secure Cash • Parent Bill' : 'Linked Account Bill'}
+                      </Badge>
+                    </div>
+                  )}
                 </div>
-                <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-300 text-[10px] font-semibold">
-                  Live NetSuite Sync
-                </Badge>
+                <div className="text-right">
+                  <h2 className="text-xl font-light text-slate-800 tracking-tight">Tax Invoice</h2>
+                  {isInvoiceLocked ? (
+                    <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                      Submitted{submittedInvoiceId && submittedInvoiceId !== 'Submitted' ? ` • #${submittedInvoiceId}` : ''}
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-amber-600 font-semibold bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                      Draft Preview
+                    </span>
+                  )}
+                </div>
               </div>
 
-              {/* Secure Cash Invoice Target Selector */}
-              {isSecureCashParent && (
-                <div className="flex items-center justify-between p-1 bg-slate-100 rounded-lg border border-slate-200 text-xs gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewTarget('parent')}
-                    className={`flex-1 py-1.5 px-2 rounded-md font-bold text-center transition-all flex items-center justify-center gap-1.5 ${
-                      previewTarget === 'parent'
-                        ? 'bg-white text-emerald-800 shadow-xs border border-emerald-200'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span className="truncate">Parent Invoice ({parentLines.length})</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewTarget('linked')}
-                    className={`flex-1 py-1.5 px-2 rounded-md font-bold text-center transition-all flex items-center justify-center gap-1.5 ${
-                      previewTarget === 'linked'
-                        ? 'bg-white text-[#095c7b] shadow-xs border border-teal-200'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <Link2 className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
-                    <span className="truncate">Linked Invoice ({linkedLines.length}{includeAdminFee ? '+Fee' : ''})</span>
-                  </button>
-                </div>
-              )}
+              {/* Bill To & Invoice Info Block */}
+              {(() => {
+                const activeBillingAddress = (isSecureCashParent && previewTarget === 'linked')
+                  ? resolvedLinkedBillingAddress
+                  : resolvedBillingAddress;
 
-              {/* Realistic NetSuite Tax Invoice Document */}
-              <div className="bg-white border border-slate-300 rounded-lg p-5 shadow-sm text-xs space-y-4 font-sans text-slate-800">
-                {/* Header Logo & Tax Invoice title */}
-                <div className="flex items-start justify-between border-b border-slate-100 pb-3">
-                  <div>
-                    {/* MailPlus Logo Badge */}
-                    <div className="inline-flex items-center bg-[#4a4f54] text-[#fcd34d] px-2.5 py-1 rounded">
-                      <span className="font-black text-sm tracking-tight text-[#fcd34d]">mail</span>
-                      <span className="font-bold text-sm tracking-tight text-white ml-0.5">plus</span>
+                return (
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    {/* Bill To with Realistic Formatted Address */}
+                    <div className="space-y-0.5">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Bill To
+                      </div>
+                      <div className="font-bold text-slate-900 text-xs leading-tight">
+                        {activeBillingAddress.companyName}
+                      </div>
+                      {activeBillingAddress.poBox && (
+                        <div className="text-[11px] text-slate-700 font-medium leading-tight">
+                          {activeBillingAddress.poBox}
+                        </div>
+                      )}
+                      {activeBillingAddress.street1 && (
+                        <div className="text-[11px] text-slate-600 leading-tight">
+                          {activeBillingAddress.street1}
+                        </div>
+                      )}
+                      {activeBillingAddress.street2 && (
+                        <div className="text-[11px] text-slate-600 leading-tight">
+                          {activeBillingAddress.street2}
+                        </div>
+                      )}
+                      {activeBillingAddress.cityStatePostcode && (
+                        <div className="text-[11px] text-slate-600 leading-tight">
+                          {activeBillingAddress.cityStatePostcode}
+                        </div>
+                      )}
+                      {customerPo && (
+                        <div className="text-[10px] text-[#095c7b] font-semibold mt-1">
+                          PO#: {customerPo}
+                        </div>
+                      )}
                     </div>
-                    {isSecureCashParent && (
-                      <div className="mt-1">
-                        <Badge variant="outline" className={previewTarget === 'parent' ? "bg-emerald-50 text-emerald-800 border-emerald-300 text-[9px] py-0" : "bg-teal-50 text-teal-800 border-teal-300 text-[9px] py-0"}>
-                          {previewTarget === 'parent' ? 'Secure Cash • Parent Bill' : 'Linked Account Bill'}
-                        </Badge>
-                      </div>
-                    )}
-                  </div>
-                  <div className="text-right">
-                    <h2 className="text-xl font-light text-slate-800 tracking-tight">Tax Invoice</h2>
-                    {isInvoiceLocked ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] text-emerald-700 font-semibold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                        Submitted{submittedInvoiceId && submittedInvoiceId !== 'Submitted' ? ` • #${submittedInvoiceId}` : ''}
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-amber-600 font-semibold bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                        Draft Preview
-                      </span>
-                    )}
-                  </div>
-                </div>
 
-                {/* Bill To & Invoice Info Block */}
-                {(() => {
-                  const activeBillingAddress = (isSecureCashParent && previewTarget === 'linked')
-                    ? resolvedLinkedBillingAddress
-                    : resolvedBillingAddress;
-
-                  return (
-                    <div className="grid grid-cols-2 gap-3 pt-1">
-                      {/* Bill To with Realistic Formatted Address */}
-                      <div className="space-y-0.5">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          Bill To
-                        </div>
-                        <div className="font-bold text-slate-900 text-xs leading-tight">
-                          {activeBillingAddress.companyName}
-                        </div>
-                        {activeBillingAddress.poBox && (
-                          <div className="text-[11px] text-slate-700 font-medium leading-tight">
-                            {activeBillingAddress.poBox}
-                          </div>
-                        )}
-                        {activeBillingAddress.street1 && (
-                          <div className="text-[11px] text-slate-600 leading-tight">
-                            {activeBillingAddress.street1}
-                          </div>
-                        )}
-                        {activeBillingAddress.street2 && (
-                          <div className="text-[11px] text-slate-600 leading-tight">
-                            {activeBillingAddress.street2}
-                          </div>
-                        )}
-                        {activeBillingAddress.cityStatePostcode && (
-                          <div className="text-[11px] text-slate-600 leading-tight">
-                            {activeBillingAddress.cityStatePostcode}
-                          </div>
-                        )}
-                        {customerPo && (
-                          <div className="text-[10px] text-[#095c7b] font-semibold mt-1">
-                            PO#: {customerPo}
-                          </div>
+                    {/* Invoice Details Block */}
+                    <div className="text-right space-y-0.5">
+                      <div className="text-xs font-bold text-slate-900">
+                        Invoice #:{" "}
+                        {isInvoiceLocked && submittedInvoiceId ? (
+                          <span className="font-mono text-emerald-700">#{submittedInvoiceId}</span>
+                        ) : (
+                          <span className="font-mono text-slate-500">[Pending Submit]</span>
                         )}
                       </div>
-
-                      {/* Invoice Details Block */}
-                      <div className="text-right space-y-0.5">
-                        <div className="text-xs font-bold text-slate-900">
-                          Invoice #:{" "}
-                          {isInvoiceLocked && submittedInvoiceId ? (
-                            <span className="font-mono text-emerald-700">#{submittedInvoiceId}</span>
-                          ) : (
-                            <span className="font-mono text-slate-500">[Pending Submit]</span>
-                          )}
-                        </div>
-                        <div className="text-[11px] text-slate-600">
-                          Date: <strong className="text-slate-800">{invoiceDateStr}</strong>
-                        </div>
-                        <div className="text-[11px] text-slate-600">
-                          Due Date: <strong className="text-slate-800">{invoiceDueDateStr}</strong>
-                        </div>
-                        <div className="text-[11px] text-slate-600">
-                          Type: <strong className="text-slate-800">{invoiceType}</strong>
-                        </div>
-                        {activeBillingAddress.abn ? (
-                          <div className="text-[11px] text-slate-600">
-                            ABN: <strong className="text-slate-800">{activeBillingAddress.abn}</strong>
-                          </div>
-                        ) : null}
+                      <div className="text-[11px] text-slate-600">
+                        Date: <strong className="text-slate-800">{invoiceDateStr}</strong>
                       </div>
+                      <div className="text-[11px] text-slate-600">
+                        Due Date: <strong className="text-slate-800">{invoiceDueDateStr}</strong>
+                      </div>
+                      <div className="text-[11px] text-slate-600">
+                        Type: <strong className="text-slate-800">{invoiceType}</strong>
+                      </div>
+                      {activeBillingAddress.abn ? (
+                        <div className="text-[11px] text-slate-600">
+                          ABN: <strong className="text-slate-800">{activeBillingAddress.abn}</strong>
+                        </div>
+                      ) : null}
                     </div>
-                  );
-                })()}
+                  </div>
+                );
+              })()}
 
-                {/* Terms Strip */}
-                <div className="grid grid-cols-4 bg-[#e9ecef]/80 border border-slate-200 rounded px-2.5 py-1.5 text-center text-[10px]">
-                  <div>
-                    <span className="text-slate-500 font-semibold block">Terms</span>
-                    <span className="font-bold text-slate-800">{selectedTerms}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 font-semibold block">Period</span>
-                    <span className="font-bold text-slate-800 truncate block">
-                      {startDateStr && endDateStr ? `${startDateStr.slice(0, 5)} - ${endDateStr.slice(0, 5)}` : 'Month'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 font-semibold block">PO #</span>
-                    <span className="font-bold text-slate-800 truncate block">{customerPo || '-'}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 font-semibold block">State</span>
-                    <span className="font-bold text-slate-800">{customerState}</span>
-                  </div>
+              {/* Terms Strip */}
+              <div className="grid grid-cols-4 bg-[#e9ecef]/80 border border-slate-200 rounded px-2.5 py-1.5 text-center text-[10px]">
+                <div>
+                  <span className="text-slate-500 font-semibold block">Terms</span>
+                  <span className="font-bold text-slate-800">{selectedTerms}</span>
                 </div>
+                <div>
+                  <span className="text-slate-500 font-semibold block">Period</span>
+                  <span className="font-bold text-slate-800 truncate block">
+                    {startDateStr && endDateStr ? `${startDateStr.slice(0, 5)} - ${endDateStr.slice(0, 5)}` : 'Month'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-500 font-semibold block">PO #</span>
+                  <span className="font-bold text-slate-800 truncate block">{customerPo || '-'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500 font-semibold block">State</span>
+                  <span className="font-bold text-slate-800">{customerState}</span>
+                </div>
+              </div>
 
-                {/* Live Items Table */}
-                {(() => {
-                  const activeLines = isSecureCashParent
-                    ? (previewTarget === 'parent' ? parentLines : linkedLines)
-                    : lines;
-                  
-                  const showAdminFee = isSecureCashParent
-                    ? (previewTarget === 'linked' && includeAdminFee)
-                    : includeAdminFee;
+              {/* Live Items Table */}
+              {(() => {
+                const activeLines = isSecureCashParent
+                  ? (previewTarget === 'parent' ? parentLines : linkedLines)
+                  : lines;
 
-                  const showFuelSurcharge = isSecureCashParent
-                    ? (previewTarget === 'linked' && includeFuelSurcharge)
-                    : includeFuelSurcharge;
+                const showAdminFee = isSecureCashParent
+                  ? (previewTarget === 'linked' && includeAdminFee)
+                  : includeAdminFee;
 
-                  const activeSubtotal = isSecureCashParent
-                    ? (previewTarget === 'parent' ? parentGrandTotal : linkedGrandTotal)
-                    : invoiceGrandTotal;
+                const showFuelSurcharge = isSecureCashParent
+                  ? (previewTarget === 'linked' && includeFuelSurcharge)
+                  : includeFuelSurcharge;
 
-                  const activeGst = isSecureCashParent
-                    ? (previewTarget === 'parent' ? parentGstTotal : linkedGstTotal)
-                    : invoiceGstTotal;
+                const activeSubtotal = isSecureCashParent
+                  ? (previewTarget === 'parent' ? parentGrandTotal : linkedGrandTotal)
+                  : invoiceGrandTotal;
 
-                  const activeTotalIncGst = isSecureCashParent
-                    ? (previewTarget === 'parent' ? parentGrandTotalIncGst : linkedGrandTotalIncGst)
-                    : invoiceGrandTotalIncGst;
+                const activeGst = isSecureCashParent
+                  ? (previewTarget === 'parent' ? parentGstTotal : linkedGstTotal)
+                  : invoiceGstTotal;
 
-                  return (
-                    <>
-                      <div className="border border-slate-200 rounded overflow-hidden">
-                        <table className="w-full text-left text-[11px]">
-                          <thead className="bg-[#4a4f54] text-white text-[10px] uppercase">
-                            <tr>
-                              <th className="py-1.5 px-2 font-semibold">Description</th>
-                              <th className="py-1.5 px-1.5 text-center font-semibold w-10">Qty</th>
-                              <th className="py-1.5 px-1.5 text-right font-semibold w-14">Rate</th>
-                              <th className="py-1.5 px-2 text-right font-semibold w-16">Amount</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100 bg-white">
-                            {activeLines.map((l) => {
-                              const isGstApplied = isLineGstApplied(l);
-                              return (
-                                <tr key={l.id} className="hover:bg-slate-50/80">
-                                  <td className="py-1.5 px-2">
-                                    <div className="flex items-center gap-1.5">
-                                      <div className="font-bold text-slate-900 leading-tight">{l.itemName}</div>
-                                      <span className={`text-[8.5px] px-1 py-0.2 rounded font-bold border ${
-                                        isGstApplied 
-                                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
-                                          : 'bg-slate-100 text-slate-600 border-slate-200'
+                const activeTotalIncGst = isSecureCashParent
+                  ? (previewTarget === 'parent' ? parentGrandTotalIncGst : linkedGrandTotalIncGst)
+                  : invoiceGrandTotalIncGst;
+
+                return (
+                  <>
+                    <div className="border border-slate-200 rounded overflow-hidden">
+                      <table className="w-full text-left text-[11px]">
+                        <thead className="bg-[#4a4f54] text-white text-[10px] uppercase">
+                          <tr>
+                            <th className="py-1.5 px-2 font-semibold">Description</th>
+                            <th className="py-1.5 px-1.5 text-center font-semibold w-10">Qty</th>
+                            <th className="py-1.5 px-2 text-right font-semibold w-20 whitespace-nowrap">Rate</th>
+                            <th className="py-1.5 px-2 text-right font-semibold w-20 whitespace-nowrap">Amount</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 bg-white">
+                          {activeLines.map((l) => {
+                            const isGstApplied = isLineGstApplied(l);
+                            return (
+                              <tr key={l.id} className="hover:bg-slate-50/80">
+                                <td className="py-1.5 px-2">
+                                  <div className="flex items-center gap-1.5">
+                                    <div className="font-bold text-slate-900 leading-tight">{l.itemName}</div>
+                                    <span className={`text-[8.5px] px-1 py-0.2 rounded font-bold border ${isGstApplied
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                      : 'bg-slate-100 text-slate-600 border-slate-200'
                                       }`}>
-                                        {isGstApplied ? '10% GST' : 'GST Free'}
-                                      </span>
-                                    </div>
-                                    {l.itemDetails && (
-                                      <div className="text-[10px] text-slate-500 leading-tight">{l.itemDetails}</div>
-                                    )}
-                                    {l.itemType === 'service' && l.frequency && (
-                                      <div className="text-[9px] text-[#095c7b] font-medium leading-tight">
-                                        Frequency: {l.frequency} {l.calcBreakdown ? `(${l.calcBreakdown.billableDaysCount} working days)` : ''}
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td className="py-1.5 px-1.5 text-center font-semibold text-slate-800 align-top">
-                                    {l.qty || 0}
-                                  </td>
-                                  <td className="py-1.5 px-1.5 text-right text-slate-600 align-top">
-                                    <div>${Number(l.rate || 0).toFixed(2)}</div>
-                                    <div className="text-[9px] text-slate-400">
-                                      {isGstApplied ? `$${(Number(l.rate || 0) * 1.10).toFixed(2)} inc` : 'ex GST'}
-                                    </div>
-                                  </td>
-                                  <td className="py-1.5 px-2 text-right font-bold text-slate-900 align-top">
-                                    <div>${Number(l.amount || 0).toFixed(2)}</div>
-                                    <div className="text-[9px] text-slate-400 font-normal">
-                                      {isGstApplied ? `$${(Number(l.amount || 0) * 1.10).toFixed(2)} inc` : 'ex GST'}
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-
-                            {showAdminFee && (
-                              <tr className="bg-slate-50/50">
-                                <td className="py-1.5 px-2">
-                                  <div className="flex items-center gap-1.5">
-                                    <div className="font-bold text-slate-900 leading-tight">Account Administration Fee</div>
-                                    <span className="text-[8.5px] px-1 py-0.2 rounded font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
-                                      10% GST
+                                      {isGstApplied ? '10% GST' : 'GST Free'}
                                     </span>
                                   </div>
-                                  <div className="text-[9px] text-slate-500 leading-tight">Standard monthly processing</div>
+                                  {l.itemDetails && (
+                                    <div className="text-[10px] text-slate-500 leading-tight">{l.itemDetails}</div>
+                                  )}
+                                  {l.itemType === 'service' && l.frequency && (
+                                    <div className="text-[9px] text-[#095c7b] font-medium leading-tight">
+                                      Frequency: {l.frequency} {l.calcBreakdown ? `(${l.calcBreakdown.billableDaysCount} working days)` : ''}
+                                    </div>
+                                  )}
                                 </td>
-                                <td className="py-1.5 px-1.5 text-center font-semibold text-slate-800 align-top">
-                                  {adminFeeQty}
+                                <td className="py-1.5 px-1.5 text-center font-semibold text-slate-800 align-top tabular-nums">
+                                  {l.qty || 0}
                                 </td>
-                                <td className="py-1.5 px-1.5 text-right text-slate-600 align-top">
-                                  <div>${adminFeeRate.toFixed(2)}</div>
-                                  <div className="text-[9px] text-slate-400">${(adminFeeRate * 1.10).toFixed(2)} inc</div>
-                                </td>
-                                <td className="py-1.5 px-2 text-right font-bold text-slate-900 align-top">
-                                  <div>${adminFeeTotal.toFixed(2)}</div>
-                                  <div className="text-[9px] text-slate-400 font-normal">${(adminFeeTotal * 1.10).toFixed(2)} inc</div>
-                                </td>
-                              </tr>
-                            )}
-
-                            {showFuelSurcharge && (
-                              <tr className="bg-slate-50/50">
-                                <td className="py-1.5 px-2">
-                                  <div className="flex items-center gap-1.5">
-                                    <div className="font-bold text-slate-900 leading-tight">Fuel Surcharge</div>
-                                    <span className="text-[8.5px] px-1 py-0.2 rounded font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
-                                      10% GST
-                                    </span>
-                                  </div>
-                                  <div className="text-[9px] text-slate-500 leading-tight">
-                                    {fuelSurchargePercent.toFixed(2)}% on subtotal (${(isSecureCashParent ? linkedLinesSubtotal : subtotalBeforeFuel).toFixed(2)})
+                                <td className="py-1.5 px-2 text-right text-slate-600 align-top tabular-nums whitespace-nowrap">
+                                  <div>${Number(l.rate || 0).toFixed(2)}</div>
+                                  <div className="text-[9px] text-slate-400">
+                                    {isGstApplied ? `$${(Number(l.rate || 0) * 1.10).toFixed(2)} inc` : 'ex GST'}
                                   </div>
                                 </td>
-                                <td className="py-1.5 px-1.5 text-center font-semibold text-slate-800 align-top">
-                                  1
-                                </td>
-                                <td className="py-1.5 px-1.5 text-right text-slate-600 align-top">
-                                  <div>${fuelSurchargeAmount.toFixed(2)}</div>
-                                  <div className="text-[9px] text-slate-400">${(fuelSurchargeAmount * 1.10).toFixed(2)} inc</div>
-                                </td>
-                                <td className="py-1.5 px-2 text-right font-bold text-slate-900 align-top">
-                                  <div>${fuelSurchargeAmount.toFixed(2)}</div>
-                                  <div className="text-[9px] text-slate-400 font-normal">${(fuelSurchargeAmount * 1.10).toFixed(2)} inc</div>
+                                <td className="py-1.5 px-2 text-right font-bold text-slate-900 align-top tabular-nums whitespace-nowrap">
+                                  <div>${Number(l.amount || 0).toFixed(2)}</div>
+                                  <div className="text-[9px] text-slate-400 font-normal">
+                                    {isGstApplied ? `$${(Number(l.amount || 0) * 1.10).toFixed(2)} inc` : 'ex GST'}
+                                  </div>
                                 </td>
                               </tr>
-                            )}
+                            );
+                          })}
 
-                            {activeLines.length === 0 && !showAdminFee && !showFuelSurcharge && (
-                              <tr>
-                                <td colSpan={4} className="py-6 text-center text-slate-400 italic text-[11px]">
-                                  No items on {isSecureCashParent ? (previewTarget === 'parent' ? 'parent' : 'linked') : ''} invoice
-                                </td>
-                              </tr>
-                            )}
-                          </tbody>
-                        </table>
-                      </div>
+                          {showAdminFee && (
+                            <tr className="bg-slate-50/50">
+                              <td className="py-1.5 px-2">
+                                <div className="flex items-center gap-1.5">
+                                  <div className="font-bold text-slate-900 leading-tight">Account Administration Fee</div>
+                                  <span className="text-[8.5px] px-1 py-0.2 rounded font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                                    10% GST
+                                  </span>
+                                </div>
+                                <div className="text-[9px] text-slate-500 leading-tight">Standard monthly processing</div>
+                              </td>
+                              <td className="py-1.5 px-1.5 text-center font-semibold text-slate-800 align-top tabular-nums">
+                                {adminFeeQty}
+                              </td>
+                              <td className="py-1.5 px-2 text-right text-slate-600 align-top tabular-nums whitespace-nowrap">
+                                <div>${adminFeeRate.toFixed(2)}</div>
+                                <div className="text-[9px] text-slate-400">${(adminFeeRate * 1.10).toFixed(2)} inc</div>
+                              </td>
+                              <td className="py-1.5 px-2 text-right font-bold text-slate-900 align-top tabular-nums whitespace-nowrap">
+                                <div>${adminFeeTotal.toFixed(2)}</div>
+                                <div className="text-[9px] text-slate-400 font-normal">${(adminFeeTotal * 1.10).toFixed(2)} inc</div>
+                              </td>
+                            </tr>
+                          )}
 
-                      {/* Subtotal, GST & Total */}
-                      <div className="flex justify-end pt-1">
-                        <div className="w-60 space-y-1 text-xs">
-                          <div className="flex justify-between text-slate-600">
-                            <span>Subtotal (Ex GST):</span>
-                            <span className="font-semibold text-slate-800">${activeSubtotal.toFixed(2)}</span>
-                          </div>
-                          <div className="flex justify-between text-slate-600">
-                            <span>GST:</span>
-                            <span className="font-semibold text-slate-800">${activeGst.toFixed(2)}</span>
-                          </div>
-                          <div className="flex justify-between border-t border-slate-300 pt-1.5 font-bold text-slate-900 text-sm">
-                            <span>Total (Inc GST):</span>
-                            <span className="text-[#095c7b] font-black">${activeTotalIncGst.toFixed(2)} AUD</span>
-                          </div>
+                          {showFuelSurcharge && (
+                            <tr className="bg-slate-50/50">
+                              <td className="py-1.5 px-2">
+                                <div className="flex items-center gap-1.5">
+                                  <div className="font-bold text-slate-900 leading-tight">Fuel Surcharge</div>
+                                  <span className="text-[8.5px] px-1 py-0.2 rounded font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                                    10% GST
+                                  </span>
+                                </div>
+                                <div className="text-[9px] text-slate-500 leading-tight">
+                                  {fuelSurchargePercent.toFixed(2)}% on subtotal (${(isSecureCashParent ? linkedLinesSubtotal : subtotalBeforeFuel).toFixed(2)})
+                                </div>
+                              </td>
+                              <td className="py-1.5 px-1.5 text-center font-semibold text-slate-800 align-top tabular-nums">
+                                1
+                              </td>
+                              <td className="py-1.5 px-2 text-right text-slate-600 align-top tabular-nums whitespace-nowrap">
+                                <div>${fuelSurchargeAmount.toFixed(2)}</div>
+                                <div className="text-[9px] text-slate-400">${(fuelSurchargeAmount * 1.10).toFixed(2)} inc</div>
+                              </td>
+                              <td className="py-1.5 px-2 text-right font-bold text-slate-900 align-top tabular-nums whitespace-nowrap">
+                                <div>${fuelSurchargeAmount.toFixed(2)}</div>
+                                <div className="text-[9px] text-slate-400 font-normal">${(fuelSurchargeAmount * 1.10).toFixed(2)} inc</div>
+                              </td>
+                            </tr>
+                          )}
+
+                          {activeLines.length === 0 && !showAdminFee && !showFuelSurcharge && (
+                            <tr>
+                              <td colSpan={4} className="py-6 text-center text-slate-400 italic text-[11px]">
+                                No items on {isSecureCashParent ? (previewTarget === 'parent' ? 'parent' : 'linked') : ''} invoice
+                              </td>
+                            </tr>
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Subtotal, GST & Total */}
+                    <div className="flex justify-end pt-1">
+                      <div className="w-60 space-y-1 text-xs">
+                        <div className="flex justify-between text-slate-600">
+                          <span>Subtotal (Ex GST):</span>
+                          <span className="font-semibold text-slate-800">${activeSubtotal.toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between text-slate-600">
+                          <span>GST:</span>
+                          <span className="font-semibold text-slate-800">${activeGst.toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between border-t border-slate-300 pt-1.5 font-bold text-slate-900 text-sm">
+                          <span>Total (Inc GST):</span>
+                          <span className="text-[#095c7b] font-black">${activeTotalIncGst.toFixed(2)} AUD</span>
                         </div>
                       </div>
-                    </>
-                  );
-                })()}
-
-                {/* Franchisee & Direct Deposit Information */}
-                <div className="border-t border-slate-200 pt-6 text-[11px] text-slate-800 leading-relaxed space-y-4">
-                  <div>
-                    <div className="font-bold text-slate-900 underline mb-1">{displayFranchiseeWithPrefix}</div>
-                    <div>GPO Box 586</div>
-                    <div>Sydney NSW 2001</div>
-                    <div>Ph: 1300 65 65 95</div>
-                    <div>Fax: 1300 65 65 94</div>
-                    <div>Email:</div>
-                    <div>
-                      <a href="mailto:remittance@mailplus.com.au" className="text-slate-800 hover:underline">
-                        remittance@mailplus.com.au
-                      </a>
                     </div>
-                  </div>
+                  </>
+                );
+              })()}
 
+              {/* Franchisee & Direct Deposit Information */}
+              <div className="border-t border-slate-200 pt-6 text-[11px] text-slate-800 leading-relaxed space-y-4">
+                <div>
+                  <div className="font-bold text-slate-900 underline mb-1">{displayFranchiseeWithPrefix}</div>
+                  <div>GPO Box 586</div>
+                  <div>Sydney NSW 2001</div>
+                  <div>Ph: 1300 65 65 95</div>
+                  <div>Fax: 1300 65 65 94</div>
+                  <div>Email:</div>
                   <div>
-                    <div className="font-bold text-slate-900 underline mb-1">Direct Deposit Information</div>
-                    <div>Commonwealth Bank of Australia</div>
-                    <div>Mail Plus Pty Ltd</div>
-                    <div>067-965</div>
-                    {resolvedMaapBankAcctNo ? (
-                      <div>{resolvedMaapBankAcctNo}</div>
-                    ) : null}
-                    <div className="pt-1">
-                      <div>Pay with credit card online at</div>
-                      <a 
-                        href="https://www.bpoint.com.au/pay/mailplus" 
-                        target="_blank" 
-                        rel="noopener noreferrer" 
-                        className="text-slate-800 underline hover:text-[#095c7b] break-all"
-                      >
-                        https://www.bpoint.com.au/pay/mailplus
-                      </a>
-                    </div>
+                    <a href="mailto:remittance@mailplus.com.au" className="text-slate-800 hover:underline">
+                      remittance@mailplus.com.au
+                    </a>
                   </div>
                 </div>
 
-                <div className="text-right text-[10px] text-slate-400 pt-2 border-t border-slate-100">
-                  1 of 1
+                <div>
+                  <div className="font-bold text-slate-900 underline mb-1">Direct Deposit Information</div>
+                  <div>Commonwealth Bank of Australia</div>
+                  <div>Mail Plus Pty Ltd</div>
+                  <div>067-965</div>
+                  {resolvedMaapBankAcctNo ? (
+                    <div>{resolvedMaapBankAcctNo}</div>
+                  ) : null}
+                  <div className="pt-1">
+                    <div>Pay with credit card online at</div>
+                    <a
+                      href="https://www.bpoint.com.au/pay/mailplus"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-slate-800 underline hover:text-[#095c7b] break-all"
+                    >
+                      https://www.bpoint.com.au/pay/mailplus
+                    </a>
+                  </div>
                 </div>
               </div>
 
-              {/* Secure Cash Multi-Account Summary Strip */}
-              {isSecureCashParent && (
-                <div className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-teal-200 rounded-lg p-3 space-y-1.5 text-xs shadow-xs">
-                  <div className="font-bold text-slate-800 flex items-center justify-between border-b border-teal-200/60 pb-1">
-                    <span className="flex items-center gap-1.5 text-teal-900">
-                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                      Secure Cash Invoice Summary
-                    </span>
-                    <span className="text-[10px] text-slate-500 font-normal">2 NetSuite Accounts</span>
-                  </div>
-                  <div className="flex justify-between text-slate-700 text-[11px]">
-                    <span className="truncate mr-2">1. Parent ({company.companyName}):</span>
-                    <strong className="text-slate-900 shrink-0">
-                      ${parentGrandTotalIncGst.toFixed(2)} AUD ({parentLines.length} items)
-                    </strong>
-                  </div>
-                  <div className="flex justify-between text-slate-700 text-[11px]">
-                    <span className="truncate mr-2">2. Linked ({linkedCompany?.companyName || company.linkedSpecialAccountName || 'End Customer'}):</span>
-                    <strong className="text-slate-900 shrink-0">
-                      ${linkedGrandTotalIncGst.toFixed(2)} AUD ({linkedLines.length} items{includeAdminFee ? ' + Admin' : ''})
-                    </strong>
-                  </div>
-                  <div className="flex justify-between text-teal-950 font-black border-t border-teal-200/80 pt-1 text-xs">
-                    <span>Combined Total (Inc GST):</span>
-                    <span className="text-[#095c7b]">${combinedGrandTotalIncGst.toFixed(2)} AUD</span>
-                  </div>
-                </div>
-              )}
+              <div className="text-right text-[10px] text-slate-400 pt-2 border-t border-slate-100">
+                1 of 1
+              </div>
+            </div>
 
-              {/* Submit Button inside sticky card */}
-              <div className="space-y-2 pt-1">
-                {isInvoiceLocked ? (
-                  <div className="space-y-2">
-                    <div className="w-full h-10 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 font-bold text-xs flex items-center justify-center gap-2">
-                      <Lock className="w-4 h-4 text-emerald-700" />
-                      Invoice Submitted (#{submittedInvoiceId})
-                    </div>
+            {/* Secure Cash Multi-Account Summary Strip */}
+            {isSecureCashParent && (
+              <div className="bg-gradient-to-r from-emerald-50 to-teal-50 border border-teal-200 rounded-lg p-3 space-y-1.5 text-xs shadow-xs">
+                <div className="font-bold text-slate-800 flex items-center justify-between border-b border-teal-200/60 pb-1">
+                  <span className="flex items-center gap-1.5 text-teal-900">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    Secure Cash Invoice Summary
+                  </span>
+                  <span className="text-[10px] text-slate-500 font-normal">2 NetSuite Accounts</span>
+                </div>
+                <div className="flex justify-between text-slate-700 text-[11px]">
+                  <span className="truncate mr-2">1. Parent ({company.companyName}):</span>
+                  <strong className="text-slate-900 shrink-0">
+                    ${parentGrandTotalIncGst.toFixed(2)} AUD ({parentLines.length} items)
+                  </strong>
+                </div>
+                <div className="flex justify-between text-slate-700 text-[11px]">
+                  <span className="truncate mr-2">2. Linked ({linkedCompany?.companyName || company.linkedSpecialAccountName || 'End Customer'}):</span>
+                  <strong className="text-slate-900 shrink-0">
+                    ${linkedGrandTotalIncGst.toFixed(2)} AUD ({linkedLines.length} items{includeAdminFee ? ' + Admin' : ''})
+                  </strong>
+                </div>
+                <div className="flex justify-between text-teal-950 font-black border-t border-teal-200/80 pt-1 text-xs">
+                  <span>Combined Total (Inc GST):</span>
+                  <span className="text-[#095c7b]">${combinedGrandTotalIncGst.toFixed(2)} AUD</span>
+                </div>
+              </div>
+            )}
+
+            {/* Submit Button inside sticky card */}
+            <div className="space-y-2 pt-1">
+              {isInvoiceLocked ? (
+                <div className="space-y-2">
+                  <div className="w-full h-10 rounded-lg bg-emerald-100 border border-emerald-300 text-emerald-900 font-bold text-xs flex items-center justify-center gap-2">
+                    <Lock className="w-4 h-4 text-emerald-700" />
+                    {isPeriodCompletedLocked
+                      ? `Invoice Locked (#${submittedInvoiceId})`
+                      : `Invoice Submitted (#${submittedInvoiceId})`}
+                  </div>
+                  {!isPeriodCompletedLocked && (
                     <Button
                       type="button"
                       variant="outline"
@@ -6753,250 +6787,256 @@ export function CreateInvoiceWorkbench({
                       <Edit3 className="w-3.5 h-3.5" />
                       Edit Invoice in NetSuite
                     </Button>
-                    {nextUninvoicedCustomer && onNavigateCustomer ? (
-                      <Button
-                        type="button"
-                        onClick={() => onNavigateCustomer(nextUninvoicedCustomer.id)}
-                        className="w-full h-9 bg-[#095c7b] hover:bg-[#07475f] text-white font-bold text-xs gap-1.5"
-                      >
-                        <SkipForward className="w-3.5 h-3.5 text-[#eaf143]" />
-                        Continue to Next Uninvoiced Customer
-                      </Button>
-                    ) : onCompleteMonthlyInvoicing ? (
-                      <Button
-                        type="button"
-                        onClick={onCompleteMonthlyInvoicing}
-                        className="w-full h-9 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs gap-1.5"
-                      >
-                        <MailCheck className="w-3.5 h-3.5" />
-                        Complete Monthly Invoicing &amp; Notify Accounts
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : isEditingExistingInvoice && hasExistingInvoice ? (
-                  <div className="space-y-2">
+                  )}
+                  {nextUninvoicedCustomer && onNavigateCustomer ? (
                     <Button
                       type="button"
-                      onClick={handleSubmitInvoice}
-                      disabled={submitting}
-                      className="w-full h-10 bg-[#095c7b] hover:bg-[#07475f] text-white font-bold gap-2 shadow-sm text-xs"
+                      onClick={() => onNavigateCustomer(nextUninvoicedCustomer.id)}
+                      className="w-full h-9 bg-[#095c7b] hover:bg-[#07475f] text-white font-bold text-xs gap-1.5"
                     >
-                      {submitting ? (
-                        <>
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                          Updating Invoice in NetSuite...
-                        </>
-                      ) : (
-                        <>
-                          <Save className="w-4 h-4" />
-                          Update Invoice (#{submittedInvoiceId} • ${invoiceGrandTotalIncGst.toFixed(2)} AUD)
-                        </>
-                      )}
+                      <SkipForward className="w-3.5 h-3.5 text-[#eaf143]" />
+                      Continue to Next Uninvoiced Customer
                     </Button>
+                  ) : onCompleteMonthlyInvoicing ? (
                     <Button
                       type="button"
-                      variant="outline"
-                      onClick={handleCancelEditExistingInvoice}
-                      disabled={submitting}
-                      className="w-full h-8 text-xs font-semibold text-slate-600"
+                      onClick={onCompleteMonthlyInvoicing}
+                      className="w-full h-9 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs gap-1.5"
                     >
-                      Cancel Edit
+                      <MailCheck className="w-3.5 h-3.5" />
+                      Complete Monthly Invoicing &amp; Notify Accounts
                     </Button>
-                  </div>
-                ) : (
+                  ) : null}
+                </div>
+              ) : isEditingExistingInvoice && hasExistingInvoice ? (
+                <div className="space-y-2">
                   <Button
                     type="button"
                     onClick={handleSubmitInvoice}
-                    disabled={submitting || (isSecureCashParent ? (parentLines.length === 0 && linkedLines.length === 0) : lines.length === 0)}
+                    disabled={submitting}
                     className="w-full h-10 bg-[#095c7b] hover:bg-[#07475f] text-white font-bold gap-2 shadow-sm text-xs"
                   >
                     {submitting ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        Submitting to NetSuite...
+                        Updating Invoice in NetSuite...
                       </>
-                    ) : isSecureCashParent ? (
-                      parentLines.length > 0 && linkedLines.length > 0 ? (
-                        <>
-                          <Sparkles className="w-4 h-4" />
-                          Submit 2 Invoices (${combinedGrandTotalIncGst.toFixed(2)} AUD)
-                        </>
-                      ) : parentLines.length > 0 ? (
-                        <>
-                          <Sparkles className="w-4 h-4" />
-                          Submit Parent Invoice (${parentGrandTotalIncGst.toFixed(2)} AUD)
-                        </>
-                      ) : linkedLines.length > 0 ? (
-                        <>
-                          <Sparkles className="w-4 h-4" />
-                          Submit Linked Invoice (${linkedGrandTotalIncGst.toFixed(2)} AUD)
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="w-4 h-4" />
-                          Submit Invoices ($0.00 AUD)
-                        </>
-                      )
                     ) : (
                       <>
-                        <Sparkles className="w-4 h-4" />
-                        Submit Invoice (${invoiceGrandTotalIncGst.toFixed(2)} AUD)
+                        <Save className="w-4 h-4" />
+                        Update Invoice (#{submittedInvoiceId} • ${invoiceGrandTotalIncGst.toFixed(2)} AUD)
                       </>
                     )}
                   </Button>
-                )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleCancelEditExistingInvoice}
+                    disabled={submitting}
+                    className="w-full h-8 text-xs font-semibold text-slate-600"
+                  >
+                    Cancel Edit
+                  </Button>
+                </div>
+              ) : isPeriodCompletedLocked ? (
+                <div className="w-full h-10 rounded-lg bg-slate-100 border border-slate-300 text-slate-700 font-bold text-xs flex items-center justify-center gap-2">
+                  <Lock className="w-4 h-4 text-slate-600" />
+                  Monthly Invoicing Completed &amp; Locked
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  onClick={handleSubmitInvoice}
+                  disabled={submitting || (isSecureCashParent ? (parentLines.length === 0 && linkedLines.length === 0) : lines.length === 0)}
+                  className="w-full h-10 bg-[#095c7b] hover:bg-[#07475f] text-white font-bold gap-2 shadow-sm text-xs"
+                >
+                  {submitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Submitting to NetSuite...
+                    </>
+                  ) : isSecureCashParent ? (
+                    parentLines.length > 0 && linkedLines.length > 0 ? (
+                      <>
+                        <Sparkles className="w-4 h-4" />
+                        Submit 2 Invoices (${combinedGrandTotalIncGst.toFixed(2)} AUD)
+                      </>
+                    ) : parentLines.length > 0 ? (
+                      <>
+                        <Sparkles className="w-4 h-4" />
+                        Submit Parent Invoice (${parentGrandTotalIncGst.toFixed(2)} AUD)
+                      </>
+                    ) : linkedLines.length > 0 ? (
+                      <>
+                        <Sparkles className="w-4 h-4" />
+                        Submit Linked Invoice (${linkedGrandTotalIncGst.toFixed(2)} AUD)
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="w-4 h-4" />
+                        Submit Invoices ($0.00 AUD)
+                      </>
+                    )
+                  ) : (
+                    <>
+                      <Sparkles className="w-4 h-4" />
+                      Submit Invoice (${invoiceGrandTotalIncGst.toFixed(2)} AUD)
+                    </>
+                  )}
+                </Button>
+              )}
 
-                {isSecureCashParent ? (
-                  parentLines.length === 0 && linkedLines.length === 0 ? (
-                    <div className="flex items-start gap-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 text-left leading-snug">
-                      <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-                      <span>
-                        Please add at least one line item (Counter Banking for parent or service/extra for linked) to enable invoice creation.
-                      </span>
-                    </div>
-                  ) : null
-                ) : lines.length === 0 ? (
+              {isSecureCashParent ? (
+                parentLines.length === 0 && linkedLines.length === 0 ? (
                   <div className="flex items-start gap-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 text-left leading-snug">
                     <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
                     <span>
-                      Invoices cannot be created with only an administration fee. Please add at least one service or extra line item to enable submission.
+                      Please add at least one line item (Counter Banking for parent or service/extra for linked) to enable invoice creation.
                     </span>
                   </div>
-                ) : null}
-
-                <div className="text-center">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleClose}
-                    disabled={submitting}
-                    className="text-xs text-slate-500 hover:text-slate-800 h-7"
-                  >
-                    {isStandalonePage ? 'Cancel & Return to Company' : 'Cancel'}
-                  </Button>
+                ) : null
+              ) : lines.length === 0 ? (
+                <div className="flex items-start gap-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2 text-left leading-snug">
+                  <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                  <span>
+                    Invoices cannot be created with only an administration fee. Please add at least one service or extra line item to enable submission.
+                  </span>
                 </div>
+              ) : null}
+
+              <div className="text-center">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleClose}
+                  disabled={submitting}
+                  className="text-xs text-slate-500 hover:text-slate-800 h-7"
+                >
+                  {isStandalonePage ? 'Cancel & Return to Company' : 'Cancel'}
+                </Button>
               </div>
             </div>
           </div>
-
         </div>
 
-        {/* Delete Template Confirmation Dialog */}
-        <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-          <AlertDialogContent className="max-w-md">
-            <AlertDialogHeader>
-              <AlertDialogTitle className="flex items-center gap-2 text-red-700">
-                <Trash2 className="w-5 h-5 text-red-600" />
-                Delete Customer Invoice Template?
-              </AlertDialogTitle>
-              <AlertDialogDescription className="text-xs text-slate-600 leading-relaxed">
-                Are you sure you want to permanently delete the saved invoice template for{' '}
-                <strong className="text-slate-900">{company.companyName || 'this customer'}</strong>?
-                <br /><br />
-                Future invoices will revert to the standard company services catalog. This action cannot be undone.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel disabled={deletingTemplate}>Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={handleConfirmDeleteTemplate}
-                disabled={deletingTemplate}
-                className="bg-red-600 hover:bg-red-700 text-white font-semibold"
-              >
-                {deletingTemplate ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
-                    Deleting...
-                  </>
-                ) : (
-                  'Delete Template'
-                )}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+      </div>
 
-        {/* Service Rate Difference Confirmation Dialog */}
-        <AlertDialog open={isRateDiffDialogOpen} onOpenChange={setIsRateDiffDialogOpen}>
-          <AlertDialogContent className="max-w-lg bg-white">
-            <AlertDialogHeader>
-              <AlertDialogTitle className="flex items-center gap-2 text-amber-800">
-                <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
-                Service Rate Differs from Company Record
-              </AlertDialogTitle>
-              <AlertDialogDescription asChild>
-                <div className="text-xs text-slate-600 leading-relaxed space-y-3 pt-1">
-                  <p>
-                    The rate entered on this invoice differs from the rate stored on{' '}
-                    <strong className="text-slate-900">{company.companyName || 'this company'}</strong>&apos;s record:
-                  </p>
-                  <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-2">
-                    {differingServiceLines.map(({ line, diff }) => {
-                      const currentDecision = rateDecisionByLineId[line.id];
-                      return (
-                        <div
-                          key={line.id}
-                          className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs bg-white border border-slate-200/80 rounded-md px-2.5 py-2"
-                        >
-                          <div className="font-semibold text-slate-800 truncate">
-                            {line.displayName || line.itemName}
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0 font-mono text-[11px]">
-                            <span className="text-slate-500">
-                              Company: <strong className="text-slate-700">${(diff.companyRate ?? 0).toFixed(2)}</strong>
-                            </span>
-                            <span className="text-slate-400">→</span>
-                            <span className="text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded font-bold">
-                              Invoice: ${Number(line.rate || 0).toFixed(2)}
-                            </span>
-                            {currentDecision && (
-                              <Badge
-                                variant="outline"
-                                className={
-                                  currentDecision === 'moving_forward'
-                                    ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 text-[9px]'
-                                    : 'bg-amber-50 text-amber-800 border-amber-300 text-[9px]'
-                                }
-                              >
-                                {currentDecision === 'moving_forward' ? 'Moving Forward' : '1-Off Only'}
-                              </Badge>
-                            )}
-                          </div>
+      {/* Delete Template Confirmation Dialog */}
+      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-red-700">
+              <Trash2 className="w-5 h-5 text-red-600" />
+              Delete Customer Invoice Template?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-xs text-slate-600 leading-relaxed">
+              Are you sure you want to permanently delete the saved invoice template for{' '}
+              <strong className="text-slate-900">{company.companyName || 'this customer'}</strong>?
+              <br /><br />
+              Future invoices will revert to the standard company services catalog. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingTemplate}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDeleteTemplate}
+              disabled={deletingTemplate}
+              className="bg-red-600 hover:bg-red-700 text-white font-semibold"
+            >
+              {deletingTemplate ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin mr-1.5" />
+                  Deleting...
+                </>
+              ) : (
+                'Delete Template'
+              )}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Service Rate Difference Confirmation Dialog */}
+      <AlertDialog open={isRateDiffDialogOpen} onOpenChange={setIsRateDiffDialogOpen}>
+        <AlertDialogContent className="max-w-lg bg-white">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-amber-800">
+              <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
+              Service Rate Differs from Company Record
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="text-xs text-slate-600 leading-relaxed space-y-3 pt-1">
+                <p>
+                  The rate entered on this invoice differs from the rate stored on{' '}
+                  <strong className="text-slate-900">{company.companyName || 'this company'}</strong>&apos;s record:
+                </p>
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-2.5 space-y-2">
+                  {differingServiceLines.map(({ line, diff }) => {
+                    const currentDecision = rateDecisionByLineId[line.id];
+                    return (
+                      <div
+                        key={line.id}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs bg-white border border-slate-200/80 rounded-md px-2.5 py-2"
+                      >
+                        <div className="font-semibold text-slate-800 truncate">
+                          {line.displayName || line.itemName}
                         </div>
-                      );
-                    })}
-                  </div>
-                  <p className="text-slate-700 font-medium">
-                    Does this rate need to be updated moving forward on the company &amp; lead records, or is it a 1-off rate only for the current invoice?
-                  </p>
+                        <div className="flex items-center gap-2 shrink-0 font-mono text-[11px]">
+                          <span className="text-slate-500">
+                            Company: <strong className="text-slate-700">${(diff.companyRate ?? 0).toFixed(2)}</strong>
+                          </span>
+                          <span className="text-slate-400">→</span>
+                          <span className="text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded font-bold">
+                            Invoice: ${Number(line.rate || 0).toFixed(2)}
+                          </span>
+                          {currentDecision && (
+                            <Badge
+                              variant="outline"
+                              className={
+                                currentDecision === 'moving_forward'
+                                  ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 text-[9px]'
+                                  : 'bg-amber-50 text-amber-800 border-amber-300 text-[9px]'
+                              }
+                            >
+                              {currentDecision === 'moving_forward' ? 'Moving Forward' : '1-Off Only'}
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter className="flex-col sm:flex-row gap-2 sm:justify-end">
-              <AlertDialogCancel disabled={submitting} className="mt-0">
-                Cancel
-              </AlertDialogCancel>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={submitting}
-                onClick={() => handleConfirmRateDecision('one_off')}
-                className="border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold text-xs"
-              >
-                1-Off Rate (Current Invoice Only)
-              </Button>
-              <Button
-                type="button"
-                disabled={submitting}
-                onClick={() => handleConfirmRateDecision('moving_forward')}
-                className="bg-[#095c7b] hover:bg-[#084e68] text-white font-semibold text-xs"
-              >
-                Update Moving Forward
-              </Button>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+                <p className="text-slate-700 font-medium">
+                  Does this rate need to be updated moving forward on the company &amp; lead records, or is it a 1-off rate only for the current invoice?
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="flex-col sm:flex-row gap-2 sm:justify-end">
+            <AlertDialogCancel disabled={submitting} className="mt-0">
+              Cancel
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={submitting}
+              onClick={() => handleConfirmRateDecision('one_off')}
+              className="border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 font-semibold text-xs"
+            >
+              1-Off Rate (Current Invoice Only)
+            </Button>
+            <Button
+              type="button"
+              disabled={submitting}
+              onClick={() => handleConfirmRateDecision('moving_forward')}
+              className="bg-[#095c7b] hover:bg-[#084e68] text-white font-semibold text-xs"
+            >
+              Update Moving Forward
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 
@@ -7098,33 +7138,30 @@ export function CreateInvoiceWorkbench({
                         <button
                           type="button"
                           onClick={() => setQueueFilterTab('all')}
-                          className={`py-1 rounded-md font-semibold transition-colors ${
-                            queueFilterTab === 'all'
-                              ? 'bg-white text-slate-900 shadow-2xs'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
+                          className={`py-1 rounded-md font-semibold transition-colors ${queueFilterTab === 'all'
+                            ? 'bg-white text-slate-900 shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                            }`}
                         >
                           All ({queueStats.total})
                         </button>
                         <button
                           type="button"
                           onClick={() => setQueueFilterTab('pending')}
-                          className={`py-1 rounded-md font-semibold transition-colors ${
-                            queueFilterTab === 'pending'
-                              ? 'bg-white text-amber-700 shadow-2xs'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
+                          className={`py-1 rounded-md font-semibold transition-colors ${queueFilterTab === 'pending'
+                            ? 'bg-white text-amber-700 shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                            }`}
                         >
                           Pending ({queueStats.pending})
                         </button>
                         <button
                           type="button"
                           onClick={() => setQueueFilterTab('invoiced')}
-                          className={`py-1 rounded-md font-semibold transition-colors ${
-                            queueFilterTab === 'invoiced'
-                              ? 'bg-white text-emerald-700 shadow-2xs'
-                              : 'text-slate-600 hover:text-slate-900'
-                          }`}
+                          className={`py-1 rounded-md font-semibold transition-colors ${queueFilterTab === 'invoiced'
+                            ? 'bg-white text-emerald-700 shadow-2xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                            }`}
                         >
                           Done ({queueStats.invoiced})
                         </button>
@@ -7152,11 +7189,10 @@ export function CreateInvoiceWorkbench({
                                   onNavigateCustomer(item.id);
                                 }
                               }}
-                              className={`w-full text-left px-2.5 py-2 text-xs flex items-center justify-between gap-2 rounded-md transition-colors ${
-                                isCurrent
-                                  ? 'bg-[#095c7b]/10 text-[#095c7b] font-bold'
-                                  : 'hover:bg-slate-50 text-slate-700'
-                              }`}
+                              className={`w-full text-left px-2.5 py-2 text-xs flex items-center justify-between gap-2 rounded-md transition-colors ${isCurrent
+                                ? 'bg-[#095c7b]/10 text-[#095c7b] font-bold'
+                                : 'hover:bg-slate-50 text-slate-700'
+                                }`}
                             >
                               <div className="min-w-0 flex-1">
                                 <div className="truncate font-medium">
@@ -7191,11 +7227,10 @@ export function CreateInvoiceWorkbench({
                         <button
                           type="button"
                           onClick={handleToggleAutoAdvance}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer ${
-                            autoAdvanceQueue
-                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
-                          }`}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer ${autoAdvanceQueue
+                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
+                            }`}
                         >
                           <Zap className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
                           <span>Auto-Advance: {autoAdvanceQueue ? 'ON' : 'OFF'}</span>
@@ -7247,25 +7282,22 @@ export function CreateInvoiceWorkbench({
                       ? 'Auto-Advance ON: Automatically jumps to next uninvoiced customer 1.5s after submitting'
                       : 'Auto-Advance OFF: Click to automatically jump to next uninvoiced customer after submitting'
                   }
-                  className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-all cursor-pointer ${
-                    autoAdvanceQueue
-                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs hover:bg-emerald-700'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
-                  }`}
+                  className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-all cursor-pointer ${autoAdvanceQueue
+                    ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs hover:bg-emerald-700'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+                    }`}
                 >
                   <Zap
-                    className={`w-3.5 h-3.5 shrink-0 ${
-                      autoAdvanceQueue ? 'text-[#eaf143] fill-[#eaf143]' : 'text-slate-400'
-                    }`}
+                    className={`w-3.5 h-3.5 shrink-0 ${autoAdvanceQueue ? 'text-[#eaf143] fill-[#eaf143]' : 'text-slate-400'
+                      }`}
                     aria-hidden="true"
                   />
                   <span className="hidden xl:inline">Auto-Next</span>
                   <span
-                    className={`text-[10px] font-mono px-1 py-0.2 rounded ${
-                      autoAdvanceQueue
-                        ? 'bg-emerald-800/70 text-[#eaf143]'
-                        : 'bg-slate-100 text-slate-500'
-                    }`}
+                    className={`text-[10px] font-mono px-1 py-0.2 rounded ${autoAdvanceQueue
+                      ? 'bg-emerald-800/70 text-[#eaf143]'
+                      : 'bg-slate-100 text-slate-500'
+                      }`}
                   >
                     {autoAdvanceQueue ? 'ON' : 'OFF'}
                   </span>
@@ -7299,41 +7331,45 @@ export function CreateInvoiceWorkbench({
                 <div className="flex items-center gap-2">
                   <Badge className="h-9 px-3 bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold text-xs gap-1.5">
                     <Lock className="w-3.5 h-3.5 text-emerald-700" />
-                    Submitted (#{submittedInvoiceId})
+                    {isPeriodCompletedLocked
+                      ? `Locked (#${submittedInvoiceId})`
+                      : `Submitted (#${submittedInvoiceId})`}
                   </Badge>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={handleStartEditExistingInvoice}
-                    className="border-[#095c7b]/40 bg-white text-[#095c7b] hover:bg-[#095c7b]/10 font-bold text-xs h-9 px-3 gap-1.5"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    Edit Invoice
-                  </Button>
-                  {canDeleteInvoice && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={isDeletingSubmittedInvoice}
-                  onClick={handleDeleteLockedInvoice}
-                  className="border-rose-300 bg-white text-rose-600 hover:bg-rose-50 hover:text-rose-700 font-semibold text-xs h-9 px-3 gap-1.5"
-                >
-                  {isDeletingSubmittedInvoice ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      Deleting...
-                    </>
-                  ) : (
-                    <>
-                      <Trash2 className="w-3.5 h-3.5" />
-                      Delete Invoice
-                    </>
+                  {!isPeriodCompletedLocked && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleStartEditExistingInvoice}
+                      className="border-[#095c7b]/40 bg-white text-[#095c7b] hover:bg-[#095c7b]/10 font-bold text-xs h-9 px-3 gap-1.5"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      Edit Invoice
+                    </Button>
                   )}
-                </Button>
-              )}
-              {onCompleteMonthlyInvoicing && (
+                  {canDeleteInvoice && !isPeriodCompletedLocked && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={isDeletingSubmittedInvoice}
+                      onClick={handleDeleteLockedInvoice}
+                      className="border-rose-300 bg-white text-rose-600 hover:bg-rose-50 hover:text-rose-700 font-semibold text-xs h-9 px-3 gap-1.5"
+                    >
+                      {isDeletingSubmittedInvoice ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Deleting...
+                        </>
+                      ) : (
+                        <>
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete Invoice
+                        </>
+                      )}
+                    </Button>
+                  )}
+                  {onCompleteMonthlyInvoicing && (
                     <Button
                       type="button"
                       size="sm"

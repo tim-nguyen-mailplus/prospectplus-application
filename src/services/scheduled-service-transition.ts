@@ -5,6 +5,36 @@ import { deactivateMailPlusCustomerOnServer } from '@/services/mailplus-customer
 import { processLpoCancellationCascade } from '@/services/lpo-cancellation-cascade-server';
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 
+function getTodayDateSydney(): string {
+  return new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+}
+
+function normalizeDateToYmd(dateVal: unknown): string | null {
+  if (!dateVal) return null;
+  const str = String(dateVal).trim();
+  if (!str) return null;
+
+  const dmyMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (dmyMatch) {
+    const day = dmyMatch[1].padStart(2, '0');
+    const month = dmyMatch[2].padStart(2, '0');
+    const year = dmyMatch[3];
+    return `${year}-${month}-${day}`;
+  }
+
+  const ymdMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (ymdMatch) {
+    return `${ymdMatch[1]}-${ymdMatch[2]}-${ymdMatch[3]}`;
+  }
+
+  const parsed = new Date(str);
+  if (!Number.isNaN(parsed.getTime())) {
+    return parsed.toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+  }
+
+  return null;
+}
+
 /**
  * Scans companies and leads collections for due scheduledCancellation entries
  * (cancellationDate <= today), marks the customer as Lost Customer,
@@ -15,7 +45,7 @@ export async function processScheduledCancellations(): Promise<{
   results: Array<{ id: string; collection: string; success: boolean; message?: string }>;
 }> {
   const results: Array<{ id: string; collection: string; success: boolean; message?: string }> = [];
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getTodayDateSydney();
   const nowStr = new Date().toISOString();
   const processedLeadIds = new Set<string>();
 
@@ -40,7 +70,7 @@ export async function processScheduledCancellations(): Promise<{
           continue;
         }
 
-        const cancellationDateStr = String(schedCancel.cancellationDate).trim().substring(0, 10);
+        const cancellationDateStr = normalizeDateToYmd(schedCancel.cancellationDate);
 
         // Process if cancellation date is today or earlier
         if (cancellationDateStr && cancellationDateStr <= todayStr) {
@@ -215,7 +245,7 @@ export async function processScheduledServiceChanges(): Promise<{
   cancellationResults?: Array<{ id: string; collection: string; success: boolean; message?: string }>;
 }> {
   const results: Array<{ id: string; collection: string; success: boolean; message?: string }> = [];
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getTodayDateSydney();
   const nowStr = new Date().toISOString();
 
   const collections = ['companies', 'leads'] as const;
@@ -232,10 +262,10 @@ export async function processScheduledServiceChanges(): Promise<{
           continue;
         }
 
-        const effectiveDateStr = String(sched.effectiveDate).trim();
+        const effectiveDateStr = normalizeDateToYmd(sched.effectiveDate);
         
         // Process if effective date is today or earlier
-        if (effectiveDateStr <= todayStr) {
+        if (effectiveDateStr && effectiveDateStr <= todayStr) {
           try {
             console.log(`[Scheduled Transition] Promoting service change for ${colName}/${docSnap.id} (Effective: ${effectiveDateStr})...`);
             

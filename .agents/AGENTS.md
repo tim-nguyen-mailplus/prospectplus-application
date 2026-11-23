@@ -69,4 +69,15 @@ When creating, updating, or redesigning any page or view in the application, you
 2. **Searchable Filter Regions:**
    * All dropdowns in all filter regions, filter toolbars, and search panels throughout the application **must be searchable** (using `SearchableSelect` or `MultiSelectCombobox`), eliminating non-searchable select lists in filter bars.
 
+3. **Staged Filters & Apply Filters Button (Mandatory Pattern):**
+   * All filter regions must stage filter changes using `useStagedFilters` (`@/hooks/use-staged-filters`) and provide an explicit `ApplyFiltersButton` (`@/components/ui/apply-filters-button`) with `onFilterKeyDown` support on text inputs so Enter applies filters.
+   * Filter controls must never trigger immediate API or Firestore reloads on every keystroke or dropdown change before the user clicks **Apply Filters** (or presses Enter).
+   * Each filter control in a filter bar must include a consistent `text-xs font-semibold text-slate-700 flex items-center gap-1.5` label above it.
+
+## Page Header Typography & Layout Rules
+
+1. **Standard `PageHeader` Component:**
+   * Every new page must use the shared `<PageHeader />` component (`@/components/ui/page-header`) so the title font, size, weight (`text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]`), subtitle (`text-sm text-[#2A4E43] mt-1.5`), and bottom divider (`border-b border-[#1A3D33]/10`) match the Account Lookup page and the rest of the application.
+   * Do not invent custom `<h1>` weights (such as `font-bold` or `font-extrabold`) or custom header spacing on new pages.
+
 

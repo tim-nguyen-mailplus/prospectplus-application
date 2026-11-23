@@ -43,8 +43,49 @@ const CompleteMonthSchema = z.object({
   totalSignedCustomers: z.number().int().min(0),
   invoicedCustomersCount: z.number().int().min(0),
   totalInvoicedAmount: z.number().min(0),
+  companyIds: z.array(z.string()).optional(),
   reconciliations: z.array(ReconciliationItemSchema).default([]),
 });
+
+function extractBillingYearMonthsFromInvoice(inv: Record<string, any>): string[] {
+  const months = new Set<string>();
+  const addParsed = (raw: any) => {
+    if (!raw) return;
+    if (typeof raw === 'object' && typeof raw.toDate === 'function') {
+      try {
+        const d = raw.toDate();
+        if (d && !isNaN(d.getTime())) {
+          months.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+        }
+      } catch {}
+      return;
+    }
+    const str = String(raw).trim();
+    if (!str) return;
+    const isoMatch = str.match(/^(\d{4})-(\d{2})/);
+    if (isoMatch) {
+      months.add(`${isoMatch[1]}-${isoMatch[2]}`);
+      return;
+    }
+    const dmyMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (dmyMatch) {
+      months.add(`${dmyMatch[3]}-${String(Number(dmyMatch[2])).padStart(2, '0')}`);
+      return;
+    }
+    const parsed = new Date(str);
+    if (!isNaN(parsed.getTime())) {
+      months.add(`${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}`);
+    }
+  };
+  addParsed(inv.periodStartDate);
+  addParsed(inv.periodEndDate);
+  addParsed(inv.invoiceDate);
+  addParsed(inv.tranDate);
+  if (typeof inv.billingMonth === 'string' && /^\d{4}-\d{2}$/.test(inv.billingMonth)) {
+    months.add(inv.billingMonth);
+  }
+  return Array.from(months);
+}
 
 function sanitizeDocKey(val: string): string {
   return String(val || 'all')
@@ -178,6 +219,7 @@ export async function POST(request: Request) {
       totalSignedCustomers,
       invoicedCustomersCount,
       totalInvoicedAmount,
+      companyIds,
       reconciliations,
     } = validated;
 
@@ -571,6 +613,8 @@ export async function POST(request: Request) {
       submittedByName,
       submittedByEmail: submittedByEmail || null,
       completedAt: nowIso,
+      isLocked: true,
+      lockedAt: nowIso,
       totalSignedCustomers,
       invoicedCustomersCount,
       totalInvoicedAmount,
@@ -590,6 +634,61 @@ export async function POST(request: Request) {
       .collection('franchisee_invoicing_completions')
       .doc(completionDocId)
       .set(completionPayload, { merge: true });
+
+    // Lock all invoices for this territory & billingMonth so they cannot be edited or updated
+    let lockedInvoicesCount = 0;
+    try {
+      const targetCompanyIds = new Set<string>(
+        Array.isArray(companyIds) ? companyIds.filter(Boolean) : []
+      );
+      if (targetCompanyIds.size === 0 && franchiseeName && franchiseeName !== 'All Territories') {
+        const compSnap = await db
+          .collection('companies')
+          .where('franchisee', '==', franchiseeName)
+          .select()
+          .get();
+        compSnap.docs.forEach((d) => targetCompanyIds.add(d.id));
+      }
+
+      const idList = Array.from(targetCompanyIds);
+      const LOCK_BATCH_SIZE = 40;
+      for (let i = 0; i < idList.length; i += LOCK_BATCH_SIZE) {
+        const chunk = idList.slice(i, i + LOCK_BATCH_SIZE);
+        await Promise.all(
+          chunk.map(async (cid) => {
+            const invSnap = await db
+              .collection('companies')
+              .doc(cid)
+              .collection('invoices')
+              .get()
+              .catch(() => null);
+            if (!invSnap || invSnap.empty) return;
+            const matchingDocs = invSnap.docs.filter((d) => {
+              const data = d.data() || {};
+              return extractBillingYearMonthsFromInvoice(data).includes(billingMonth);
+            });
+            if (matchingDocs.length === 0) return;
+            const batch = db.batch();
+            for (const d of matchingDocs) {
+              batch.set(
+                d.ref,
+                {
+                  isLocked: true,
+                  lockedAt: nowIso,
+                  lockedBy: submittedByName,
+                  lockedBillingMonth: billingMonth,
+                },
+                { merge: true }
+              );
+              lockedInvoicesCount++;
+            }
+            await batch.commit();
+          })
+        );
+      }
+    } catch (lockErr) {
+      console.warn('[POST /api/invoices/complete-month] Invoice locking warning:', lockErr);
+    }
 
     // Send completion notification email to accounts@mailplus.com.au
     const emailResult = await sendInvoicingCompletionEmail({
@@ -617,6 +716,7 @@ export async function POST(request: Request) {
       noServicesCount: noServicesCustomers.length,
       accountsAssistanceCount: accountsAssistanceCustomers.length,
       salesFollowupCount: salesFollowupCustomers.length,
+      lockedInvoicesCount,
       emailResult,
     });
   } catch (error: any) {

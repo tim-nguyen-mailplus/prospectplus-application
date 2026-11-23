@@ -11,6 +11,7 @@ import {
   canManageRunSchedules,
   canAccessAskProspectPlus,
   canAccessAccountingAndFinance,
+  canAccessInvoicingCatalog,
   canAccessFranchiseeCommission,
   canAccessFinancialReporting,
   canAccessDebtManagement,
@@ -82,6 +83,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   revenueAnalysis: ['admin', 'superadmin', 'super user', 'Sales Manager', 'sales manager', 'sales_manager', 'Account Managers', 'Account Manager', 'account managers'],
   customerInvoicing: ['admin', 'superadmin', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager', 'finance', 'debt management', 'finance manager'],
   accountingAndFinance: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
+  invoicingCatalog: ['admin', 'superadmin', 'super user', 'Finance Manager', 'Finanace Manager'],
   franchiseeCommission: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
   financialReporting: [
     'admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager',
@@ -198,6 +200,7 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     // Explicitly block restricted admin/accounting UIDs from finance & partners features even when activeRole is admin/superadmin
     const excludedAdminFeatures = [
       'accountingAndFinance',
+      'invoicingCatalog',
       'franchiseeCommission',
       'financialReporting',
       'debtManagement',
@@ -237,6 +240,9 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     }
     if (feature === 'accountingAndFinance') {
       return canAccessAccountingAndFinance(userProfile, isSuper, userProfile.uid);
+    }
+    if (feature === 'invoicingCatalog') {
+      return canAccessInvoicingCatalog(userProfile, isSuper, userProfile.uid);
     }
     if (feature === 'franchiseeCommission') {
       return canAccessFranchiseeCommission(userProfile, isSuper, userProfile.uid);

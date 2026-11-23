@@ -15,7 +15,7 @@ function AdminNonCustomerItemsContent() {
   const router = useRouter();
 
   const hasAdminAccess =
-    !isExcludedAccountingUser(userProfile, user?.uid) && canView('accountingAndFinance');
+    !isExcludedAccountingUser(userProfile, user?.uid) && canView('invoicingCatalog');
 
   useEffect(() => {
     if (!authLoading && !loadingPermissions && !hasAdminAccess) {

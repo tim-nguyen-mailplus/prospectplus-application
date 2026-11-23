@@ -931,6 +931,72 @@ export function isCustomerLinkedToLoggedInFranchisee(
 }
 
 /**
+ * Checks whether a user is authorized to view and use the Invoices & Credits workbench (/admin/invoices).
+ * Restricted strictly to Admin, Superadmin, Finance, Finance Manager, and Debt Management,
+ * and explicitly excludes EXCLUDED_ACCOUNTING_UIDS (e.g. a543AEr3TcaHyj4c1Gh0fJoQ6UB2).
+ */
+export function canAccessInvoicesAndCredits(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  const allowedRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super_admin',
+    'super user',
+    'finance',
+    'finance manager',
+    'finance_manager',
+    'finanace manager',
+    'debt management',
+    'debt_management',
+    'debt-management',
+  ];
+
+  return hasRoleBasedAccountingAccess(
+    allowedRoles,
+    NON_ACCOUNTING_SWITCHED_ROLES,
+    userProfile,
+    isSuperAdmin,
+    fallbackUid
+  );
+}
+
+/**
+ * Checks whether a user is authorized to access the Monthly Invoicing Completion page
+ * (/admin/invoicing-completion).
+ * Restricted strictly to Admin, Superadmin, Finance, and Finance Manager roles,
+ * and explicitly excludes EXCLUDED_ACCOUNTING_UIDS.
+ */
+export function canAccessInvoicingCompletion(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  const allowedRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super_admin',
+    'super user',
+    'finance',
+    'finance manager',
+    'finance_manager',
+    'finanace manager',
+  ];
+
+  return hasRoleBasedAccountingAccess(
+    allowedRoles,
+    NON_ACCOUNTING_SWITCHED_ROLES,
+    userProfile,
+    isSuperAdmin,
+    fallbackUid
+  );
+}
+
+/**
  * Strictly checks whether a user is authorized to access the Accounting & Franchisee Billing pages
  * (/admin/financial-dashboard, /admin/accounting, /admin/services).
  * Restricted strictly to Admins, SuperAdmins, and Finance Managers.
@@ -953,7 +1019,29 @@ export function isExcludedAccountingUser(
   );
 }
 
-export function canAccessAccountingAndFinance(
+const NON_ACCOUNTING_SWITCHED_ROLES = [
+  'user',
+  'dialer',
+  'dialers',
+  'franchisee',
+  'field sales',
+  'field sales admin',
+  'account manager',
+  'account managers',
+  'sales manager',
+  'customer success',
+  'customer service',
+  'marketing manager',
+  'lead gen',
+  'lead gen admin',
+  'operations',
+  'operations manager',
+  'outbound admin',
+];
+
+function hasRoleBasedAccountingAccess(
+  allowedRoles: string[],
+  excludedSwitchedRoles: string[],
   userProfile?: UserProfile | Partial<UserProfile> | null,
   isSuperAdmin: boolean = false,
   fallbackUid?: string | null
@@ -964,50 +1052,18 @@ export function canAccessAccountingAndFinance(
 
   if (!userProfile && !isSuperAdmin) return false;
 
-  const allowedAccountingRoles = [
-    'admin',
-    'superadmin',
-    'super admin',
-    'super_admin',
-    'super user',
-    'finance manager',
-    'finanace manager',
-    'finance',
-    'debt management',
-  ];
-
   const activeRoleLower = String(
     userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
   )
     .toLowerCase()
     .trim();
 
-  // If the user has switched to a specific non-accounting role (e.g. 'user', 'franchisee', 'sales manager'), enforce activeRole
+  // If the user has switched to a specific non-allowed role, enforce activeRole
   if (activeRoleLower) {
-    if (allowedAccountingRoles.includes(activeRoleLower)) {
+    if (allowedRoles.includes(activeRoleLower)) {
       return true;
     }
-    // If they are a SuperAdmin and haven't switched to a restricted role, allow; if they explicitly switched to e.g. 'user' or 'franchisee', block
-    const nonAccountingSwitchedRoles = [
-      'user',
-      'dialer',
-      'dialers',
-      'franchisee',
-      'field sales',
-      'field sales admin',
-      'account manager',
-      'account managers',
-      'sales manager',
-      'customer success',
-      'customer service',
-      'marketing manager',
-      'lead gen',
-      'lead gen admin',
-      'operations',
-      'operations manager',
-      'outbound admin',
-    ];
-    if (nonAccountingSwitchedRoles.includes(activeRoleLower)) {
+    if (excludedSwitchedRoles.includes(activeRoleLower)) {
       return false;
     }
   }
@@ -1025,7 +1081,62 @@ export function canAccessAccountingAndFinance(
     ? userProfile.assignedRoles.map((r) => String(r).toLowerCase().trim())
     : [];
 
-  return assignedRoles.some((r) => allowedAccountingRoles.includes(r));
+  return assignedRoles.some((r) => allowedRoles.includes(r));
+}
+
+export function canAccessAccountingAndFinance(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  const allowedAccountingRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super_admin',
+    'super user',
+    'finance manager',
+    'finanace manager',
+    'finance',
+    'debt management',
+  ];
+
+  return hasRoleBasedAccountingAccess(
+    allowedAccountingRoles,
+    NON_ACCOUNTING_SWITCHED_ROLES,
+    userProfile,
+    isSuperAdmin,
+    fallbackUid
+  );
+}
+
+/**
+ * Checks whether a user is authorized to access the Invoicing Catalog pages
+ * (/admin/services, /admin/products, /admin/surcharges-fees, /admin/non-customer-items).
+ * Explicitly excludes 'Finance' and 'Debt Management' roles.
+ */
+export function canAccessInvoicingCatalog(
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  const allowedCatalogRoles = [
+    'admin',
+    'superadmin',
+    'super admin',
+    'super_admin',
+    'super user',
+    'finance manager',
+    'finanace manager',
+  ];
+
+  return hasRoleBasedAccountingAccess(
+    allowedCatalogRoles,
+    [...NON_ACCOUNTING_SWITCHED_ROLES, 'finance', 'debt management'],
+    userProfile,
+    isSuperAdmin,
+    fallbackUid
+  );
 }
 
 /**

@@ -436,6 +436,32 @@ export async function POST(req: NextRequest) {
       parseDateToYearMonth(invoiceDate) ||
       new Date().toISOString().slice(0, 7);
 
+    // 4a. Block creating new service invoices if monthly invoicing for this territory + month is locked
+    if (isServiceInvoiceType(invoiceType)) {
+      const franchiseeNameForCheck = String(companyData.franchisee || '').trim();
+      if (franchiseeNameForCheck && resolvedBillingMonth) {
+        const completionKey = `${franchiseeNameForCheck
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]/g, '_')}_${resolvedBillingMonth}`;
+        const compDoc = await db
+          .collection('franchisee_invoicing_completions')
+          .doc(completionKey)
+          .get()
+          .catch(() => null);
+        if (compDoc?.exists) {
+          return NextResponse.json(
+            {
+              success: false,
+              isLocked: true,
+              billingMonth: resolvedBillingMonth,
+              error: `Monthly invoicing for ${resolvedBillingMonth} has been completed and locked for ${franchiseeNameForCheck}. New invoices cannot be created.`,
+            },
+            { status: 423 }
+          );
+        }
+      }
+    }
+
     // 4b. Prevent creating multiple service invoices for the same customer in the same billing month
     if (isServiceInvoiceType(invoiceType)) {
       const candidateRefs = [

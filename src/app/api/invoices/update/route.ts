@@ -252,6 +252,55 @@ async function handleInvoiceUpdate(req: NextRequest) {
       }
     }
 
+    // 3b. Enforce Monthly Invoicing Lock: locked invoices cannot be changed or updated
+    let isInvoiceLocked = Boolean(existingInvoiceData?.isLocked);
+    if (!isInvoiceLocked) {
+      const compData = companyDocSnap?.exists ? companyDocSnap.data() || {} : {};
+      const franchiseeNameForCheck = String(
+        compData.franchisee || existingInvoiceData?.franchisee || ''
+      ).trim();
+      const rawDate =
+        existingInvoiceData?.billingMonth ||
+        existingInvoiceData?.periodStartDate ||
+        existingInvoiceData?.invoiceDate ||
+        periodStartDate ||
+        invoiceDate ||
+        '';
+      let invBillingMonth = '';
+      if (typeof rawDate === 'string') {
+        const isoM = rawDate.match(/^(\d{4})-(\d{2})/);
+        const dmyM = rawDate.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+        if (isoM) invBillingMonth = `${isoM[1]}-${isoM[2]}`;
+        else if (dmyM) invBillingMonth = `${dmyM[3]}-${String(Number(dmyM[2])).padStart(2, '0')}`;
+      }
+      if (franchiseeNameForCheck && invBillingMonth) {
+        const completionKey = `${franchiseeNameForCheck
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]/g, '_')}_${invBillingMonth}`;
+        const compDoc = await db
+          .collection('franchisee_invoicing_completions')
+          .doc(completionKey)
+          .get()
+          .catch(() => null);
+        if (compDoc?.exists) {
+          isInvoiceLocked = true;
+        }
+      }
+    }
+
+    if (isInvoiceLocked) {
+      return NextResponse.json(
+        {
+          success: false,
+          isLocked: true,
+          error:
+            'This invoice is locked because monthly invoicing has been completed and confirmed for this period. It cannot be changed or updated.',
+        },
+        { status: 423 }
+      );
+    }
+
     // Resolve NetSuite Internal Invoice ID (prefer invoiceInternalID if stored on the invoice)
     const targetNetSuiteInvoiceId = String(
       existingInvoiceData.invoiceInternalID ||

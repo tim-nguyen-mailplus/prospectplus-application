@@ -187,7 +187,8 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'aiMailbox', label: 'AI Mailbox', category: 'Dashboards', route: '/admin/mailbox' },
 
   // Finance & Accounting
-  { id: 'accountingAndFinance', label: 'Accounting & Invoicing Catalog', category: 'Finance & Accounting', route: '/admin/chart-of-accounts, /admin/services, /admin/products' },
+  { id: 'accountingAndFinance', label: 'Chart of Accounts & GL', category: 'Finance & Accounting', route: '/admin/chart-of-accounts' },
+  { id: 'invoicingCatalog', label: 'Invoicing Catalog (Services, Products, Surcharges, Non-Customer)', category: 'Finance & Accounting', route: '/admin/services, /admin/products, /admin/surcharges-fees, /admin/non-customer-items' },
   { id: 'customerInvoicing', label: 'Customer Invoicing', category: 'Finance & Accounting', route: '/admin/customer-invoicing' },
   { id: 'franchiseeCommission', label: 'Franchisee Commission', category: 'Finance & Accounting', route: '/admin/franchisee-commission' },
   { id: 'financialReporting', label: 'Financial Management Report', category: 'Finance & Accounting', route: '/financial-reporting' },
@@ -279,11 +280,13 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/admin/franchisee-commission', defaultLabel: 'Franchisee Commission', defaultHref: '/admin/franchisee-commission', defaultGroup: 'finance-accounting', iconName: 'Receipt', featureId: 'franchiseeCommission' },
   { id: '/financial-reporting', defaultLabel: 'Financial Management Report', defaultHref: '/financial-reporting', defaultGroup: 'finance-accounting', iconName: 'TrendingUp', featureId: 'financialReporting' },
   { id: '/admin/debt-reporting', defaultLabel: 'Debt Collections Report', defaultHref: '/admin/debt-reporting', defaultGroup: 'finance-accounting', iconName: 'BarChart3', featureId: 'debtReporting' },
-  { id: '/admin/services', defaultLabel: 'Invoicing Services', defaultHref: '/admin/services', defaultGroup: 'finance-accounting', iconName: 'Package', featureId: 'accountingAndFinance' },
-  { id: '/admin/products', defaultLabel: 'Invoicing Products', defaultHref: '/admin/products', defaultGroup: 'finance-accounting', iconName: 'Box', featureId: 'accountingAndFinance' },
-  { id: '/admin/surcharges-fees', defaultLabel: 'Surcharges & Fees', defaultHref: '/admin/surcharges-fees', defaultGroup: 'finance-accounting', iconName: 'Percent', featureId: 'accountingAndFinance' },
-  { id: '/admin/non-customer-items', defaultLabel: 'Non-Customer Items', defaultHref: '/admin/non-customer-items', defaultGroup: 'finance-accounting', iconName: 'ShieldAlert', featureId: 'accountingAndFinance' },
+  { id: '/admin/services', defaultLabel: 'Invoicing Services', defaultHref: '/admin/services', defaultGroup: 'finance-accounting', iconName: 'Package', featureId: 'invoicingCatalog' },
+  { id: '/admin/products', defaultLabel: 'Invoicing Products', defaultHref: '/admin/products', defaultGroup: 'finance-accounting', iconName: 'Box', featureId: 'invoicingCatalog' },
+  { id: '/admin/surcharges-fees', defaultLabel: 'Surcharges & Fees', defaultHref: '/admin/surcharges-fees', defaultGroup: 'finance-accounting', iconName: 'Percent', featureId: 'invoicingCatalog' },
+  { id: '/admin/non-customer-items', defaultLabel: 'Non-Customer Items', defaultHref: '/admin/non-customer-items', defaultGroup: 'finance-accounting', iconName: 'ShieldAlert', featureId: 'invoicingCatalog' },
   { id: '/admin/customer-invoicing', defaultLabel: 'Customer Invoicing', defaultHref: '/admin/customer-invoicing', defaultGroup: 'finance-accounting', iconName: 'FileText', featureId: 'customerInvoicing' },
+  { id: '/admin/invoicing-completion', defaultLabel: 'Invoicing Completion', defaultHref: '/admin/invoicing-completion', defaultGroup: 'finance-accounting', iconName: 'CheckCircle2', featureId: 'customerInvoicing' },
+  { id: '/admin/invoices', defaultLabel: 'Invoices & Credits', defaultHref: '/admin/invoices', defaultGroup: 'finance-accounting', iconName: 'Receipt', featureId: 'customerInvoicing' },
 
   // Debt Management
   { id: '/admin/debt-management/overview', defaultLabel: 'Debt Overview', defaultHref: '/admin/debt-management/overview', defaultGroup: 'debt-management', iconName: 'LayoutDashboard', featureId: 'debtManagement' },

@@ -833,3 +833,40 @@ export const sendCancellationReminders = functions
     functions.logger.info(`sendCancellationReminders completed. Updated status and sent ${sentCount} reminder email(s) for tomorrow (${tomorrowYmd}).`);
     return null;
   });
+
+/**
+ * Scheduled Cloud Function running daily at 12:05 AM (Australia/Sydney)
+ * to trigger the Next.js transition cron (/api/cron/process-scheduled-service-changes),
+ * which promotes due scheduled service changes and processes due/overdue
+ * scheduled cancellations (marking Lost Customer, calling NetSuite Script 2514,
+ * and running MailPlus / LPO deactivation).
+ */
+export const processScheduledTransitionsDaily = functions
+  .region('australia-southeast1')
+  .runWith({ memory: '512MB', timeoutSeconds: 540 })
+  .pubsub.schedule('5 0 * * *')
+  .timeZone('Australia/Sydney')
+  .onRun(async () => {
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
+    const cronSecret = process.env.CRON_SECRET || 'prospectplus-cron-secret';
+    const targetUrl = `${appUrl}/api/cron/process-scheduled-service-changes`;
+
+    functions.logger.info(`Executing scheduled processScheduledTransitionsDaily (12:05 AM Australia/Sydney) -> ${targetUrl}`);
+
+    const response = await fetch(targetUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cronSecret}`,
+        'Content-Type': 'application/json',
+      },
+    });
+
+    const responseText = await response.text();
+    if (!response.ok) {
+      functions.logger.error(`processScheduledTransitionsDaily failed (${response.status}):`, responseText);
+      throw new Error(`Scheduled transitions cron failed with HTTP ${response.status}: ${responseText}`);
+    }
+
+    functions.logger.info('processScheduledTransitionsDaily completed:', responseText);
+    return null;
+  });

@@ -93,6 +93,7 @@ interface InvoiceDetailsDialogProps {
     [key: string]: any;
   };
   franchiseeName?: string;
+  isLocked?: boolean;
   onInvoiceDeleted?: (invoiceId: string) => void;
   onInvoiceUpdated?: (updatedInvoice: Invoice) => void;
 }
@@ -111,6 +112,7 @@ export function InvoiceDetailsDialog({
   maapBankAcctNo,
   companyAddress,
   franchiseeName,
+  isLocked,
   onInvoiceDeleted,
   onInvoiceUpdated,
 }: InvoiceDetailsDialogProps) {
@@ -138,8 +140,9 @@ export function InvoiceDetailsDialog({
   const [editAdminFeeRate, setEditAdminFeeRate] = useState(9.0);
   const [catalogItems, setCatalogItems] = useState<ServiceCatalogItem[]>([]);
 
-  const canDelete = canDeleteCustomerInvoice(userProfile, isSuperAdmin);
-  const canEdit = canCreateCustomerInvoice(userProfile, isSuperAdmin);
+  const isInvoiceLocked = Boolean(isLocked || (localInvoice as any)?.isLocked || (invoice as any)?.isLocked);
+  const canDelete = canDeleteCustomerInvoice(userProfile, isSuperAdmin) && !isInvoiceLocked;
+  const canEdit = canCreateCustomerInvoice(userProfile, isSuperAdmin) && !isInvoiceLocked;
   const canViewAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
 
   useEffect(() => {

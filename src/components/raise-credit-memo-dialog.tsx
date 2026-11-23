@@ -16,8 +16,19 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { AlertCircle, Loader2, ReceiptText } from 'lucide-react';
 import type { Invoice } from '@/lib/types';
-import { getInvoiceLineItems } from '@/lib/utils';
-import { resolveServiceCatalogItem, ServiceCatalogItem } from '@/lib/invoice-services-catalog';
+import type { ServiceCatalogItem } from '@/lib/invoice-services-catalog';
+import {
+  buildCreditLineDrafts,
+  computeCreditSummary,
+  getDuplicateSelectedItemIds,
+  getInvoiceDisplayNumber,
+  getInvoiceDocId,
+  getInvoiceInternalId,
+  getInvoiceTotalIncGst,
+  round2,
+  validateAndBuildCreditPayloadLines,
+  type CreditLineDraft,
+} from '@/lib/credit-memo-draft-utils';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 
@@ -32,23 +43,6 @@ interface RaiseCreditMemoDialogProps {
     creditMemoNumber: string;
     invoicePatch: Record<string, any>;
   }) => void;
-}
-
-interface CreditLineDraft {
-  key: string;
-  selected: boolean;
-  itemId: string;
-  itemName: string;
-  originalQty: number;
-  originalRate: number;
-  qty: string;
-  rate: string;
-  taxItem: string;
-  gstApplicable: 'Yes' | 'No';
-}
-
-function round2(n: number): number {
-  return Number((Number.isFinite(n) ? n : 0).toFixed(2));
 }
 
 export function RaiseCreditMemoDialog({
@@ -67,153 +61,26 @@ export function RaiseCreditMemoDialog({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
-  const invoiceDocId = useMemo(() => {
-    if (!invoice) return '';
-    return String(
-      (invoice as any).docId ||
-        invoice.id ||
-        (invoice as any).invoiceInternalId ||
-        (invoice as any).invoiceInternalID ||
-        (invoice as any).documentNumber ||
-        ''
-    ).trim();
-  }, [invoice]);
-
-  const invoiceNumber = useMemo(() => {
-    if (!invoice) return '';
-    return String(
-      (invoice as any).documentNumber ||
-        (invoice as any).invoiceDocumentID ||
-        (invoice as any).invoiceNumber ||
-        (invoice as any).tranId ||
-        invoice.id ||
-        ''
-    ).trim();
-  }, [invoice]);
-
-  const invoiceInternalId = useMemo(() => {
-    if (!invoice) return '';
-    return String(
-      (invoice as any).invoiceInternalId ||
-        (invoice as any).invoiceInternalID ||
-        (invoice as any).internalId ||
-        ''
-    ).trim();
-  }, [invoice]);
+  const invoiceDocId = useMemo(() => getInvoiceDocId(invoice), [invoice]);
+  const invoiceNumber = useMemo(() => getInvoiceDisplayNumber(invoice), [invoice]);
+  const invoiceInternalId = useMemo(() => getInvoiceInternalId(invoice), [invoice]);
 
   useEffect(() => {
     if (!isOpen || !invoice) return;
-
-    const rawLines = getInvoiceLineItems(invoice);
-    const seenIds = new Set<string>();
-
-    const initialDrafts: CreditLineDraft[] = rawLines.map((item: any, idx: number) => {
-      const itemName = String(
-        item.service || item.itemName || item.name || item.description || `Item ${idx + 1}`
-      ).trim();
-
-      const catalogMatch = resolveServiceCatalogItem(
-        {
-          itemId: item.itemId || item.netsuiteItemId,
-          service: itemName,
-          itemName,
-          itemCode: item.itemCode || item.code,
-        },
-        catalogItems
-      );
-
-      const resolvedItemId = String(
-        item.itemId ||
-          item.netsuiteItemId ||
-          catalogMatch?.netsuiteItemId ||
-          catalogMatch?.itemId ||
-          ''
-      ).trim();
-
-      const qtyNum = Number(item.qty ?? item.quantity ?? 1) || 0;
-      const rateNum = Number(item.rate ?? item.unitPrice ?? item.itemRate ?? 0) || 0;
-      const gstApplicable: 'Yes' | 'No' =
-        item.gstApplicable === 'No' ||
-        item.gstApplicable === false ||
-        String(item.taxItem || '').toUpperCase() === 'GSTFR' ||
-        catalogMatch?.gstApplicable === 'No' ||
-        catalogMatch?.gstApplicable === false
-          ? 'No'
-          : 'Yes';
-
-      const taxItem = String(
-        item.taxItem || (gstApplicable === 'No' ? 'GSTFR' : 'GST')
-      ).trim();
-
-      const canAutoSelect = Boolean(resolvedItemId) && !seenIds.has(resolvedItemId) && qtyNum > 0;
-      if (resolvedItemId) seenIds.add(resolvedItemId);
-
-      return {
-        key: `${resolvedItemId || itemName}-${idx}`,
-        selected: canAutoSelect,
-        itemId: resolvedItemId,
-        itemName,
-        originalQty: qtyNum,
-        originalRate: rateNum,
-        qty: String(qtyNum),
-        rate: rateNum.toFixed(2),
-        taxItem,
-        gstApplicable,
-      };
-    });
-
-    setLines(initialDrafts);
+    setLines(buildCreditLineDrafts(invoice, catalogItems));
     setMemo('');
     setSubmitError(null);
   }, [isOpen, invoice, catalogItems]);
 
-  const duplicateSelectedItemIds = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const l of lines) {
-      if (!l.selected || !l.itemId) continue;
-      counts.set(l.itemId, (counts.get(l.itemId) || 0) + 1);
-    }
-    const dups = new Set<string>();
-    for (const [id, count] of counts.entries()) {
-      if (count > 1) dups.add(id);
-    }
-    return dups;
-  }, [lines]);
+  const duplicateSelectedItemIds = useMemo(
+    () => getDuplicateSelectedItemIds(lines),
+    [lines]
+  );
 
-  const totals = useMemo(() => {
-    let exGst = 0;
-    let gst = 0;
-    let selectedCount = 0;
-
-    for (const l of lines) {
-      if (!l.selected) continue;
-      const qtyNum = Number(l.qty);
-      const rateNum = Number(l.rate);
-      if (!Number.isFinite(qtyNum) || qtyNum <= 0 || !Number.isFinite(rateNum) || rateNum < 0) {
-        continue;
-      }
-      selectedCount++;
-      const lineEx = round2(qtyNum * rateNum);
-      const lineGst = l.gstApplicable === 'Yes' ? round2(lineEx * 0.1) : 0;
-      exGst += lineEx;
-      gst += lineGst;
-    }
-
-    exGst = round2(exGst);
-    gst = round2(gst);
-    const incGst = round2(exGst + gst);
-    const invoiceTotal = round2(
-      Number(
-        (invoice as any)?.totalAmountIncGst ||
-          (invoice as any)?.amountIncGst ||
-          (invoice as any)?.total ||
-          0
-      )
-    );
-    const creditType = invoiceTotal > 0 && incGst >= invoiceTotal - 0.01 ? 'Full' : 'Partial';
-
-    return { exGst, gst, incGst, selectedCount, creditType };
-  }, [lines, invoice]);
+  const totals = useMemo(
+    () => computeCreditSummary(lines, getInvoiceTotalIncGst(invoice)),
+    [lines, invoice]
+  );
 
   const updateLine = (index: number, patch: Partial<CreditLineDraft>) => {
     setLines((prev) =>
@@ -230,56 +97,13 @@ export function RaiseCreditMemoDialog({
       setSubmitError('This invoice does not have a NetSuite Internal ID.');
       return;
     }
-    if (duplicateSelectedItemIds.size > 0) {
-      setSubmitError(
-        'Each NetSuite Item ID can only be selected once on a credit memo.'
-      );
+
+    const validation = validateAndBuildCreditPayloadLines(lines, duplicateSelectedItemIds);
+    if (!validation.ok) {
+      setSubmitError(validation.error);
       return;
     }
-
-    const selectedLines = lines.filter((l) => l.selected);
-    if (selectedLines.length === 0) {
-      setSubmitError('Select at least one line item to credit.');
-      return;
-    }
-
-    const payloadLines: Array<{
-      itemId: string;
-      itemName: string;
-      quantity: number;
-      rate: number;
-      originalQuantity: number;
-      originalRate: number;
-      taxItem: string;
-      gstApplicable: 'Yes' | 'No';
-    }> = [];
-
-    for (const l of selectedLines) {
-      if (!l.itemId) {
-        setSubmitError(`Line "${l.itemName}" is missing a NetSuite Item ID.`);
-        return;
-      }
-      const qtyNum = Number(l.qty);
-      const rateNum = Number(l.rate);
-      if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
-        setSubmitError(`Quantity for "${l.itemName}" must be greater than 0.`);
-        return;
-      }
-      if (!Number.isFinite(rateNum) || rateNum < 0) {
-        setSubmitError(`Rate for "${l.itemName}" must be 0 or greater.`);
-        return;
-      }
-      payloadLines.push({
-        itemId: l.itemId,
-        itemName: l.itemName,
-        quantity: qtyNum,
-        rate: rateNum,
-        originalQuantity: l.originalQty,
-        originalRate: l.originalRate,
-        taxItem: l.taxItem,
-        gstApplicable: l.gstApplicable,
-      });
-    }
+    const payloadLines = validation.payloadLines;
 
     setIsSubmitting(true);
     setSubmitError(null);

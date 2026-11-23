@@ -1667,11 +1667,14 @@ export function CustomerInvoicingClient() {
         console.warn('Could not persist invoicing queue to sessionStorage:', e);
       }
 
-      router.push(
-        `/companies/${targetCompany.id}/invoices/create?month=${encodeURIComponent(
-          selectedMonth
-        )}`
-      );
+      const targetUrl = `/companies/${targetCompany.id}/invoices/create?month=${encodeURIComponent(
+        selectedMonth
+      )}`;
+      if (typeof window !== 'undefined') {
+        window.open(targetUrl, '_blank', 'noopener,noreferrer');
+      } else {
+        router.push(targetUrl);
+      }
     },
     [
       filteredCompanies,
@@ -2101,6 +2104,10 @@ export function CustomerInvoicingClient() {
                 <Badge className="bg-emerald-600 text-white text-[10px]">
                   Sent to accounts@mailplus.com.au
                 </Badge>
+                <Badge className="bg-slate-800 text-white text-[10px] gap-1">
+                  <Lock className="h-3 w-3" />
+                  Invoices Locked
+                </Badge>
               </div>
               <p className="text-xs text-emerald-800 mt-0.5">
                 Submitted by <strong>{monthCompletion.submittedByName}</strong> on{' '}
@@ -2120,7 +2127,7 @@ export function CustomerInvoicingClient() {
             onClick={() => setIsCompleteDialogOpen(true)}
             className="border-emerald-300 text-emerald-900 hover:bg-emerald-100 text-xs shrink-0"
           >
-            View / Resend Summary
+            View Summary (Locked)
           </Button>
         </div>
       )}
@@ -2130,130 +2137,48 @@ export function CustomerInvoicingClient() {
         <div
           role="region"
           aria-label={`Mandatory Monthly Invoicing Status for ${selectedMonthLabel}`}
-          className={`rounded-2xl border p-4 sm:p-5 shadow-sm transition-all ${monthlyStats.notInvoicedCount === 0
-              ? 'border-rose-300 bg-white border-l-4 border-l-rose-600'
-              : 'border-amber-300 bg-white border-l-4 border-l-amber-500'
+          className={`rounded-xl border px-4 py-3 shadow-xs transition-colors ${monthlyStats.notInvoicedCount === 0
+            ? 'border-rose-200 bg-white'
+            : 'border-amber-200 bg-white'
             }`}
         >
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="flex items-start gap-3.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <div
-                className={`h-10 w-10 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${monthlyStats.notInvoicedCount === 0
-                    ? 'bg-rose-100 text-rose-700'
-                    : 'bg-amber-100 text-amber-700'
+                className={`h-9 w-9 rounded-lg flex items-center justify-center shrink-0 ${monthlyStats.notInvoicedCount === 0
+                  ? 'bg-rose-100 text-rose-700'
+                  : 'bg-amber-100 text-amber-700'
                   }`}
               >
-                <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                <AlertTriangle className="h-4.5 w-4.5" aria-hidden="true" />
               </div>
-              <div className="space-y-1.5">
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <Badge
                     className={`text-[10px] font-bold uppercase tracking-wider border-0 ${monthlyStats.notInvoicedCount === 0
-                        ? 'bg-rose-600 text-white animate-pulse'
-                        : 'bg-amber-500 text-white'
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-amber-500 text-white'
                       }`}
                   >
                     {monthlyStats.notInvoicedCount === 0
-                      ? 'Final Mandatory Step Required'
-                      : 'Mandatory Monthly Process Incomplete'}
+                      ? 'Final Step Required'
+                      : 'Monthly Invoicing Pending'}
                   </Badge>
-                  <span className="text-xs font-semibold text-slate-500">
-                    Territory: <strong className="text-slate-800">{activeFranchiseeName}</strong>
+                  <span className="text-xs font-bold text-slate-900 truncate">
+                    {monthlyStats.notInvoicedCount === 0
+                      ? `All ${monthlyStats.totalSigned} customers invoiced — complete & lock ${selectedMonthLabel}`
+                      : `${monthlyStats.invoicedCount} of ${monthlyStats.totalSigned} invoiced for ${selectedMonthLabel}`}
                   </span>
                 </div>
-
-                <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+                <p className="text-xs text-slate-600 mt-0.5 truncate">
                   {monthlyStats.notInvoicedCount === 0
-                    ? `All ${monthlyStats.totalSigned} Signed Customers Are Invoiced — Mark ${selectedMonthLabel} Invoicing as Completed Now!`
-                    : `${selectedMonthLabel} Invoicing Not Yet Marked as Completed (${monthlyStats.invoicedCount} of ${monthlyStats.totalSigned} Customers Invoiced)`}
-                </h3>
-
-                <p className="text-xs text-slate-600 max-w-3xl leading-relaxed">
-                  {monthlyStats.notInvoicedCount === 0 ? (
-                    <>
-                      Every signed customer has an invoice for <strong>{selectedMonthLabel}</strong>,
-                      but <strong>accounts@mailplus.com.au has not been notified yet</strong>. You
-                      must click <strong>&ldquo;Complete Invoicing for {selectedMonthLabel}&rdquo;</strong>{' '}
-                      to finalize your monthly billing.
-                    </>
-                  ) : (
-                    <>
-                      Submitting individual invoices does not finalize your month. Once you finish
-                      invoicing active customers, click{' '}
-                      <strong>&ldquo;Complete Invoicing for {selectedMonthLabel}&rdquo;</strong> to
-                      reconcile the remaining <strong>{monthlyStats.notInvoicedCount}</strong>{' '}
-                      uninvoiced account{monthlyStats.notInvoicedCount === 1 ? '' : 's'} (as{' '}
-                      <em>No Services</em>, <em>Assistance from Accounts</em>,{' '}
-                      <em>Follow-up from Sales</em>, or <em>Cancel</em>) and notify Accounts.
-                    </>
-                  )}
+                    ? `Click Complete Invoicing to compare against your 3-month average, notify Accounts, and lock ${selectedMonthLabel}.`
+                    : `${monthlyStats.notInvoicedCount} uninvoiced account${monthlyStats.notInvoicedCount === 1 ? '' : 's'} remaining — invoice or reconcile as No Services / Cancel to finish.`}
                 </p>
-
-                {/* 3-Step Visual Progress Tracker */}
-                <div className="pt-2 grid grid-cols-1 sm:grid-cols-3 gap-2 max-w-3xl">
-                  <div
-                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${monthlyStats.invoicedCount > 0
-                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                        : 'border-slate-200 bg-slate-50 text-slate-700'
-                      }`}
-                  >
-                    <span
-                      className={`h-5 w-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${monthlyStats.notInvoicedCount === 0
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-[#095c7b] text-white'
-                        }`}
-                    >
-                      {monthlyStats.notInvoicedCount === 0 ? '✓' : '1'}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="font-bold truncate">1. Invoice Active Customers</p>
-                      <p className="text-[11px] opacity-80">
-                        {monthlyStats.invoicedCount} / {monthlyStats.totalSigned} invoiced ($
-                        {monthlyStats.totalInvoicedAmount.toFixed(2)})
-                      </p>
-                    </div>
-                  </div>
-
-                  <div
-                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${monthlyStats.notInvoicedCount === 0
-                        ? 'border-emerald-200 bg-emerald-50/70 text-emerald-900'
-                        : 'border-amber-200 bg-amber-50/60 text-amber-900'
-                      }`}
-                  >
-                    <span
-                      className={`h-5 w-5 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${monthlyStats.notInvoicedCount === 0
-                          ? 'bg-emerald-600 text-white'
-                          : 'bg-amber-500 text-white'
-                        }`}
-                    >
-                      {monthlyStats.notInvoicedCount === 0 ? '✓' : '2'}
-                    </span>
-                    <div className="min-w-0">
-                      <p className="font-bold truncate">2. Reconcile Uninvoiced</p>
-                      <p className="text-[11px] opacity-80">
-                        {monthlyStats.notInvoicedCount === 0
-                          ? '0 uninvoiced remaining'
-                          : `${monthlyStats.notInvoicedCount} to mark No Services / Cancel`}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 rounded-lg border border-rose-200 bg-rose-50/70 text-rose-900 px-3 py-2 text-xs">
-                    <span className="h-5 w-5 rounded-full bg-rose-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                      3
-                    </span>
-                    <div className="min-w-0">
-                      <p className="font-bold truncate">3. Mark Month Completed</p>
-                      <p className="text-[11px] font-semibold text-rose-700">
-                        Pending — Required for Accounts
-                      </p>
-                    </div>
-                  </div>
-                </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0 self-start lg:self-center">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               {firstUninvoicedCustomer && (
                 <Button
                   size="sm"
@@ -2264,9 +2189,9 @@ export function CustomerInvoicingClient() {
                       franchiseeScopedCompanies
                     )
                   }
-                  className="border-[#095c7b]/30 text-[#095c7b] hover:bg-sky-50 font-bold text-xs h-9 px-3.5"
+                  className="border-[#095c7b]/30 text-[#095c7b] hover:bg-sky-50 font-bold text-xs h-8 px-3"
                 >
-                  <Play className="h-3.5 w-3.5 mr-1.5 fill-[#095c7b]" />
+                  <Play className="h-3 w-3 mr-1.5 fill-[#095c7b]" />
                   {monthlyStats.invoicedCount > 0
                     ? `Invoice Remaining (${monthlyStats.notInvoicedCount})`
                     : 'Start Invoicing Queue'}
@@ -2276,9 +2201,9 @@ export function CustomerInvoicingClient() {
               <Button
                 size="sm"
                 onClick={() => setIsCompleteDialogOpen(true)}
-                className="bg-[#095c7b] hover:bg-[#074861] text-white font-extrabold text-xs h-9 px-4 shadow-md"
+                className="bg-[#095c7b] hover:bg-[#074861] text-white font-bold text-xs h-8 px-3.5 shadow-xs"
               >
-                <MailCheck className="h-4 w-4 mr-1.5 text-[#eaf143]" />
+                <MailCheck className="h-3.5 w-3.5 mr-1.5 text-[#eaf143]" />
                 Complete Invoicing for {selectedMonthLabel}
               </Button>
             </div>
@@ -2369,8 +2294,8 @@ export function CustomerInvoicingClient() {
                     type="button"
                     onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'pending' }))}
                     className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'pending'
-                        ? 'bg-white text-amber-800 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-amber-800 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
                       }`}
                   >
                     Pending Completion ({adminTrackerSummary.pending})
@@ -2379,8 +2304,8 @@ export function CustomerInvoicingClient() {
                     type="button"
                     onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'completed' }))}
                     className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'completed'
-                        ? 'bg-white text-emerald-800 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-emerald-800 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
                       }`}
                   >
                     Completed ({adminTrackerSummary.completed})
@@ -2389,8 +2314,8 @@ export function CustomerInvoicingClient() {
                     type="button"
                     onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'all' }))}
                     className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'all'
-                        ? 'bg-white text-[#095c7b] shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-white text-[#095c7b] shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
                       }`}
                   >
                     All ({adminTrackerSummary.total})
@@ -2424,10 +2349,10 @@ export function CustomerInvoicingClient() {
                       <div
                         key={item.name}
                         className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition-all ${item.isCompleted
-                            ? 'border-emerald-200 bg-emerald-50/30'
-                            : item.invoicedCount > 0 && item.uninvoicedCount === 0
-                              ? 'border-rose-200 bg-rose-50/40'
-                              : 'border-slate-200 bg-white hover:border-slate-300'
+                          ? 'border-emerald-200 bg-emerald-50/30'
+                          : item.invoicedCount > 0 && item.uninvoicedCount === 0
+                            ? 'border-rose-200 bg-rose-50/40'
+                            : 'border-slate-200 bg-white hover:border-slate-300'
                           } ${isSelectedFran ? 'ring-2 ring-[#095c7b]' : ''}`}
                       >
                         <div className="flex items-start justify-between gap-2">
@@ -2546,129 +2471,120 @@ export function CustomerInvoicingClient() {
         </Card>
       )}
 
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card
-          onClick={() => {
-            applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'all' } }));
-            setCurrentPage(1);
-          }}
-          className={`cursor-pointer border transition-all ${filters.invoiceStatus === 'all'
-              ? 'border-[#095c7b] ring-1 ring-[#095c7b]/20 shadow-sm'
-              : 'border-slate-200 shadow-sm hover:border-slate-300'
+      {/* Unified 4-Column Financial & Territory Summary Strip */}
+      <section
+        aria-label={`Monthly invoicing summary for ${selectedMonthLabel}`}
+        className="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-slate-200">
+          {/* Column 1: Signed Customers */}
+          <button
+            type="button"
+            onClick={() => {
+              applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'all' } }));
+              setCurrentPage(1);
+            }}
+            className={`text-left p-4 sm:p-5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-inset ${
+              filters.invoiceStatus === 'all' ? 'bg-sky-50/40' : 'hover:bg-slate-50/70'
             }`}
-        >
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Signed Customers
-              </p>
-              <h3 className="text-2xl font-bold text-slate-800 mt-1">
-                {loading ? (
-                  <Skeleton className="h-8 w-16" />
-                ) : (
-                  monthlyStats.totalSigned.toLocaleString()
-                )}
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">Active signed accounts</p>
+              </span>
+              <Building2 className="h-4 w-4 text-[#095c7b] shrink-0" aria-hidden="true" />
             </div>
-            <div className="h-12 w-12 rounded-xl bg-blue-50 text-[#095c7b] flex items-center justify-center font-bold">
-              <Building2 className="h-6 w-6" />
+            <div className="text-2xl font-extrabold text-slate-900 mt-1.5 tabular-nums">
+              {loading ? <Skeleton className="h-8 w-16" /> : monthlyStats.totalSigned.toLocaleString()}
             </div>
-          </CardContent>
-        </Card>
+            <p className="text-xs text-slate-500 mt-0.5">Active signed accounts</p>
+          </button>
 
-        <Card
-          onClick={() => {
-            applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'not_invoiced_for_month' } }));
-            setCurrentPage(1);
-          }}
-          className={`cursor-pointer border transition-all ${filters.invoiceStatus === 'not_invoiced_for_month'
-              ? 'border-amber-500 ring-1 ring-amber-500/20 shadow-sm'
-              : 'border-slate-200 shadow-sm hover:border-amber-300'
+          {/* Column 2: Needs Invoicing */}
+          <button
+            type="button"
+            onClick={() => {
+              applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'not_invoiced_for_month' } }));
+              setCurrentPage(1);
+            }}
+            className={`text-left p-4 sm:p-5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-inset ${
+              filters.invoiceStatus === 'not_invoiced_for_month' ? 'bg-amber-50/60' : 'hover:bg-slate-50/70'
             }`}
-        >
-          <CardContent className="p-5 flex items-center justify-between">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-amber-700">
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-amber-700">
                 Needs Invoicing ({selectedMonthLabel})
-              </p>
-              <h3 className="text-2xl font-bold text-amber-600 mt-1">
+              </span>
+              <Clock className="h-4 w-4 text-amber-600 shrink-0" aria-hidden="true" />
+            </div>
+            <div className="text-2xl font-extrabold text-amber-600 mt-1.5 tabular-nums">
+              {loading || loadingInvoices ? (
+                <Skeleton className="h-8 w-16" />
+              ) : (
+                monthlyStats.notInvoicedCount.toLocaleString()
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">Click to filter pending customers</p>
+          </button>
+
+          {/* Column 3: Invoiced */}
+          <button
+            type="button"
+            onClick={() => {
+              applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'invoiced_for_month' } }));
+              setCurrentPage(1);
+            }}
+            className={`text-left p-4 sm:p-5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-inset ${
+              filters.invoiceStatus === 'invoiced_for_month' ? 'bg-emerald-50/60' : 'hover:bg-slate-50/70'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
+                Invoiced ({selectedMonthLabel})
+              </span>
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
+            </div>
+            <div className="flex items-baseline gap-2 mt-1.5 tabular-nums">
+              <span className="text-2xl font-extrabold text-emerald-600">
                 {loading || loadingInvoices ? (
                   <Skeleton className="h-8 w-16" />
                 ) : (
-                  monthlyStats.notInvoicedCount.toLocaleString()
+                  monthlyStats.invoicedCount.toLocaleString()
                 )}
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">Click to filter pending customers</p>
+              </span>
+              {!loading && !loadingInvoices && monthlyStats.totalInvoicedAmount > 0 && (
+                <span className="text-xs font-semibold text-emerald-700">
+                  (${monthlyStats.totalInvoicedAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+                </span>
+              )}
             </div>
-            <div className="h-12 w-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center font-bold">
-              <Clock className="h-6 w-6" />
-            </div>
-          </CardContent>
-        </Card>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {monthCompletion ? 'Completed & locked for period' : 'Submitted for period'}
+            </p>
+          </button>
 
-        <Card
-          onClick={() => {
-            applyFilters((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'invoiced_for_month' } }));
-            setCurrentPage(1);
-          }}
-          className={`cursor-pointer border transition-all ${filters.invoiceStatus === 'invoiced_for_month'
-              ? 'border-emerald-600 ring-1 ring-emerald-600/20 shadow-sm'
-              : 'border-slate-200 shadow-sm hover:border-emerald-300'
-            }`}
-        >
-          <CardContent className="p-5 flex items-center justify-between">
+          {/* Column 4: Territory Scope & Progress */}
+          <div className="p-4 sm:p-5 flex flex-col justify-between">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
-                Invoiced ({selectedMonthLabel})
-              </p>
-              <div className="flex items-baseline gap-2 mt-1">
-                <h3 className="text-2xl font-bold text-emerald-600">
-                  {loading || loadingInvoices ? (
-                    <Skeleton className="h-8 w-16" />
-                  ) : (
-                    monthlyStats.invoicedCount.toLocaleString()
-                  )}
-                </h3>
-                {!loading && !loadingInvoices && monthlyStats.totalInvoicedAmount > 0 && (
-                  <span className="text-xs font-semibold text-emerald-700">
-                    (${monthlyStats.totalInvoicedAmount.toFixed(2)})
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">Submitted & locked for period</p>
-            </div>
-            <div className="h-12 w-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold">
-              <CheckCircle2 className="h-6 w-6" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-slate-200 shadow-sm hover:shadow transition-shadow">
-          <CardContent className="p-5 flex flex-col justify-between h-full">
-            <div className="flex items-center justify-between">
-              <div className="min-w-0 flex-1 pr-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   {isFranchisee ? 'Franchise Territory' : 'Active Scope'}
-                </p>
-                <h3
-                  className="text-xl font-bold text-slate-800 mt-1 truncate max-w-[190px]"
-                  title={activeFranchiseeName}
-                >
-                  {loading ? <Skeleton className="h-8 w-24" /> : activeFranchiseeName}
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  {monthlyStats.totalSigned > 0
-                    ? `${Math.round(
+                </span>
+                <Store className="h-4 w-4 text-[#095c7b] shrink-0" aria-hidden="true" />
+              </div>
+              <div
+                className="text-lg font-bold text-slate-900 mt-1.5 truncate"
+                title={activeFranchiseeName}
+              >
+                {loading ? <Skeleton className="h-7 w-24" /> : activeFranchiseeName}
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                {monthlyStats.totalSigned > 0
+                  ? `${Math.round(
                       (monthlyStats.invoicedCount / monthlyStats.totalSigned) * 100
                     )}% invoiced for ${selectedMonthLabel}`
-                    : 'Assigned territory'}
-                </p>
-              </div>
-              <div className="h-12 w-12 rounded-xl bg-sky-50 text-[#095c7b] flex items-center justify-center font-bold shrink-0">
-                <Store className="h-6 w-6" />
-              </div>
+                  : 'Assigned territory'}
+              </p>
             </div>
             {!loading && !loadingInvoices && monthlyStats.totalSigned > 0 && (
               <div className="mt-3 pt-2.5 border-t border-slate-100">
@@ -2685,117 +2601,39 @@ export function CustomerInvoicingClient() {
                 </div>
               </div>
             )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Invoice Totals by Invoice Type (Filtered) */}
-      <Card className="border-slate-200 shadow-sm bg-white">
-        <CardContent className="p-4 sm:p-5 space-y-3.5">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="h-7 w-7 rounded-lg bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center">
-                <Layers className="h-4 w-4" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-                  <span>Invoice Amounts by Type — {selectedMonthLabel}</span>
-                  {hasActiveFilters && (
-                    <Badge
-                      variant="outline"
-                      className="text-[10px] bg-sky-50 text-[#095c7b] border-sky-200 font-semibold"
-                    >
-                      Filtered View ({filteredCompanies.length.toLocaleString()} customers)
-                    </Badge>
-                  )}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Total invoiced value broken down by invoice type for the currently applied filters. Click any type to filter.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2 self-start sm:self-center bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2">
-              <DollarSign className="h-4 w-4 text-emerald-600 shrink-0" />
-              <div className="text-right">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                  {filters.invoiceType === 'all'
-                    ? 'Filtered Total (All Types)'
-                    : `Filtered Total (${filters.invoiceType})`}
-                </p>
-                {loading || loadingInvoices ? (
-                  <Skeleton className="h-5 w-24 mt-0.5 ml-auto" />
-                ) : (
-                  <p className="text-base font-extrabold text-slate-900">
-                    $
-                    {invoiceTypeBreakdown.activeTotalAmount.toLocaleString('en-AU', {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}{' '}
-                    <span className="text-xs font-medium text-slate-500">
-                      ({invoiceTypeBreakdown.activeTotalCount.toLocaleString()}{' '}
-                      {invoiceTypeBreakdown.activeTotalCount === 1 ? 'invoice' : 'invoices'})
-                    </span>
-                  </p>
-                )}
-              </div>
-            </div>
           </div>
+        </div>
 
-          {invoiceTypeBreakdown.items.length > 0 && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-              {/* All Types Summary Pill */}
+        {/* Compact Inline Invoice Type Breakdown Bar */}
+        {invoiceTypeBreakdown.items.length > 0 && (
+          <div className="px-4 py-2.5 bg-slate-50/70 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-slate-500 mr-1">
+                {selectedMonthLabel} by Type:
+              </span>
               <button
                 type="button"
                 onClick={() => {
                   applyFilters((prev) => ({
-        ...prev,
-        filters: { ...prev.filters, invoiceType: 'all' },
-      }));
+                    ...prev,
+                    filters: { ...prev.filters, invoiceType: 'all' },
+                  }));
                   setCurrentPage(1);
                 }}
-                className={`text-left rounded-xl border p-3 transition-all ${filters.invoiceType === 'all'
-                    ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/20 shadow-sm'
-                    : 'border-slate-200 bg-slate-50/50 hover:border-slate-300 hover:bg-slate-50'
-                  }`}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
+                  filters.invoiceType === 'all'
+                    ? 'border-[#095c7b] bg-[#095c7b] text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                }`}
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-[#095c7b] truncate">
-                    All Types
-                  </span>
-                  <Badge
-                    variant="secondary"
-                    className="text-[10px] px-1.5 py-0 h-4 bg-white border border-slate-200 text-slate-700 font-mono"
-                  >
-                    {loading || loadingInvoices ? '…' : invoiceTypeBreakdown.allTypesCount}
-                  </Badge>
-                </div>
-                <div className="mt-1.5">
-                  {loading || loadingInvoices ? (
-                    <Skeleton className="h-6 w-20" />
-                  ) : (
-                    <p className="text-base font-extrabold text-slate-900">
-                      $
-                      {invoiceTypeBreakdown.allTypesTotalAmount.toLocaleString('en-AU', {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2,
-                      })}
-                    </p>
-                  )}
-                  <p className="text-[10px] text-slate-500 mt-0.5">Combined total</p>
-                </div>
+                <span>All Types</span>
+                <span className="opacity-85">
+                  ${invoiceTypeBreakdown.allTypesTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
               </button>
 
-              {/* Individual Invoice Type Cards (only types with value > $0) */}
               {invoiceTypeBreakdown.items.map((item) => {
                 const isSelected = filters.invoiceType === item.type;
-                const pct =
-                  invoiceTypeBreakdown.allTypesTotalAmount > 0
-                    ? Math.round(
-                      (item.totalAmount / invoiceTypeBreakdown.allTypesTotalAmount) * 100
-                    )
-                    : 0;
-
                 return (
                   <button
                     key={item.type}
@@ -2810,50 +2648,31 @@ export function CustomerInvoicingClient() {
                       }));
                       setCurrentPage(1);
                     }}
-                    className={`text-left rounded-xl border p-3 transition-all ${isSelected
-                        ? 'border-[#095c7b] bg-[#095c7b]/5 ring-1 ring-[#095c7b]/20 shadow-sm'
-                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/70'
-                      }`}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
+                      isSelected
+                        ? 'border-[#095c7b] bg-[#095c7b] text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                    }`}
                   >
-                    <div className="flex items-center justify-between gap-1">
-                      <span
-                        className="text-[11px] font-bold uppercase tracking-wider text-slate-600 truncate"
-                        title={item.type}
-                      >
-                        {item.type}
-                      </span>
-                      <Badge
-                        variant="secondary"
-                        className="text-[10px] px-1.5 py-0 h-4 font-mono bg-emerald-50 text-emerald-700 border border-emerald-200"
-                      >
-                        {loading || loadingInvoices ? '…' : item.count}
-                      </Badge>
-                    </div>
-                    <div className="mt-1.5">
-                      {loading || loadingInvoices ? (
-                        <Skeleton className="h-6 w-20" />
-                      ) : (
-                        <p className="text-base font-extrabold text-slate-900">
-                          $
-                          {item.totalAmount.toLocaleString('en-AU', {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })}
-                        </p>
-                      )}
-                      <p className="text-[10px] text-slate-500 mt-0.5">
-                        {loading || loadingInvoices
-                          ? 'Loading...'
-                          : `${item.count} ${item.count === 1 ? 'invoice' : 'invoices'} • ${pct}%`}
-                      </p>
-                    </div>
+                    <span>{item.type}</span>
+                    <span className="opacity-85">
+                      ${item.totalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({item.count})
+                    </span>
                   </button>
                 );
               })}
             </div>
-          )}
-        </CardContent>
-      </Card>
+
+            <div className="text-[11px] text-slate-600 tabular-nums">
+              Total:{' '}
+              <strong className="text-slate-900">
+                ${invoiceTypeBreakdown.activeTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </strong>{' '}
+              ({invoiceTypeBreakdown.activeTotalCount})
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Filter Toolbar */}
       <Card className="border-slate-200 shadow-sm">
@@ -2874,8 +2693,8 @@ export function CustomerInvoicingClient() {
                     setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'all' } }));
                   }}
                   className={`px-2.5 py-1 rounded-md font-medium transition-colors ${draftInvoicingState.filters.invoiceStatus === 'all'
-                      ? 'bg-[#095c7b] text-white'
-                      : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-[#095c7b] text-white'
+                    : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
                   All ({monthlyStats.totalSigned})
@@ -2889,8 +2708,8 @@ export function CustomerInvoicingClient() {
                     }));
                   }}
                   className={`px-2.5 py-1 rounded-md font-medium transition-colors ${draftInvoicingState.filters.invoiceStatus === 'not_invoiced_for_month'
-                      ? 'bg-amber-600 text-white'
-                      : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-amber-600 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
                   Needs Invoicing ({monthlyStats.notInvoicedCount})
@@ -2901,8 +2720,8 @@ export function CustomerInvoicingClient() {
                     setDraftInvoicingState((prev) => ({ ...prev, filters: { ...prev.filters, invoiceStatus: 'invoiced_for_month' } }));
                   }}
                   className={`px-2.5 py-1 rounded-md font-medium transition-colors ${draftInvoicingState.filters.invoiceStatus === 'invoiced_for_month'
-                      ? 'bg-emerald-600 text-white'
-                      : 'text-slate-600 hover:text-slate-900'
+                    ? 'bg-emerald-600 text-white'
+                    : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
                   Invoiced ({monthlyStats.invoicedCount})
@@ -3309,9 +3128,9 @@ export function CustomerInvoicingClient() {
                     type="button"
                     onClick={() => {
                       applyFilters((prev) => ({
-        ...prev,
-        filters: { ...prev.filters, invoiceType: 'all' },
-      }));
+                        ...prev,
+                        filters: { ...prev.filters, invoiceType: 'all' },
+                      }));
                       setCurrentPage(1);
                     }}
                     className="hover:bg-sky-200/60 rounded-full p-0.5"
@@ -3394,9 +3213,6 @@ export function CustomerInvoicingClient() {
                     Franchisee
                   </TableHead>
                   <TableHead className="font-bold text-slate-700 text-xs uppercase tracking-wider">
-                    Services Configured
-                  </TableHead>
-                  <TableHead className="font-bold text-slate-700 text-xs uppercase tracking-wider">
                     {selectedMonthLabel} Status
                   </TableHead>
                   <TableHead className="font-bold text-slate-700 text-xs uppercase tracking-wider">
@@ -3422,9 +3238,6 @@ export function CustomerInvoicingClient() {
                         <Skeleton className="h-5 w-24" />
                       </TableCell>
                       <TableCell>
-                        <Skeleton className="h-5 w-36" />
-                      </TableCell>
-                      <TableCell>
                         <Skeleton className="h-5 w-28" />
                       </TableCell>
                       <TableCell>
@@ -3437,7 +3250,7 @@ export function CustomerInvoicingClient() {
                   ))
                 ) : paginatedCompanies.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={7} className="h-48 text-center">
+                    <TableCell colSpan={6} className="h-48 text-center">
                       <div className="flex flex-col items-center justify-center text-slate-500">
                         <Building2 className="h-10 w-10 text-slate-300 mb-2" />
                         <p className="font-semibold text-slate-700 text-base">
@@ -3523,8 +3336,8 @@ export function CustomerInvoicingClient() {
                       <TableRow
                         key={company.id}
                         className={`transition-colors group ${isInvoicedForMonth
-                            ? 'bg-emerald-50/25 hover:bg-emerald-50/50'
-                            : 'hover:bg-slate-50/60'
+                          ? 'bg-emerald-50/25 hover:bg-emerald-50/50'
+                          : 'hover:bg-slate-50/60'
                           }`}
                       >
                         {/* Company ID */}
@@ -3611,56 +3424,6 @@ export function CustomerInvoicingClient() {
                           ) : (
                             <span className="text-xs text-slate-400 italic">Unassigned</span>
                           )}
-                        </TableCell>
-
-                        {/* Services Configured */}
-                        <TableCell>
-                          <div className="flex flex-col gap-1 items-start">
-                            {company.hasInvoiceTemplate && (
-                              <Badge className="text-[10px] bg-teal-50 text-teal-700 hover:bg-teal-100 border-teal-200 font-semibold px-1.5 py-0 h-4 gap-1 flex items-center mb-0.5">
-                                <Bookmark className="w-2.5 h-2.5 fill-teal-600/30 text-teal-700" />
-                                Template Saved
-                              </Badge>
-                            )}
-                            {hasServices ? (
-                              <div className="flex flex-wrap gap-1 max-w-[240px]">
-                                {company.services!.slice(0, 2).map((srv: any, idx: number) => {
-                                  const title =
-                                    typeof srv === 'string'
-                                      ? srv
-                                      : srv.name || srv.serviceName || 'Service';
-                                  const rate =
-                                    typeof srv === 'object' && srv.rate !== undefined
-                                      ? `$${srv.rate}`
-                                      : '';
-                                  return (
-                                    <Badge
-                                      key={idx}
-                                      variant="secondary"
-                                      className="text-[11px] bg-slate-100 text-slate-700 border-slate-200"
-                                    >
-                                      {title}{' '}
-                                      {rate && (
-                                        <span className="text-slate-500 ml-1 font-mono">
-                                          ({rate})
-                                        </span>
-                                      )}
-                                    </Badge>
-                                  );
-                                })}
-                                {company.services!.length > 2 && (
-                                  <Badge
-                                    variant="outline"
-                                    className="text-[10px] text-slate-500 border-slate-200"
-                                  >
-                                    +{company.services!.length - 2} more
-                                  </Badge>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-xs text-slate-400">Default Services</span>
-                            )}
-                          </div>
                         </TableCell>
 
                         {/* Monthly Billing Status */}
@@ -3777,13 +3540,13 @@ export function CustomerInvoicingClient() {
                                 {lastInvoiceTypeLabel && (
                                   <Badge
                                     variant="outline"
-                                    className="text-[9px] px-1 py-0 h-3.5 border-slate-200 text-slate-500 font-medium"
+                                    className="text-[10px] px-1.5 py-0 h-4 border-slate-200 text-slate-500 font-medium"
                                   >
                                     {lastInvoiceTypeLabel}
                                   </Badge>
                                 )}
                               </div>
-                              <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                              <div className="flex items-center gap-1.5 text-[11px] text-slate-500 tabular-nums">
                                 <span>{safeFormatDate(invoiceDateStr)}</span>
                                 {invoiceTotalVal !== undefined && (
                                   <span className="font-bold text-slate-700">
@@ -3801,35 +3564,67 @@ export function CustomerInvoicingClient() {
                         <TableCell className="text-right">
                           {isInvoicedForMonth ? (
                             <div className="flex items-center justify-end gap-1.5">
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() =>
-                                  navigateToCustomerInvoiceWorkbench(company, filteredCompanies)
-                                }
-                                className="border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 font-semibold text-xs h-8 px-3"
-                                title="View or edit submitted invoice for this month"
-                              >
-                                <Eye className="h-3.5 w-3.5 mr-1.5 text-emerald-700" />
-                                View / Edit
-                              </Button>
-                              {canDeleteInvoice && monthInvoice && (
+                              {monthCompletion || (monthInvoice as any)?.isLocked ? (
                                 <Button
                                   size="sm"
                                   variant="outline"
-                                  disabled={deletingInvoiceKey === `${company.id}_${monthInvoiceDocId}`}
-                                  onClick={() => handleQuickDeleteInvoice(company, monthInvoice)}
-                                  className="h-8 w-8 p-0 border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 shrink-0"
-                                  title={`Delete Invoice #${monthInvoiceDocId} (Admin)`}
+                                  onClick={() => {
+                                    if (monthInvoice) {
+                                      setSelectedInvoice(monthInvoice);
+                                      setSelectedInvoiceCompany(company);
+                                    }
+                                  }}
+                                  className="border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 font-semibold text-xs h-8 px-3"
+                                  title="Monthly invoicing is completed and locked — view only"
                                 >
-                                  {deletingInvoiceKey === `${company.id}_${monthInvoiceDocId}` ? (
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  ) : (
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  )}
+                                  <Lock className="h-3.5 w-3.5 mr-1.5 text-slate-600" />
+                                  View (Locked)
+                                </Button>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() =>
+                                    navigateToCustomerInvoiceWorkbench(company, filteredCompanies)
+                                  }
+                                  className="border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 font-semibold text-xs h-8 px-3"
+                                  title="View or edit submitted invoice for this month"
+                                >
+                                  <Eye className="h-3.5 w-3.5 mr-1.5 text-emerald-700" />
+                                  View / Edit
                                 </Button>
                               )}
+                              {canDeleteInvoice &&
+                                monthInvoice &&
+                                !monthCompletion &&
+                                !(monthInvoice as any)?.isLocked && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={deletingInvoiceKey === `${company.id}_${monthInvoiceDocId}`}
+                                    onClick={() => handleQuickDeleteInvoice(company, monthInvoice)}
+                                    className="h-8 w-8 p-0 border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 shrink-0"
+                                    title={`Delete Invoice #${monthInvoiceDocId} (Admin)`}
+                                  >
+                                    {deletingInvoiceKey === `${company.id}_${monthInvoiceDocId}` ? (
+                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    )}
+                                  </Button>
+                                )}
                             </div>
+                          ) : monthCompletion ? (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled
+                              title="Monthly invoicing for this period has been completed and locked"
+                              className="border-slate-200 bg-slate-50 text-slate-400 font-medium text-xs h-8 px-3 cursor-not-allowed"
+                            >
+                              <Lock className="h-3.5 w-3.5 mr-1.5" />
+                              Locked
+                            </Button>
                           ) : (
                             <Button
                               size="sm"
@@ -4007,12 +3802,15 @@ export function CustomerInvoicingClient() {
           invoicedCustomersCount={monthlyStats.invoicedCount}
           totalInvoicedAmount={monthlyStats.totalInvoicedAmount}
           uninvoicedCustomers={monthlyStats.uninvoicedList}
+          scopedCompanies={franchiseeScopedCompanies}
+          groupedInvoices={groupedInvoices}
           mpProductsByCompanyId={mpProductsMonthMap}
           existingCompletion={monthCompletion}
           onCompleted={(comp) => {
             setMonthCompletion(comp);
             fetchCompanies();
             fetchMonthCompletionStatus();
+            refreshMonthInvoices();
           }}
           onInvoiceCustomer={(company) => {
             navigateToCustomerInvoiceWorkbench(company, franchiseeScopedCompanies);
@@ -4031,6 +3829,7 @@ export function CustomerInvoicingClient() {
             }
           }}
           invoice={selectedInvoice}
+          isLocked={Boolean(monthCompletion) || Boolean((selectedInvoice as any)?.isLocked)}
           companyId={selectedInvoiceCompany?.id}
           companyName={selectedInvoiceCompany?.companyName}
           companyAbn={selectedInvoiceCompany?.abn}

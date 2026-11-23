@@ -1,0 +1,322 @@
+'use client';
+
+import React from 'react';
+import Link from 'next/link';
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  CheckCircle2,
+  Clock,
+  Lock,
+  ExternalLink,
+  UserCheck,
+  Ban,
+  AlertTriangle,
+  CalendarOff,
+  PhoneCall,
+} from 'lucide-react';
+import type {
+  FranchiseeCompletionRow,
+  ReconciliationCustomerItem,
+} from '@/lib/invoicing-completion-utils';
+
+interface InvoicingCompletionDrawerProps {
+  row: FranchiseeCompletionRow | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}
+
+function formatAud(amount: number): string {
+  return new Intl.NumberFormat('en-AU', {
+    style: 'currency',
+    currency: 'AUD',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount || 0);
+}
+
+function formatDateTime(iso: string | null): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat('en-AU', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+}
+
+function ReconciliationGroup({
+  title,
+  icon,
+  badgeClass,
+  items,
+  emptyLabel,
+}: {
+  title: string;
+  icon: React.ReactNode;
+  badgeClass: string;
+  items: ReconciliationCustomerItem[];
+  emptyLabel?: string;
+}) {
+  if (items.length === 0) {
+    if (!emptyLabel) return null;
+    return (
+      <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 text-xs text-slate-500">
+        {emptyLabel}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+          {icon}
+          <span>{title}</span>
+        </div>
+        <Badge variant="outline" className={badgeClass}>
+          {items.length}
+        </Badge>
+      </div>
+      <div className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white">
+        {items.map((item, idx) => (
+          <div
+            key={`${item.companyId}-${idx}`}
+            className="flex items-start justify-between gap-3 p-3 text-xs"
+          >
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-2">
+                {item.companyId && !item.isMissingCustomer ? (
+                  <Link
+                    href={`/companies/${encodeURIComponent(item.companyId)}`}
+                    className="font-semibold text-[#095c7b] hover:underline truncate"
+                  >
+                    {item.companyName}
+                  </Link>
+                ) : (
+                  <span className="font-semibold text-slate-900 truncate">
+                    {item.companyName}
+                  </span>
+                )}
+                {item.entityId && (
+                  <span className="text-[11px] text-slate-400 tabular-nums">
+                    #{item.entityId}
+                  </span>
+                )}
+              </div>
+              {(item.issueReason || item.cancellationReason || item.notes) && (
+                <p className="text-slate-600 leading-relaxed">
+                  {item.issueReason || item.cancellationReason || item.notes}
+                </p>
+              )}
+              {item.salesRepAssigned && (
+                <p className="text-[11px] text-slate-500">
+                  Sales Rep: {item.salesRepAssigned}
+                </p>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function InvoicingCompletionDrawer({
+  row,
+  open,
+  onOpenChange,
+}: InvoicingCompletionDrawerProps) {
+  if (!row) return null;
+
+  const customerInvoicingHref = `/admin/customer-invoicing?month=${encodeURIComponent(
+    row.billingMonth
+  )}&franchisee=${encodeURIComponent(row.franchiseeName)}`;
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
+        side="right"
+        className="w-full sm:max-w-[600px] flex flex-col p-0 bg-white"
+      >
+        <SheetHeader className="px-6 pt-6 pb-4 border-b border-slate-200 space-y-2">
+          <div className="flex flex-wrap items-center gap-2 pr-6">
+            <SheetTitle className="text-xl font-semibold text-[#1A3D33]">
+              {row.franchiseeName}
+            </SheetTitle>
+            {row.franchiseeId && (
+              <Badge variant="outline" className="text-xs tabular-nums text-slate-600">
+                ID: {row.franchiseeId}
+              </Badge>
+            )}
+            {row.state && (
+              <Badge variant="outline" className="text-xs text-slate-600">
+                {row.state}
+              </Badge>
+            )}
+          </div>
+          <SheetDescription className="flex flex-wrap items-center gap-2 text-xs">
+            {row.isCompleted ? (
+              <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-50 gap-1">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Completed ({row.billingMonthLabel})
+              </Badge>
+            ) : (
+              <Badge className="bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-50 gap-1">
+                <Clock className="h-3.5 w-3.5" />
+                Pending ({row.billingMonthLabel})
+              </Badge>
+            )}
+            {row.isLocked && (
+              <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-200 gap-1">
+                <Lock className="h-3 w-3" />
+                Locked
+              </Badge>
+            )}
+          </SheetDescription>
+        </SheetHeader>
+
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
+          {/* Metrics Strip */}
+          <div className="grid grid-cols-3 gap-3">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="text-[11px] font-medium text-slate-500">Customers Invoiced</div>
+              <div className="mt-1 text-lg font-semibold text-slate-900 tabular-nums">
+                {row.invoicedCustomersCount}
+                <span className="text-xs font-normal text-slate-500">
+                  {' '}
+                  / {row.totalSignedCustomers}
+                </span>
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="text-[11px] font-medium text-slate-500">Total Invoiced</div>
+              <div className="mt-1 text-lg font-semibold text-[#095c7b] tabular-nums">
+                {formatAud(row.totalInvoicedAmount)}
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
+              <div className="text-[11px] font-medium text-slate-500">Reconciled</div>
+              <div className="mt-1 text-lg font-semibold text-slate-900 tabular-nums">
+                {row.totalReconciledCount}
+              </div>
+            </div>
+          </div>
+
+          {/* Submission Metadata */}
+          {row.isCompleted ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5 text-xs">
+              <div className="flex items-center gap-2 font-semibold text-slate-800">
+                <UserCheck className="h-4 w-4 text-emerald-600" />
+                <span>Completion Audit Trail</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-600">
+                <div>
+                  <span className="text-slate-400">Submitted By:</span>{' '}
+                  <span className="font-medium text-slate-800">
+                    {row.submittedByName || '—'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400">Completed At:</span>{' '}
+                  <span className="font-medium text-slate-800 tabular-nums">
+                    {formatDateTime(row.completedAt)}
+                  </span>
+                </div>
+                {row.submittedByEmail && (
+                  <div className="sm:col-span-2">
+                    <span className="text-slate-400">Email:</span>{' '}
+                    <span className="font-medium text-slate-800">{row.submittedByEmail}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4 text-xs text-amber-800 space-y-1">
+              <div className="font-semibold">Not Yet Completed</div>
+              <p>
+                This franchisee has not submitted their monthly invoicing completion for{' '}
+                {row.billingMonthLabel}.
+                {row.reminderCount > 0 &&
+                  ` (${row.reminderCount} reminder${row.reminderCount === 1 ? '' : 's'} sent, last on ${formatDateTime(
+                    row.lastRemindedAt
+                  )})`}
+              </p>
+            </div>
+          )}
+
+          {/* Reconciliation Breakdown */}
+          {row.isCompleted && (
+            <div className="space-y-4">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Uninvoiced Customer Reconciliations
+              </h3>
+              {row.totalReconciledCount === 0 ? (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs text-emerald-800">
+                  All signed customers were invoiced directly with zero uninvoiced exceptions.
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <ReconciliationGroup
+                    title="Accounts Assistance Requested"
+                    icon={<AlertTriangle className="h-3.5 w-3.5 text-amber-600" />}
+                    badgeClass="bg-amber-50 text-amber-700 border-amber-200"
+                    items={row.accountsAssistanceCustomers}
+                  />
+                  <ReconciliationGroup
+                    title="Sales Follow-Up (Service Not Started)"
+                    icon={<PhoneCall className="h-3.5 w-3.5 text-sky-600" />}
+                    badgeClass="bg-sky-50 text-sky-700 border-sky-200"
+                    items={row.salesFollowupCustomers}
+                  />
+                  <ReconciliationGroup
+                    title="No Services This Month"
+                    icon={<CalendarOff className="h-3.5 w-3.5 text-slate-500" />}
+                    badgeClass="bg-slate-100 text-slate-700 border-slate-200"
+                    items={row.noServicesCustomers}
+                  />
+                  <ReconciliationGroup
+                    title="Cancelled Customers"
+                    icon={<Ban className="h-3.5 w-3.5 text-red-600" />}
+                    badgeClass="bg-red-50 text-red-700 border-red-200"
+                    items={row.cancelledCustomers}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onOpenChange(false)}
+          >
+            Close
+          </Button>
+          <Button
+            asChild
+            size="sm"
+            className="bg-[#095c7b] hover:bg-[#07475f] text-white"
+          >
+            <Link href={customerInvoicingHref}>
+              Open Customer Invoicing
+              <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+            </Link>
+          </Button>
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}

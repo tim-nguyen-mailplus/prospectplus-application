@@ -61,6 +61,9 @@ import {
   canAccessCustomerInvoicing,
   canManageRunSchedules,
   canAccessAccountingAndFinance,
+  canAccessInvoicesAndCredits,
+  canAccessInvoicingCompletion,
+  canAccessInvoicingCatalog,
   canAccessFranchiseeCommission,
   canAccessFinancialReporting,
   canAccessAccountsEnquiriesReporting,
@@ -232,7 +235,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     if (path.startsWith('/admin/franchisee-commission')) {
       return 'finance-accounting';
     }
-    if (path.startsWith('/admin/chart-of-accounts') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/admin/products') || path.startsWith('/admin/surcharges-fees') || path.startsWith('/admin/non-customer-items') || path.startsWith('/financial-reporting') || path.startsWith('/admin/debt-reporting') || path.startsWith('/admin/customer-invoicing')) {
+    if (path.startsWith('/admin/chart-of-accounts') || path.startsWith('/admin/financial-dashboard') || path.startsWith('/admin/accounting') || path.startsWith('/admin/services') || path.startsWith('/admin/products') || path.startsWith('/admin/surcharges-fees') || path.startsWith('/admin/non-customer-items') || path.startsWith('/financial-reporting') || path.startsWith('/admin/debt-reporting') || path.startsWith('/admin/customer-invoicing') || path.startsWith('/admin/invoicing-completion') || path.startsWith('/admin/invoices')) {
       return 'finance-accounting';
     }
     if (path.startsWith('/admin/dashboard') || path.startsWith('/admin/mailbox')) {
@@ -540,6 +543,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     '/financial-reporting': { label: 'Financial Management Report', category: 'Finance & Accounting', icon: TrendingUp, href: '/financial-reporting' },
     '/admin/debt-reporting': { label: 'Debt Collections Report', category: 'Finance & Accounting', icon: BarChart3, href: '/admin/debt-reporting' },
     '/admin/customer-invoicing': { label: 'Customer Invoicing', category: 'Finance & Accounting', icon: DollarSign, href: '/admin/customer-invoicing' },
+    '/admin/invoicing-completion': { label: 'Invoicing Completion', category: 'Finance & Accounting', icon: CheckCircle2, href: '/admin/invoicing-completion' },
+    '/admin/invoices': { label: 'Invoices & Credits', category: 'Finance & Accounting', icon: Receipt, href: '/admin/invoices' },
     '/admin/debt-management/overview': { label: 'Debt Overview', category: 'Debt Management', icon: LayoutDashboard, href: '/admin/debt-management/overview' },
     '/admin/debt-management': { label: 'Debt Management & Collections', category: 'Debt Management', icon: PhoneCall, href: '/admin/debt-management' },
     '/admin/accounts-enquiries': { label: 'Accounts Enquiries', category: 'Debt Management', icon: Mail, href: '/admin/accounts-enquiries' },
@@ -1128,7 +1133,18 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewCustomerInvoicing =
     canView('customerInvoicing') ||
     (isFranchiseeRole && canAccessCustomerInvoicing(userProfile, isSuperAdmin, user?.uid));
+  const canViewInvoicesAndCredits = canAccessInvoicesAndCredits(
+    userProfile,
+    isSuperAdmin,
+    user?.uid
+  );
+  const canViewInvoicingCompletion = canAccessInvoicingCompletion(
+    userProfile,
+    isSuperAdmin,
+    user?.uid
+  );
   const canAccessAccounting = canView('accountingAndFinance');
+  const canAccessInvoicingCatalogItems = canView('invoicingCatalog');
   const canAccessCommission =
     canView('franchiseeCommission') ||
     (isFranchiseeRole && canAccessFranchiseeCommission(userProfile, isSuperAdmin, user?.uid));
@@ -1199,7 +1215,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canAccessDebtReport) {
           financeItems.push({ href: '/admin/debt-reporting', label: 'Debt Collections Report', icon: BarChart3 });
         }
-        if (canAccessAccounting) {
+        if (canAccessInvoicingCatalogItems) {
           financeItems.push({ href: '/admin/services', label: 'Invoicing Services', icon: Package });
           financeItems.push({ href: '/admin/products', label: 'Invoicing Products', icon: Box });
           financeItems.push({ href: '/admin/surcharges-fees', label: 'Surcharges & Fees', icon: Percent });
@@ -1207,6 +1223,12 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         }
         if (canAccessAccounting || canViewCustomerInvoicing) {
           financeItems.push({ href: '/admin/customer-invoicing', label: 'Customer Invoicing', icon: FileText, badge: hasPendingMonthlyInvoicing ? 'Pending' : undefined });
+        }
+        if (canViewInvoicingCompletion) {
+          financeItems.push({ href: '/admin/invoicing-completion', label: 'Invoicing Completion', icon: CheckCircle2 });
+        }
+        if (canViewInvoicesAndCredits) {
+          financeItems.push({ href: '/admin/invoices', label: 'Invoices & Credits', icon: Receipt });
         }
         return financeItems;
       }
@@ -1945,7 +1967,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 renderCollapsedFlyoutItem('dashboards', 'Dashboards', LayoutDashboard)}
 
               {/* Group 1B: FINANCE & ACCOUNTING */}
-              {(canAccessAccounting || canAccessCommission || canAccessFinReporting || canAccessDebtReport || canViewCustomerInvoicing) &&
+              {(canAccessAccounting || canAccessInvoicingCatalogItems || canAccessCommission || canAccessFinReporting || canAccessDebtReport || canViewCustomerInvoicing) &&
                 renderCollapsedFlyoutItem('finance-accounting', 'Finance & Accounting', DollarSign)}
 
               {/* Group 1C: DEBT MANAGEMENT */}
@@ -2168,7 +2190,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           )}
         </SidebarContent>
         <SidebarFooter className="p-2 border-t border-white/10 bg-black/15">
-          {(isSuperAdmin || (isRealAdmin && !isImpersonating) || userProfile?.activeRole === 'Sales Manager' || canAccessLoginReport || canAccessAccounting) && (
+          {(isSuperAdmin || (isRealAdmin && !isImpersonating) || userProfile?.activeRole === 'Sales Manager' || canAccessLoginReport || canAccessAccounting || canAccessInvoicingCatalogItems) && (
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton
@@ -2287,58 +2309,64 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     )}
 
                     {/* Group: Finance & Billing */}
-                    {canAccessAccounting && (
+                    {(canAccessAccounting || canAccessInvoicingCatalogItems) && (
                       <div className="space-y-0.5 pt-1 border-t border-white/10">
                         <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
                           Finance &amp; Catalog
                         </div>
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton
-                            asChild
-                            isActive={
-                              isActive('/admin/chart-of-accounts') ||
-                              isActive('/admin/financial-dashboard') ||
-                              isActive('/admin/accounting')
-                            }
-                          >
-                            <Link href="/admin/chart-of-accounts" title="Chart of Accounts & GL">
-                              <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Chart of Accounts &amp; GL</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={isActive('/admin/services')}>
-                            <Link href="/admin/services" title="Customer Invoicing Services">
-                              <Package className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Invoicing Services</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={isActive('/admin/products')}>
-                            <Link href="/admin/products" title="Customer Invoicing Products">
-                              <Box className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Invoicing Products</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={isActive('/admin/surcharges-fees')}>
-                            <Link href="/admin/surcharges-fees" title="Auto-Calculated Surcharges & Fees">
-                              <Percent className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Surcharges &amp; Fees</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
-                        <SidebarMenuSubItem>
-                          <SidebarMenuSubButton asChild isActive={isActive('/admin/non-customer-items')}>
-                            <Link href="/admin/non-customer-items" title="Non-Customer & Internal GL Items">
-                              <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Non-Customer Items</span>
-                            </Link>
-                          </SidebarMenuSubButton>
-                        </SidebarMenuSubItem>
+                        {canAccessAccounting && (
+                          <SidebarMenuSubItem>
+                            <SidebarMenuSubButton
+                              asChild
+                              isActive={
+                                isActive('/admin/chart-of-accounts') ||
+                                isActive('/admin/financial-dashboard') ||
+                                isActive('/admin/accounting')
+                              }
+                            >
+                              <Link href="/admin/chart-of-accounts" title="Chart of Accounts & GL">
+                                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>Chart of Accounts &amp; GL</span>
+                              </Link>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        )}
+                        {canAccessInvoicingCatalogItems && (
+                          <>
+                            <SidebarMenuSubItem>
+                              <SidebarMenuSubButton asChild isActive={isActive('/admin/services')}>
+                                <Link href="/admin/services" title="Customer Invoicing Services">
+                                  <Package className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Invoicing Services</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                            <SidebarMenuSubItem>
+                              <SidebarMenuSubButton asChild isActive={isActive('/admin/products')}>
+                                <Link href="/admin/products" title="Customer Invoicing Products">
+                                  <Box className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Invoicing Products</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                            <SidebarMenuSubItem>
+                              <SidebarMenuSubButton asChild isActive={isActive('/admin/surcharges-fees')}>
+                                <Link href="/admin/surcharges-fees" title="Auto-Calculated Surcharges & Fees">
+                                  <Percent className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Surcharges &amp; Fees</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                            <SidebarMenuSubItem>
+                              <SidebarMenuSubButton asChild isActive={isActive('/admin/non-customer-items')}>
+                                <Link href="/admin/non-customer-items" title="Non-Customer & Internal GL Items">
+                                  <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Non-Customer Items</span>
+                                </Link>
+                              </SidebarMenuSubButton>
+                            </SidebarMenuSubItem>
+                          </>
+                        )}
                       </div>
                     )}
 
@@ -2971,7 +2999,21 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     path === '/admin/financial-dashboard' ||
     path.startsWith('/admin/financial-dashboard/') ||
     path === '/admin/accounting' ||
-    path.startsWith('/admin/accounting/') ||
+    path.startsWith('/admin/accounting/')
+  ) {
+    if (canViewFeature) {
+      return !canViewFeature('accountingAndFinance');
+    }
+    return !canAccessAccountingAndFinance(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+  if (path === '/admin/invoices' || path.startsWith('/admin/invoices/')) {
+    return !canAccessInvoicesAndCredits(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+  if (path === '/admin/invoicing-completion' || path.startsWith('/admin/invoicing-completion/')) {
+    return !canAccessInvoicingCompletion(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+  }
+
+  if (
     path === '/admin/services' ||
     path.startsWith('/admin/services/') ||
     path === '/admin/products' ||
@@ -2982,9 +3024,9 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     path.startsWith('/admin/non-customer-items/')
   ) {
     if (canViewFeature) {
-      return !canViewFeature('accountingAndFinance');
+      return !canViewFeature('invoicingCatalog');
     }
-    return !canAccessAccountingAndFinance(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
+    return !canAccessInvoicingCatalog(userProfileObj || { activeRole: role, role }, Boolean(isSuperAdminFlag), userUid);
   }
 
   // Strictly lock Franchisee Commission & Financial Reporting
@@ -3141,6 +3183,8 @@ const CUSTOM_TIMER_PATHS = [
   '/customer-success/overview',
   '/admin/tickets/overview',
   '/admin/debt-management/overview',
+  '/admin/invoicing-completion',
+  '/admin/invoices',
   '/account-manager/reports',
   '/franchisee-home',
   '/franchisee-leads'
@@ -3157,6 +3201,8 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/admin/mass-link-customers') return 'Mass Link Customers';
   if (path === '/admin/in-review-leads') return 'In Review Leads';
   if (path === '/admin/customer-invoicing') return 'Customer Invoicing';
+  if (path === '/admin/invoicing-completion') return 'Invoicing Completion';
+  if (path === '/admin/invoices') return 'Invoices & Credits';
   if (path === '/admin/chart-of-accounts' || path === '/admin/financial-dashboard' || path === '/admin/accounting') return 'Chart of Accounts & GL';
   if (path === '/admin/franchisee-commission') return 'Franchisee Commission';
   if (path === '/financial-reporting') return 'Financial Management Report';

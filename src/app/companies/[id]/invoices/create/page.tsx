@@ -47,6 +47,7 @@ export default function CreateCompanyInvoicePage() {
 
   const [company, setCompany] = useState<Lead | null>(null);
   const [existingMonthInvoice, setExistingMonthInvoice] = useState<Invoice | null>(null);
+  const [isMonthLocked, setIsMonthLocked] = useState(false);
   const [customerQueue, setCustomerQueue] = useState<CustomerQueueItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -127,6 +128,23 @@ export default function CreateCompanyInvoicePage() {
         loadedContextKeyRef.current = contextKey;
         setCompany(companyData);
         setExistingMonthInvoice(monthInv);
+
+        let locked = Boolean((monthInv as any)?.isLocked);
+        if (!locked && companyData.franchisee) {
+          try {
+            const compRes = await fetch(
+              `/api/invoices/complete-month?franchisee=${encodeURIComponent(
+                companyData.franchisee
+              )}&billingMonth=${encodeURIComponent(activeMonth)}`,
+              { cache: 'no-store' }
+            );
+            if (compRes.ok) {
+              const compData = await compRes.json();
+              if (compData?.completed) locked = true;
+            }
+          } catch {}
+        }
+        if (isMounted) setIsMonthLocked(locked);
 
         // Load or construct sequential customer queue
         let loadedQueue: CustomerQueueItem[] = [];
@@ -397,6 +415,7 @@ export default function CreateCompanyInvoicePage() {
       isStandalonePage={true}
       initialBillingMonth={activeMonth}
       existingMonthInvoice={existingMonthInvoice}
+      isMonthLocked={isMonthLocked}
       customerQueue={customerQueue}
       onNavigateCustomer={handleNavigateCustomer}
       onBackToInvoicingHub={handleBackToInvoicingHub}

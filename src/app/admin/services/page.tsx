@@ -25,7 +25,7 @@ function AdminCatalogContent() {
     }
   }, [searchParams]);
 
-  const hasAdminAccess = !isExcludedAccountingUser(userProfile, user?.uid) && canView('accountingAndFinance');
+  const hasAdminAccess = !isExcludedAccountingUser(userProfile, user?.uid) && canView('invoicingCatalog');
 
   useEffect(() => {
     if (!authLoading && !loadingPermissions && !hasAdminAccess) {
