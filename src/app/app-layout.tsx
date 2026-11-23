@@ -75,6 +75,7 @@ import {
   canAccessAmCalendars,
   canAccessLocationsImport,
   canAccessPartnersPages,
+  isMarketingSpecialistRole,
 } from "@/lib/lead-permissions"
 import { NAV_ICON_MAP } from "@/lib/navigation-config"
 
@@ -1041,15 +1042,16 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const isFranchiseeRole = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee';
   const activeRoleNorm = (userProfile?.activeRole || '').toLowerCase().replace(/_/g, ' ').trim();
   const isCsOrSuccessRole = activeRoleNorm === 'customer service' || activeRoleNorm === 'customer success';
-  const canViewMarketingGroup = (canView('marketingGroup') || isCsOrSuccessRole) && userProfile?.activeRole !== 'user';
+  const isMarketingSpecialist = isMarketingSpecialistRole(userProfile);
+  const canViewMarketingGroup = (canView('marketingGroup') || isCsOrSuccessRole || isMarketingSpecialist) && userProfile?.activeRole !== 'user';
   const canViewFieldSalesD2D = canView('fieldSalesD2D');
-  const allowedRoutePlannerRoles = ['admin', 'super user', 'superadmin', 'Lead Gen', 'Lead Gen Admin', 'Dashback'];
+  const allowedRoutePlannerRoles = ['admin', 'super user', 'superadmin', 'Lead Gen', 'Lead Gen Admin', 'Dashback', 'Marketing Specialist'];
   const canViewFieldSalesMap = !isFranchiseeRole && (isSuperAdmin || (userProfile?.activeRole && allowedRoutePlannerRoles.includes(userProfile.activeRole))) && userProfile?.activeRole !== 'user';
   const canViewFieldSalesGroup = !isFranchiseeRole && (canViewFieldSalesD2D || canViewVisits || canViewFieldSalesMap || canViewD2D);
   const canViewLeadManagementOutbound = canView('outboundLeads');
   const canViewLeadManagementArchive = canView('archivedLeads');
   const isUserRole = userProfile?.activeRole === 'user' || userProfile?.activeRole?.toLowerCase() === 'user' || userProfile?.role === 'user';
-  const canImportLeads = Boolean(isSuperAdmin);
+  const canImportLeads = Boolean(isSuperAdmin || isMarketingSpecialist);
   const canViewFranchiseeVerification = (isSuperAdmin || userProfile?.activeRole === 'admin' || canView('franchiseeVerification')) && !isUserRole;
   const canViewHistoryAppointments = canView('historyAppointments');
   const canViewHistoryCallsTranscripts = canView('historyCallsTranscripts');
@@ -1081,17 +1083,19 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewTickets = canView('tickets');
   const canViewLpoLeads = canView('lpoLeads');
   const canAccessAsk = canView('askProspectPlus');
-  const canAccessLoginReport = canAccessLoginActivity(userProfile?.uid || user?.uid, isSuperAdmin);
+  const canAccessLoginReport = !isMarketingSpecialist && canAccessLoginActivity(userProfile?.uid || user?.uid, isSuperAdmin);
   const activeRoleStr = userProfile?.activeRole as string;
   const isAleynaUser = userProfile?.email?.toLowerCase() === 'aleyna.harnett@mailplus.com.au' || userProfile?.displayName?.toLowerCase().includes('aleyna') || user?.uid === 'a543AEr3TcaHyj4c1Gh0fJoQ6UB2';
   const canViewAleynaTraining = isSuperAdmin || isAleynaUser || ['admin', 'super user', 'Operations', 'operations', 'Operations Manager', 'operations manager'].includes(activeRoleStr) || isOperationsRole;
   const canViewFranchiseProspects = isSuperAdmin || ['admin', 'super user', 'Operations', 'operations', 'Operations Manager', 'operations manager'].includes(activeRoleStr) || isOperationsRole;
   const isAdmin = isSuperAdmin || activeRoleStr === 'admin' || activeRoleStr === 'super user' || activeRoleStr === 'Sales Manager' || activeRoleStr === 'Marketing Manager' || activeRoleStr === 'Outbound Admin' || activeRoleStr === 'Lead Gen Admin';
   const isMarketingAdmin = isSuperAdmin || activeRoleStr === 'admin' || activeRoleStr === 'super user' || activeRoleStr === 'Marketing Manager' || userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
-  const canViewCampaignsAndQueues = isMarketingAdmin || activeRoleStr === 'Dashback' || isCsOrSuccessRole;
-  const canViewMarketingAnalyticsAndSuppressions = isMarketingAdmin || activeRoleStr === 'Dashback' || isCsOrSuccessRole || ['Sales Manager', 'Account Managers', 'Account Manager', 'account managers'].includes(activeRoleStr);
-  const canViewInReviewLeads = Boolean(isSuperAdmin);
-  const canViewMasterLeadsDirectory = Boolean(isSuperAdmin || activeRoleStr === 'admin' || activeRoleStr === 'super user' || activeRoleStr?.toLowerCase() === 'admin' || activeRoleStr?.toLowerCase() === 'superadmin');
+  const canViewMarketingCampaignTools = isMarketingAdmin || isMarketingSpecialist;
+  const canViewCampaignsAndQueues = canViewMarketingCampaignTools || activeRoleStr === 'Dashback' || isCsOrSuccessRole;
+  const canViewMarketingAnalyticsAndSuppressions = canViewMarketingCampaignTools || activeRoleStr === 'Dashback' || isCsOrSuccessRole || ['Sales Manager', 'Account Managers', 'Account Manager', 'account managers'].includes(activeRoleStr);
+  const canViewInReviewLeads = Boolean(isSuperAdmin || isMarketingSpecialist);
+  const canViewMassLinkCustomers = Boolean(isSuperAdmin || isMarketingSpecialist);
+  const canViewMasterLeadsDirectory = Boolean(isSuperAdmin || isMarketingSpecialist || activeRoleStr === 'admin' || activeRoleStr === 'super user' || activeRoleStr?.toLowerCase() === 'admin' || activeRoleStr?.toLowerCase() === 'superadmin');
   const canViewLeadManagementGroup = canCreateLead || isFranchiseeRole || canViewLeadManagementOutbound || canViewInbound || canViewLeadManagementArchive || canImportLeads || canViewFranchiseeVerification || canViewInReviewLeads || canViewMasterLeadsDirectory;
 
   const canAccessMailbox = (isSuperAdmin ||
@@ -1252,7 +1256,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canImportLeads) items.push({ href: '/admin/marketing/import-leads', label: 'Import Leads', icon: PlusCircle });
         if (canViewFranchiseeVerification) items.push({ href: '/franchisee-lead-verification', label: 'Franchisee Lead Review', icon: UserCheck });
         if (canViewInReviewLeads) items.push({ href: '/admin/in-review-leads', label: 'In Review Leads', icon: ClipboardCheck });
-        if (isSuperAdmin) items.push({ href: '/admin/mass-link-customers', label: 'Mass Link Customers', icon: Network });
+        if (canViewMassLinkCustomers) items.push({ href: '/admin/mass-link-customers', label: 'Mass Link Customers', icon: Network });
         if (canViewMasterLeadsDirectory) items.push({ href: '/admin/all-leads', label: 'Master Leads Directory', icon: Layers });
         if (canView('unassignedLeads')) items.push({ href: '/admin/unassigned-leads', label: 'Unassigned Leads', icon: ListTodo });
         if (canViewLeadManagementArchive) items.push({ href: '/leads/archive', label: 'Archived Leads', icon: Archive });
@@ -1295,13 +1299,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       case 'marketing-group': {
         if (!canViewMarketingGroup) return [];
         const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
-        if (isMarketingAdmin) {
+        if (canViewMarketingCampaignTools) {
           items.push({ href: '/admin/marketing/lead-campaigns', label: 'Lead Campaigns', icon: Tag });
         }
         if (canViewCampaignsAndQueues) {
           items.push({ href: '/admin/marketing/campaigns', label: 'Campaigns & Queues', icon: Mail });
         }
-        if (isMarketingAdmin) {
+        if (canViewMarketingCampaignTools) {
           items.push({ href: '/admin/marketing/nurture-journeys', label: 'Nurture Journeys', icon: Settings });
           items.push({ href: '/admin/marketing/nurture-report', label: 'Nurture Reporting', icon: BarChart2 });
         }
@@ -1309,13 +1313,13 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canViewMarketingAnalyticsAndSuppressions) {
           items.push({ href: '/admin/marketing/analytics', label: 'Real-Time Analytics', icon: BarChart3 });
         }
-        if (isMarketingAdmin) {
+        if (canViewMarketingCampaignTools) {
           items.push({ href: '/admin/marketing/lists', label: 'Marketing Lists', icon: ListFilter });
         }
         if (canViewMarketingAnalyticsAndSuppressions) {
           items.push({ href: '/admin/marketing/suppressions', label: 'Opt-Outs & Suppressions', icon: ShieldAlert });
         }
-        if (isMarketingAdmin) {
+        if (isMarketingAdmin && !isMarketingSpecialist) {
           items.push({ href: '/admin/brand-bot', label: 'Brand Bot', icon: Settings });
         }
         return items;
@@ -1380,7 +1384,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canViewMissedCallsReport) items.push({ href: '/reports/missed-calls', label: 'Missed Calls Report', icon: PhoneMissed });
         if (canViewPostHogReporting && !isFranchiseeRole) items.push({ href: '/posthog-analytics', label: 'PostHog Analytics', icon: BarChart2 });
         if (canViewMultiSiteReporting && !isFranchiseeRole) items.push({ href: '/multisite-reporting', label: 'MultiSite Reporting', icon: Network });
-        if (isAdmin && !(userProfile?.activeRole === 'user' || userProfile?.activeRole === 'Outbound Admin')) {
+        if (isAdmin && !isMarketingSpecialist && !(userProfile?.activeRole === 'user' || userProfile?.activeRole === 'Outbound Admin')) {
           items.push({ href: '/admin/lifecycle-dashboard', label: 'Lifecycle Dashboard', icon: Activity });
         }
         if (userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
@@ -1392,7 +1396,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (canViewCancellationReporting) items.push({ href: '/customer-success/cancellation-reporting', label: 'Cancellation Reporting', icon: TrendingDown });
         if (canAccessAccountsEnquiriesReport) items.push({ href: '/admin/accounts-enquiries/reporting', label: 'Accounts Enquiries Report', icon: BarChart3 });
         if (canViewTickets) items.push({ href: '/admin/tickets/reporting', label: 'Ticket Reporting', icon: BarChart2 });
-        if (canViewScans) items.push({ href: '/scans/report', label: 'Scan Reporting', icon: BarChart2 });
+        if (canViewScans && !isMarketingSpecialist) items.push({ href: '/scans/report', label: 'Scan Reporting', icon: BarChart2 });
         if (canView('fieldActivityReport') && !isFranchiseeRole) items.push({ href: '/field-activity-report', label: 'Field Activity', icon: BarChart3 });
         if (canView('deploymentHistory')) items.push({ href: '/admin/deployments', label: 'Deployment History', icon: MapPin });
         return items;
@@ -1400,6 +1404,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       case 'network-group': {
         if (!canViewFranchisees && !canViewTerritoryMap && !canViewFranchiseeLeaveRegister) return [];
         const items: Array<{ href: string; label: string; icon: React.ElementType }> = [];
+        if (isMarketingSpecialist) {
+          items.push({ href: '/admin/franchisees/directory', label: 'Franchisees Directory', icon: Building });
+          return items;
+        }
         if (!isFranchiseeRole) {
           if (isSuperAdmin) items.push({ href: '/admin/partner-locations', label: 'Partner Locations', icon: MapPin });
           items.push({ href: '/admin/franchisees/directory', label: 'Franchisees Directory', icon: Building });
@@ -2190,7 +2198,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           )}
         </SidebarContent>
         <SidebarFooter className="p-2 border-t border-white/10 bg-black/15">
-          {(isSuperAdmin || (isRealAdmin && !isImpersonating) || userProfile?.activeRole === 'Sales Manager' || canAccessLoginReport || canAccessAccounting || canAccessInvoicingCatalogItems) && (
+          {(isSuperAdmin || (isRealAdmin && !isImpersonating) || isMarketingSpecialist || userProfile?.activeRole === 'Sales Manager' || canAccessLoginReport || canAccessAccounting || canAccessInvoicingCatalogItems) && (
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton
@@ -2221,7 +2229,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 {expandedStates["admin-settings"] && (
                   <SidebarMenuSub className="ml-2.5 mr-0.5 pl-2.5 pr-0.5 py-1.5 mt-1.5 border-l border-white/20 space-y-1 max-h-[48vh] overflow-y-auto hide-scrollbar">
                     {/* Group: Platform & Security */}
-                    {(canAccessLoginReport || isSuperAdmin || (isRealAdmin && !isImpersonating)) && (
+                    {(canAccessLoginReport || isSuperAdmin || (isRealAdmin && !isImpersonating) || isMarketingSpecialist) && (
                       <div className="space-y-0.5">
                         <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
                           Platform &amp; Access
@@ -2236,7 +2244,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
                         )}
-                        {(isSuperAdmin || (isRealAdmin && !isImpersonating)) && (
+                        {(isSuperAdmin || (isRealAdmin && !isImpersonating) || isMarketingSpecialist) && (
                           <>
                             <SidebarMenuSubItem>
                               <SidebarMenuSubButton asChild isActive={pathname === '/admin/settings'}>
@@ -2258,7 +2266,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             )}
                           </>
                         )}
-                        {isSuperAdmin && (
+                        {isSuperAdmin && !isMarketingSpecialist && (
                           <SidebarMenuSubItem>
                             <SidebarMenuSubButton asChild isActive={isActive('/admin/app-tickets')}>
                               <Link href="/admin/app-tickets" title="App Tickets & Feedback">
@@ -2272,7 +2280,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     )}
 
                     {/* Group: Sales & CS Config */}
-                    {(isSuperAdmin || userProfile?.activeRole === 'Sales Manager') && (
+                    {((isSuperAdmin && !isMarketingSpecialist) || userProfile?.activeRole === 'Sales Manager') && (
                       <div className="space-y-0.5 pt-1 border-t border-white/10">
                         <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
                           Sales &amp; CS Config
@@ -2371,7 +2379,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     )}
 
                     {/* Group: System & Data */}
-                    {isSuperAdmin && (
+                    {(isSuperAdmin || isMarketingSpecialist) && (
                       <div className="space-y-0.5 pt-1 border-t border-white/10">
                         <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
                           Data &amp; Imports
@@ -3125,6 +3133,46 @@ const isBlockedForUserRole = (path: string, role?: string, isSuperAdminFlag?: bo
     path.startsWith('/admin/import-lpos/')
   ) {
     if (!canAccessPartnersPages(userProfileObj || { activeRole: role, role }, userUid)) {
+      return true;
+    }
+  }
+
+  // Strictly lock excluded pages for Marketing Specialist and restricted admin UID a543AEr3TcaHyj4c1Gh0fJoQ6UB2
+  const isScopedMarketingSpecialist =
+    isMarketingSpecialistRole(userProfileObj || { activeRole: role, role }) ||
+    userUid === 'a543AEr3TcaHyj4c1Gh0fJoQ6UB2';
+  if (isScopedMarketingSpecialist) {
+    const blockedMarketingSpecialistPaths = [
+      '/admin/dashboard',
+      '/admin/mailbox',
+      '/admin/brand-bot',
+      '/customer-success',
+      '/admin/accounts-enquiries/reporting',
+      '/posthog-analytics',
+      '/multisite-reporting',
+      '/admin/lifecycle-dashboard',
+      '/account-manager/reports',
+      '/revenue-analysis',
+      '/scans/report',
+      '/field-activity-report',
+      '/admin/deployments',
+      '/admin/partner-locations',
+      '/admin/franchisees/presales',
+      '/operations/franchise-prospects',
+      '/admin/franchisees/operators',
+      '/franchisee/leave-register',
+      '/franchisee/leave-coverage',
+      '/admin/franchisees/territory-map',
+      '/admin/franchisees/suburb-mapping',
+      '/admin/app-tickets',
+      '/admin/settings/cancellation-reasons',
+      '/admin/login-report',
+      '/admin/settings/roles',
+      '/admin/settings/am-leave',
+      '/admin/settings/am-calendar',
+      '/admin/locations/import',
+    ];
+    if (blockedMarketingSpecialistPaths.some(p => path === p || path.startsWith(p + '/'))) {
       return true;
     }
   }

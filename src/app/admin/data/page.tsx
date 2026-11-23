@@ -48,7 +48,12 @@ import {
 } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { cn } from '@/lib/utils';
-import { canAccessAccountingAndFinance, canManageInvoiceTemplatesImport } from '@/lib/lead-permissions';
+import {
+  canAccessAccountingAndFinance,
+  canAccessDataManagementTool,
+  canManageInvoiceTemplatesImport,
+  isMarketingSpecialistRole,
+} from '@/lib/lead-permissions';
 
 const DataDeletionTable = dynamic(() => import('@/components/admin/data-deletion-table').then(m => m.DataDeletionTable));
 const GranularDeletion = dynamic(() => import('@/components/admin/granular-deletion').then(m => m.GranularDeletion));
@@ -298,6 +303,7 @@ export default function AdminDataPage() {
   const hasAdminAccess =
     isSuperAdmin ||
     canImportInvoiceTemplates ||
+    isMarketingSpecialistRole(userProfile) ||
     userProfile?.role === 'admin' ||
     userProfile?.role === 'Data Admin' ||
     userProfile?.role === 'Outbound Admin' ||
@@ -668,8 +674,10 @@ export default function AdminDataPage() {
       }
     );
 
-    return list;
-  }, [canImportInvoiceTemplates, canAccessFinanceDataTools, router]);
+    return list.filter((tool) =>
+      canAccessDataManagementTool(tool.id, userProfile, isSuperAdmin, user?.uid)
+    );
+  }, [canImportInvoiceTemplates, canAccessFinanceDataTools, router, userProfile, isSuperAdmin, user?.uid]);
 
   const filteredTools = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

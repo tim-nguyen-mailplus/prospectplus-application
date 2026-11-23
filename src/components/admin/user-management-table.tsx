@@ -7,6 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Badge } from '../ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
+import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import {
@@ -59,17 +60,22 @@ interface UserManagementTableProps {
   franchisee2FAEnabled?: boolean;
 }
 
-import { 
-  getAllAdminApprovalRequests, 
-  createAdminApprovalRequest, 
-  approveAdminAccessRequest, 
-  rejectAdminAccessRequest, 
-  ORIGINAL_ADMIN_UID, 
-  SUPER_ADMIN_REQUIRING_APPROVAL_UID 
+import {
+  getAllAdminApprovalRequests,
+  createAdminApprovalRequest,
+  approveAdminAccessRequest,
+  rejectAdminAccessRequest,
+  ORIGINAL_ADMIN_UID,
+  SUPER_ADMIN_REQUIRING_APPROVAL_UID
 } from '@/services/admin-approval';
+import {
+  canManageUserInSettings,
+  isMarketingSpecialistRole,
+  isTargetAdminOrManager,
+} from '@/lib/lead-permissions';
 
-export function UserManagementTable({ 
-  refreshTrigger = 0, 
+export function UserManagementTable({
+  refreshTrigger = 0,
   quickFilter = null,
   franchisee2FAEnabled: propFranchisee2FAEnabled,
 }: UserManagementTableProps = {}) {
@@ -87,7 +93,7 @@ export function UserManagementTable({
             setInternalFranchisee2FAEnabled(data.franchisee2FAEnabled);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   }, [propFranchisee2FAEnabled]);
 
@@ -106,7 +112,7 @@ export function UserManagementTable({
   const [isDirectResetting, setIsDirectResetting] = useState(false);
   const [showPasswordText, setShowPasswordText] = useState(true);
   const [selectedEmailType, setSelectedEmailType] = useState<'welcome' | 'password_reset' | 'none'>('password_reset');
-  
+
   const [userToEdit, setUserToEdit] = useState<UserProfile | null>(null);
   const [isUpdating, setIsUpdating] = useState(false);
   const [newFirstName, setNewFirstName] = useState('');
@@ -263,31 +269,31 @@ export function UserManagementTable({
       ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
     };
   }, [user]);
-  
+
   const fetchUsers = useCallback(async () => {
     setLoading(true);
     try {
-        const token = user ? await user.getIdToken() : null;
-        const authHeader: Record<string, string> = token ? { 'Authorization': `Bearer ${token}` } : {};
-        const [fetchedUsers, fetchedRequests, fetchedFranchisees, verifyRes] = await Promise.all([
-          getAllUsers(),
-          getAllAdminApprovalRequests(),
-          getAllFranchisees(),
-          fetch('/api/admin/users/email-verification', { headers: authHeader }).then(r => r.json()).catch(() => ({ success: false })),
-        ]);
-        setUsers(fetchedUsers);
-        setApprovalRequests(fetchedRequests);
-        setAllFranchisees(fetchedFranchisees);
-        if (verifyRes && verifyRes.success && verifyRes.verificationMap) {
-          setVerificationMap(verifyRes.verificationMap);
-        }
+      const token = user ? await user.getIdToken() : null;
+      const authHeader: Record<string, string> = token ? { 'Authorization': `Bearer ${token}` } : {};
+      const [fetchedUsers, fetchedRequests, fetchedFranchisees, verifyRes] = await Promise.all([
+        getAllUsers(),
+        getAllAdminApprovalRequests(),
+        getAllFranchisees(),
+        fetch('/api/admin/users/email-verification', { headers: authHeader }).then(r => r.json()).catch(() => ({ success: false })),
+      ]);
+      setUsers(fetchedUsers);
+      setApprovalRequests(fetchedRequests);
+      setAllFranchisees(fetchedFranchisees);
+      if (verifyRes && verifyRes.success && verifyRes.verificationMap) {
+        setVerificationMap(verifyRes.verificationMap);
+      }
     } catch (error) {
-        toast({ variant: 'destructive', title: 'Error', description: 'Could not fetch users.' });
+      toast({ variant: 'destructive', title: 'Error', description: 'Could not fetch users.' });
     } finally {
-        setLoading(false);
+      setLoading(false);
     }
   }, [toast, user]);
-  
+
   useEffect(() => {
     fetchUsers();
 
@@ -333,7 +339,7 @@ export function UserManagementTable({
       setShowFiltersPanel(true);
     }
   }, [quickFilter]);
-  
+
   useEffect(() => {
     if (userToEdit) {
       const assigned = userToEdit.assignedRoles || (userToEdit.role ? [userToEdit.role] : []);
@@ -589,9 +595,8 @@ export function UserManagementTable({
       }
       toast({
         title: enabled ? 'Customer Invoicing Access Granted' : 'Customer Invoicing Access Revoked',
-        description: `${targetUser.displayName || targetUser.franchisee || targetUser.email} ${
-          enabled ? 'can now access' : 'no longer has access to'
-        } the Customer Invoicing and Create Invoice pages.`,
+        description: `${targetUser.displayName || targetUser.franchisee || targetUser.email} ${enabled ? 'can now access' : 'no longer has access to'
+          } the Customer Invoicing and Create Invoice pages.`,
       });
     } catch (err: any) {
       toast({
@@ -705,15 +710,15 @@ export function UserManagementTable({
     if (!userToToggle) return;
     setIsToggling(true);
     try {
-        await updateUser(userToToggle.uid, { disabled: !userToToggle.disabled });
-        
-        setUsers(prev => prev.map(u => u.uid === userToToggle.uid ? { ...u, disabled: !u.disabled } : u));
-        toast({ title: 'Success', description: `User has been ${userToToggle.disabled ? 'enabled' : 'disabled'}.` });
+      await updateUser(userToToggle.uid, { disabled: !userToToggle.disabled });
+
+      setUsers(prev => prev.map(u => u.uid === userToToggle.uid ? { ...u, disabled: !u.disabled } : u));
+      toast({ title: 'Success', description: `User has been ${userToToggle.disabled ? 'enabled' : 'disabled'}.` });
     } catch (error: any) {
-        toast({ variant: 'destructive', title: 'Update Failed', description: error.message, duration: 10000 });
+      toast({ variant: 'destructive', title: 'Update Failed', description: error.message, duration: 10000 });
     } finally {
-        setIsToggling(false);
-        setUserToToggle(null);
+      setIsToggling(false);
+      setUserToToggle(null);
     }
   };
 
@@ -786,28 +791,28 @@ export function UserManagementTable({
       setIsUnlinking(false);
     }
   };
-  
+
   const handleSendResetEmail = async (email: string) => {
     setIsSendingReset(email);
     try {
-        const headers = await getAuthHeaders();
-        const response = await fetch('/api/admin/users/send-password-reset', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ email }),
-        });
-        const data = await response.json();
-        if (!response.ok || !data.success) {
-          throw new Error(data.message || 'Failed to send reset email.');
-        }
-        toast({ 
-          title: 'Reset Email Sent', 
-          description: `Branded password reset email sent to ${email} from mailplusit@mailplus.com.au.` 
-        });
+      const headers = await getAuthHeaders();
+      const response = await fetch('/api/admin/users/send-password-reset', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ email }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || 'Failed to send reset email.');
+      }
+      toast({
+        title: 'Reset Email Sent',
+        description: `Branded password reset email sent to ${email} from mailplusit@mailplus.com.au.`
+      });
     } catch (error: any) {
-        toast({ variant: 'destructive', title: 'Error', description: error.message || `Could not send reset email.` });
+      toast({ variant: 'destructive', title: 'Error', description: error.message || `Could not send reset email.` });
     } finally {
-        setIsSendingReset(null);
+      setIsSendingReset(null);
     }
   };
 
@@ -866,6 +871,31 @@ export function UserManagementTable({
   const handleUpdateUser = async () => {
     if (!userToEdit || !newDefaultRole || newAssignedRoles.length === 0) return;
 
+    if (!canManageUserInSettings(userProfile, userToEdit, user?.uid)) {
+      toast({
+        variant: "destructive",
+        title: "Action Not Permitted",
+        description: "You cannot modify your own account or any Admin / Manager account.",
+      });
+      return;
+    }
+
+    const isScopedManagerRestriction =
+      isMarketingSpecialistRole(userProfile) ||
+      userProfile?.uid === SUPER_ADMIN_REQUIRING_APPROVAL_UID;
+    if (
+      isScopedManagerRestriction &&
+      (isTargetAdminOrManager({ activeRole: newDefaultRole }) ||
+        newAssignedRoles.some((r) => isTargetAdminOrManager({ activeRole: r })))
+    ) {
+      toast({
+        variant: "destructive",
+        title: "Role Not Permitted",
+        description: "You cannot assign Admin or Manager roles.",
+      });
+      return;
+    }
+
     if (newTwoFactorOption === 'sms' && !newMobileNumber?.trim()) {
       toast({
         variant: "destructive",
@@ -879,7 +909,7 @@ export function UserManagementTable({
     try {
       const userCurrentlyHasAdmin = (userToEdit.assignedRoles || []).includes('admin') || userToEdit.defaultRole === 'admin' || userToEdit.role === 'admin';
       const isTryingToGrantAdmin = newAssignedRoles.includes('admin') || newDefaultRole === 'admin';
-      
+
       let effectiveAssignedRoles = [...newAssignedRoles];
       let effectiveDefaultRole = newDefaultRole;
       let approvalRequested = false;
@@ -912,15 +942,15 @@ export function UserManagementTable({
       const computedLastName = newLastName.trim();
       const computedDisplayName = `${computedFirstName} ${computedLastName}`.trim() || userToEdit.email;
 
-      const updateData: Partial<UserProfile> = { 
+      const updateData: Partial<UserProfile> = {
         firstName: computedFirstName,
         lastName: computedLastName,
         displayName: computedDisplayName,
         name: computedDisplayName,
-        assignedRoles: effectiveAssignedRoles, 
-        defaultRole: effectiveDefaultRole as UserRole, 
-        phoneNumber: newMobileNumber, 
-        mobileNumber: newMobileNumber, 
+        assignedRoles: effectiveAssignedRoles,
+        defaultRole: effectiveDefaultRole as UserRole,
+        phoneNumber: newMobileNumber,
+        mobileNumber: newMobileNumber,
         requires2FA: newTwoFactorOption !== 'disabled',
         ...(newTwoFactorOption === 'totp'
           ? { twoFactorMethod: 'totp' as const }
@@ -934,7 +964,7 @@ export function UserManagementTable({
         dialpadUserId: effectiveAssignedRoles.includes('Franchisee') ? '' : newDialpadUserId,
         preferredTelephonyProvider: effectiveAssignedRoles.includes('Franchisee') ? 'default' : newPreferredTelephonyProvider,
       };
-      const isUnlinkingFranchisee = newFranchiseeId === 'none' || 
+      const isUnlinkingFranchisee = newFranchiseeId === 'none' ||
         (!effectiveAssignedRoles.includes('Franchisee') && !!(userToEdit.franchiseeId || userToEdit.franchisee || userToEdit.linkedFranchiseeIds?.length));
 
       if (isUnlinkingFranchisee) {
@@ -1005,9 +1035,9 @@ export function UserManagementTable({
         updateData.linkedBDR = '';
         updateData.franchisee = '';
       }
-      
+
       await updateUser(userToEdit.uid, updateData);
-      
+
       if (approvalRequested) {
         toast({
           title: 'Role Request Submitted',
@@ -1067,34 +1097,34 @@ export function UserManagementTable({
     if (selectedUserIds.length === 0) return;
     setIsBulkLoggingOut(true);
     try {
-        const timestamp = new Date().toISOString();
-        await Promise.all(selectedUserIds.map(uid => 
-            updateUser(uid, { forceLogoutAt: timestamp } as any)
-        ));
-        toast({ title: 'Success', description: `Logout signal sent to ${selectedUserIds.length} users.` });
-        setSelectedUserIds([]);
-        setShowBulkLogoutConfirm(false);
+      const timestamp = new Date().toISOString();
+      await Promise.all(selectedUserIds.map(uid =>
+        updateUser(uid, { forceLogoutAt: timestamp } as any)
+      ));
+      toast({ title: 'Success', description: `Logout signal sent to ${selectedUserIds.length} users.` });
+      setSelectedUserIds([]);
+      setShowBulkLogoutConfirm(false);
     } catch (error: any) {
-        toast({ variant: 'destructive', title: 'Action Failed', description: error.message });
+      toast({ variant: 'destructive', title: 'Action Failed', description: error.message });
     } finally {
-        setIsBulkLoggingOut(false);
+      setIsBulkLoggingOut(false);
     }
   };
 
   const handleNotifySelected = () => {
-      const targets = users.filter(u => selectedUserIds.includes(u.uid)).map(u => ({ uid: u.uid, displayName: u.displayName || u.email }));
-      setNotificationTargetUsers(targets);
-      setIsNotificationOpen(true);
+    const targets = users.filter(u => selectedUserIds.includes(u.uid)).map(u => ({ uid: u.uid, displayName: u.displayName || u.email }));
+    setNotificationTargetUsers(targets);
+    setIsNotificationOpen(true);
   };
 
   const handleNotifySingle = (user: UserProfile) => {
-      setNotificationTargetUsers([{ uid: user.uid, displayName: user.displayName || user.email }]);
-      setIsNotificationOpen(true);
+    setNotificationTargetUsers([{ uid: user.uid, displayName: user.displayName || user.email }]);
+    setIsNotificationOpen(true);
   };
 
   const handleSelectUser = (uid: string, checked: boolean) => {
-    setSelectedUserIds(prev => 
-        checked ? [...prev, uid] : prev.filter(id => id !== uid)
+    setSelectedUserIds(prev =>
+      checked ? [...prev, uid] : prev.filter(id => id !== uid)
     );
   };
 
@@ -1150,6 +1180,7 @@ export function UserManagementTable({
       'Account Managers',
       'Account Manager',
       'Marketing Manager',
+      'Marketing Specialist',
       'Operations',
       'Finance',
       'Debt Management',
@@ -1215,7 +1246,7 @@ export function UserManagementTable({
 
     if (appliedFilters.emailFilter.trim()) {
       const lowerEmail = appliedFilters.emailFilter.trim().toLowerCase();
-      result = result.filter(u => 
+      result = result.filter(u =>
         (u.email || '').toLowerCase().includes(lowerEmail) ||
         (u.personalEmail || '').toLowerCase().includes(lowerEmail)
       );
@@ -1257,8 +1288,8 @@ export function UserManagementTable({
 
     if (appliedFilters.searchTerm) {
       const lowerSearch = appliedFilters.searchTerm.toLowerCase();
-      result = result.filter(u => 
-        (u.displayName || '').toLowerCase().includes(lowerSearch) || 
+      result = result.filter(u =>
+        (u.displayName || '').toLowerCase().includes(lowerSearch) ||
         (u.email || '').toLowerCase().includes(lowerSearch) ||
         (u.role || '').toLowerCase().includes(lowerSearch) ||
         (u.defaultRole || '').toLowerCase().includes(lowerSearch) ||
@@ -1403,10 +1434,10 @@ export function UserManagementTable({
       const twoFactorLabel = !has2FA
         ? 'Off'
         : u.twoFactorMethod === 'totp'
-        ? 'Google Auth (TOTP)'
-        : u.twoFactorMethod === 'sms'
-        ? 'SMS 2FA'
-        : 'Auth / SMS';
+          ? 'Google Auth (TOTP)'
+          : u.twoFactorMethod === 'sms'
+            ? 'SMS 2FA'
+            : 'Auth / SMS';
 
       let franchisee2FAReadiness = '';
       if (isFranchiseeUser(u)) {
@@ -1509,13 +1540,13 @@ export function UserManagementTable({
   return (
     <>
       <CreateUserDialog isOpen={isCreateUserOpen} onOpenChange={setIsCreateUserOpen} onUserCreated={fetchUsers} />
-      <SendNotificationDialog 
-        isOpen={isNotificationOpen} 
-        onOpenChange={setIsNotificationOpen} 
+      <SendNotificationDialog
+        isOpen={isNotificationOpen}
+        onOpenChange={setIsNotificationOpen}
         users={notificationTargetUsers}
         onSuccess={() => setSelectedUserIds([])}
       />
-      
+
       <div className="space-y-4">
         {/* Pending Admin Approval Requests Banner */}
         {approvalRequests.filter(r => r.status === 'pending').length > 0 && (
@@ -1538,16 +1569,16 @@ export function UserManagementTable({
                       </div>
                       {isOriginalAdmin ? (
                         <div className="flex items-center gap-2">
-                          <Button 
-                            size="sm" 
+                          <Button
+                            size="sm"
                             className="h-7 bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs px-3"
                             disabled={processingRequestId === req.id}
                             onClick={() => handleApproveRequest(req)}
                           >
                             {processingRequestId === req.id ? <Loader /> : 'Approve Admin Access'}
                           </Button>
-                          <Button 
-                            size="sm" 
+                          <Button
+                            size="sm"
                             variant="destructive"
                             className="h-7 text-xs px-3"
                             disabled={processingRequestId === req.id}
@@ -1571,11 +1602,11 @@ export function UserManagementTable({
 
         {/* Top Control Bar: Status Tabs, Search, Filter Toggle & Refresh */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <Tabs 
-            value={activeTab} 
-            onValueChange={(val) => { 
-              setActiveTab(val as 'active' | 'disabled' | 'all'); 
-              setSelectedUserIds([]); 
+          <Tabs
+            value={activeTab}
+            onValueChange={(val) => {
+              setActiveTab(val as 'active' | 'disabled' | 'all');
+              setSelectedUserIds([]);
             }}
           >
             <TabsList className="bg-slate-100/90 dark:bg-slate-900 p-1 rounded-xl border border-slate-200/80 dark:border-slate-800 h-10">
@@ -1719,10 +1750,10 @@ export function UserManagementTable({
                 {isBulkVerifying ? <Loader className="mr-1.5 h-3.5 w-3.5" /> : <ShieldCheck className="mr-1.5 h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />}
                 Mark Verified
               </Button>
-              <Button 
-                variant="secondary" 
-                size="sm" 
-                onClick={handleBulkSend2FALinks} 
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleBulkSend2FALinks}
                 disabled={isBulkSending2FALinks}
                 className="h-8 text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/20"
                 title="Dispatch 2FA confirmation links to selected franchisees"
@@ -1784,380 +1815,380 @@ export function UserManagementTable({
 
         {/* Dedicated Filters Section: Name, Email, Role, Email Verified, 2FA */}
         {showFiltersPanel && (
-        <div className="bg-slate-50/70 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3.5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/60 dark:border-slate-800 pb-2.5">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
-              <Filter className="h-3.5 w-3.5 text-[#095c7b] dark:text-[#38bdf8]" aria-hidden="true" />
-              <span>Directory Filters</span>
-              {activeFilterCount > 0 && (
-                <Badge variant="secondary" className="h-5 px-1.5 text-[11px] bg-[#095c7b]/10 text-[#095c7b] dark:bg-[#38bdf8]/10 dark:text-[#38bdf8] font-semibold border-0">
-                  {activeFilterCount} active
-                </Badge>
-              )}
-            </div>
-            
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">
-                Matching <strong className="text-foreground font-semibold">{processedUsers.length}</strong> of {statusFilteredUsers.length} users
-              </span>
-              {isAnyFilterActive && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={handleResetFilters}
-                  className="h-7 text-xs text-[#095c7b] hover:text-[#07465e] hover:bg-[#095c7b]/10 px-2 gap-1 font-semibold"
-                >
-                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                  Reset All
-                </Button>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5">
-            {/* User Name Filter */}
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground font-medium">User Name</Label>
-              <div className="relative">
-                <User className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                <Input
-                  placeholder="Filter by name..."
-                  className="pl-8 pr-7 h-9 text-xs sm:text-sm bg-white dark:bg-slate-950"
-                  value={draftFilters.nameFilter}
-                  onChange={(e) => updateDraftFilter('nameFilter', e.target.value)}
-                  onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setSelectedUserIds([]); })}
-                />
-                {draftFilters.nameFilter && (
-                  <button
-                    type="button"
-                    onClick={() => updateDraftFilter('nameFilter', '')}
-                    className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
-                    title="Clear name filter"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
+          <div className="bg-slate-50/70 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3.5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/60 dark:border-slate-800 pb-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
+                <Filter className="h-3.5 w-3.5 text-[#095c7b] dark:text-[#38bdf8]" aria-hidden="true" />
+                <span>Directory Filters</span>
+                {activeFilterCount > 0 && (
+                  <Badge variant="secondary" className="h-5 px-1.5 text-[11px] bg-[#095c7b]/10 text-[#095c7b] dark:bg-[#38bdf8]/10 dark:text-[#38bdf8] font-semibold border-0">
+                    {activeFilterCount} active
+                  </Badge>
                 )}
               </div>
-            </div>
 
-            {/* Email Filter */}
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground font-medium">Email</Label>
-              <div className="relative">
-                <Mail className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                <Input
-                  placeholder="Filter by email..."
-                  className="pl-8 pr-7 h-9 text-xs sm:text-sm bg-white dark:bg-slate-950"
-                  value={draftFilters.emailFilter}
-                  onChange={(e) => updateDraftFilter('emailFilter', e.target.value)}
-                  onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setSelectedUserIds([]); })}
-                />
-                {draftFilters.emailFilter && (
-                  <button
-                    type="button"
-                    onClick={() => updateDraftFilter('emailFilter', '')}
-                    className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
-                    title="Clear email filter"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Multi-Select Role Filter */}
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <Label className="text-xs text-muted-foreground font-medium">Roles</Label>
-                {draftFilters.selectedRoles.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => updateDraftFilter('selectedRoles', [])}
-                    className="text-[10px] text-muted-foreground hover:text-foreground hover:underline"
-                  >
-                    Clear ({draftFilters.selectedRoles.length})
-                  </button>
-                )}
-              </div>
-              <Popover open={roleDropdownOpen} onOpenChange={setRoleDropdownOpen}>
-                <PopoverTrigger asChild>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">
+                  Matching <strong className="text-foreground font-semibold">{processedUsers.length}</strong> of {statusFilteredUsers.length} users
+                </span>
+                {isAnyFilterActive && (
                   <Button
-                    variant="outline"
-                    role="combobox"
-                    aria-expanded={roleDropdownOpen}
-                    className="w-full justify-between h-9 px-2.5 text-xs sm:text-sm font-normal bg-white dark:bg-slate-950 hover:bg-muted/40 border-input"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleResetFilters}
+                    className="h-7 text-xs text-[#095c7b] hover:text-[#07465e] hover:bg-[#095c7b]/10 px-2 gap-1 font-semibold"
                   >
-                    <span className="truncate text-left flex-1">
-                      {draftFilters.selectedRoles.length === 0
-                        ? `All Roles (${statusFilteredUsers.length})`
-                        : draftFilters.selectedRoles.length === 1
-                        ? draftFilters.selectedRoles[0]
-                        : `${draftFilters.selectedRoles.length} roles selected`}
-                    </span>
-                    <ChevronsUpDown className="ml-1.5 h-3.5 w-3.5 shrink-0 opacity-50" aria-hidden="true" />
+                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    Reset All
                   </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-64 p-2 z-[60]" align="start">
-                  <div className="space-y-2">
-                    <div className="relative">
-                      <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                      <Input
-                        placeholder="Search roles..."
-                        value={roleSearchTerm}
-                        onChange={(e) => setRoleSearchTerm(e.target.value)}
-                        className="pl-7 pr-2 h-7 text-xs bg-white dark:bg-slate-950"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-[11px] px-1 text-muted-foreground border-b border-border/40 pb-1.5">
-                      <button
-                        type="button"
-                        onClick={() => updateDraftFilter('selectedRoles', availableRoles)}
-                        className="text-[#095c7b] dark:text-[#38bdf8] hover:underline font-medium"
-                      >
-                        Select All ({availableRoles.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => updateDraftFilter('selectedRoles', [])}
-                        className="hover:underline hover:text-foreground"
-                      >
-                        Clear
-                      </button>
-                    </div>
-                    <div className="max-h-56 overflow-y-auto space-y-0.5 pt-0.5">
-                      {filteredAvailableRoles.length > 0 ? (
-                        filteredAvailableRoles.map((role) => {
-                          const isChecked = draftFilters.selectedRoles.includes(role);
-                          const count = roleCounts[role] || 0;
-                          return (
-                            <div
-                              key={role}
-                              onClick={() => handleToggleDraftRole(role)}
-                              className="flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-muted/80 cursor-pointer text-xs transition-colors select-none"
-                            >
-                              <div className="flex items-center gap-2 min-w-0 flex-1">
-                                <Checkbox
-                                  checked={isChecked}
-                                  onCheckedChange={() => handleToggleDraftRole(role)}
-                                  className="h-3.5 w-3.5 pointer-events-none"
-                                />
-                                <span className={cn("truncate", isChecked && "font-medium text-foreground")}>
-                                  {role}
-                                </span>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {/* User Name Filter */}
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground font-medium">User Name</Label>
+                <div className="relative">
+                  <User className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                  <Input
+                    placeholder="Filter by name..."
+                    className="pl-8 pr-7 h-9 text-xs sm:text-sm bg-white dark:bg-slate-950"
+                    value={draftFilters.nameFilter}
+                    onChange={(e) => updateDraftFilter('nameFilter', e.target.value)}
+                    onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setSelectedUserIds([]); })}
+                  />
+                  {draftFilters.nameFilter && (
+                    <button
+                      type="button"
+                      onClick={() => updateDraftFilter('nameFilter', '')}
+                      className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
+                      title="Clear name filter"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Email Filter */}
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground font-medium">Email</Label>
+                <div className="relative">
+                  <Mail className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                  <Input
+                    placeholder="Filter by email..."
+                    className="pl-8 pr-7 h-9 text-xs sm:text-sm bg-white dark:bg-slate-950"
+                    value={draftFilters.emailFilter}
+                    onChange={(e) => updateDraftFilter('emailFilter', e.target.value)}
+                    onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setSelectedUserIds([]); })}
+                  />
+                  {draftFilters.emailFilter && (
+                    <button
+                      type="button"
+                      onClick={() => updateDraftFilter('emailFilter', '')}
+                      className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
+                      title="Clear email filter"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Multi-Select Role Filter */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs text-muted-foreground font-medium">Roles</Label>
+                  {draftFilters.selectedRoles.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => updateDraftFilter('selectedRoles', [])}
+                      className="text-[10px] text-muted-foreground hover:text-foreground hover:underline"
+                    >
+                      Clear ({draftFilters.selectedRoles.length})
+                    </button>
+                  )}
+                </div>
+                <Popover open={roleDropdownOpen} onOpenChange={setRoleDropdownOpen}>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant="outline"
+                      role="combobox"
+                      aria-expanded={roleDropdownOpen}
+                      className="w-full justify-between h-9 px-2.5 text-xs sm:text-sm font-normal bg-white dark:bg-slate-950 hover:bg-muted/40 border-input"
+                    >
+                      <span className="truncate text-left flex-1">
+                        {draftFilters.selectedRoles.length === 0
+                          ? `All Roles (${statusFilteredUsers.length})`
+                          : draftFilters.selectedRoles.length === 1
+                            ? draftFilters.selectedRoles[0]
+                            : `${draftFilters.selectedRoles.length} roles selected`}
+                      </span>
+                      <ChevronsUpDown className="ml-1.5 h-3.5 w-3.5 shrink-0 opacity-50" aria-hidden="true" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-64 p-2 z-[60]" align="start">
+                    <div className="space-y-2">
+                      <div className="relative">
+                        <Search className="absolute left-2 top-2 h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                        <Input
+                          placeholder="Search roles..."
+                          value={roleSearchTerm}
+                          onChange={(e) => setRoleSearchTerm(e.target.value)}
+                          className="pl-7 pr-2 h-7 text-xs bg-white dark:bg-slate-950"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] px-1 text-muted-foreground border-b border-border/40 pb-1.5">
+                        <button
+                          type="button"
+                          onClick={() => updateDraftFilter('selectedRoles', availableRoles)}
+                          className="text-[#095c7b] dark:text-[#38bdf8] hover:underline font-medium"
+                        >
+                          Select All ({availableRoles.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateDraftFilter('selectedRoles', [])}
+                          className="hover:underline hover:text-foreground"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                      <div className="max-h-56 overflow-y-auto space-y-0.5 pt-0.5">
+                        {filteredAvailableRoles.length > 0 ? (
+                          filteredAvailableRoles.map((role) => {
+                            const isChecked = draftFilters.selectedRoles.includes(role);
+                            const count = roleCounts[role] || 0;
+                            return (
+                              <div
+                                key={role}
+                                onClick={() => handleToggleDraftRole(role)}
+                                className="flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-muted/80 cursor-pointer text-xs transition-colors select-none"
+                              >
+                                <div className="flex items-center gap-2 min-w-0 flex-1">
+                                  <Checkbox
+                                    checked={isChecked}
+                                    onCheckedChange={() => handleToggleDraftRole(role)}
+                                    className="h-3.5 w-3.5 pointer-events-none"
+                                  />
+                                  <span className={cn("truncate", isChecked && "font-medium text-foreground")}>
+                                    {role}
+                                  </span>
+                                </div>
+                                <Badge variant="secondary" className="ml-1.5 text-[10px] px-1 py-0 h-4 font-normal">
+                                  {count}
+                                </Badge>
                               </div>
-                              <Badge variant="secondary" className="ml-1.5 text-[10px] px-1 py-0 h-4 font-normal">
-                                {count}
-                              </Badge>
-                            </div>
-                          );
-                        })
-                      ) : (
-                        <div className="py-3 text-center text-xs text-muted-foreground">
-                          No roles found
-                        </div>
-                      )}
+                            );
+                          })
+                        ) : (
+                          <div className="py-3 text-center text-xs text-muted-foreground">
+                            No roles found
+                          </div>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                </PopoverContent>
-              </Popover>
+                  </PopoverContent>
+                </Popover>
+              </div>
+
+              {/* Email Verified Filter */}
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground font-medium">Email Verified</Label>
+                <Select
+                  value={draftFilters.emailVerifiedFilter}
+                  onValueChange={(val: 'all' | 'verified' | 'unverified') => updateDraftFilter('emailVerifiedFilter', val)}
+                >
+                  <SelectTrigger className="h-9 text-xs sm:text-sm bg-white dark:bg-slate-950">
+                    <SelectValue placeholder="All Statuses" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Statuses</SelectItem>
+                    <SelectItem value="verified">
+                      <span className="flex items-center gap-1.5">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                        Verified
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="unverified">
+                      <span className="flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                        Unverified / Pending
+                      </span>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* 2FA Status Filter */}
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground font-medium">2FA Status</Label>
+                <Select
+                  value={draftFilters.twoFactorFilter}
+                  onValueChange={(val: 'all' | 'enabled' | 'disabled' | 'totp' | 'sms') => updateDraftFilter('twoFactorFilter', val)}
+                >
+                  <SelectTrigger className="h-9 text-xs sm:text-sm bg-white dark:bg-slate-950">
+                    <SelectValue placeholder="All 2FA" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All 2FA Statuses</SelectItem>
+                    <SelectItem value="enabled">
+                      <span className="flex items-center gap-1.5">
+                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                        2FA Enabled (All)
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="totp">
+                      <span className="flex items-center gap-1.5">
+                        <Key className="h-3.5 w-3.5 text-purple-600" aria-hidden="true" />
+                        Google Auth (TOTP)
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="sms">
+                      <span className="flex items-center gap-1.5">
+                        <Smartphone className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+                        SMS 2FA
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="disabled">
+                      <span className="flex items-center gap-1.5">
+                        <ShieldAlert className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                        2FA Disabled (Off)
+                      </span>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              {/* Franchisee 2FA Confirmation Filter */}
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground font-medium">Franchisee 2FA Status</Label>
+                <Select
+                  value={draftFilters.franchisee2FAFilter}
+                  onValueChange={(val: 'all' | 'confirmed' | 'unconfirmed' | 'pending' | 'missing') => updateDraftFilter('franchisee2FAFilter', val)}
+                >
+                  <SelectTrigger className="h-9 text-xs sm:text-sm bg-white dark:bg-slate-950">
+                    <SelectValue placeholder="All Franchisees" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Franchisees</SelectItem>
+                    <SelectItem value="confirmed">
+                      <span className="flex items-center gap-1.5">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                        Confirmed Only
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="unconfirmed">
+                      <span className="flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                        All Unconfirmed
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="pending">
+                      <span className="flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
+                        Pending Confirmation
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="missing">
+                      <span className="flex items-center gap-1.5">
+                        <AlertTriangle className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+                        Missing Mobile/Email
+                      </span>
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
 
-            {/* Email Verified Filter */}
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground font-medium">Email Verified</Label>
-              <Select
-                value={draftFilters.emailVerifiedFilter}
-                onValueChange={(val: 'all' | 'verified' | 'unverified') => updateDraftFilter('emailVerifiedFilter', val)}
-              >
-                <SelectTrigger className="h-9 text-xs sm:text-sm bg-white dark:bg-slate-950">
-                  <SelectValue placeholder="All Statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Statuses</SelectItem>
-                  <SelectItem value="verified">
-                    <span className="flex items-center gap-1.5">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                      Verified
-                    </span>
-                  </SelectItem>
-                  <SelectItem value="unverified">
-                    <span className="flex items-center gap-1.5">
-                      <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-                      Unverified / Pending
-                    </span>
-                  </SelectItem>
-                </SelectContent>
-              </Select>
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <ApplyFiltersButton
+                onApply={() => {
+                  applyFilters();
+                  setSelectedUserIds([]);
+                }}
+                hasUnappliedFilters={hasUnappliedFilters}
+                hasActiveFilters={hasActiveFilters}
+                onReset={handleResetFilters}
+                resetLabel="Reset Filters"
+              />
             </div>
 
-            {/* 2FA Status Filter */}
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground font-medium">2FA Status</Label>
-              <Select
-                value={draftFilters.twoFactorFilter}
-                onValueChange={(val: 'all' | 'enabled' | 'disabled' | 'totp' | 'sms') => updateDraftFilter('twoFactorFilter', val)}
-              >
-                <SelectTrigger className="h-9 text-xs sm:text-sm bg-white dark:bg-slate-950">
-                  <SelectValue placeholder="All 2FA" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All 2FA Statuses</SelectItem>
-                  <SelectItem value="enabled">
-                    <span className="flex items-center gap-1.5">
-                      <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                      2FA Enabled (All)
+            {/* Active Filter Chips */}
+            {isAnyFilterActive && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-800">
+                <span className="text-[11px] font-medium text-muted-foreground mr-1">Active filters:</span>
+                {appliedFilters.nameFilter && (
+                  <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                    Name: <span className="font-semibold text-foreground">{appliedFilters.nameFilter}</span>
+                    <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, nameFilter: '' })); setSelectedUserIds([]); }} className="hover:text-destructive">
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </Badge>
+                )}
+                {appliedFilters.emailFilter && (
+                  <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                    Email: <span className="font-semibold text-foreground">{appliedFilters.emailFilter}</span>
+                    <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, emailFilter: '' })); setSelectedUserIds([]); }} className="hover:text-destructive">
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </Badge>
+                )}
+                {appliedFilters.selectedRoles.map((role) => (
+                  <Badge key={role} variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                    Role: <span className="font-semibold text-foreground">{role}</span>
+                    <button type="button" onClick={() => handleToggleRole(role)} className="hover:text-destructive">
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </Badge>
+                ))}
+                {appliedFilters.emailVerifiedFilter !== 'all' && (
+                  <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                    Email: <span className="font-semibold text-foreground">{appliedFilters.emailVerifiedFilter === 'verified' ? 'Verified' : 'Unverified'}</span>
+                    <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, emailVerifiedFilter: 'all' })); setSelectedUserIds([]); }} className="hover:text-destructive">
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </Badge>
+                )}
+                {appliedFilters.twoFactorFilter !== 'all' && (
+                  <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                    2FA: <span className="font-semibold text-foreground">
+                      {appliedFilters.twoFactorFilter === 'enabled' ? 'Enabled' : appliedFilters.twoFactorFilter === 'totp' ? 'Google Auth' : appliedFilters.twoFactorFilter === 'sms' ? 'SMS' : 'Disabled'}
                     </span>
-                  </SelectItem>
-                  <SelectItem value="totp">
-                    <span className="flex items-center gap-1.5">
-                      <Key className="h-3.5 w-3.5 text-purple-600" aria-hidden="true" />
-                      Google Auth (TOTP)
+                    <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, twoFactorFilter: 'all' })); setSelectedUserIds([]); }} className="hover:text-destructive">
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </Badge>
+                )}
+                {appliedFilters.franchisee2FAFilter !== 'all' && (
+                  <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                    Franchisee 2FA: <span className="font-semibold text-foreground">
+                      {appliedFilters.franchisee2FAFilter === 'confirmed' ? 'Confirmed' : appliedFilters.franchisee2FAFilter === 'unconfirmed' ? 'Unconfirmed' : appliedFilters.franchisee2FAFilter === 'pending' ? 'Pending' : 'Missing Info'}
                     </span>
-                  </SelectItem>
-                  <SelectItem value="sms">
-                    <span className="flex items-center gap-1.5">
-                      <Smartphone className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
-                      SMS 2FA
-                    </span>
-                  </SelectItem>
-                  <SelectItem value="disabled">
-                    <span className="flex items-center gap-1.5">
-                      <ShieldAlert className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                      2FA Disabled (Off)
-                    </span>
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Franchisee 2FA Confirmation Filter */}
-            <div className="space-y-1">
-              <Label className="text-xs text-muted-foreground font-medium">Franchisee 2FA Status</Label>
-              <Select
-                value={draftFilters.franchisee2FAFilter}
-                onValueChange={(val: 'all' | 'confirmed' | 'unconfirmed' | 'pending' | 'missing') => updateDraftFilter('franchisee2FAFilter', val)}
-              >
-                <SelectTrigger className="h-9 text-xs sm:text-sm bg-white dark:bg-slate-950">
-                  <SelectValue placeholder="All Franchisees" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All Franchisees</SelectItem>
-                  <SelectItem value="confirmed">
-                    <span className="flex items-center gap-1.5">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                      Confirmed Only
-                    </span>
-                  </SelectItem>
-                  <SelectItem value="unconfirmed">
-                    <span className="flex items-center gap-1.5">
-                      <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-                      All Unconfirmed
-                    </span>
-                  </SelectItem>
-                  <SelectItem value="pending">
-                    <span className="flex items-center gap-1.5">
-                      <Clock className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />
-                      Pending Confirmation
-                    </span>
-                  </SelectItem>
-                  <SelectItem value="missing">
-                    <span className="flex items-center gap-1.5">
-                      <AlertTriangle className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
-                      Missing Mobile/Email
-                    </span>
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+                    <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, franchisee2FAFilter: 'all' })); setSelectedUserIds([]); }} className="hover:text-destructive">
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </Badge>
+                )}
+                {appliedFilters.searchTerm && (
+                  <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                    Search: <span className="font-semibold text-foreground">{appliedFilters.searchTerm}</span>
+                    <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, searchTerm: '' })); setSelectedUserIds([]); }} className="hover:text-destructive">
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </Badge>
+                )}
+                <button
+                  type="button"
+                  onClick={handleResetFilters}
+                  className="text-[11px] text-[#095c7b] dark:text-[#38bdf8] hover:underline ml-1 font-semibold"
+                >
+                  Clear all
+                </button>
+              </div>
+            )}
           </div>
-
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-            <ApplyFiltersButton
-              onApply={() => {
-                applyFilters();
-                setSelectedUserIds([]);
-              }}
-              hasUnappliedFilters={hasUnappliedFilters}
-              hasActiveFilters={hasActiveFilters}
-              onReset={handleResetFilters}
-              resetLabel="Reset Filters"
-            />
-          </div>
-
-          {/* Active Filter Chips */}
-          {isAnyFilterActive && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/60 dark:border-slate-800">
-              <span className="text-[11px] font-medium text-muted-foreground mr-1">Active filters:</span>
-              {appliedFilters.nameFilter && (
-                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
-                  Name: <span className="font-semibold text-foreground">{appliedFilters.nameFilter}</span>
-                  <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, nameFilter: '' })); setSelectedUserIds([]); }} className="hover:text-destructive">
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </Badge>
-              )}
-              {appliedFilters.emailFilter && (
-                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
-                  Email: <span className="font-semibold text-foreground">{appliedFilters.emailFilter}</span>
-                  <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, emailFilter: '' })); setSelectedUserIds([]); }} className="hover:text-destructive">
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </Badge>
-              )}
-              {appliedFilters.selectedRoles.map((role) => (
-                <Badge key={role} variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
-                  Role: <span className="font-semibold text-foreground">{role}</span>
-                  <button type="button" onClick={() => handleToggleRole(role)} className="hover:text-destructive">
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </Badge>
-              ))}
-              {appliedFilters.emailVerifiedFilter !== 'all' && (
-                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
-                  Email: <span className="font-semibold text-foreground">{appliedFilters.emailVerifiedFilter === 'verified' ? 'Verified' : 'Unverified'}</span>
-                  <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, emailVerifiedFilter: 'all' })); setSelectedUserIds([]); }} className="hover:text-destructive">
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </Badge>
-              )}
-              {appliedFilters.twoFactorFilter !== 'all' && (
-                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
-                  2FA: <span className="font-semibold text-foreground">
-                    {appliedFilters.twoFactorFilter === 'enabled' ? 'Enabled' : appliedFilters.twoFactorFilter === 'totp' ? 'Google Auth' : appliedFilters.twoFactorFilter === 'sms' ? 'SMS' : 'Disabled'}
-                  </span>
-                  <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, twoFactorFilter: 'all' })); setSelectedUserIds([]); }} className="hover:text-destructive">
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </Badge>
-              )}
-              {appliedFilters.franchisee2FAFilter !== 'all' && (
-                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
-                  Franchisee 2FA: <span className="font-semibold text-foreground">
-                    {appliedFilters.franchisee2FAFilter === 'confirmed' ? 'Confirmed' : appliedFilters.franchisee2FAFilter === 'unconfirmed' ? 'Unconfirmed' : appliedFilters.franchisee2FAFilter === 'pending' ? 'Pending' : 'Missing Info'}
-                  </span>
-                  <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, franchisee2FAFilter: 'all' })); setSelectedUserIds([]); }} className="hover:text-destructive">
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </Badge>
-              )}
-              {appliedFilters.searchTerm && (
-                <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
-                  Search: <span className="font-semibold text-foreground">{appliedFilters.searchTerm}</span>
-                  <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, searchTerm: '' })); setSelectedUserIds([]); }} className="hover:text-destructive">
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </Badge>
-              )}
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="text-[11px] text-[#095c7b] dark:text-[#38bdf8] hover:underline ml-1 font-semibold"
-              >
-                Clear all
-              </button>
-            </div>
-          )}
-        </div>
         )}
 
         {/* Role Sub-Pills (Multi-Select Supported) */}
@@ -2198,8 +2229,8 @@ export function UserManagementTable({
                 >
                   {isSelected && <Check className="h-3 w-3 text-[#095c7b] dark:text-[#38bdf8]" aria-hidden="true" />}
                   {role}
-                  <Badge 
-                    variant={isSelected ? "default" : "secondary"} 
+                  <Badge
+                    variant={isSelected ? "default" : "secondary"}
                     className={cn(
                       "ml-0.5 px-1.5 py-0 text-[10px] font-semibold",
                       isSelected && "bg-[#095c7b] text-white dark:bg-[#38bdf8] dark:text-slate-900"
@@ -2219,11 +2250,11 @@ export function UserManagementTable({
             <TableHeader className="bg-slate-50/90 dark:bg-slate-900/90 border-b border-slate-200/80 dark:border-slate-800">
               <TableRow className="hover:bg-transparent">
                 <TableHead className="w-10 pl-3.5">
-                    <Checkbox 
-                        checked={processedUsers.length > 0 && selectedUserIds.length === processedUsers.length}
-                        onCheckedChange={handleSelectAll}
-                        aria-label="Select all users"
-                    />
+                  <Checkbox
+                    checked={processedUsers.length > 0 && selectedUserIds.length === processedUsers.length}
+                    onCheckedChange={handleSelectAll}
+                    aria-label="Select all users"
+                  />
                 </TableHead>
                 <TableHead>
                   <Button variant="ghost" onClick={() => requestSort('displayName')} className="group -ml-3 h-8 px-2 text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 hover:text-slate-900">
@@ -2264,257 +2295,300 @@ export function UserManagementTable({
                   const extraRolesCount = Array.isArray(user.assignedRoles) && user.assignedRoles.length > 1 ? user.assignedRoles.length - 1 : 0;
 
                   return (
-                  <TableRow
-                    key={user.uid}
-                    data-state={selectedUserIds.includes(user.uid) && "selected"}
-                    className={cn(
-                      "transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-900/40",
-                      user.disabled && "opacity-65 bg-slate-50/40 dark:bg-slate-900/20"
-                    )}
-                  >
-                    <TableCell className="pl-3.5">
-                        <Checkbox 
-                            checked={selectedUserIds.includes(user.uid)}
-                            onCheckedChange={(checked) => handleSelectUser(user.uid, !!checked)}
-                            aria-label={`Select ${user.displayName || user.email}`}
+                    <TableRow
+                      key={user.uid}
+                      data-state={selectedUserIds.includes(user.uid) && "selected"}
+                      className={cn(
+                        "transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-900/40",
+                        user.disabled && "opacity-65 bg-slate-50/40 dark:bg-slate-900/20"
+                      )}
+                    >
+                      <TableCell className="pl-3.5">
+                        <Checkbox
+                          checked={selectedUserIds.includes(user.uid)}
+                          onCheckedChange={(checked) => handleSelectUser(user.uid, !!checked)}
+                          aria-label={`Select ${user.displayName || user.email}`}
                         />
-                    </TableCell>
+                      </TableCell>
 
-                    {/* User Identity Cell */}
-                    <TableCell className="py-3">
-                      <div className="flex items-center gap-2.5 min-w-[160px]">
-                        <div className={cn(
-                          "h-8 w-8 rounded-full font-bold text-xs flex items-center justify-center shrink-0 border",
-                          user.disabled
-                            ? "bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400"
-                            : isFranchiseeUser(user)
-                            ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300"
-                            : "bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20 dark:bg-[#38bdf8]/15 dark:text-[#38bdf8]"
-                        )}>
-                          {getUserInitials(user.displayName, user.email)}
-                        </div>
-                        <div className="flex flex-col min-w-0">
-                          <span className="font-semibold text-sm text-foreground truncate max-w-[190px]">
-                            {user.displayName || 'Unnamed User'}
-                          </span>
-                          {(user.mobileNumber || user.phoneNumber) && (
-                            <span className="text-[11px] text-muted-foreground font-mono truncate">
-                              {user.mobileNumber || user.phoneNumber}
+                      {/* User Identity Cell */}
+                      <TableCell className="py-3">
+                        <div className="flex items-center gap-2.5 min-w-[160px]">
+                          <div className={cn(
+                            "h-8 w-8 rounded-full font-bold text-xs flex items-center justify-center shrink-0 border",
+                            user.disabled
+                              ? "bg-slate-100 text-slate-500 border-slate-200 dark:bg-slate-800 dark:text-slate-400"
+                              : isFranchiseeUser(user)
+                                ? "bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                : "bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/20 dark:bg-[#38bdf8]/15 dark:text-[#38bdf8]"
+                          )}>
+                            {getUserInitials(user.displayName, user.email)}
+                          </div>
+                          <div className="flex flex-col min-w-0">
+                            <span className="font-semibold text-sm text-foreground truncate max-w-[190px]">
+                              {user.displayName || 'Unnamed User'}
                             </span>
-                          )}
-                        </div>
-                      </div>
-                    </TableCell>
-
-                    {/* Email & Verification Status Cell */}
-                    <TableCell className="py-3">
-                      <div className="flex flex-col gap-1 min-w-[190px]">
-                        <span className="text-xs font-medium text-foreground truncate max-w-[230px]" title={user.email}>
-                          {user.email}
-                        </span>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {isVerified ? (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/60 px-1.5 py-0.5 rounded">
-                              <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                              Email Verified
-                            </span>
-                          ) : (
-                            <div className="inline-flex items-center gap-1.5">
-                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 px-1.5 py-0.5 rounded">
-                                <Clock className="h-2.5 w-2.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                                Unverified
+                            {(user.mobileNumber || user.phoneNumber) && (
+                              <span className="text-[11px] text-muted-foreground font-mono truncate">
+                                {user.mobileNumber || user.phoneNumber}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() => handleResendVerificationEmail(user)}
-                                disabled={isResendingVerification === user.uid}
-                                className="text-[10px] font-semibold text-[#095c7b] dark:text-[#38bdf8] hover:underline cursor-pointer"
-                                title="Resend Branded Verification Email"
-                              >
-                                {isResendingVerification === user.uid ? 'Sending...' : 'Resend'}
-                              </button>
-                              <span className="text-[9px] text-slate-300" aria-hidden="true">&bull;</span>
-                              <button
-                                type="button"
-                                onClick={() => handleManualVerifyUser(user)}
-                                disabled={isManualVerifying === user.uid}
-                                className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
-                                title="Manually Mark Email Verified"
-                              >
-                                {isManualVerifying === user.uid ? '...' : 'Verify'}
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </TableCell>
-
-                    {/* Role & Admin Approval Cell */}
-                    <TableCell className="py-3">
-                      <div className="flex flex-col gap-1 items-start">
-                        <div className="flex items-center gap-1 flex-wrap">
-                          <Badge variant="outline" className={cn("text-[11px] px-2 py-0.5", getRoleBadgeClasses(user.defaultRole || user.role))}>
-                            {user.defaultRole || user.role || 'user'}
-                          </Badge>
-                          {extraRolesCount > 0 && (
-                            <Badge
-                              variant="secondary"
-                              className="text-[10px] px-1.5 py-0 h-5 font-medium"
-                              title={`Assigned roles: ${user.assignedRoles?.join(', ')}`}
-                            >
-                              +{extraRolesCount}
-                            </Badge>
-                          )}
-                        </div>
-                        {isPending && (
-                          <div className="flex items-center gap-1.5 mt-0.5">
-                            <Badge className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap text-[10px] px-1.5 py-0">
-                              <Clock className="mr-1 h-2.5 w-2.5" aria-hidden="true" /> Pending Approval
-                            </Badge>
-                            {isOriginalAdmin && pendingReq && (
-                              <Button
-                                size="sm"
-                                className="h-5 px-2 text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white"
-                                disabled={processingRequestId === pendingReq.id}
-                                onClick={() => handleApproveRequest(pendingReq)}
-                              >
-                                Approve
-                              </Button>
                             )}
                           </div>
-                        )}
-                        {isApproved && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
-                            <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" /> Admin Approved
-                          </span>
-                        )}
-                        {isRejected && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-medium text-rose-600">
-                            Rejected
-                          </span>
-                        )}
-                      </div>
-                    </TableCell>
-
-                    {/* Franchise Cell */}
-                    <TableCell className="py-3">
-                      {user.linkedFranchisees && user.linkedFranchisees.length > 1 ? (
-                        <div className="flex flex-col gap-0.5">
-                          <span className="font-medium text-xs text-foreground">{user.franchisee || user.linkedFranchisees[0].franchiseeName}</span>
-                          <span className="text-[10px] font-semibold bg-[#095c7b]/10 text-[#095c7b] dark:bg-[#38bdf8]/15 dark:text-[#38bdf8] px-1.5 py-0.5 rounded w-fit" title={user.linkedFranchisees.map((f: any) => f.franchiseeName).join(', ')}>
-                            +{user.linkedFranchisees.length - 1} more linked
-                          </span>
                         </div>
-                      ) : user.franchisee ? (
-                        <span className="text-xs font-medium text-foreground">{user.franchisee}</span>
-                      ) : (
-                        <span className="text-muted-foreground text-xs">-</span>
-                      )}
-                    </TableCell>
+                      </TableCell>
 
-                    {/* Customer Invoicing Cell */}
-                    <TableCell className="py-3">
-                      {isFranchiseeUser(user) ? (
-                        <div className="flex items-center gap-2">
-                          <Switch
-                            checked={hasFranchiseeCustomerInvoicingAccess(user)}
-                            disabled={togglingInvoicingUid === user.uid}
-                            onCheckedChange={(checked) => handleToggleCustomerInvoicingAccess(user, checked)}
-                            className="data-[state=checked]:bg-[#095c7b]"
-                            aria-label={`Toggle Customer Invoicing access for ${user.displayName || user.email}`}
-                          />
-                          {hasFranchiseeCustomerInvoicingAccess(user) ? (
-                            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[10px] font-semibold px-1.5">
-                              <Receipt className="mr-1 h-2.5 w-2.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                              Allowed
+                      {/* Email & Verification Status Cell */}
+                      <TableCell className="py-3">
+                        <div className="flex flex-col gap-1 min-w-[190px]">
+                          <span className="text-xs font-medium text-foreground truncate max-w-[230px]" title={user.email}>
+                            {user.email}
+                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {isVerified ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800/60 px-1.5 py-0.5 rounded">
+                                <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                                Email Verified
+                              </span>
+                            ) : (
+                              <div className="inline-flex items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 border border-amber-200/80 dark:border-amber-800/60 px-1.5 py-0.5 rounded">
+                                  <Clock className="h-2.5 w-2.5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                                  Unverified
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleResendVerificationEmail(user)}
+                                  disabled={isResendingVerification === user.uid}
+                                  className="text-[10px] font-semibold text-[#095c7b] dark:text-[#38bdf8] hover:underline cursor-pointer"
+                                  title="Resend Branded Verification Email"
+                                >
+                                  {isResendingVerification === user.uid ? 'Sending...' : 'Resend'}
+                                </button>
+                                <span className="text-[9px] text-slate-300" aria-hidden="true">&bull;</span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleManualVerifyUser(user)}
+                                  disabled={isManualVerifying === user.uid}
+                                  className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                                  title="Manually Mark Email Verified"
+                                >
+                                  {isManualVerifying === user.uid ? '...' : 'Verify'}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </TableCell>
+
+                      {/* Role & Admin Approval Cell */}
+                      <TableCell className="py-3">
+                        <div className="flex flex-col gap-1 items-start">
+                          <div className="flex items-center gap-1 flex-wrap">
+                            <Badge variant="outline" className={cn("text-[11px] px-2 py-0.5", getRoleBadgeClasses(user.defaultRole || user.role))}>
+                              {user.defaultRole || user.role || 'user'}
                             </Badge>
-                          ) : (
-                            <span className="text-muted-foreground text-[11px]">Off</span>
+                            {extraRolesCount > 0 && (
+                              <Badge
+                                variant="secondary"
+                                className="text-[10px] px-1.5 py-0 h-5 font-medium"
+                                title={`Assigned roles: ${user.assignedRoles?.join(', ')}`}
+                              >
+                                +{extraRolesCount}
+                              </Badge>
+                            )}
+                          </div>
+                          {isPending && (
+                            <div className="flex items-center gap-1.5 mt-0.5">
+                              <Badge className="bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap text-[10px] px-1.5 py-0">
+                                <Clock className="mr-1 h-2.5 w-2.5" aria-hidden="true" /> Pending Approval
+                              </Badge>
+                              {isOriginalAdmin && pendingReq && (
+                                <Button
+                                  size="sm"
+                                  className="h-5 px-2 text-[10px] bg-emerald-600 hover:bg-emerald-700 text-white"
+                                  disabled={processingRequestId === pendingReq.id}
+                                  onClick={() => handleApproveRequest(pendingReq)}
+                                >
+                                  Approve
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                          {isApproved && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+                              <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" /> Admin Approved
+                            </span>
+                          )}
+                          {isRejected && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-medium text-rose-600">
+                              Rejected
+                            </span>
                           )}
                         </div>
-                      ) : (
-                        <span className="text-muted-foreground text-xs">-</span>
-                      )}
-                    </TableCell>
+                      </TableCell>
 
-                    {/* Telephony Provider Cell */}
-                    <TableCell className="py-3">
-                      {user.preferredTelephonyProvider === 'dialpad' ? (
-                        <Badge className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300 whitespace-nowrap text-[11px] font-medium">
-                          <span className="w-1.5 h-1.5 rounded-full bg-purple-600 mr-1.5 inline-block" aria-hidden="true"></span> Dialpad
-                        </Badge>
-                      ) : user.preferredTelephonyProvider === 'aircall' ? (
-                        <Badge className="bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950 dark:text-teal-300 whitespace-nowrap text-[11px] font-medium">
-                          <span className="w-1.5 h-1.5 rounded-full bg-teal-600 mr-1.5 inline-block" aria-hidden="true"></span> AirCall
-                        </Badge>
-                      ) : (
-                        <span className="text-muted-foreground text-xs font-normal">Default</span>
-                      )}
-                    </TableCell>
+                      {/* Franchise Cell */}
+                      <TableCell className="py-3">
+                        {user.linkedFranchisees && user.linkedFranchisees.length > 1 ? (
+                          <div className="flex flex-col gap-0.5">
+                            <span className="font-medium text-xs text-foreground">{user.franchisee || user.linkedFranchisees[0].franchiseeName}</span>
+                            <span className="text-[10px] font-semibold bg-[#095c7b]/10 text-[#095c7b] dark:bg-[#38bdf8]/15 dark:text-[#38bdf8] px-1.5 py-0.5 rounded w-fit" title={user.linkedFranchisees.map((f: any) => f.franchiseeName).join(', ')}>
+                              +{user.linkedFranchisees.length - 1} more linked
+                            </span>
+                          </div>
+                        ) : user.franchisee ? (
+                          <span className="text-xs font-medium text-foreground">{user.franchisee}</span>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">-</span>
+                        )}
+                      </TableCell>
 
-                    {/* 2FA Method Cell */}
-                    <TableCell className="py-3">
-                      {!isUser2FAActive(user) ? (
-                        <span className="text-muted-foreground text-xs font-normal">Off</span>
-                      ) : isFranchiseeUser(user) ? (
-                        user.twoFactorMethod === 'totp' ? (
+                      {/* Customer Invoicing Cell */}
+                      <TableCell className="py-3">
+                        {isFranchiseeUser(user) ? (
+                          <div className="flex items-center gap-2">
+                            <Switch
+                              checked={hasFranchiseeCustomerInvoicingAccess(user)}
+                              disabled={togglingInvoicingUid === user.uid}
+                              onCheckedChange={(checked) => handleToggleCustomerInvoicingAccess(user, checked)}
+                              className="data-[state=checked]:bg-[#095c7b]"
+                              aria-label={`Toggle Customer Invoicing access for ${user.displayName || user.email}`}
+                            />
+                            {hasFranchiseeCustomerInvoicingAccess(user) ? (
+                              <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[10px] font-semibold px-1.5">
+                                <Receipt className="mr-1 h-2.5 w-2.5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                                Allowed
+                              </Badge>
+                            ) : (
+                              <span className="text-muted-foreground text-[11px]">Off</span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-muted-foreground text-xs">-</span>
+                        )}
+                      </TableCell>
+
+                      {/* Telephony Provider Cell */}
+                      <TableCell className="py-3">
+                        {user.preferredTelephonyProvider === 'dialpad' ? (
+                          <Badge className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300 whitespace-nowrap text-[11px] font-medium">
+                            <span className="w-1.5 h-1.5 rounded-full bg-purple-600 mr-1.5 inline-block" aria-hidden="true"></span> Dialpad
+                          </Badge>
+                        ) : user.preferredTelephonyProvider === 'aircall' ? (
+                          <Badge className="bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950 dark:text-teal-300 whitespace-nowrap text-[11px] font-medium">
+                            <span className="w-1.5 h-1.5 rounded-full bg-teal-600 mr-1.5 inline-block" aria-hidden="true"></span> AirCall
+                          </Badge>
+                        ) : (
+                          <span className="text-muted-foreground text-xs font-normal">Default</span>
+                        )}
+                      </TableCell>
+
+                      {/* 2FA Method Cell */}
+                      <TableCell className="py-3">
+                        {!isUser2FAActive(user) ? (
+                          <span className="text-muted-foreground text-xs font-normal">Off</span>
+                        ) : isFranchiseeUser(user) ? (
+                          user.twoFactorMethod === 'totp' ? (
+                            <Badge className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300 whitespace-nowrap text-[11px] font-medium">
+                              <Key className="mr-1 h-3 w-3 text-purple-600 dark:text-purple-400" aria-hidden="true" /> Google Auth
+                            </Badge>
+                          ) : user.twoFactorMethod === 'sms' ? (
+                            <Badge className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300 whitespace-nowrap text-[11px] font-medium">
+                              <Smartphone className="mr-1 h-3 w-3 text-blue-600 dark:text-blue-400" aria-hidden="true" /> SMS 2FA
+                            </Badge>
+                          ) : (
+                            <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[11px] font-medium">
+                              <ShieldCheck className="mr-1 h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> Auth / SMS
+                            </Badge>
+                          )
+                        ) : user.twoFactorMethod === 'totp' ? (
                           <Badge className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300 whitespace-nowrap text-[11px] font-medium">
                             <Key className="mr-1 h-3 w-3 text-purple-600 dark:text-purple-400" aria-hidden="true" /> Google Auth
                           </Badge>
-                        ) : user.twoFactorMethod === 'sms' ? (
+                        ) : (
                           <Badge className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300 whitespace-nowrap text-[11px] font-medium">
                             <Smartphone className="mr-1 h-3 w-3 text-blue-600 dark:text-blue-400" aria-hidden="true" /> SMS 2FA
                           </Badge>
-                        ) : (
-                          <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[11px] font-medium">
-                            <ShieldCheck className="mr-1 h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" /> Auth / SMS
-                          </Badge>
-                        )
-                      ) : user.twoFactorMethod === 'totp' ? (
-                        <Badge className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300 whitespace-nowrap text-[11px] font-medium">
-                          <Key className="mr-1 h-3 w-3 text-purple-600 dark:text-purple-400" aria-hidden="true" /> Google Auth
-                        </Badge>
-                      ) : (
-                        <Badge className="bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300 whitespace-nowrap text-[11px] font-medium">
-                          <Smartphone className="mr-1 h-3 w-3 text-blue-600 dark:text-blue-400" aria-hidden="true" /> SMS 2FA
-                        </Badge>
-                      )}
-                    </TableCell>
+                        )}
+                      </TableCell>
 
-                    {/* 2FA Contact Readiness Cell */}
-                    <TableCell className="py-3">
-                      {(() => {
-                        if (!isFranchiseeUser(user)) {
-                          return <span className="text-muted-foreground text-xs">-</span>;
-                        }
+                      {/* 2FA Contact Readiness Cell */}
+                      <TableCell className="py-3">
+                        {(() => {
+                          if (!isFranchiseeUser(user)) {
+                            return <span className="text-muted-foreground text-xs">-</span>;
+                          }
 
-                        const hasMobile = Boolean((user.mobileNumber || user.phoneNumber || '').toString().trim());
-                        const hasPersonalEmail = Boolean((user.personalEmail || '').toString().trim());
-                        const isConfirmed = Boolean(user.contactDetailsConfirmed || user.mobileVerified);
+                          const hasMobile = Boolean((user.mobileNumber || user.phoneNumber || '').toString().trim());
+                          const hasPersonalEmail = Boolean((user.personalEmail || '').toString().trim());
+                          const isConfirmed = Boolean(user.contactDetailsConfirmed || user.mobileVerified);
 
-                        if (isConfirmed) {
-                          return (
-                            <div className="flex flex-col gap-0.5">
-                              <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
-                                <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                                Confirmed
-                              </Badge>
-                              <span className="text-[10px] text-muted-foreground">
-                                {user.contactDetailsConfirmedAt
-                                  ? new Date(user.contactDetailsConfirmedAt).toLocaleDateString('en-AU')
-                                  : 'Verified'}
-                              </span>
-                            </div>
-                          );
-                        }
+                          if (isConfirmed) {
+                            return (
+                              <div className="flex flex-col gap-0.5">
+                                <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
+                                  <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                                  Confirmed
+                                </Badge>
+                                <span className="text-[10px] text-muted-foreground">
+                                  {user.contactDetailsConfirmedAt
+                                    ? new Date(user.contactDetailsConfirmedAt).toLocaleDateString('en-AU')
+                                    : 'Verified'}
+                                </span>
+                              </div>
+                            );
+                          }
 
-                        if (hasMobile && hasPersonalEmail) {
+                          if (hasMobile && hasPersonalEmail) {
+                            return (
+                              <div className="flex flex-col gap-1">
+                                <Badge className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
+                                  <Clock className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                                  Pending Confirmation
+                                </Badge>
+                                <div className="flex items-center gap-1.5 pt-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopy2FALink(user)}
+                                    disabled={isGenerating2FALink === user.uid}
+                                    className="text-[10px] text-[#095c7b] dark:text-[#38bdf8] hover:underline font-semibold flex items-center gap-0.5 cursor-pointer"
+                                    title="Copy direct verification link"
+                                  >
+                                    {isGenerating2FALink === user.uid ? <Loader className="h-2.5 w-2.5" /> : 'Copy Link'}
+                                  </button>
+                                  <span className="text-[9px] text-muted-foreground" aria-hidden="true">&bull;</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSend2FALink(user)}
+                                    disabled={isSending2FALink === user.uid}
+                                    className="text-[10px] text-slate-600 dark:text-slate-400 hover:underline font-medium flex items-center gap-0.5 cursor-pointer"
+                                    title="Send verification email to work address"
+                                  >
+                                    {isSending2FALink === user.uid ? <Loader className="h-2.5 w-2.5" /> : 'Email Link'}
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          }
+
                           return (
                             <div className="flex flex-col gap-1">
-                              <Badge className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
-                                <Clock className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                                Pending Confirmation
-                              </Badge>
+                              {!hasMobile && !hasPersonalEmail ? (
+                                <Badge className="bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950 dark:text-rose-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
+                                  <AlertTriangle className="h-3 w-3 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+                                  Missing Mobile &amp; Email
+                                </Badge>
+                              ) : !hasMobile ? (
+                                <Badge className="bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950 dark:text-rose-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
+                                  <AlertTriangle className="h-3 w-3 text-rose-600 dark:text-rose-400" aria-hidden="true" />
+                                  Missing Mobile
+                                </Badge>
+                              ) : (
+                                <Badge className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
+                                  <AlertTriangle className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+                                  Missing Backup Email
+                                </Badge>
+                              )}
                               <div className="flex items-center gap-1.5 pt-0.5">
                                 <button
                                   type="button"
@@ -2538,259 +2612,226 @@ export function UserManagementTable({
                               </div>
                             </div>
                           );
-                        }
+                        })()}
+                      </TableCell>
 
-                        return (
-                          <div className="flex flex-col gap-1">
-                            {!hasMobile && !hasPersonalEmail ? (
-                              <Badge className="bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950 dark:text-rose-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
-                                <AlertTriangle className="h-3 w-3 text-rose-600 dark:text-rose-400" aria-hidden="true" />
-                                Missing Mobile &amp; Email
-                              </Badge>
-                            ) : !hasMobile ? (
-                              <Badge className="bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950 dark:text-rose-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
-                                <AlertTriangle className="h-3 w-3 text-rose-600 dark:text-rose-400" aria-hidden="true" />
-                                Missing Mobile
-                              </Badge>
-                            ) : (
-                              <Badge className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap text-[11px] font-medium w-fit flex items-center gap-1">
-                                <AlertTriangle className="h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-                                Missing Backup Email
-                              </Badge>
-                            )}
-                            <div className="flex items-center gap-1.5 pt-0.5">
-                              <button
-                                type="button"
-                                onClick={() => handleCopy2FALink(user)}
-                                disabled={isGenerating2FALink === user.uid}
-                                className="text-[10px] text-[#095c7b] dark:text-[#38bdf8] hover:underline font-semibold flex items-center gap-0.5 cursor-pointer"
-                                title="Copy direct verification link"
-                              >
-                                {isGenerating2FALink === user.uid ? <Loader className="h-2.5 w-2.5" /> : 'Copy Link'}
-                              </button>
-                              <span className="text-[9px] text-muted-foreground" aria-hidden="true">&bull;</span>
-                              <button
-                                type="button"
-                                onClick={() => handleSend2FALink(user)}
-                                disabled={isSending2FALink === user.uid}
-                                className="text-[10px] text-slate-600 dark:text-slate-400 hover:underline font-medium flex items-center gap-0.5 cursor-pointer"
-                                title="Send verification email to work address"
-                              >
-                                {isSending2FALink === user.uid ? <Loader className="h-2.5 w-2.5" /> : 'Email Link'}
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </TableCell>
-
-                    {/* Account Status Cell */}
-                    <TableCell className="py-3">
-                      {user.disabled ? (
-                        <Badge variant="destructive" className="text-[11px] font-medium px-2 py-0.5">
-                          Disabled
-                        </Badge>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 px-2 py-0.5 rounded-full">
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
-                          Active
-                        </span>
-                      )}
-                    </TableCell>
-
-                    {/* Consolidated & Accessible Actions Cell */}
-                    <TableCell className="text-right whitespace-nowrap pr-3.5 py-3">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {isFranchiseeUser(user) && (isSuperAdmin || isRealAdmin) && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-8 px-2.5 text-xs font-semibold text-[#095c7b] border-[#095c7b]/30 bg-[#095c7b]/5 hover:bg-[#095c7b] hover:text-white transition-colors gap-1.5 rounded-lg"
-                            onClick={() => handleLoginAsFranchisee(user)}
-                            disabled={impersonatingUid === user.uid}
-                            title={`Login as ${user.displayName || user.email} (Franchisee View & Debug)`}
-                          >
-                            {impersonatingUid === user.uid ? (
-                              <Loader className="h-3.5 w-3.5" />
-                            ) : (
-                              <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
-                            <span className="hidden xl:inline">Login as Franchisee</span>
-                          </Button>
+                      {/* Account Status Cell */}
+                      <TableCell className="py-3">
+                        {user.disabled ? (
+                          <Badge variant="destructive" className="text-[11px] font-medium px-2 py-0.5">
+                            Disabled
+                          </Badge>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 px-2 py-0.5 rounded-full">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                            Active
+                          </span>
                         )}
+                      </TableCell>
 
-                        <Button 
-                          variant="outline" 
-                          size="sm" 
-                          className="h-8 px-2.5 text-xs font-medium rounded-lg gap-1 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800" 
-                          onClick={() => setUserToEdit(user)} 
-                          title="Edit User Details"
-                        >
-                          <Edit className="h-3.5 w-3.5 text-slate-600 dark:text-slate-300" aria-hidden="true" />
-                          <span className="hidden sm:inline">Edit</span>
-                        </Button>
-
-                        <Button 
-                          variant="outline" 
-                          size="icon" 
-                          className="h-8 w-8 rounded-lg text-amber-600 border-slate-200 dark:border-slate-800 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30" 
-                          onClick={() => {
-                            setUserToResetPassword(user);
-                            const defaultPass = generateRandomPassword();
-                            setResetPasswordInput(defaultPass);
-                            setShowPasswordText(true);
-                            setSelectedEmailType('password_reset');
-                          }}
-                          title="Reset Password & Send Branded Credentials Email"
-                        >
-                          <Key className="h-3.5 w-3.5" aria-hidden="true" />
-                        </Button>
-
-                        {/* More Actions Dropdown Menu with clear labels for all actions */}
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
+                      {/* Consolidated & Accessible Actions Cell */}
+                      <TableCell className="text-right whitespace-nowrap pr-3.5 py-3">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {isFranchiseeUser(user) && (isSuperAdmin || isRealAdmin) && (
                             <Button
                               variant="outline"
-                              size="icon"
-                              className="h-8 w-8 rounded-lg border-slate-200 dark:border-slate-800"
-                              aria-label={`More actions for ${user.displayName || user.email}`}
+                              size="sm"
+                              className="h-8 px-2.5 text-xs font-semibold text-[#095c7b] border-[#095c7b]/30 bg-[#095c7b]/5 hover:bg-[#095c7b] hover:text-white transition-colors gap-1.5 rounded-lg"
+                              onClick={() => handleLoginAsFranchisee(user)}
+                              disabled={impersonatingUid === user.uid}
+                              title={`Login as ${user.displayName || user.email} (Franchisee View & Debug)`}
                             >
-                              <MoreHorizontal className="h-4 w-4 text-slate-600 dark:text-slate-300" aria-hidden="true" />
+                              {impersonatingUid === user.uid ? (
+                                <Loader className="h-3.5 w-3.5" />
+                              ) : (
+                                <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
+                              <span className="hidden xl:inline">Login as Franchisee</span>
                             </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-56 rounded-xl p-1.5 shadow-lg">
-                            <DropdownMenuLabel className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2 py-1">
-                              {user.displayName || user.email}
-                            </DropdownMenuLabel>
-                            <DropdownMenuSeparator />
+                          )}
 
-                            <DropdownMenuItem onClick={() => setUserToEdit(user)} className="cursor-pointer text-xs rounded-lg py-2">
-                              <Edit className="mr-2 h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
-                              Edit User Profile &amp; Roles
-                            </DropdownMenuItem>
+                          {canManageUserInSettings(userProfile, user, userProfile?.uid) ? (
+                            <>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="h-8 px-2.5 text-xs font-medium rounded-lg gap-1 border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800"
+                                onClick={() => setUserToEdit(user)}
+                                title="Edit User Details"
+                              >
+                                <Edit className="h-3.5 w-3.5 text-slate-600 dark:text-slate-300" aria-hidden="true" />
+                                <span className="hidden sm:inline">Edit</span>
+                              </Button>
 
-                            <DropdownMenuItem
-                              onClick={() => {
-                                setUserToResetPassword(user);
-                                const defaultPass = generateRandomPassword();
-                                setResetPasswordInput(defaultPass);
-                                setShowPasswordText(true);
-                                setSelectedEmailType('password_reset');
-                              }}
-                              className="cursor-pointer text-xs rounded-lg py-2"
-                            >
-                              <Key className="mr-2 h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-                              Set Password &amp; Send Credentials
-                            </DropdownMenuItem>
+                              <Button
+                                variant="outline"
+                                size="icon"
+                                className="h-8 w-8 rounded-lg text-amber-600 border-slate-200 dark:border-slate-800 hover:text-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                                onClick={() => {
+                                  setUserToResetPassword(user);
+                                  const defaultPass = generateRandomPassword();
+                                  setResetPasswordInput(defaultPass);
+                                  setShowPasswordText(true);
+                                  setSelectedEmailType('password_reset');
+                                }}
+                                title="Reset Password & Send Branded Credentials Email"
+                              >
+                                <Key className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                            </>
+                          ) : (
+                            <Badge variant="outline" className="text-[10px] text-slate-500 border-slate-200 bg-slate-50">
+                              Protected
+                            </Badge>
+                          )}
 
-                            <DropdownMenuItem
-                              onClick={() => handleSendResetEmail(user.email)}
-                              disabled={isSendingReset === user.email}
-                              className="cursor-pointer text-xs rounded-lg py-2"
-                            >
-                              <Mail className="mr-2 h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
-                              Send Password Reset Link
-                            </DropdownMenuItem>
-
-                            <DropdownMenuItem
-                              onClick={() => handleNotifySingle(user)}
-                              className="cursor-pointer text-xs rounded-lg py-2"
-                            >
-                              <BellRing className="mr-2 h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
-                              Send In-App Alert
-                            </DropdownMenuItem>
-
-                            {isFranchiseeUser(user) && (
-                              <>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuLabel className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 py-1">
-                                  Franchisee Actions
+                          {/* More Actions Dropdown Menu with clear labels for all actions */}
+                          {canManageUserInSettings(userProfile, user, userProfile?.uid) && (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button
+                                  variant="outline"
+                                  size="icon"
+                                  className="h-8 w-8 rounded-lg border-slate-200 dark:border-slate-800"
+                                  aria-label={`More actions for ${user.displayName || user.email}`}
+                                >
+                                  <MoreHorizontal className="h-4 w-4 text-slate-600 dark:text-slate-300" aria-hidden="true" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-56 rounded-xl p-1.5 shadow-lg">
+                                <DropdownMenuLabel className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2 py-1">
+                                  {user.displayName || user.email}
                                 </DropdownMenuLabel>
-                                {(isSuperAdmin || isRealAdmin) && (
+                                <DropdownMenuSeparator />
+
+                                <DropdownMenuItem onClick={() => setUserToEdit(user)} className="cursor-pointer text-xs rounded-lg py-2">
+                                  <Edit className="mr-2 h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
+                                  Edit User Profile &amp; Roles
+                                </DropdownMenuItem>
+
+                                <DropdownMenuItem
+                                  onClick={() => {
+                                    setUserToResetPassword(user);
+                                    const defaultPass = generateRandomPassword();
+                                    setResetPasswordInput(defaultPass);
+                                    setShowPasswordText(true);
+                                    setSelectedEmailType('password_reset');
+                                  }}
+                                  className="cursor-pointer text-xs rounded-lg py-2"
+                                >
+                                  <Key className="mr-2 h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                                  Set Password &amp; Send Credentials
+                                </DropdownMenuItem>
+
+                                <DropdownMenuItem
+                                  onClick={() => handleSendResetEmail(user.email)}
+                                  disabled={isSendingReset === user.email}
+                                  className="cursor-pointer text-xs rounded-lg py-2"
+                                >
+                                  <Mail className="mr-2 h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                                  Send Password Reset Link
+                                </DropdownMenuItem>
+
+                                <DropdownMenuItem
+                                  onClick={() => handleNotifySingle(user)}
+                                  className="cursor-pointer text-xs rounded-lg py-2"
+                                >
+                                  <BellRing className="mr-2 h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                                  Send In-App Alert
+                                </DropdownMenuItem>
+
+                                {isFranchiseeUser(user) && (
+                                  <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuLabel className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-2 py-1">
+                                      Franchisee Actions
+                                    </DropdownMenuLabel>
+                                    {(isSuperAdmin || isRealAdmin) && (
+                                      <DropdownMenuItem
+                                        onClick={() => handleLoginAsFranchisee(user)}
+                                        disabled={impersonatingUid === user.uid}
+                                        className="cursor-pointer text-xs rounded-lg py-2 font-semibold text-[#095c7b]"
+                                      >
+                                        <LogIn className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                                        Login as Franchisee
+                                      </DropdownMenuItem>
+                                    )}
+                                    <DropdownMenuItem
+                                      onClick={() => handleCopy2FALink(user)}
+                                      disabled={isGenerating2FALink === user.uid}
+                                      className="cursor-pointer text-xs rounded-lg py-2"
+                                    >
+                                      <Copy className="mr-2 h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                                      Copy 2FA Confirmation Link
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onClick={() => handleSend2FALink(user)}
+                                      disabled={isSending2FALink === user.uid}
+                                      className="cursor-pointer text-xs rounded-lg py-2"
+                                    >
+                                      <Send className="mr-2 h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
+                                      Email 2FA Confirmation Link
+                                    </DropdownMenuItem>
+                                  </>
+                                )}
+
+                                {!isVerified && (
+                                  <>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                      onClick={() => handleResendVerificationEmail(user)}
+                                      disabled={isResendingVerification === user.uid}
+                                      className="cursor-pointer text-xs rounded-lg py-2"
+                                    >
+                                      <MailCheck className="mr-2 h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                                      Resend Verification Email
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                      onClick={() => handleManualVerifyUser(user)}
+                                      disabled={isManualVerifying === user.uid}
+                                      className="cursor-pointer text-xs rounded-lg py-2 text-emerald-700"
+                                    >
+                                      <ShieldCheck className="mr-2 h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                                      Mark Email Verified
+                                    </DropdownMenuItem>
+                                  </>
+                                )}
+
+                                <DropdownMenuSeparator />
+
+                                <DropdownMenuItem
+                                  onClick={() => setUserToToggle(user)}
+                                  className="cursor-pointer text-xs rounded-lg py-2"
+                                >
+                                  {user.disabled ? (
+                                    <>
+                                      <UserCheck className="mr-2 h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                                      <span className="text-emerald-700 font-medium">Enable User Account</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <UserX className="mr-2 h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                                      <span className="text-amber-700 font-medium">Disable User Account</span>
+                                    </>
+                                  )}
+                                </DropdownMenuItem>
+
+                                {isSuperAdmin && (
                                   <DropdownMenuItem
-                                    onClick={() => handleLoginAsFranchisee(user)}
-                                    disabled={impersonatingUid === user.uid}
-                                    className="cursor-pointer text-xs rounded-lg py-2 font-semibold text-[#095c7b]"
+                                    onClick={() => setUserToDelete(user)}
+                                    disabled={SUPER_ADMIN_UIDS.includes(user.uid) || user.uid === userProfile?.uid}
+                                    className="cursor-pointer text-xs rounded-lg py-2 text-rose-600 focus:text-rose-700 focus:bg-rose-50"
                                   >
-                                    <LogIn className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
-                                    Login as Franchisee
+                                    <Trash2 className="mr-2 h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+                                    Delete User Permanently
                                   </DropdownMenuItem>
                                 )}
-                                <DropdownMenuItem
-                                  onClick={() => handleCopy2FALink(user)}
-                                  disabled={isGenerating2FALink === user.uid}
-                                  className="cursor-pointer text-xs rounded-lg py-2"
-                                >
-                                  <Copy className="mr-2 h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
-                                  Copy 2FA Confirmation Link
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => handleSend2FALink(user)}
-                                  disabled={isSending2FALink === user.uid}
-                                  className="cursor-pointer text-xs rounded-lg py-2"
-                                >
-                                  <Send className="mr-2 h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
-                                  Email 2FA Confirmation Link
-                                </DropdownMenuItem>
-                              </>
-                            )}
-
-                            {!isVerified && (
-                              <>
-                                <DropdownMenuSeparator />
-                                <DropdownMenuItem
-                                  onClick={() => handleResendVerificationEmail(user)}
-                                  disabled={isResendingVerification === user.uid}
-                                  className="cursor-pointer text-xs rounded-lg py-2"
-                                >
-                                  <MailCheck className="mr-2 h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
-                                  Resend Verification Email
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                  onClick={() => handleManualVerifyUser(user)}
-                                  disabled={isManualVerifying === user.uid}
-                                  className="cursor-pointer text-xs rounded-lg py-2 text-emerald-700"
-                                >
-                                  <ShieldCheck className="mr-2 h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                                  Mark Email Verified
-                                </DropdownMenuItem>
-                              </>
-                            )}
-
-                            <DropdownMenuSeparator />
-
-                            <DropdownMenuItem
-                              onClick={() => setUserToToggle(user)}
-                              className="cursor-pointer text-xs rounded-lg py-2"
-                            >
-                              {user.disabled ? (
-                                <>
-                                  <UserCheck className="mr-2 h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                                  <span className="text-emerald-700 font-medium">Enable User Account</span>
-                                </>
-                              ) : (
-                                <>
-                                  <UserX className="mr-2 h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
-                                  <span className="text-amber-700 font-medium">Disable User Account</span>
-                                </>
-                              )}
-                            </DropdownMenuItem>
-
-                            {isSuperAdmin && (
-                              <DropdownMenuItem
-                                onClick={() => setUserToDelete(user)}
-                                disabled={SUPER_ADMIN_UIDS.includes(user.uid) || user.uid === userProfile?.uid}
-                                className="cursor-pointer text-xs rounded-lg py-2 text-rose-600 focus:text-rose-700 focus:bg-rose-50"
-                              >
-                                <Trash2 className="mr-2 h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
-                                Delete User Permanently
-                              </DropdownMenuItem>
-                            )}
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </div>
-                    </TableCell>
-                  </TableRow>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          )}
+                        </div>
+                      </TableCell>
+                    </TableRow>
                   );
                 })
               ) : (
@@ -2802,19 +2843,19 @@ export function UserManagementTable({
                       </div>
                       <p className="font-semibold text-sm text-foreground">No matching users found</p>
                       <p className="text-xs text-muted-foreground max-w-md">
-                        {isAnyFilterActive 
-                          ? 'No users match your active filters (name, email, role, email verification, or 2FA).' 
+                        {isAnyFilterActive
+                          ? 'No users match your active filters (name, email, role, email verification, or 2FA).'
                           : activeTab === 'disabled'
-                          ? 'No disabled users in the system.'
-                          : activeTab === 'active'
-                          ? 'No active users in the system.'
-                          : 'No users found in the system.'}
+                            ? 'No disabled users in the system.'
+                            : activeTab === 'active'
+                              ? 'No active users in the system.'
+                              : 'No users found in the system.'}
                       </p>
                       {isAnyFilterActive && (
-                        <Button 
-                          variant="outline" 
-                          size="sm" 
-                          onClick={handleResetFilters} 
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={handleResetFilters}
                           className="mt-1.5 h-8 text-xs gap-1.5 rounded-lg"
                         >
                           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
@@ -2898,7 +2939,7 @@ export function UserManagementTable({
         </div>
       </div>
 
-       <AlertDialog open={!!userToDelete} onOpenChange={(open) => !open && setUserToDelete(null)}>
+      <AlertDialog open={!!userToDelete} onOpenChange={(open) => !open && setUserToDelete(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="text-destructive flex items-center gap-2">
@@ -2959,13 +3000,13 @@ export function UserManagementTable({
         </AlertDialogContent>
       </AlertDialog>
 
-       <AlertDialog open={!!userToToggle} onOpenChange={(open) => !open && setUserToToggle(null)}>
+      <AlertDialog open={!!userToToggle} onOpenChange={(open) => !open && setUserToToggle(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
             <AlertDialogDescription>
               This will {userToToggle?.disabled ? 'enable' : 'disable'} the user account for{' '}
-              <span className="font-bold">{userToToggle?.displayName}</span>. 
+              <span className="font-bold">{userToToggle?.displayName}</span>.
               {userToToggle?.disabled ? ' They will be able to log in again.' : ' They will no longer be able to log in.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -2997,565 +3038,589 @@ export function UserManagementTable({
 
       <Dialog open={!!userToEdit} onOpenChange={(open) => !open && setUserToEdit(null)}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-[650px]">
-            <DialogHeader>
-                <DialogTitle>Edit User: {userToEdit?.displayName}</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-                <div className="grid grid-cols-2 gap-3 pb-2 border-b">
-                    <div className="space-y-1.5">
-                        <Label htmlFor="edit-first-name">First Name</Label>
-                        <Input
-                            id="edit-first-name"
-                            value={newFirstName}
-                            onChange={(e) => setNewFirstName(e.target.value)}
-                            placeholder="e.g. John"
-                        />
-                    </div>
-                    <div className="space-y-1.5">
-                        <Label htmlFor="edit-last-name">Last Name</Label>
-                        <Input
-                            id="edit-last-name"
-                            value={newLastName}
-                            onChange={(e) => setNewLastName(e.target.value)}
-                            placeholder="e.g. Smith"
-                        />
-                    </div>
-                </div>
-
-                {newAssignedRoles.includes('Franchisee') ? (
-                    <div className="space-y-1 pb-1">
-                        <Label>User Role</Label>
-                        <div>
-                          <Badge variant="secondary" className="font-semibold text-xs px-2.5 py-1 bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-950 dark:text-amber-200">
-                            Franchisee
-                          </Badge>
-                        </div>
-                    </div>
-                ) : (
-                    <>
-                        <div className="space-y-2">
-                            <Label>Assigned Roles</Label>
-                            <div className="grid grid-cols-2 gap-2 border p-3 rounded-md max-h-48 overflow-y-auto">
-                                {[
-                                  'user', 'Outbound Admin', 'admin', 'Field Sales', 'Field Sales Admin', 'Lead Gen', 'Lead Gen Admin',
-                                  'Franchisee', 'Dashback', 'Sales Manager', 'Account Managers', 'Marketing Manager', 'Customer Success', 'Customer Service',
-                                  'Operations', 'Finance', 'Debt Management', 'Finanace Manager', 'Finance Manager', 'Data Admin'
-                                ].map((role) => (
-                                    <div key={role} className="flex items-center space-x-2">
-                                        <Checkbox
-                                            id={`role-${role}`}
-                                            checked={newAssignedRoles.includes(role as UserRole)}
-                                            onCheckedChange={(checked) => {
-                                                if (checked) {
-                                                    if (role === 'Franchisee') {
-                                                      setNewAssignedRoles(['Franchisee']);
-                                                      setNewDefaultRole('Franchisee');
-                                                    } else {
-                                                      setNewAssignedRoles(prev => [...prev.filter(r => r !== 'Franchisee'), role as UserRole]);
-                                                    }
-                                                } else {
-                                                    setNewAssignedRoles(prev => prev.filter(r => r !== role));
-                                                }
-                                            }}
-                                        />
-                                        <label htmlFor={`role-${role}`} className="text-sm">{role}</label>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                        <div className="space-y-2">
-                            <Label htmlFor="default-role-select">Default Role</Label>
-                            <Select value={newDefaultRole} onValueChange={(value) => setNewDefaultRole(value as UserRole)}>
-                                <SelectTrigger id="default-role-select">
-                                    <SelectValue placeholder="Select default role" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {newAssignedRoles.map((role) => (
-                                        <SelectItem key={role} value={role}>{role}</SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        </div>
-                    </>
-                )}
-                {userToEdit && (userToEdit.franchiseeId || userToEdit.franchisee || (userToEdit.linkedFranchiseeIds && userToEdit.linkedFranchiseeIds.length > 0)) && (
-                    <div className="flex items-center justify-between p-3 rounded-md bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-900 text-xs">
-                        <div>
-                            <span className="font-semibold text-amber-900 dark:text-amber-200">Currently Linked Franchise: </span>
-                            <span className="text-amber-800 dark:text-amber-300 font-medium">{userToEdit.franchisee || userToEdit.franchiseeId || 'Linked'}</span>
-                        </div>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            className="h-7 text-xs border-amber-300 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-200"
-                            onClick={() => setShowUnlinkConfirm(true)}
-                        >
-                            <Unlink className="mr-1.5 h-3.5 w-3.5 text-amber-600" />
-                            Unlink User Completely
-                        </Button>
-                    </div>
-                )}
-                {newAssignedRoles.includes('Franchisee') && (
-                    <div className="space-y-4 border p-3.5 rounded-md bg-muted/30 text-sm">
-                        <div className="space-y-2">
-                            <div className="flex items-center justify-between">
-                                <Label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                                    <Building2 className="h-4 w-4 text-[#095c7b]" />
-                                    Linked Franchise Entities ({newLinkedFranchisees.length})
-                                </Label>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-7 text-xs bg-white border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5"
-                                    onClick={() => {
-                                        setNewLinkedFranchisees(prev => [
-                                            ...prev,
-                                            { franchiseeId: '', franchiseeName: '', relationship: 'owner', isDefault: prev.length === 0 }
-                                        ]);
-                                    }}
-                                >
-                                    <Plus className="mr-1 h-3.5 w-3.5" />
-                                    Add Franchise
-                                </Button>
-                            </div>
-
-                            {newLinkedFranchisees.length === 0 ? (
-                                <p className="text-xs text-muted-foreground italic py-2">No franchises currently linked. Click &quot;Add Franchise&quot; above to link this user account to a franchise.</p>
-                            ) : (
-                                <div className="space-y-2">
-                                    {newLinkedFranchisees.map((item, index) => (
-                                        <div key={index} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-2.5 rounded-md bg-white border border-border dark:bg-slate-900 shadow-xs">
-                                            <div className="flex-1">
-                                                <Select
-                                                    value={item.franchiseeId || 'none'}
-                                                    onValueChange={(val) => {
-                                                        const selectedFr = allFranchisees.find(f => String(f.internalId) === val);
-                                                        const name = selectedFr ? selectedFr.name : val;
-                                                        setNewLinkedFranchisees(prev => prev.map((f, i) => i === index ? { 
-                                                            ...f, 
-                                                            franchiseeId: val === 'none' ? '' : val, 
-                                                            franchiseeName: name 
-                                                        } : f));
-                                                    }}
-                                                >
-                                                    <SelectTrigger className="h-8 text-xs">
-                                                        <SelectValue placeholder="Select franchise..." />
-                                                    </SelectTrigger>
-                                                    <SelectContent className="max-h-60">
-                                                        <SelectItem value="none">
-                                                            <span className="text-muted-foreground italic">(Select Franchise)</span>
-                                                        </SelectItem>
-                                                        {allFranchisees.map((fr) => (
-                                                            <SelectItem key={fr.internalId} value={String(fr.internalId)}>
-                                                                {fr.name || 'Unnamed'} ({fr.internalId})
-                                                            </SelectItem>
-                                                        ))}
-                                                    </SelectContent>
-                                                </Select>
-                                            </div>
-
-                                            <div className="w-full sm:w-28">
-                                                <Select
-                                                    value={item.relationship}
-                                                    onValueChange={(val: 'owner' | 'investor') => {
-                                                        setNewLinkedFranchisees(prev => prev.map((f, i) => i === index ? { ...f, relationship: val } : f));
-                                                    }}
-                                                >
-                                                    <SelectTrigger className="h-8 text-xs capitalize">
-                                                        <SelectValue placeholder="Role" />
-                                                    </SelectTrigger>
-                                                    <SelectContent>
-                                                        <SelectItem value="owner">Owner</SelectItem>
-                                                        <SelectItem value="investor">Investor</SelectItem>
-                                                    </SelectContent>
-                                                </Select>
-                                            </div>
-
-                                            <div className="flex items-center gap-1 shrink-0">
-                                                <Button
-                                                    type="button"
-                                                    variant={item.isDefault ? 'default' : 'outline'}
-                                                    size="sm"
-                                                    className={`h-8 px-2 text-[11px] font-medium ${item.isDefault ? 'bg-[#095c7b] text-white hover:bg-[#074760]' : 'text-muted-foreground hover:text-foreground'}`}
-                                                    onClick={() => {
-                                                        setNewLinkedFranchisees(prev => prev.map((f, i) => ({ ...f, isDefault: i === index })));
-                                                    }}
-                                                    title={item.isDefault ? 'Primary / Default Franchise' : 'Set as Default Franchise'}
-                                                >
-                                                    {item.isDefault ? 'Primary' : 'Set Primary'}
-                                                </Button>
-
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    className="h-8 w-8 text-red-500 hover:text-red-700 hover:bg-red-50"
-                                                    onClick={() => {
-                                                        setNewLinkedFranchisees(prev => {
-                                                            const filtered = prev.filter((_, i) => i !== index);
-                                                            if (item.isDefault && filtered.length > 0) {
-                                                                filtered[0].isDefault = true;
-                                                            }
-                                                            return filtered;
-                                                        });
-                                                    }}
-                                                    title="Remove link"
-                                                >
-                                                    <Trash2 className="h-4 w-4" />
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    ))}
-                                </div>
-                            )}
-                            <p className="text-[11px] text-muted-foreground">Link one or multiple franchise entities to this single user account. The user will be able to switch between them from the header bar after logging in.</p>
-                        </div>
-                        <div className="space-y-2">
-                            <Label className="text-xs font-semibold">Personal Backup Email Address</Label>
-                            <Input 
-                                type="email" 
-                                value={newPersonalEmail} 
-                                onChange={(e) => setNewPersonalEmail(e.target.value)} 
-                                placeholder="e.g. personal.email@gmail.com" 
-                            />
-                            <p className="text-[11px] text-muted-foreground">External emergency contact used for 2FA recovery.</p>
-                        </div>
-                        <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <div className="space-y-0.5">
-                              <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                                <Receipt className="h-3.5 w-3.5 text-[#095c7b]" />
-                                Customer Invoicing Page Access
-                              </Label>
-                              <p className="text-[11px] text-muted-foreground">
-                                Allow this franchisee user to access the Customer Invoicing hub and Create Invoice pages.
-                              </p>
-                            </div>
-                            <Switch
-                              checked={newCustomerInvoicingAccess}
-                              onCheckedChange={setNewCustomerInvoicingAccess}
-                              className="data-[state=checked]:bg-[#095c7b]"
-                            />
-                          </div>
-                        </div>
-                        <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <div className="space-y-0.5">
-                              <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                                2FA Contact Details Confirmed
-                              </Label>
-                              <p className="text-[11px] text-muted-foreground">
-                                Franchisee mobile verified via SMS passcode and personal backup email confirmed.
-                              </p>
-                            </div>
-                            <Switch
-                              checked={newContactDetailsConfirmed}
-                              onCheckedChange={setNewContactDetailsConfirmed}
-                              className="data-[state=checked]:bg-emerald-600"
-                            />
-                          </div>
-                          {userToEdit?.contactDetailsConfirmedAt && (
-                            <p className="text-[10px] text-slate-500 font-mono">
-                              Confirmed on: {new Date(userToEdit.contactDetailsConfirmedAt).toLocaleString('en-AU')}
-                            </p>
-                          )}
-                        </div>
-                        <div className="pt-2 border-t space-y-3">
-                            <Label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">BUSINESS & BANK DETAILS</Label>
-                            <div className="space-y-2">
-                                <Label className="text-xs">ABN (Australian Business Number)</Label>
-                                <Input 
-                                    value={newAbn} 
-                                    onChange={(e) => setNewAbn(e.target.value)} 
-                                    placeholder="e.g. 12 345 678 901" 
-                                />
-                            </div>
-                            <div className="grid grid-cols-3 gap-2">
-                                <div className="space-y-1">
-                                    <Label className="text-xs">BSB</Label>
-                                    <Input 
-                                        value={newBsb} 
-                                        onChange={(e) => setNewBsb(e.target.value)} 
-                                        placeholder="000-000" 
-                                    />
-                                </div>
-                                <div className="col-span-2 space-y-1">
-                                    <Label className="text-xs">Bank Account Number</Label>
-                                    <Input 
-                                        value={newAccountNumber} 
-                                        onChange={(e) => setNewAccountNumber(e.target.value)} 
-                                        placeholder="12345678" 
-                                    />
-                                </div>
-                            </div>
-                            <div className="space-y-2">
-                                <Label className="text-xs">Bank Account Name</Label>
-                                <Input 
-                                    value={newAccountName} 
-                                    onChange={(e) => setNewAccountName(e.target.value)} 
-                                    placeholder="e.g. Smith Logistics Pty Ltd" 
-                                />
-                            </div>
-                        </div>
-                        <div className="pt-2 border-t space-y-3">
-                            <Label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">ADDRESS DETAILS</Label>
-                            <div className="space-y-2">
-                                <Label className="text-xs">Street Address</Label>
-                                <Input 
-                                    value={newStreet} 
-                                    onChange={(e) => setNewStreet(e.target.value)} 
-                                    placeholder="123 High Street" 
-                                />
-                            </div>
-                            <div className="grid grid-cols-3 gap-2">
-                                <div className="space-y-1">
-                                    <Label className="text-xs">Suburb</Label>
-                                    <Input 
-                                        value={newSuburb} 
-                                        onChange={(e) => setNewSuburb(e.target.value)} 
-                                        placeholder="Sydney" 
-                                    />
-                                </div>
-                                <div className="space-y-1">
-                                    <Label className="text-xs">State</Label>
-                                    <Input 
-                                        value={newState} 
-                                        onChange={(e) => setNewState(e.target.value)} 
-                                        placeholder="NSW" 
-                                    />
-                                </div>
-                                <div className="space-y-1">
-                                    <Label className="text-xs">Postcode</Label>
-                                    <Input 
-                                        value={newPostcode} 
-                                        onChange={(e) => setNewPostcode(e.target.value)} 
-                                        placeholder="2000" 
-                                    />
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                )}
-                {newAssignedRoles.includes('Field Sales') && (
-                    <>
-                        <div className="space-y-2">
-                        <Label>Account Manager</Label>
-                        <Select value={newLinkedSalesRep} onValueChange={setNewLinkedSalesRep}>
-                            <SelectTrigger>
-                            <SelectValue placeholder="Select an Account Manager" />
-                            </SelectTrigger>
-                            <SelectContent>
-                            <SelectItem value="Kerina Helliwell">Kerina Helliwell</SelectItem>
-                            <SelectItem value="Lee Russell">Lee Russell</SelectItem>
-                            <SelectItem value="Luke Forbes">Luke Forbes</SelectItem>
-                            </SelectContent>
-                        </Select>
-                        </div>
-                        <div className="space-y-2">
-                        <Label>BDR</Label>
-                        <Select value={newLinkedBDR} onValueChange={setNewLinkedBDR}>
-                            <SelectTrigger>
-                            <SelectValue placeholder="Select a BDR" />
-                            </SelectTrigger>
-                            <SelectContent>
-                            {activeBDRs.map((bdr) => (
-                                <SelectItem key={bdr.uid} value={bdr.displayName || bdr.email}>
-                                    {bdr.displayName || bdr.email}
-                                </SelectItem>
-                            ))}
-                            </SelectContent>
-                        </Select>
-                        </div>
-                    </>
-                )}
-                 <div className="space-y-2">
-                     <Label htmlFor="mobile-number">Mobile Number</Label>
-                     <Input id="mobile-number" value={newMobileNumber} onChange={(e) => setNewMobileNumber(e.target.value)} placeholder="e.g. 0412345678" />
-                 </div>
-
-                 {/* 2FA Security Section */}
-                 <div className="rounded-lg border p-4 bg-slate-50/50 dark:bg-slate-900/50 space-y-3">
-                   {(() => {
-                     const isTargetFranchisee = (userToEdit ? isFranchiseeUser(userToEdit) : false) || newAssignedRoles.includes('Franchisee') || newDefaultRole === 'Franchisee';
-                     return (
-                       <>
-                         <div className="space-y-1">
-                           <Label className="text-sm font-semibold flex items-center gap-1.5 text-foreground">
-                             <ShieldCheck className="h-4 w-4 text-[#095c7b]" />
-                             Two-Factor Authentication (2FA)
-                           </Label>
-                           <p className="text-xs text-muted-foreground">
-                             {isTargetFranchisee 
-                               ? "Configure 2FA for this franchisee account. On login, they can choose between Google Authenticator or SMS."
-                               : "Choose the required 2FA verification method for this user on login."}
-                           </p>
-                         </div>
-
-                         <Select 
-                           value={newTwoFactorOption} 
-                           onValueChange={(val: 'disabled' | 'flexible' | 'sms' | 'totp') => {
-                             if (val === 'sms' && !newMobileNumber?.trim()) {
-                               toast({
-                                 variant: 'destructive',
-                                 title: 'Mobile Number Required',
-                                 description: 'A mobile number must be entered for this user before enabling SMS 2FA.',
-                               });
-                               return;
-                             }
-                             setNewTwoFactorOption(val);
-                           }}
-                           disabled={!isSuperAdmin}
-                         >
-                           <SelectTrigger className="bg-background">
-                             <SelectValue placeholder="Select 2FA Method" />
-                           </SelectTrigger>
-                           <SelectContent>
-                             <SelectItem value="disabled">Disabled (No 2FA Required)</SelectItem>
-                             {isTargetFranchisee ? (
-                               <>
-                                 <SelectItem value="flexible">
-                                   Enabled (User Selects Google Authenticator or SMS on Login)
-                                 </SelectItem>
-                                 <SelectItem value="totp">Google Authenticator Only (TOTP App Code)</SelectItem>
-                                 <SelectItem value="sms" disabled={!newMobileNumber?.trim()}>
-                                   SMS Verification Only {!newMobileNumber?.trim() ? '(Requires Mobile Number)' : '(MailPlus SMS Gateway)'}
-                                 </SelectItem>
-                               </>
-                             ) : (
-                               <>
-                                 <SelectItem value="sms" disabled={!newMobileNumber?.trim()}>
-                                   SMS Verification {!newMobileNumber?.trim() ? '(Requires Mobile Number)' : '(MailPlus SMS Gateway)'}
-                                 </SelectItem>
-                                 <SelectItem value="totp">Google Authenticator (TOTP App Code)</SelectItem>
-                               </>
-                             )}
-                           </SelectContent>
-                         </Select>
-
-                         {!isSuperAdmin && (
-                           <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                             * Only Super Administrators can configure 2FA requirements.
-                           </p>
-                         )}
-
-                         {newTwoFactorOption === 'flexible' && (
-                           <div className="text-xs space-y-1 bg-emerald-50/70 dark:bg-emerald-950/40 p-2.5 rounded border border-emerald-200/70 dark:border-emerald-800/40">
-                             <div className="font-medium text-emerald-900 dark:text-emerald-300 flex items-center gap-1">
-                               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                               Dual-Method 2FA Enabled
-                             </div>
-                             <p className="text-[11px] text-emerald-800/90 dark:text-emerald-300/90">
-                               This franchisee will be required to authenticate with 2FA when logging in. They will be able to select between <strong>Google Authenticator</strong> and <strong>SMS Text Message</strong>.
-                             </p>
-                           </div>
-                         )}
-
-                         {newTwoFactorOption === 'sms' && !newMobileNumber && (
-                           <p className="text-xs text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
-                             <AlertTriangle className="h-3.5 w-3.5" /> A valid Mobile Number above is required for SMS code delivery.
-                           </p>
-                         )}
-
-                         {newTwoFactorOption === 'totp' && (
-                           <div className="text-xs space-y-1 bg-purple-50/60 dark:bg-purple-950/40 p-2.5 rounded border border-purple-200/60 dark:border-purple-800/40">
-                             <div className="font-medium text-purple-900 dark:text-purple-300 flex items-center gap-1">
-                               <Key className="h-3.5 w-3.5 text-purple-600" />
-                               {userToEdit?.totpConfirmed ? 'Google Authenticator Configured' : 'Setup Required on Next Login'}
-                             </div>
-                             <p className="text-[11px] text-purple-800/80 dark:text-purple-300/80">
-                               {userToEdit?.totpConfirmed 
-                                 ? 'User verifies rotating 6-digit codes generated in their Google Authenticator app.'
-                                 : 'User will be prompted with a QR code on their next login to connect their app.'}
-                             </p>
-                           </div>
-                         )}
-                       </>
-                     );
-                   })()}
-
-                   {userToEdit && (userToEdit.requires2FA || isUser2FAActive(userToEdit)) && isSuperAdmin && (
-                     <div className="pt-2 border-t flex items-center justify-between">
-                       <span className="text-xs text-muted-foreground">Having login or verification issues?</span>
-                       <Button
-                         type="button"
-                         variant="outline"
-                         size="sm"
-                         className="h-7 text-xs text-amber-600 border-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
-                         disabled={isResetting2FA === userToEdit.uid}
-                         onClick={() => handleReset2FA(userToEdit)}
-                       >
-                         {isResetting2FA === userToEdit.uid ? <Loader className="h-3 w-3 mr-1" /> : <RefreshCw className="h-3 w-3 mr-1" />}
-                         Reset 2FA State
-                       </Button>
-                     </div>
-                   )}
-                 </div>
-                 {!newAssignedRoles.includes('Franchisee') && (
-                   <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/40 space-y-3.5">
-                     <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                       <Phone className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                       <span>Telephony &amp; Dialer Routing</span>
-                     </div>
-                     <div className="space-y-2">
-                         <Label htmlFor="telephony-provider" className="text-xs font-semibold">Phone System Provider</Label>
-                         <Select 
-                           value={newPreferredTelephonyProvider} 
-                           onValueChange={(val: any) => setNewPreferredTelephonyProvider(val)}
-                         >
-                           <SelectTrigger id="telephony-provider" className="bg-white dark:bg-slate-950">
-                             <SelectValue placeholder="Select Phone System" />
-                           </SelectTrigger>
-                           <SelectContent>
-                             <SelectItem value="default">
-                               <span className="inline-flex items-center gap-2">
-                                 <Globe className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-                                 <span>System Default (Follows Global Switch)</span>
-                               </span>
-                             </SelectItem>
-                             <SelectItem value="dialpad">
-                               <span className="inline-flex items-center gap-2">
-                                 <span className="h-2 w-2 rounded-full bg-purple-600" aria-hidden="true" />
-                                 <span>Dialpad (User Override)</span>
-                               </span>
-                             </SelectItem>
-                             <SelectItem value="aircall">
-                               <span className="inline-flex items-center gap-2">
-                                 <span className="h-2 w-2 rounded-full bg-teal-600" aria-hidden="true" />
-                                 <span>AirCall (User Override)</span>
-                               </span>
-                             </SelectItem>
-                           </SelectContent>
-                         </Select>
-                         <p className="text-[11px] text-muted-foreground">
-                           Controls whether this user inherits the global switch or is directly routed to Dialpad or AirCall.
-                         </p>
-                     </div>
-                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                       <div className="space-y-1.5">
-                           <Label htmlFor="aircall-number" className="text-xs">AirCall Number</Label>
-                           <Input id="aircall-number" className="bg-white dark:bg-slate-950" value={newAircallPhoneNumber} onChange={(e) => setNewAircallPhoneNumber(e.target.value)} placeholder="e.g. +61298765432" />
-                       </div>
-                       <div className="space-y-1.5">
-                           <Label htmlFor="dialpad-number" className="text-xs">Dialpad Number</Label>
-                           <Input id="dialpad-number" className="bg-white dark:bg-slate-950" value={newDialpadPhoneNumber} onChange={(e) => setNewDialpadPhoneNumber(e.target.value)} placeholder="e.g. +61298765432" />
-                       </div>
-                       <div className="space-y-1.5 sm:col-span-2">
-                           <Label htmlFor="dialpad-user-id" className="text-xs">Dialpad User ID / Email</Label>
-                           <Input id="dialpad-user-id" className="bg-white dark:bg-slate-950" value={newDialpadUserId} onChange={(e) => setNewDialpadUserId(e.target.value)} placeholder="e.g. rep@mailplus.com.au or Dialpad ID" />
-                       </div>
-                     </div>
-                   </div>
-                 )}
+          <DialogHeader>
+            <DialogTitle>Edit User: {userToEdit?.displayName}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="grid grid-cols-2 gap-3 pb-2 border-b">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-first-name">First Name</Label>
+                <Input
+                  id="edit-first-name"
+                  value={newFirstName}
+                  onChange={(e) => setNewFirstName(e.target.value)}
+                  placeholder="e.g. John"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-last-name">Last Name</Label>
+                <Input
+                  id="edit-last-name"
+                  value={newLastName}
+                  onChange={(e) => setNewLastName(e.target.value)}
+                  placeholder="e.g. Smith"
+                />
+              </div>
             </div>
-            <DialogFooter>
-                <Button variant="outline" onClick={() => setUserToEdit(null)}>Cancel</Button>
-                <Button onClick={handleUpdateUser} disabled={isUpdating || !newDefaultRole || newAssignedRoles.length === 0}>
-                    {isUpdating ? <Loader /> : 'Save Changes'}
+
+            {newAssignedRoles.includes('Franchisee') ? (
+              <div className="space-y-1 pb-1">
+                <Label>User Role</Label>
+                <div>
+                  <Badge variant="secondary" className="font-semibold text-xs px-2.5 py-1 bg-amber-100 text-amber-900 border border-amber-300 dark:bg-amber-950 dark:text-amber-200">
+                    Franchisee
+                  </Badge>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      Assigned Roles
+                    </Label>
+                    <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                      {newAssignedRoles.length} {newAssignedRoles.length === 1 ? 'role' : 'roles'} selected
+                    </span>
+                  </div>
+                  <MultiSelectCombobox
+                    options={[
+                      'user', 'Outbound Admin', 'admin', 'Field Sales', 'Field Sales Admin', 'Lead Gen', 'Lead Gen Admin',
+                      'Franchisee', 'Dashback', 'Sales Manager', 'Account Managers', 'Account Manager', 'Marketing Manager', 'Marketing Specialist',
+                      'Customer Success', 'Customer Service', 'Operations', 'Finance', 'Debt Management', 'Finanace Manager', 'Finance Manager', 'Data Admin',
+                    ]
+                      .filter((role) => {
+                        const isScopedActor =
+                          isMarketingSpecialistRole(userProfile) ||
+                          userProfile?.uid === SUPER_ADMIN_REQUIRING_APPROVAL_UID;
+                        if (isScopedActor && isTargetAdminOrManager({ activeRole: role as UserRole })) {
+                          return false;
+                        }
+                        return true;
+                      })
+                      .map((role) => ({ value: role, label: role }))}
+                    selected={newAssignedRoles as string[]}
+                    onSelectedChange={(nextSelected) => {
+                      const hadFranchisee = newAssignedRoles.includes('Franchisee');
+                      const hasFranchisee = nextSelected.includes('Franchisee');
+                      let resolvedRoles: UserRole[];
+                      if (!hadFranchisee && hasFranchisee) {
+                        resolvedRoles = ['Franchisee'];
+                      } else if (hadFranchisee && nextSelected.length > 1) {
+                        resolvedRoles = nextSelected.filter((r) => r !== 'Franchisee') as UserRole[];
+                      } else {
+                        resolvedRoles = nextSelected as UserRole[];
+                      }
+                      setNewAssignedRoles(resolvedRoles);
+                      if (resolvedRoles.length > 0 && !resolvedRoles.includes(newDefaultRole as UserRole)) {
+                        setNewDefaultRole(resolvedRoles[0]);
+                      }
+                    }}
+                    placeholder="Select roles..."
+                    searchPlaceholder="Search roles..."
+                    emptyMessage="No matching roles"
+                    sortAlphabetically={true}
+                    className="w-full"
+                  />
+                  <p className="text-[11px] text-slate-500">
+                    Select one or more roles. Assigning Franchisee is exclusive and replaces internal roles.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="default-role-select" className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Default Role
+                  </Label>
+                  <Select value={newDefaultRole} onValueChange={(value) => setNewDefaultRole(value as UserRole)}>
+                    <SelectTrigger id="default-role-select">
+                      <SelectValue placeholder="Select default role" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {newAssignedRoles.map((role) => (
+                        <SelectItem key={role} value={role}>{role}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </>
+            )}
+            {userToEdit && (userToEdit.franchiseeId || userToEdit.franchisee || (userToEdit.linkedFranchiseeIds && userToEdit.linkedFranchiseeIds.length > 0)) && (
+              <div className="flex items-center justify-between p-3 rounded-md bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-900 text-xs">
+                <div>
+                  <span className="font-semibold text-amber-900 dark:text-amber-200">Currently Linked Franchise: </span>
+                  <span className="text-amber-800 dark:text-amber-300 font-medium">{userToEdit.franchisee || userToEdit.franchiseeId || 'Linked'}</span>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs border-amber-300 text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-200"
+                  onClick={() => setShowUnlinkConfirm(true)}
+                >
+                  <Unlink className="mr-1.5 h-3.5 w-3.5 text-amber-600" />
+                  Unlink User Completely
                 </Button>
-            </DialogFooter>
+              </div>
+            )}
+            {newAssignedRoles.includes('Franchisee') && (
+              <div className="space-y-4 border p-3.5 rounded-md bg-muted/30 text-sm">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                      <Building2 className="h-4 w-4 text-[#095c7b]" />
+                      Linked Franchise Entities ({newLinkedFranchisees.length})
+                    </Label>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 text-xs bg-white border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5"
+                      onClick={() => {
+                        setNewLinkedFranchisees(prev => [
+                          ...prev,
+                          { franchiseeId: '', franchiseeName: '', relationship: 'owner', isDefault: prev.length === 0 }
+                        ]);
+                      }}
+                    >
+                      <Plus className="mr-1 h-3.5 w-3.5" />
+                      Add Franchise
+                    </Button>
+                  </div>
+
+                  {newLinkedFranchisees.length === 0 ? (
+                    <p className="text-xs text-muted-foreground italic py-2">No franchises currently linked. Click &quot;Add Franchise&quot; above to link this user account to a franchise.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {newLinkedFranchisees.map((item, index) => (
+                        <div key={index} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 p-2.5 rounded-md bg-white border border-border dark:bg-slate-900 shadow-xs">
+                          <div className="flex-1">
+                            <Select
+                              value={item.franchiseeId || 'none'}
+                              onValueChange={(val) => {
+                                const selectedFr = allFranchisees.find(f => String(f.internalId) === val);
+                                const name = selectedFr ? selectedFr.name : val;
+                                setNewLinkedFranchisees(prev => prev.map((f, i) => i === index ? {
+                                  ...f,
+                                  franchiseeId: val === 'none' ? '' : val,
+                                  franchiseeName: name
+                                } : f));
+                              }}
+                            >
+                              <SelectTrigger className="h-8 text-xs">
+                                <SelectValue placeholder="Select franchise..." />
+                              </SelectTrigger>
+                              <SelectContent className="max-h-60">
+                                <SelectItem value="none">
+                                  <span className="text-muted-foreground italic">(Select Franchise)</span>
+                                </SelectItem>
+                                {allFranchisees.map((fr) => (
+                                  <SelectItem key={fr.internalId} value={String(fr.internalId)}>
+                                    {fr.name || 'Unnamed'} ({fr.internalId})
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          <div className="w-full sm:w-28">
+                            <Select
+                              value={item.relationship}
+                              onValueChange={(val: 'owner' | 'investor') => {
+                                setNewLinkedFranchisees(prev => prev.map((f, i) => i === index ? { ...f, relationship: val } : f));
+                              }}
+                            >
+                              <SelectTrigger className="h-8 text-xs capitalize">
+                                <SelectValue placeholder="Role" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="owner">Owner</SelectItem>
+                                <SelectItem value="investor">Investor</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <Button
+                              type="button"
+                              variant={item.isDefault ? 'default' : 'outline'}
+                              size="sm"
+                              className={`h-8 px-2 text-[11px] font-medium ${item.isDefault ? 'bg-[#095c7b] text-white hover:bg-[#074760]' : 'text-muted-foreground hover:text-foreground'}`}
+                              onClick={() => {
+                                setNewLinkedFranchisees(prev => prev.map((f, i) => ({ ...f, isDefault: i === index })));
+                              }}
+                              title={item.isDefault ? 'Primary / Default Franchise' : 'Set as Default Franchise'}
+                            >
+                              {item.isDefault ? 'Primary' : 'Set Primary'}
+                            </Button>
+
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-red-500 hover:text-red-700 hover:bg-red-50"
+                              onClick={() => {
+                                setNewLinkedFranchisees(prev => {
+                                  const filtered = prev.filter((_, i) => i !== index);
+                                  if (item.isDefault && filtered.length > 0) {
+                                    filtered[0].isDefault = true;
+                                  }
+                                  return filtered;
+                                });
+                              }}
+                              title="Remove link"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <p className="text-[11px] text-muted-foreground">Link one or multiple franchise entities to this single user account. The user will be able to switch between them from the header bar after logging in.</p>
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-xs font-semibold">Personal Backup Email Address</Label>
+                  <Input
+                    type="email"
+                    value={newPersonalEmail}
+                    onChange={(e) => setNewPersonalEmail(e.target.value)}
+                    placeholder="e.g. personal.email@gmail.com"
+                  />
+                  <p className="text-[11px] text-muted-foreground">External emergency contact used for 2FA recovery.</p>
+                </div>
+                <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="space-y-0.5">
+                      <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                        <Receipt className="h-3.5 w-3.5 text-[#095c7b]" />
+                        Customer Invoicing Page Access
+                      </Label>
+                      <p className="text-[11px] text-muted-foreground">
+                        Allow this franchisee user to access the Customer Invoicing hub and Create Invoice pages.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={newCustomerInvoicingAccess}
+                      onCheckedChange={setNewCustomerInvoicingAccess}
+                      className="data-[state=checked]:bg-[#095c7b]"
+                    />
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="space-y-0.5">
+                      <Label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                        <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                        2FA Contact Details Confirmed
+                      </Label>
+                      <p className="text-[11px] text-muted-foreground">
+                        Franchisee mobile verified via SMS passcode and personal backup email confirmed.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={newContactDetailsConfirmed}
+                      onCheckedChange={setNewContactDetailsConfirmed}
+                      className="data-[state=checked]:bg-emerald-600"
+                    />
+                  </div>
+                  {userToEdit?.contactDetailsConfirmedAt && (
+                    <p className="text-[10px] text-slate-500 font-mono">
+                      Confirmed on: {new Date(userToEdit.contactDetailsConfirmedAt).toLocaleString('en-AU')}
+                    </p>
+                  )}
+                </div>
+                <div className="pt-2 border-t space-y-3">
+                  <Label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">BUSINESS & BANK DETAILS</Label>
+                  <div className="space-y-2">
+                    <Label className="text-xs">ABN (Australian Business Number)</Label>
+                    <Input
+                      value={newAbn}
+                      onChange={(e) => setNewAbn(e.target.value)}
+                      placeholder="e.g. 12 345 678 901"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <Label className="text-xs">BSB</Label>
+                      <Input
+                        value={newBsb}
+                        onChange={(e) => setNewBsb(e.target.value)}
+                        placeholder="000-000"
+                      />
+                    </div>
+                    <div className="col-span-2 space-y-1">
+                      <Label className="text-xs">Bank Account Number</Label>
+                      <Input
+                        value={newAccountNumber}
+                        onChange={(e) => setNewAccountNumber(e.target.value)}
+                        placeholder="12345678"
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="text-xs">Bank Account Name</Label>
+                    <Input
+                      value={newAccountName}
+                      onChange={(e) => setNewAccountName(e.target.value)}
+                      placeholder="e.g. Smith Logistics Pty Ltd"
+                    />
+                  </div>
+                </div>
+                <div className="pt-2 border-t space-y-3">
+                  <Label className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">ADDRESS DETAILS</Label>
+                  <div className="space-y-2">
+                    <Label className="text-xs">Street Address</Label>
+                    <Input
+                      value={newStreet}
+                      onChange={(e) => setNewStreet(e.target.value)}
+                      placeholder="123 High Street"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <Label className="text-xs">Suburb</Label>
+                      <Input
+                        value={newSuburb}
+                        onChange={(e) => setNewSuburb(e.target.value)}
+                        placeholder="Sydney"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">State</Label>
+                      <Input
+                        value={newState}
+                        onChange={(e) => setNewState(e.target.value)}
+                        placeholder="NSW"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Postcode</Label>
+                      <Input
+                        value={newPostcode}
+                        onChange={(e) => setNewPostcode(e.target.value)}
+                        placeholder="2000"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+            {newAssignedRoles.includes('Field Sales') && (
+              <>
+                <div className="space-y-2">
+                  <Label>Account Manager</Label>
+                  <Select value={newLinkedSalesRep} onValueChange={setNewLinkedSalesRep}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select an Account Manager" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Kerina Helliwell">Kerina Helliwell</SelectItem>
+                      <SelectItem value="Lee Russell">Lee Russell</SelectItem>
+                      <SelectItem value="Luke Forbes">Luke Forbes</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>BDR</Label>
+                  <Select value={newLinkedBDR} onValueChange={setNewLinkedBDR}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select a BDR" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {activeBDRs.map((bdr) => (
+                        <SelectItem key={bdr.uid} value={bdr.displayName || bdr.email}>
+                          {bdr.displayName || bdr.email}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </>
+            )}
+            <div className="space-y-2">
+              <Label htmlFor="mobile-number">Mobile Number</Label>
+              <Input id="mobile-number" value={newMobileNumber} onChange={(e) => setNewMobileNumber(e.target.value)} placeholder="e.g. 0412345678" />
+            </div>
+
+            {/* 2FA Security Section */}
+            <div className="rounded-lg border p-4 bg-slate-50/50 dark:bg-slate-900/50 space-y-3">
+              {(() => {
+                const isTargetFranchisee = (userToEdit ? isFranchiseeUser(userToEdit) : false) || newAssignedRoles.includes('Franchisee') || newDefaultRole === 'Franchisee';
+                return (
+                  <>
+                    <div className="space-y-1">
+                      <Label className="text-sm font-semibold flex items-center gap-1.5 text-foreground">
+                        <ShieldCheck className="h-4 w-4 text-[#095c7b]" />
+                        Two-Factor Authentication (2FA)
+                      </Label>
+                      <p className="text-xs text-muted-foreground">
+                        {isTargetFranchisee
+                          ? "Configure 2FA for this franchisee account. On login, they can choose between Google Authenticator or SMS."
+                          : "Choose the required 2FA verification method for this user on login."}
+                      </p>
+                    </div>
+
+                    <Select
+                      value={newTwoFactorOption}
+                      onValueChange={(val: 'disabled' | 'flexible' | 'sms' | 'totp') => {
+                        if (val === 'sms' && !newMobileNumber?.trim()) {
+                          toast({
+                            variant: 'destructive',
+                            title: 'Mobile Number Required',
+                            description: 'A mobile number must be entered for this user before enabling SMS 2FA.',
+                          });
+                          return;
+                        }
+                        setNewTwoFactorOption(val);
+                      }}
+                      disabled={!isSuperAdmin}
+                    >
+                      <SelectTrigger className="bg-background">
+                        <SelectValue placeholder="Select 2FA Method" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="disabled">Disabled (No 2FA Required)</SelectItem>
+                        {isTargetFranchisee ? (
+                          <>
+                            <SelectItem value="flexible">
+                              Enabled (User Selects Google Authenticator or SMS on Login)
+                            </SelectItem>
+                            <SelectItem value="totp">Google Authenticator Only (TOTP App Code)</SelectItem>
+                            <SelectItem value="sms" disabled={!newMobileNumber?.trim()}>
+                              SMS Verification Only {!newMobileNumber?.trim() ? '(Requires Mobile Number)' : '(MailPlus SMS Gateway)'}
+                            </SelectItem>
+                          </>
+                        ) : (
+                          <>
+                            <SelectItem value="sms" disabled={!newMobileNumber?.trim()}>
+                              SMS Verification {!newMobileNumber?.trim() ? '(Requires Mobile Number)' : '(MailPlus SMS Gateway)'}
+                            </SelectItem>
+                            <SelectItem value="totp">Google Authenticator (TOTP App Code)</SelectItem>
+                          </>
+                        )}
+                      </SelectContent>
+                    </Select>
+
+                    {!isSuperAdmin && (
+                      <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                        * Only Super Administrators can configure 2FA requirements.
+                      </p>
+                    )}
+
+                    {newTwoFactorOption === 'flexible' && (
+                      <div className="text-xs space-y-1 bg-emerald-50/70 dark:bg-emerald-950/40 p-2.5 rounded border border-emerald-200/70 dark:border-emerald-800/40">
+                        <div className="font-medium text-emerald-900 dark:text-emerald-300 flex items-center gap-1">
+                          <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                          Dual-Method 2FA Enabled
+                        </div>
+                        <p className="text-[11px] text-emerald-800/90 dark:text-emerald-300/90">
+                          This franchisee will be required to authenticate with 2FA when logging in. They will be able to select between <strong>Google Authenticator</strong> and <strong>SMS Text Message</strong>.
+                        </p>
+                      </div>
+                    )}
+
+                    {newTwoFactorOption === 'sms' && !newMobileNumber && (
+                      <p className="text-xs text-amber-600 dark:text-amber-400 font-medium flex items-center gap-1">
+                        <AlertTriangle className="h-3.5 w-3.5" /> A valid Mobile Number above is required for SMS code delivery.
+                      </p>
+                    )}
+
+                    {newTwoFactorOption === 'totp' && (
+                      <div className="text-xs space-y-1 bg-purple-50/60 dark:bg-purple-950/40 p-2.5 rounded border border-purple-200/60 dark:border-purple-800/40">
+                        <div className="font-medium text-purple-900 dark:text-purple-300 flex items-center gap-1">
+                          <Key className="h-3.5 w-3.5 text-purple-600" />
+                          {userToEdit?.totpConfirmed ? 'Google Authenticator Configured' : 'Setup Required on Next Login'}
+                        </div>
+                        <p className="text-[11px] text-purple-800/80 dark:text-purple-300/80">
+                          {userToEdit?.totpConfirmed
+                            ? 'User verifies rotating 6-digit codes generated in their Google Authenticator app.'
+                            : 'User will be prompted with a QR code on their next login to connect their app.'}
+                        </p>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+
+              {userToEdit && (userToEdit.requires2FA || isUser2FAActive(userToEdit)) && isSuperAdmin && (
+                <div className="pt-2 border-t flex items-center justify-between">
+                  <span className="text-xs text-muted-foreground">Having login or verification issues?</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs text-amber-600 border-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30"
+                    disabled={isResetting2FA === userToEdit.uid}
+                    onClick={() => handleReset2FA(userToEdit)}
+                  >
+                    {isResetting2FA === userToEdit.uid ? <Loader className="h-3 w-3 mr-1" /> : <RefreshCw className="h-3 w-3 mr-1" />}
+                    Reset 2FA State
+                  </Button>
+                </div>
+              )}
+            </div>
+            {!newAssignedRoles.includes('Franchisee') && (
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/40 space-y-3.5">
+                <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                  <Phone className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                  <span>Telephony &amp; Dialer Routing</span>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="telephony-provider" className="text-xs font-semibold">Phone System Provider</Label>
+                  <Select
+                    value={newPreferredTelephonyProvider}
+                    onValueChange={(val: any) => setNewPreferredTelephonyProvider(val)}
+                  >
+                    <SelectTrigger id="telephony-provider" className="bg-white dark:bg-slate-950">
+                      <SelectValue placeholder="Select Phone System" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="default">
+                        <span className="inline-flex items-center gap-2">
+                          <Globe className="h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+                          <span>System Default (Follows Global Switch)</span>
+                        </span>
+                      </SelectItem>
+                      <SelectItem value="dialpad">
+                        <span className="inline-flex items-center gap-2">
+                          <span className="h-2 w-2 rounded-full bg-purple-600" aria-hidden="true" />
+                          <span>Dialpad (User Override)</span>
+                        </span>
+                      </SelectItem>
+                      <SelectItem value="aircall">
+                        <span className="inline-flex items-center gap-2">
+                          <span className="h-2 w-2 rounded-full bg-teal-600" aria-hidden="true" />
+                          <span>AirCall (User Override)</span>
+                        </span>
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-[11px] text-muted-foreground">
+                    Controls whether this user inherits the global switch or is directly routed to Dialpad or AirCall.
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="aircall-number" className="text-xs">AirCall Number</Label>
+                    <Input id="aircall-number" className="bg-white dark:bg-slate-950" value={newAircallPhoneNumber} onChange={(e) => setNewAircallPhoneNumber(e.target.value)} placeholder="e.g. +61298765432" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="dialpad-number" className="text-xs">Dialpad Number</Label>
+                    <Input id="dialpad-number" className="bg-white dark:bg-slate-950" value={newDialpadPhoneNumber} onChange={(e) => setNewDialpadPhoneNumber(e.target.value)} placeholder="e.g. +61298765432" />
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="dialpad-user-id" className="text-xs">Dialpad User ID / Email</Label>
+                    <Input id="dialpad-user-id" className="bg-white dark:bg-slate-950" value={newDialpadUserId} onChange={(e) => setNewDialpadUserId(e.target.value)} placeholder="e.g. rep@mailplus.com.au or Dialpad ID" />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setUserToEdit(null)}>Cancel</Button>
+            <Button onClick={handleUpdateUser} disabled={isUpdating || !newDefaultRole || newAssignedRoles.length === 0}>
+              {isUpdating ? <Loader /> : 'Save Changes'}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

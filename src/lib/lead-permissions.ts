@@ -1032,6 +1032,7 @@ const NON_ACCOUNTING_SWITCHED_ROLES = [
   'customer success',
   'customer service',
   'marketing manager',
+  'marketing specialist',
   'lead gen',
   'lead gen admin',
   'operations',
@@ -1605,7 +1606,7 @@ export function canAccessMenuAndPageAccess(
   isSuperAdmin: boolean = false,
   fallbackUid?: string | null
 ): boolean {
-  if (isExcludedAccountingUser(userProfile, fallbackUid)) return false;
+  if (isExcludedAccountingUser(userProfile, fallbackUid) || isMarketingSpecialistRole(userProfile)) return false;
   return Boolean(isSuperAdmin || userProfile?.activeRole === 'admin');
 }
 
@@ -1617,7 +1618,7 @@ export function canAccessAmLeaveSettings(
   isSuperAdmin: boolean = false,
   fallbackUid?: string | null
 ): boolean {
-  if (isExcludedAccountingUser(userProfile, fallbackUid)) return false;
+  if (isExcludedAccountingUser(userProfile, fallbackUid) || isMarketingSpecialistRole(userProfile)) return false;
   return Boolean(isSuperAdmin || userProfile?.activeRole === 'Sales Manager');
 }
 
@@ -1629,7 +1630,7 @@ export function canAccessAmCalendars(
   isSuperAdmin: boolean = false,
   fallbackUid?: string | null
 ): boolean {
-  if (isExcludedAccountingUser(userProfile, fallbackUid)) return false;
+  if (isExcludedAccountingUser(userProfile, fallbackUid) || isMarketingSpecialistRole(userProfile)) return false;
   return Boolean(isSuperAdmin);
 }
 
@@ -1641,7 +1642,7 @@ export function canAccessLocationsImport(
   isSuperAdmin: boolean = false,
   fallbackUid?: string | null
 ): boolean {
-  if (isExcludedAccountingUser(userProfile, fallbackUid)) return false;
+  if (isExcludedAccountingUser(userProfile, fallbackUid) || isMarketingSpecialistRole(userProfile)) return false;
   return Boolean(isSuperAdmin || userProfile?.activeRole === 'admin');
 }
 
@@ -1653,6 +1654,137 @@ export function canAccessPartnersPages(
   fallbackUid?: string | null
 ): boolean {
   return !isExcludedAccountingUser(userProfile, fallbackUid);
+}
+
+/**
+ * Returns true when the user's active/effective role is 'Marketing Specialist'.
+ */
+export function isMarketingSpecialistRole(
+  userProfile?: UserProfile | Partial<UserProfile> | null
+): boolean {
+  if (!userProfile) return false;
+  const active = String(
+    userProfile.activeRole || userProfile.defaultRole || userProfile.role || ''
+  )
+    .toLowerCase()
+    .replace(/_/g, ' ')
+    .trim();
+  if (active) {
+    return active === 'marketing specialist';
+  }
+  const assigned = Array.isArray(userProfile.assignedRoles)
+    ? userProfile.assignedRoles.map((r) => String(r).toLowerCase().replace(/_/g, ' ').trim())
+    : [];
+  return assigned.includes('marketing specialist');
+}
+
+const PROTECTED_ADMIN_OR_MANAGER_ROLES = [
+  'admin',
+  'superadmin',
+  'super admin',
+  'super_admin',
+  'super user',
+  'sales manager',
+  'marketing manager',
+  'finance manager',
+  'finanace manager',
+  'operations manager',
+  'account manager',
+  'account managers',
+  'field sales admin',
+  'outbound admin',
+  'lead gen admin',
+  'data admin',
+];
+
+function isProtectedAdminOrManagerToken(roleValue: unknown): boolean {
+  const normalized = String(roleValue || '')
+    .toLowerCase()
+    .replace(/[_-]+/g, ' ')
+    .trim();
+  if (!normalized) return false;
+  return (
+    PROTECTED_ADMIN_OR_MANAGER_ROLES.includes(normalized) ||
+    normalized.includes('admin') ||
+    normalized.includes('manager') ||
+    normalized.startsWith('super')
+  );
+}
+
+/**
+ * Returns true if the target user holds any Admin or Manager role (active, default, primary, or assigned)
+ * or is in SUPER_ADMIN_UIDS.
+ */
+export function isTargetAdminOrManager(
+  targetUser?: UserProfile | Partial<UserProfile> | null
+): boolean {
+  if (!targetUser) return false;
+  if (targetUser.uid && SUPER_ADMIN_UIDS.includes(targetUser.uid)) return true;
+  if ((targetUser as any).isSuperAdmin || (targetUser as any).superAdmin) return true;
+
+  const candidates: unknown[] = [
+    targetUser.activeRole,
+    targetUser.defaultRole,
+    targetUser.role,
+    ...(Array.isArray(targetUser.assignedRoles) ? targetUser.assignedRoles : []),
+  ];
+  return candidates.some(isProtectedAdminOrManagerToken);
+}
+
+/**
+ * Checks whether the actor can edit/manage a target user in User & Role Settings (/admin/settings).
+ * Marketing Specialists (and excluded UIDs like a543AEr3TcaHyj4c1Gh0fJoQ6UB2) cannot modify
+ * their own account or any Admin / Manager account.
+ */
+export function canManageUserInSettings(
+  actorProfile?: UserProfile | Partial<UserProfile> | null,
+  targetUser?: UserProfile | Partial<UserProfile> | null,
+  fallbackActorUid?: string | null
+): boolean {
+  if (!actorProfile && !fallbackActorUid) return false;
+  const actorUid = String(actorProfile?.uid || fallbackActorUid || '').trim();
+  const isScopedActor =
+    isMarketingSpecialistRole(actorProfile) ||
+    isExcludedAccountingUser(actorProfile, actorUid);
+
+  if (!isScopedActor) return true;
+  if (!targetUser) return false;
+
+  if (actorUid && targetUser.uid && actorUid === targetUser.uid) {
+    return false;
+  }
+  if (isTargetAdminOrManager(targetUser)) {
+    return false;
+  }
+  return true;
+}
+
+const RESTRICTED_DATA_MANAGEMENT_TOOL_IDS = [
+  'daily-report-recipients',
+  'bulk-delete-companies',
+  'delete-lpo-leads',
+  'delete-tickets',
+];
+
+/**
+ * Checks whether the user can access a specific Data Management (/admin/data) tool.
+ * Blocks Marketing Specialists (and excluded UIDs) from Daily Report Email Management,
+ * Bulk Delete Signed Customers, Delete LPO Leads, and Delete Support Tickets.
+ */
+export function canAccessDataManagementTool(
+  toolId: string,
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  const isRestrictedUser =
+    isMarketingSpecialistRole(userProfile) ||
+    isExcludedAccountingUser(userProfile, fallbackUid);
+
+  if (isRestrictedUser && RESTRICTED_DATA_MANAGEMENT_TOOL_IDS.includes(toolId)) {
+    return false;
+  }
+  return Boolean(userProfile || isSuperAdmin);
 }
 
 

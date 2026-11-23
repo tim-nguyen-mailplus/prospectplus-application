@@ -30,6 +30,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { Loader } from '../ui/loader';
 import { ShieldCheck, AlertTriangle, Key, UserPlus, Eye, EyeOff, RefreshCw, Globe, Phone, Building2, Mail } from 'lucide-react';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { isMarketingSpecialistRole } from '@/lib/lead-permissions';
 import { generateWelcomeEmailHtml } from '@/lib/welcome-email-template';
 import { getAllUsers, getAllFranchisees } from '@/services/firebase';
 import type { UserProfile, Franchisee } from '@/lib/types';
@@ -40,7 +41,7 @@ const formSchema = z.object({
   lastName: z.string().min(1, 'Last name is required.'),
   email: z.string().email('A valid email is required.'),
   password: z.string().min(6, 'Password must be at least 6 characters.'),
-  role: z.enum(['user', 'Outbound Admin', 'admin', 'Field Sales', 'Field Sales Admin', 'Lead Gen', 'Lead Gen Admin', 'Franchisee', 'Dashback', 'Sales Manager', 'Account Managers', 'Marketing Manager', 'Customer Success', 'Customer Service', 'Operations', 'Finance', 'Debt Management', 'Finanace Manager', 'Finance Manager', 'Data Admin']),
+  role: z.enum(['user', 'Outbound Admin', 'admin', 'Field Sales', 'Field Sales Admin', 'Lead Gen', 'Lead Gen Admin', 'Franchisee', 'Dashback', 'Sales Manager', 'Account Managers', 'Marketing Manager', 'Marketing Specialist', 'Customer Success', 'Customer Service', 'Operations', 'Finance', 'Debt Management', 'Finanace Manager', 'Finance Manager', 'Data Admin']),
   phoneNumber: z.string().optional(),
   mobileNumber: z.string().optional(),
   aircallPhoneNumber: z.string().optional(),
@@ -365,25 +366,30 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                     <FormControl><SelectTrigger><SelectValue/></SelectTrigger></FormControl>
                     <SelectContent>
                         <SelectItem value="user">Dialer (user)</SelectItem>
-                        <SelectItem value="Outbound Admin">Outbound Admin</SelectItem>
-                        <SelectItem value="admin">Admin (admin)</SelectItem>
+                        {!(isMarketingSpecialistRole(userProfile) || userProfile?.uid === 'a543AEr3TcaHyj4c1Gh0fJoQ6UB2') && (
+                          <>
+                            <SelectItem value="Outbound Admin">Outbound Admin</SelectItem>
+                            <SelectItem value="admin">Admin (admin)</SelectItem>
+                            <SelectItem value="Field Sales Admin">Field Sales Admin</SelectItem>
+                            <SelectItem value="Lead Gen Admin">Lead Gen Admin</SelectItem>
+                            <SelectItem value="Sales Manager">Sales Manager</SelectItem>
+                            <SelectItem value="Account Managers">Account Managers</SelectItem>
+                            <SelectItem value="Marketing Manager">Marketing Manager</SelectItem>
+                            <SelectItem value="Finanace Manager">Finanace Manager</SelectItem>
+                            <SelectItem value="Finance Manager">Finance Manager</SelectItem>
+                            <SelectItem value="Data Admin">Data Admin</SelectItem>
+                          </>
+                        )}
                         <SelectItem value="Field Sales">Field Sales</SelectItem>
-                        <SelectItem value="Field Sales Admin">Field Sales Admin</SelectItem>
                         <SelectItem value="Lead Gen">Lead Gen</SelectItem>
-                        <SelectItem value="Lead Gen Admin">Lead Gen Admin</SelectItem>
+                        <SelectItem value="Marketing Specialist">Marketing Specialist</SelectItem>
                         <SelectItem value="Franchisee">Franchisee</SelectItem>
                         <SelectItem value="Dashback">Dashback</SelectItem>
-                        <SelectItem value="Sales Manager">Sales Manager</SelectItem>
-                        <SelectItem value="Account Managers">Account Managers</SelectItem>
-                        <SelectItem value="Marketing Manager">Marketing Manager</SelectItem>
                         <SelectItem value="Customer Success">Customer Success</SelectItem>
                         <SelectItem value="Customer Service">Customer Service</SelectItem>
                         <SelectItem value="Operations">Operations</SelectItem>
                         <SelectItem value="Finance">Finance</SelectItem>
                         <SelectItem value="Debt Management">Debt Management</SelectItem>
-                        <SelectItem value="Finanace Manager">Finanace Manager</SelectItem>
-                        <SelectItem value="Finance Manager">Finance Manager</SelectItem>
-                        <SelectItem value="Data Admin">Data Admin</SelectItem>
                     </SelectContent>
                 </Select>
                 <FormMessage /></FormItem>

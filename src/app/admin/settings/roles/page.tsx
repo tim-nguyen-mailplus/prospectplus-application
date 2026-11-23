@@ -46,7 +46,7 @@ import {
 const AVAILABLE_ROLES = [
   'user', 'Outbound Admin', 'Field Sales', 'Field Sales Admin', 'Lead Gen', 'Lead Gen Admin', 'Franchisee',
   'Sales Manager', 'Dashback', 'Account Managers', 'Account Manager',
-  'Marketing Manager', 'Customer Success', 'Customer Service', 'super user',
+  'Marketing Manager', 'Marketing Specialist', 'Customer Success', 'Customer Service', 'super user',
   'Operations', 'Operations Manager', 'Finance', 'Debt Management', 'Finanace Manager', 'Finance Manager', 'Data Admin',
 ];
 

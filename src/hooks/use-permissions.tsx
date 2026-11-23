@@ -38,44 +38,44 @@ const PermissionsContext = createContext<PermissionsContextType>({
 export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   executiveDashboard: ['Sales Manager'],
   aiMailbox: ['admin', 'superadmin', 'super user', 'Sales Manager', 'Marketing Manager', 'Account Managers', 'Account Manager', 'account managers'],
-  tickets: ['superadmin', 'Customer Service', 'Marketing Manager', 'Customer Success', 'customer success', 'customer_success'],
-  marketingGroup: ['Marketing Manager', 'Sales Manager', 'Account Managers', 'Account Manager', 'account managers', 'Customer Service', 'Customer Success', 'customer service', 'customer success', 'customer_service', 'customer_success'],
-  fieldSalesD2D: ['Field Sales', 'Field Sales Admin', 'Dashback'],
-  captureVisit: ['Field Sales', 'Field Sales Admin', 'Lead Gen Admin', 'Dashback'],
-  visitNotes: ['Lead Gen', 'Lead Gen Admin', 'Field Sales', 'Field Sales Admin', 'Dashback', 'Sales Manager'],
-  routesCoverage: ['Field Sales', 'Field Sales Admin', 'Lead Gen Admin', 'Dashback'],
-  teamSchedules: ['Field Sales Admin'],
-  newLead: ['Marketing Manager', 'Lead Gen', 'Lead Gen Admin', 'Field Sales Admin', 'Account Managers', 'Account Manager', 'Customer Success', 'Sales Manager', 'Customer Service', 'Outbound Admin', 'Franchisee'],
-  outboundLeads: ['user', 'Outbound Admin', 'Lead Gen', 'Lead Gen Admin', 'Franchisee', 'Sales Manager'],
-  inboundLeads: ['Lead Gen Admin', 'Sales Manager', 'Account Managers', 'Account Manager', 'Franchisee'],
-  importLeads: ['superadmin'],
-  inReviewLeads: ['superadmin'],
-  unassignedLeads: ['Lead Gen Admin'],
-  accountManagerPipeline: ['Sales Manager', 'Account Managers', 'Account Manager'],
+  tickets: ['superadmin', 'Customer Service', 'Marketing Manager', 'Marketing Specialist', 'Customer Success', 'customer success', 'customer_success'],
+  marketingGroup: ['Marketing Manager', 'Marketing Specialist', 'Sales Manager', 'Account Managers', 'Account Manager', 'account managers', 'Customer Service', 'Customer Success', 'customer service', 'customer success', 'customer_service', 'customer_success'],
+  fieldSalesD2D: ['Field Sales', 'Field Sales Admin', 'Dashback', 'Marketing Specialist'],
+  captureVisit: ['Field Sales', 'Field Sales Admin', 'Lead Gen Admin', 'Dashback', 'Marketing Specialist'],
+  visitNotes: ['Lead Gen', 'Lead Gen Admin', 'Field Sales', 'Field Sales Admin', 'Dashback', 'Sales Manager', 'Marketing Specialist'],
+  routesCoverage: ['Field Sales', 'Field Sales Admin', 'Lead Gen Admin', 'Dashback', 'Marketing Specialist'],
+  teamSchedules: ['Field Sales Admin', 'Marketing Specialist'],
+  newLead: ['Marketing Manager', 'Marketing Specialist', 'Lead Gen', 'Lead Gen Admin', 'Field Sales Admin', 'Account Managers', 'Account Manager', 'Customer Success', 'Sales Manager', 'Customer Service', 'Outbound Admin', 'Franchisee'],
+  outboundLeads: ['user', 'Outbound Admin', 'Lead Gen', 'Lead Gen Admin', 'Franchisee', 'Sales Manager', 'Marketing Specialist'],
+  inboundLeads: ['Lead Gen Admin', 'Sales Manager', 'Account Managers', 'Account Manager', 'Franchisee', 'Marketing Specialist'],
+  importLeads: ['superadmin', 'Marketing Specialist'],
+  inReviewLeads: ['superadmin', 'Marketing Specialist'],
+  unassignedLeads: ['Lead Gen Admin', 'Marketing Specialist'],
+  accountManagerPipeline: ['Sales Manager', 'Account Managers', 'Account Manager', 'Marketing Specialist'],
   customerSuccessPipeline: ['Customer Success', 'Marketing Manager'],
-  reporting: ['Field Sales', 'Field Sales Admin', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager', 'user', 'Outbound Admin'],
-  appointmentReporting: ['admin', 'superadmin', 'super user', 'Sales Manager', 'Outbound Admin'],
-  missedCallsReport: ['admin', 'superadmin', 'super user', 'Data Admin', 'Sales Manager', 'Outbound Admin'],
+  reporting: ['Field Sales', 'Field Sales Admin', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager', 'user', 'Outbound Admin', 'Marketing Specialist'],
+  appointmentReporting: ['admin', 'superadmin', 'super user', 'Sales Manager', 'Outbound Admin', 'Marketing Specialist'],
+  missedCallsReport: ['admin', 'superadmin', 'super user', 'Data Admin', 'Sales Manager', 'Outbound Admin', 'Marketing Specialist'],
   fieldActivityReport: ['Field Sales', 'Field Sales Admin', 'Lead Gen Admin', 'Dashback', 'Sales Manager'],
-  inboundReporting: ['Lead Gen Admin', 'Sales Manager', 'Account Managers', 'Account Manager', 'account managers', 'Marketing Manager'],
+  inboundReporting: ['Lead Gen Admin', 'Sales Manager', 'Account Managers', 'Account Manager', 'account managers', 'Marketing Manager', 'Marketing Specialist'],
   amReporting: ['Sales Manager', 'Account Managers', 'Account Manager', 'account managers'],
-  archivedLeads: ['admin', 'Marketing Manager', 'Lead Gen Admin', 'Dashback', 'Sales Manager', 'Account Managers', 'Account Manager', 'account managers', 'dialers', 'Dialer', 'user', 'Outbound Admin'],
+  archivedLeads: ['admin', 'Marketing Manager', 'Marketing Specialist', 'Lead Gen Admin', 'Dashback', 'Sales Manager', 'Account Managers', 'Account Manager', 'account managers', 'dialers', 'Dialer', 'user', 'Outbound Admin'],
   deploymentHistory: ['Sales Manager', 'Field Sales Admin'],
-  signedCustomers: ['Marketing Manager', 'Lead Gen Admin', 'Franchisee', 'Account Managers', 'Account Manager', 'account managers', 'Customer Success', 'Sales Manager', 'Customer Service', 'Operations', 'operations', 'Operations Manager', 'operations manager'],
-  scans: ['superadmin', 'Customer Success', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager', 'Marketing Manager', 'Customer Service', 'Franchisee', 'franchisee'],
-  historyAppointments: ['Marketing Manager', 'user', 'Outbound Admin', 'Lead Gen Admin', 'Dashback', 'Account Managers', 'Account Manager', 'account managers'], // history but not Field Sales/Franchisee
-  historyCallsTranscripts: ['Marketing Manager', 'user', 'Outbound Admin', 'Lead Gen Admin', 'Dashback', 'Account Managers', 'Account Manager', 'account managers'], // history but not Field Sales/Franchisee/Field Sales Admin
-  checkIns: ['Field Sales', 'Field Sales Admin', 'Lead Gen Admin', 'Dashback'],
-  franchisees: ['Account Managers', 'Account Manager', 'account managers', 'dialers', 'Dialer', 'Marketing Manager', 'Customer Success', 'customer success', 'customer_success', 'Customer Service', 'customer service', 'customer_service', 'Sales Manager', 'Operations', 'operations'],
+  signedCustomers: ['Marketing Manager', 'Marketing Specialist', 'Lead Gen Admin', 'Franchisee', 'Account Managers', 'Account Manager', 'account managers', 'Customer Success', 'Sales Manager', 'Customer Service', 'Operations', 'operations', 'Operations Manager', 'operations manager'],
+  scans: ['superadmin', 'Customer Success', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager', 'Marketing Manager', 'Marketing Specialist', 'Customer Service', 'Franchisee', 'franchisee'],
+  historyAppointments: ['Marketing Manager', 'Marketing Specialist', 'user', 'Outbound Admin', 'Lead Gen Admin', 'Dashback', 'Account Managers', 'Account Manager', 'account managers'], // history but not Field Sales/Franchisee
+  historyCallsTranscripts: ['Marketing Manager', 'Marketing Specialist', 'user', 'Outbound Admin', 'Lead Gen Admin', 'Dashback', 'Account Managers', 'Account Manager', 'account managers'], // history but not Field Sales/Franchisee/Field Sales Admin
+  checkIns: ['Field Sales', 'Field Sales Admin', 'Lead Gen Admin', 'Dashback', 'Marketing Specialist'],
+  franchisees: ['Account Managers', 'Account Manager', 'account managers', 'dialers', 'Dialer', 'Marketing Manager', 'Marketing Specialist', 'Customer Success', 'customer success', 'customer_success', 'Customer Service', 'customer service', 'customer_service', 'Sales Manager', 'Operations', 'operations'],
   franchiseeLeaveRegister: [
     'admin', 'superadmin', 'super user', 'Operations', 'Operations Manager',
     'Marketing Manager', 'Customer Service', 'Customer Success',
     'Sales Manager', 'Account Manager', 'Account Managers', 'Finance', 'Debt Management', 'Finance Manager', 'Franchisee'
   ],
   territoryMap: ['superadmin', 'admin', 'Franchisee', 'franchisee', 'Executive', 'executive', 'Outbound Admin', 'outbound admin', 'Customer Service', 'customer service', 'customer_service', 'Customer Success', 'customer success', 'customer_success', 'Operations', 'operations'],
-  topBarcodesUsers: ['superadmin', 'Marketing Manager', 'Customer Service', 'Customer Success', 'Sales Manager', 'Account Managers', 'Account Manager', 'Franchisee', 'franchisee'],
+  topBarcodesUsers: ['superadmin', 'Marketing Manager', 'Marketing Specialist', 'Customer Service', 'Customer Success', 'Sales Manager', 'Account Managers', 'Account Manager', 'Franchisee', 'franchisee'],
   lpoLeads: ['superadmin', 'operations', 'admin'],
-  franchiseeVerification: ['admin', 'superadmin'],
+  franchiseeVerification: ['admin', 'superadmin', 'Marketing Specialist'],
   customerSuccessOnboarding: ['Customer Success', 'Marketing Manager', 'superadmin', 'admin'],
   multisiteReporting: ['admin', 'superadmin', 'Marketing Manager', 'Customer Success', 'customer success', 'customer_success', 'Account Managers', 'Account Manager', 'account managers', 'Sales Manager'],
   cancellationReporting: ['admin', 'superadmin', 'Marketing Manager', 'marketing manager', 'Customer Success', 'customer success', 'customer_success', 'Customer Service', 'customer service'],
@@ -91,10 +91,10 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   ],
   debtManagement: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
   debtReporting: ['admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'],
-  runSchedules: ['admin', 'superadmin', 'Operations', 'operations', 'Operations Manager', 'operations manager', 'Franchisee', 'franchisee'],
+  runSchedules: ['admin', 'superadmin', 'Operations', 'operations', 'Operations Manager', 'operations manager', 'Franchisee', 'franchisee', 'Marketing Specialist'],
   askProspectPlus: [
     'admin', 'superadmin', 'super user', 'Sales Manager', 'Account Managers', 'Account Manager',
-    'Customer Success', 'Customer Service', 'Marketing Manager', 'Operations', 'Operations Manager',
+    'Customer Success', 'Customer Service', 'Marketing Manager', 'Marketing Specialist', 'Operations', 'Operations Manager',
     'Outbound Admin', 'Lead Gen', 'Lead Gen Admin', 'Field Sales', 'Field Sales Admin', 'Dashback',
     'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager', 'user', 'Dialer', 'dialers'
   ],
@@ -115,7 +115,11 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
       try {
         const snapshot = await getDoc(matrixDocRef);
         if (!snapshot.exists()) {
-          await setDoc(matrixDocRef, { features: DEFAULT_ROLE_ACCESS, debtManagementRoleSeeded: true });
+          await setDoc(matrixDocRef, {
+            features: DEFAULT_ROLE_ACCESS,
+            debtManagementRoleSeeded: true,
+            marketingSpecialistRoleSeeded: true,
+          });
         } else {
           const data = snapshot.data() || {};
           const currentFeatures = data.features || {};
@@ -139,10 +143,29 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
             }
             needsUpdate = true;
           }
+          // One-time seed: populate Marketing Specialist permissions into existing Firestore matrix
+          if (!data.marketingSpecialistRoleSeeded) {
+            for (const [key, defaultRoles] of Object.entries(DEFAULT_ROLE_ACCESS)) {
+              if (
+                defaultRoles.includes('Marketing Specialist') &&
+                Array.isArray(currentFeatures[key]) &&
+                !currentFeatures[key].some(
+                  (r: any) => String(r).toLowerCase().trim() === 'marketing specialist'
+                )
+              ) {
+                currentFeatures[key] = [...currentFeatures[key], 'Marketing Specialist'];
+              }
+            }
+            needsUpdate = true;
+          }
           if (needsUpdate) {
             await setDoc(
               matrixDocRef,
-              { features: currentFeatures, debtManagementRoleSeeded: true },
+              {
+                features: currentFeatures,
+                debtManagementRoleSeeded: true,
+                marketingSpecialistRoleSeeded: true,
+              },
               { merge: true }
             );
           }
@@ -192,9 +215,9 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
 
     const isSuper = Boolean(userProfile.uid && (SUPER_ADMIN_UIDS.includes(userProfile.uid) || userProfile.activeRole?.toLowerCase() === 'superadmin'));
 
-    // Explicitly restrict importLeads to superadmins only
+    // Explicitly restrict importLeads to superadmins and Marketing Specialist
     if (feature === 'importLeads') {
-      return isSuper;
+      return isSuper || userProfile.activeRole?.toLowerCase() === 'marketing specialist';
     }
 
     // Explicitly block restricted admin/accounting UIDs from finance & partners features even when activeRole is admin/superadmin

@@ -183,6 +183,8 @@ export function MultiSelectCombobox({
       <PopoverContent
         align="start"
         sideOffset={4}
+        onWheel={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
         className="w-[--radix-popover-trigger-width] min-w-[220px] max-w-[420px] p-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-lg z-[120] overflow-hidden"
       >
         <Command
@@ -214,7 +216,7 @@ export function MultiSelectCombobox({
               </button>
             )}
           </div>
-          <CommandList className="max-h-60 overflow-y-auto p-1 text-xs">
+          <CommandList className="max-h-60 overflow-y-auto overscroll-contain p-1 text-xs">
             <CommandEmpty className="py-6 text-center text-xs text-slate-500 space-y-1">
               <Search className="h-4 w-4 mx-auto text-slate-400 stroke-1" />
               <p className="font-medium text-slate-700 dark:text-slate-300">{emptyMessage}</p>

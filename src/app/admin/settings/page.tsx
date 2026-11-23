@@ -38,6 +38,7 @@ import {
   canAccessMenuAndPageAccess,
   canAccessAmCalendars,
   canAccessAmLeaveSettings,
+  isMarketingSpecialistRole,
 } from '@/lib/lead-permissions';
 
 export default function AdminSettingsPage() {
@@ -50,7 +51,7 @@ export default function AdminSettingsPage() {
   const { user, userProfile, loading: authLoading, isSuperAdmin, isRealAdmin, isImpersonating } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
-  const canAccessAdminSettings = (isSuperAdmin || isRealAdmin) && !isImpersonating;
+  const canAccessAdminSettings = (isSuperAdmin || isRealAdmin || isMarketingSpecialistRole(userProfile)) && !isImpersonating;
 
   // Security 2FA Settings State
   const [franchisee2FAEnabled, setFranchisee2FAEnabled] = useState(false);

@@ -6,11 +6,13 @@ import { useAuth } from '@/hooks/use-auth';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { ImportLeadsClient } from '@/components/marketing/import-leads-client';
 
+import { isMarketingSpecialistRole } from '@/lib/lead-permissions';
+
 export default function ImportLeadsPage() {
   const { userProfile, loading, isSuperAdmin } = useAuth();
   const router = useRouter();
 
-  const isAllowed = Boolean(isSuperAdmin);
+  const isAllowed = Boolean(isSuperAdmin || isMarketingSpecialistRole(userProfile));
 
   useEffect(() => {
     if (!loading && !isAllowed) {
