@@ -185,6 +185,7 @@ interface AuthContextType {
     isStartingImpersonation: boolean;
     isRealAdmin: boolean;
     impersonateFranchisee: (targetUid: string) => Promise<void>;
+    impersonateUser: (targetUid: string) => Promise<void>;
     stopImpersonating: () => Promise<void>;
     savedRoutes: SavedRoute[];
     setSavedRoutes: React.Dispatch<React.SetStateAction<SavedRoute[]>>;
@@ -217,6 +218,7 @@ const AuthContext = createContext<AuthContextType>({
     isStartingImpersonation: false,
     isRealAdmin: false,
     impersonateFranchisee: async () => { },
+    impersonateUser: async () => { },
     stopImpersonating: async () => { },
     savedRoutes: [],
     setSavedRoutes: () => { },
@@ -946,6 +948,38 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
     }, [user, userProfile, router]);
 
+    const impersonateUser = useCallback(async (targetUid: string) => {
+        if (!user || !userProfile) {
+            throw new Error("You must be signed in as the original Super Admin.");
+        }
+        setIsStartingImpersonation(true);
+        try {
+            const token = await user.getIdToken();
+            const res = await fetch('/api/admin/impersonate', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`,
+                },
+                body: JSON.stringify({ action: 'start', targetUid, mode: 'user' }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success || !data.profile) {
+                throw new Error(data.message || 'Failed to log in as user.');
+            }
+            const targetProfile = data.profile as UserProfile;
+            if (typeof window !== 'undefined') {
+                const serialized = JSON.stringify(targetProfile);
+                localStorage.setItem(`impersonated_franchisee_${user.uid}`, serialized);
+                sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, serialized);
+            }
+            setImpersonatedProfile(targetProfile);
+            router.push('/');
+        } finally {
+            setIsStartingImpersonation(false);
+        }
+    }, [user, userProfile, router]);
+
     const stopImpersonating = useCallback(async () => {
         const previousTargetUid = impersonatedProfile?.uid;
         if (typeof window !== 'undefined' && user?.uid) {
@@ -970,11 +1004,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     const switchRole = useCallback(async (newRole: UserRole) => {
         if (impersonatedProfile && user?.uid) {
+            const updatedImp: UserProfile = { ...impersonatedProfile, activeRole: newRole };
+            setImpersonatedProfile(updatedImp);
             if (typeof window !== 'undefined') {
-                localStorage.removeItem(`impersonated_franchisee_${user.uid}`);
-                sessionStorage.removeItem(`impersonated_franchisee_${user.uid}`);
+                const serialized = JSON.stringify(updatedImp);
+                localStorage.setItem(`impersonated_franchisee_${user.uid}`, serialized);
+                sessionStorage.setItem(`impersonated_franchisee_${user.uid}`, serialized);
             }
-            setImpersonatedProfile(null);
+            router.push('/');
+            return;
         }
         if (userProfile) {
             if (typeof window !== 'undefined') {
@@ -1121,7 +1159,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
     const effectiveUserProfile = impersonatedProfile || userProfile;
     const isImpersonating = Boolean(impersonatedProfile);
-    const isRealAdmin = isProfileAdminOrSuperAdmin(userProfile);
+    const isRealAdmin = isProfileAdminOrSuperAdmin(effectiveUserProfile);
 
     const value = {
         user,
@@ -1131,6 +1169,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         isStartingImpersonation,
         isRealAdmin,
         impersonateFranchisee,
+        impersonateUser,
         stopImpersonating,
         savedRoutes,
         setSavedRoutes,
@@ -1148,7 +1187,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         switchFranchisee,
         completeOnboardingState,
         updateUserProfile,
-        isSuperAdmin: isImpersonating ? false : (userProfile ? SUPER_ADMIN_UIDS.includes(userProfile.uid) : false),
+        isSuperAdmin: effectiveUserProfile ? SUPER_ADMIN_UIDS.includes(effectiveUserProfile.uid) : false,
         is2FAVerified,
         verify2FACode,
         confirm2FAMobileAndSend,

@@ -209,7 +209,7 @@ export function UserManagementTable({
   const [showFiltersPanel, setShowFiltersPanel] = useState(true);
 
   const { toast } = useToast();
-  const { sendPasswordReset, userProfile, isSuperAdmin, isRealAdmin, impersonateFranchisee, user } = useAuth();
+  const { sendPasswordReset, userProfile, isSuperAdmin, isRealAdmin, impersonateFranchisee, impersonateUser, user } = useAuth();
 
   const getUserInitials = (name?: string | null, email?: string | null) => {
     const source = (name || email || 'U').trim();
@@ -258,6 +258,25 @@ export function UserManagementTable({
       setImpersonatingUid(null);
     }
   }, [impersonateFranchisee, toast]);
+
+  const handleLoginAsUser = useCallback(async (targetUser: UserProfile) => {
+    setImpersonatingUid(targetUser.uid);
+    try {
+      await impersonateUser(targetUser.uid);
+      toast({
+        title: 'Logged in as User',
+        description: `Now viewing as ${targetUser.displayName || targetUser.email} (${targetUser.activeRole || targetUser.role || 'User'}).`,
+      });
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Impersonation Failed',
+        description: err?.message || 'Could not log in as user.',
+      });
+    } finally {
+      setImpersonatingUid(null);
+    }
+  }, [impersonateUser, toast]);
 
   const isOriginalAdmin = userProfile?.uid === ORIGINAL_ADMIN_UID;
   const isSuperAdminRequiringApproval = userProfile?.uid === SUPER_ADMIN_REQUIRING_APPROVAL_UID;
@@ -2660,6 +2679,24 @@ export function UserManagementTable({
                             </Button>
                           )}
 
+                          {!isFranchiseeUser(user) && isOriginalAdmin && user.uid !== userProfile?.uid && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="h-8 px-2.5 text-xs font-semibold text-[#095c7b] border-[#095c7b]/30 bg-[#095c7b]/5 hover:bg-[#095c7b] hover:text-white transition-colors gap-1.5 rounded-lg"
+                              onClick={() => handleLoginAsUser(user)}
+                              disabled={impersonatingUid === user.uid}
+                              title={`Login as ${user.displayName || user.email} (Preview Side Menu & Page Access)`}
+                            >
+                              {impersonatingUid === user.uid ? (
+                                <Loader className="h-3.5 w-3.5" />
+                              ) : (
+                                <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
+                              <span className="hidden xl:inline">Login as User</span>
+                            </Button>
+                          )}
+
                           {canManageUserInSettings(userProfile, user, userProfile?.uid) ? (
                             <>
                               <Button
@@ -2749,6 +2786,17 @@ export function UserManagementTable({
                                   <BellRing className="mr-2 h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
                                   Send In-App Alert
                                 </DropdownMenuItem>
+
+                                {!isFranchiseeUser(user) && isOriginalAdmin && user.uid !== userProfile?.uid && (
+                                  <DropdownMenuItem
+                                    onClick={() => handleLoginAsUser(user)}
+                                    disabled={impersonatingUid === user.uid}
+                                    className="cursor-pointer text-xs rounded-lg py-2 font-semibold text-[#095c7b]"
+                                  >
+                                    <LogIn className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                                    Login as User
+                                  </DropdownMenuItem>
+                                )}
 
                                 {isFranchiseeUser(user) && (
                                   <>

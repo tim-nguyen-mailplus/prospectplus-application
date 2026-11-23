@@ -486,7 +486,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    const userId = user.uid || userProfile.uid;
+    const userId = userProfile.uid || user.uid;
     const userPins = userProfile.pinnedNav ?? userProfile.pinnedPaths;
 
     if (Array.isArray(userPins)) {
@@ -512,7 +512,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   const togglePinItem = (href: string) => {
     if (!user && !userProfile) return;
-    const userId = user?.uid || userProfile?.uid;
+    const userId = userProfile?.uid || user?.uid;
 
     setPinnedPaths(prev => {
       let updated: string[];
@@ -780,7 +780,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
 
   // DAILY SESSION & DEPLOYMENT CHECK
   useEffect(() => {
-    if (loading || isAuthPage || !user || !userProfile) {
+    if (loading || isAuthPage || !user || !userProfile || isImpersonating) {
       return;
     }
 
@@ -859,7 +859,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       window.removeEventListener('focus', checkDeploymentAndSession);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [user, userProfile, isAuthPage, signOut, loading, pathname]);
+  }, [user, userProfile, isAuthPage, signOut, loading, pathname, isImpersonating]);
 
   // 2-HOUR INACTIVITY AUTO-LOGOUT CHECK
   useEffect(() => {
@@ -1067,7 +1067,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewAccountManagerPipeline = canView('accountManagerPipeline');
   const canViewMultisite = canView('multisiteReporting') || canViewAccountManagerPipeline;
   const canViewCustomerSuccessPipeline = canView('customerSuccessPipeline');
-  const canViewCustomerSuccessOnboarding = canView('customerSuccessOnboarding') || user?.uid === 'Uh71ctLejpg8dietKngBQwnqivI2';
+  const effectiveUid = userProfile?.uid || user?.uid;
+  const canViewCustomerSuccessOnboarding = canView('customerSuccessOnboarding') || effectiveUid === 'Uh71ctLejpg8dietKngBQwnqivI2';
   const canViewScans = canView('scans');
   const canViewCancellationReporting = canView('cancellationReporting');
   const canViewPostHogReporting = canView('posthogReporting');
@@ -1081,9 +1082,9 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewTickets = canView('tickets');
   const canViewLpoLeads = canView('lpoLeads');
   const canAccessAsk = canView('askProspectPlus');
-  const canAccessLoginReport = !isMarketingSpecialist && canAccessLoginActivity(userProfile?.uid || user?.uid, isSuperAdmin);
+  const canAccessLoginReport = !isMarketingSpecialist && canAccessLoginActivity(effectiveUid, isSuperAdmin);
   const activeRoleStr = userProfile?.activeRole as string;
-  const isAleynaUser = userProfile?.email?.toLowerCase() === 'aleyna.harnett@mailplus.com.au' || userProfile?.displayName?.toLowerCase().includes('aleyna') || user?.uid === 'a543AEr3TcaHyj4c1Gh0fJoQ6UB2';
+  const isAleynaUser = userProfile?.email?.toLowerCase() === 'aleyna.harnett@mailplus.com.au' || userProfile?.displayName?.toLowerCase().includes('aleyna') || effectiveUid === 'a543AEr3TcaHyj4c1Gh0fJoQ6UB2';
   const canViewAleynaTraining = isSuperAdmin || isAleynaUser || ['admin', 'super user', 'Operations', 'operations', 'Operations Manager', 'operations manager'].includes(activeRoleStr) || isOperationsRole;
   const canViewFranchiseProspects = isSuperAdmin || ['admin', 'super user', 'Operations', 'operations', 'Operations Manager', 'operations manager'].includes(activeRoleStr) || isOperationsRole;
   const isAdmin = isSuperAdmin || activeRoleStr === 'admin' || activeRoleStr === 'super user' || activeRoleStr === 'Sales Manager' || activeRoleStr === 'Marketing Manager' || activeRoleStr === 'Outbound Admin' || activeRoleStr === 'Lead Gen Admin';
@@ -1107,25 +1108,25 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
   const canViewCustomers = canView('signedCustomers');
   const canViewCustomerInvoicing =
     canView('customerInvoicing') ||
-    (isFranchiseeRole && canAccessCustomerInvoicing(userProfile, isSuperAdmin, user?.uid));
+    (isFranchiseeRole && canAccessCustomerInvoicing(userProfile, isSuperAdmin, effectiveUid));
   const canViewInvoicesAndCredits = canAccessInvoicesAndCredits(
     userProfile,
     isSuperAdmin,
-    user?.uid
+    effectiveUid
   );
   const canViewInvoicingCompletion = canAccessInvoicingCompletion(
     userProfile,
     isSuperAdmin,
-    user?.uid
+    effectiveUid
   );
   const canAccessAccounting = canView('accountingAndFinance');
   const canAccessInvoicingCatalogItems = canView('invoicingCatalog');
   const canAccessCommission =
     canView('franchiseeCommission') ||
-    (isFranchiseeRole && canAccessFranchiseeCommission(userProfile, isSuperAdmin, user?.uid));
+    (isFranchiseeRole && canAccessFranchiseeCommission(userProfile, isSuperAdmin, effectiveUid));
   const canAccessFinReporting =
     canView('financialReporting') ||
-    (isFranchiseeRole && canAccessFinancialReporting(userProfile, isSuperAdmin, user?.uid));
+    (isFranchiseeRole && canAccessFinancialReporting(userProfile, isSuperAdmin, effectiveUid));
   const canDebt = canView('debtManagement');
   const canAccessDebtReport = canView('debtReporting');
   const canViewRunSchedules = canView('runSchedules');
@@ -1161,7 +1162,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         ] : [];
       case 'pinned':
         return pinnedPaths
-          .filter(href => (!isFranchiseeRole || href !== '/scans/top-users/contact-report') && !isBlockedForUserRole(href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid, canView, isExplicitUserGrant))
+          .filter(href => (!isFranchiseeRole || href !== '/scans/top-users/contact-report') && !isBlockedForUserRole(href, userProfile?.activeRole, isSuperAdmin, userProfile, effectiveUid, canView, isExplicitUserGrant))
           .map(href => PINNABLE_ITEMS[href])
           .filter(Boolean);
       case 'dashboards': {
@@ -1332,7 +1333,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             if (hasLinkedAircallNumber) items.push({ href: '/my-inbound-calls', label: 'My Inbound Calls', icon: PhoneIncoming });
             items.push({ href: '/calls', label: 'All Calls', icon: Phone });
             items.push({ href: '/unassigned-calls', label: 'Unassigned Calls', icon: HelpCircle });
-            if (userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
+            if (effectiveUid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
               items.push({ href: '/transcripts', label: 'All Transcripts', icon: FileText });
             }
           }
@@ -1358,7 +1359,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (isAdmin && !isMarketingSpecialist && !(userProfile?.activeRole === 'user' || userProfile?.activeRole === 'Outbound Admin')) {
           items.push({ href: '/admin/lifecycle-dashboard', label: 'Lifecycle Dashboard', icon: Activity });
         }
-        if (userProfile?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' || user?.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
+        if (effectiveUid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2') {
           items.push({ href: '/admin/franchisee-invoicing', label: 'Franchisee Invoicing', icon: DollarSign });
         }
         if (canViewAccountManagerPipeline) items.push({ href: '/account-manager/reports', label: 'AM Reporting', icon: BarChart3 });
@@ -1408,7 +1409,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     const customItems = navigationConfig?.customItems || [];
     const activeRoleNormForNav = (userProfile?.activeRole || '').toLowerCase().replace(/_/g, ' ').trim();
     const isAdminOrSuper = isSuperAdmin || activeRoleNormForNav === 'admin' || activeRoleNormForNav === 'superadmin';
-    const currentUid = user?.uid || userProfile?.uid || null;
+    const currentUid = effectiveUid || null;
     const isExcludedAcct = isExcludedAccountingUser(userProfile, currentUid);
     const excludedFeatureSet = new Set([
       'accountingAndFinance',
@@ -1935,7 +1936,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 <SidebarMenu>
                   {Object.values(PINNABLE_ITEMS)
                     .filter((item) => {
-                      if (isBlockedForUserRole(item.href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid, canView, isExplicitUserGrant)) return false;
+                      if (isBlockedForUserRole(item.href, userProfile?.activeRole, isSuperAdmin, userProfile, effectiveUid, canView, isExplicitUserGrant)) return false;
                       if (isFranchiseeRole && (item.category === "Network" || item.category === "Field & Logistics" || item.href.startsWith("/admin/franchisees") || item.href === "/scans/top-users/contact-report")) return false;
                       const q = navFilter.toLowerCase().trim();
                       return item.label.toLowerCase().includes(q) || item.category.toLowerCase().includes(q);
@@ -2104,7 +2105,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         </div>
                       ) : (
                         pinnedPaths
-                          .filter(href => (!isFranchiseeRole || href !== '/scans/top-users/contact-report') && !isBlockedForUserRole(href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid, canView, isExplicitUserGrant))
+                          .filter(href => (!isFranchiseeRole || href !== '/scans/top-users/contact-report') && !isBlockedForUserRole(href, userProfile?.activeRole, isSuperAdmin, userProfile, effectiveUid, canView, isExplicitUserGrant))
                           .map(href => {
                             const item = PINNABLE_ITEMS[href];
                             if (!item) return null;
@@ -2156,7 +2157,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           )}
         </SidebarContent>
         <SidebarFooter className="p-2 border-t border-white/10 bg-black/15">
-          {(isSuperAdmin || (isRealAdmin && !isImpersonating) || isMarketingSpecialist || userProfile?.activeRole === 'Sales Manager' || canAccessLoginReport || canAccessAccounting || canAccessInvoicingCatalogItems) && (
+          {(isSuperAdmin || isRealAdmin || isMarketingSpecialist || userProfile?.activeRole === 'Sales Manager' || canAccessLoginReport || canAccessAccounting || canAccessInvoicingCatalogItems) && (
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton
@@ -2187,7 +2188,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                 {expandedStates["admin-settings"] && (
                   <SidebarMenuSub className="ml-2.5 mr-0.5 pl-2.5 pr-0.5 py-1.5 mt-1.5 border-l border-white/20 space-y-1 max-h-[48vh] overflow-y-auto hide-scrollbar">
                     {/* Group: Platform & Security */}
-                    {(canAccessLoginReport || isSuperAdmin || (isRealAdmin && !isImpersonating) || isMarketingSpecialist) && (
+                    {(canAccessLoginReport || isSuperAdmin || isRealAdmin || isMarketingSpecialist) && (
                       <div className="space-y-0.5">
                         <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
                           Platform &amp; Access
@@ -2202,7 +2203,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
                         )}
-                        {(isSuperAdmin || (isRealAdmin && !isImpersonating) || isMarketingSpecialist) && (
+                        {(isSuperAdmin || isRealAdmin || isMarketingSpecialist) && (
                           <>
                             <SidebarMenuSubItem>
                               <SidebarMenuSubButton asChild isActive={pathname === '/admin/settings'}>
@@ -2212,7 +2213,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                                 </Link>
                               </SidebarMenuSubButton>
                             </SidebarMenuSubItem>
-                            {canAccessMenuAndPageAccess(userProfile, isSuperAdmin, user?.uid) && (
+                            {canAccessMenuAndPageAccess(userProfile, isSuperAdmin, effectiveUid) && (
                               <SidebarMenuSubItem>
                                 <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/roles')}>
                                   <Link href="/admin/settings/roles" title="Menu Links & Page Access">
@@ -2243,7 +2244,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                         <div className="px-2.5 py-0.5 text-[9.5px] font-bold uppercase tracking-widest text-[#eaf143]/75 select-none">
                           Sales &amp; CS Config
                         </div>
-                        {canAccessAmCalendars(userProfile, isSuperAdmin, user?.uid) && (
+                        {canAccessAmCalendars(userProfile, isSuperAdmin, effectiveUid) && (
                           <SidebarMenuSubItem>
                             <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/am-calendar')}>
                               <Link href="/admin/settings/am-calendar" title="AM Calendars">
@@ -2253,7 +2254,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </SidebarMenuSubButton>
                           </SidebarMenuSubItem>
                         )}
-                        {canAccessAmLeaveSettings(userProfile, isSuperAdmin, user?.uid) && (
+                        {canAccessAmLeaveSettings(userProfile, isSuperAdmin, effectiveUid) && (
                           <SidebarMenuSubItem>
                             <SidebarMenuSubButton asChild isActive={isActive('/admin/settings/am-leave')}>
                               <Link href="/admin/settings/am-leave" title="AM Leave Settings">
@@ -2350,7 +2351,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                             </Link>
                           </SidebarMenuSubButton>
                         </SidebarMenuSubItem>
-                        {canAccessLocationsImport(userProfile, isSuperAdmin, user?.uid) && (
+                        {canAccessLocationsImport(userProfile, isSuperAdmin, effectiveUid) && (
                           <SidebarMenuSubItem>
                             <SidebarMenuSubButton asChild isActive={isActive('/admin/locations/import')}>
                               <Link href="/admin/locations/import" title="Locations Import">
@@ -2376,11 +2377,15 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
             <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm min-w-0">
               <span className="inline-flex items-center gap-1.5 font-bold uppercase tracking-wider text-[11px] bg-slate-950 text-amber-300 px-2 py-0.5 rounded-md shrink-0">
                 <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                Franchisee Session
+                {isFranchiseeRole ? 'Franchisee Session' : 'User Session'}
               </span>
               <span className="font-semibold truncate">
                 Logged in as <strong className="underline decoration-slate-950/40">{userProfile.displayName || userProfile.email}</strong>
                 {userProfile.email ? ` (${userProfile.email})` : ''}
+              </span>
+              <span className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold bg-amber-500/40 border border-slate-950/15 px-2 py-0.5 rounded-md capitalize">
+                <UserCheck className="h-3 w-3" aria-hidden="true" />
+                Role: {userProfile.activeRole || userProfile.role || 'User'}
               </span>
               {userProfile.franchisee && (
                 <span className="hidden md:inline-flex items-center gap-1 text-xs font-semibold bg-amber-500/40 border border-slate-950/15 px-2 py-0.5 rounded-md">
@@ -2399,7 +2404,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
               className="h-7 px-3 text-xs font-bold bg-slate-950 hover:bg-slate-800 text-white rounded-lg shrink-0 gap-1.5 shadow-2xs"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              Exit Franchisee View
+              {isFranchiseeRole ? 'Exit Franchisee View' : 'Exit User View'}
             </Button>
           </div>
         )}
@@ -2547,7 +2552,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                       className="cursor-pointer rounded-lg px-2.5 py-2 text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 focus:bg-amber-100 focus:text-amber-950 border border-amber-200/80 mb-1"
                     >
                       <LogOut className="mr-2 h-4 w-4 text-amber-700" aria-hidden="true" />
-                      <span>Exit Franchisee View</span>
+                      <span>{isFranchiseeRole ? 'Exit Franchisee View' : 'Exit User View'}</span>
                     </DropdownMenuItem>
                   </div>
                 )}
@@ -2777,7 +2782,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         )}
 
         <div ref={containerRef} className="p-3 sm:p-6 lg:p-8 pb-20 md:pb-8 flex-grow max-w-full overflow-x-hidden animate-enter-fade-up">
-          {isBlockedForUserRole(pathname, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid, canView, isExplicitUserGrant) ? (
+          {isBlockedForUserRole(pathname, userProfile?.activeRole, isSuperAdmin, userProfile, effectiveUid, canView, isExplicitUserGrant) ? (
             <AccessDenied />
           ) : (
             children
@@ -2915,7 +2920,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
                     </h4>
                     <div className="grid grid-cols-1 gap-1.5 pl-1">
                       {Object.values(PINNABLE_ITEMS)
-                        .filter(i => i.category === category && (!isFranchiseeRole || (!i.href.startsWith('/admin/franchisees') && i.href !== '/scans/top-users/contact-report')) && !isBlockedForUserRole(i.href, userProfile?.activeRole, isSuperAdmin, userProfile, user?.uid, canView, isExplicitUserGrant))
+                        .filter(i => i.category === category && (!isFranchiseeRole || (!i.href.startsWith('/admin/franchisees') && i.href !== '/scans/top-users/contact-report')) && !isBlockedForUserRole(i.href, userProfile?.activeRole, isSuperAdmin, userProfile, effectiveUid, canView, isExplicitUserGrant))
                         .map(item => {
                           const isPinned = pinnedPaths.includes(item.href);
                           const ItemIcon = item.icon;

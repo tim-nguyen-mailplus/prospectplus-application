@@ -8,6 +8,7 @@ import type { UserProfile } from '@/lib/types';
 export const dynamic = 'force-dynamic';
 
 const db = getFirestore(adminApp);
+const ORIGINAL_ADMIN_UID = 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
 
 function sanitizeFirestoreData(data: any): any {
   if (data === null || data === undefined || typeof data !== 'object') return data;
@@ -86,6 +87,18 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     const action = String(body.action || 'start').trim();
     const targetUid = String(body.targetUid || '').trim();
+    const mode = body.mode === 'user' ? 'user' : 'franchisee';
+
+    if (mode === 'user' && caller.uid !== ORIGINAL_ADMIN_UID) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Forbidden',
+          message: 'Only the original superadmin is authorized to log in as any user.',
+        },
+        { status: 403 }
+      );
+    }
 
     if (action === 'stop') {
       await db.collection('impersonation_logs').add({
@@ -158,7 +171,20 @@ export async function POST(request: NextRequest) {
       `${rawData.firstName || ''} ${rawData.lastName || ''}`.trim() ||
       rawData.name ||
       rawData.email ||
-      'Franchisee';
+      (mode === 'user' ? 'User' : 'Franchisee');
+
+    const assignedRolesFromDoc: string[] =
+      Array.isArray(rawData.assignedRoles) && rawData.assignedRoles.length > 0
+        ? rawData.assignedRoles.map(String)
+        : rawData.defaultRole || rawData.role
+          ? [String(rawData.defaultRole || rawData.role)]
+          : ['user'];
+
+    const isTargetFranchisee =
+      mode === 'franchisee' ||
+      assignedRolesFromDoc.some((r) => r.trim().toLowerCase() === 'franchisee') ||
+      String(rawData.role || '').trim().toLowerCase() === 'franchisee' ||
+      String(rawData.activeRole || '').trim().toLowerCase() === 'franchisee';
 
     let linkedFranchisees: Array<{
       franchiseeId: string;
@@ -176,8 +202,8 @@ export async function POST(request: NextRequest) {
           }))
       : [];
 
-    // Fallback: if linkedFranchisees is empty, synthesize from user fields or matching franchisees collection docs
-    if (linkedFranchisees.length === 0) {
+    // Fallback: if linkedFranchisees is empty and target is a Franchisee, synthesize from user fields or matching franchisees collection docs
+    if (linkedFranchisees.length === 0 && isTargetFranchisee) {
       if (rawData.franchisee || rawData.franchiseeId || rawData.franchiseeInternalId) {
         const fId = String(
           rawData.franchiseeId || rawData.franchiseeInternalId || rawData.franchisee || 'default'
@@ -230,15 +256,26 @@ export async function POST(request: NextRequest) {
       linkedFranchisees.find((f) => f.isDefault) ||
       linkedFranchisees[0];
 
+    const resolvedDefaultRole = rawData.defaultRole || rawData.role || assignedRolesFromDoc[0] || 'user';
+    const resolvedActiveRole =
+      (rawData.activeRole && assignedRolesFromDoc.includes(rawData.activeRole)
+        ? rawData.activeRole
+        : undefined) ||
+      (resolvedDefaultRole && assignedRolesFromDoc.includes(resolvedDefaultRole)
+        ? resolvedDefaultRole
+        : undefined) ||
+      assignedRolesFromDoc[0] ||
+      'user';
+
     const synthesizedProfile: UserProfile = {
       ...rawData,
       uid: targetUid,
       displayName,
       email: rawData.email || '',
-      role: 'Franchisee',
-      defaultRole: 'Franchisee',
-      activeRole: 'Franchisee',
-      assignedRoles: ['Franchisee'],
+      role: mode === 'user' ? (rawData.role || resolvedDefaultRole) : 'Franchisee',
+      defaultRole: mode === 'user' ? resolvedDefaultRole : 'Franchisee',
+      activeRole: mode === 'user' ? resolvedActiveRole : 'Franchisee',
+      assignedRoles: mode === 'user' ? (assignedRolesFromDoc as any) : ['Franchisee'],
       linkedFranchisees,
       activeFranchiseeId:
         activeFran?.franchiseeId || rawData.activeFranchiseeId || rawData.franchiseeId || '',
@@ -253,12 +290,14 @@ export async function POST(request: NextRequest) {
 
     await db.collection('impersonation_logs').add({
       action: 'start',
+      mode,
       adminUid: caller.uid,
       adminEmail: caller.email || '',
       adminDisplayName: caller.userProfile?.displayName || caller.email || '',
       targetUid,
       targetEmail: synthesizedProfile.email || '',
       targetDisplayName: synthesizedProfile.displayName || '',
+      targetRole: synthesizedProfile.activeRole || '',
       targetFranchisee: synthesizedProfile.franchisee || '',
       targetFranchiseeId: synthesizedProfile.franchiseeId || '',
       timestamp: new Date().toISOString(),

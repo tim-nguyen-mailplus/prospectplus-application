@@ -51,7 +51,7 @@ export default function AdminSettingsPage() {
   const { user, userProfile, loading: authLoading, isSuperAdmin, isRealAdmin, isImpersonating } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
-  const canAccessAdminSettings = (isSuperAdmin || isRealAdmin || isMarketingSpecialistRole(userProfile)) && !isImpersonating;
+  const canAccessAdminSettings = isSuperAdmin || isRealAdmin || isMarketingSpecialistRole(userProfile);
 
   // Security 2FA Settings State
   const [franchisee2FAEnabled, setFranchisee2FAEnabled] = useState(false);
@@ -76,7 +76,8 @@ export default function AdminSettingsPage() {
 
   useEffect(() => {
     if (!authLoading && !canAccessAdminSettings) {
-      router.replace(isImpersonating ? '/franchisee-home' : '/leads');
+      const isFran = userProfile?.activeRole?.toLowerCase() === 'franchisee';
+      router.replace(isImpersonating ? (isFran ? '/franchisee-home' : '/') : '/leads');
     }
   }, [userProfile, authLoading, router, canAccessAdminSettings, isImpersonating]);
 
