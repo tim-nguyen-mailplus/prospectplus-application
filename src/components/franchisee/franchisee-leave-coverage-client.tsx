@@ -1111,8 +1111,8 @@ export default function FranchiseeLeaveCoverageClient() {
               {/* Mini Health Bar */}
               <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
                 <div
-                  className="bg-emerald-600 h-full rounded-full transition-all duration-500"
-                  style={{ width: `${telemetry.coverageHealthRate}%` }}
+                  className="bg-emerald-600 w-full h-full origin-left rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
+                  style={{ transform: `scaleX(${Math.min(100, Math.max(0, telemetry.coverageHealthRate)) / 100})` }}
                 />
               </div>
             </CardContent>

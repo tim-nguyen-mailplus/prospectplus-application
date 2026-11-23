@@ -41,7 +41,7 @@ export function PulseBadge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold border backdrop-blur-sm transition-all duration-300 shadow-xs whitespace-nowrap shrink-0",
+        "inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-semibold border backdrop-blur-sm transition-[background-color,border-color,color,opacity] duration-200 shadow-xs whitespace-nowrap shrink-0",
         variantStyles[variant],
         className
       )}

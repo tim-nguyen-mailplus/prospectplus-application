@@ -530,7 +530,7 @@ export default function AppTicketsPage() {
   if (loading || loadingTickets) return <FullScreenLoader message="Loading feedback board & reporting..." />;
 
   return (
-    <div className="flex-1 space-y-6 p-4 md:p-8 pt-6 max-w-7xl mx-auto w-full animate-in fade-in duration-300">
+    <div className="flex-1 space-y-6 p-4 md:p-8 pt-6 max-w-7xl mx-auto w-full">
       {/* Top Title & Primary Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>

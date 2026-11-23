@@ -46,7 +46,7 @@ export default function VisitNotesClient() {
   const [isProcessorOpen, setIsProcessorOpen] = useState(false);
   const [isDashbackEmailOpen, setIsDashbackEmailOpen] = useState(false);
   const [dashbackNoteToEmail, setDashbackNoteToEmail] = useState<VisitNote | null>(null);
-  
+
   const [expandedNoteIds, setExpandedNoteIds] = useState<Set<string>>(new Set());
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -77,13 +77,13 @@ export default function VisitNotesClient() {
 
   const fetchData = useCallback(async () => {
     if (!userProfile) return;
-    
+
     if (notes.length === 0) {
       setLoading(true);
     }
-    
+
     setIsRefreshing(true);
-    
+
     try {
       const canSeeAll = ['admin', 'Lead Gen Admin', 'Field Sales Admin', 'Franchisee'].includes(userProfile.activeRole!);
       const [fetchedNotes, companies, leads] = await Promise.all([
@@ -93,7 +93,7 @@ export default function VisitNotesClient() {
       ]);
       const taggedCompanies = companies.map(c => c ? { ...c, sourceCollection: 'companies' as const } : null).filter(Boolean) as (Lead & { sourceCollection: 'companies' })[];
       const taggedLeads = leads.map(l => ({ ...l, sourceCollection: 'leads' as const }));
-      
+
       setNotes(fetchedNotes);
       setAllRecords([...taggedCompanies, ...taggedLeads]);
     } catch (error) {
@@ -118,17 +118,17 @@ export default function VisitNotesClient() {
     if (userProfile.activeRole !== 'Franchisee') return notes;
 
     return notes.filter(note => {
-        const isCapturedByMe = note.capturedByUid === userProfile.uid;
-        
-        let isLinkedToMyFranchise = false;
-        if (note.leadId) {
-            const linkedRecord = recordsMap.get(note.leadId);
-            if (linkedRecord && linkedRecord.franchisee === userProfile.franchisee) {
-                isLinkedToMyFranchise = true;
-            }
+      const isCapturedByMe = note.capturedByUid === userProfile.uid;
+
+      let isLinkedToMyFranchise = false;
+      if (note.leadId) {
+        const linkedRecord = recordsMap.get(note.leadId);
+        if (linkedRecord && linkedRecord.franchisee === userProfile.franchisee) {
+          isLinkedToMyFranchise = true;
         }
-        
-        return isCapturedByMe || isLinkedToMyFranchise;
+      }
+
+      return isCapturedByMe || isLinkedToMyFranchise;
     });
   }, [notes, userProfile, recordsMap]);
 
@@ -136,9 +136,9 @@ export default function VisitNotesClient() {
     setSelectedNote(note);
     setIsProcessorOpen(true);
   };
-  
+
   const handleNoteProcessed = (noteId: string, status: 'Converted' | 'Rejected', leadId?: string) => {
-    setNotes(prev => prev.map(n => n.id === noteId ? {...n, status, leadId} : n));
+    setNotes(prev => prev.map(n => n.id === noteId ? { ...n, status, leadId } : n));
   };
 
   const handleExecuteDelete = async (noteId: string) => {
@@ -185,7 +185,7 @@ export default function VisitNotesClient() {
 
   const handleBulkFieldSalesUpdate = async (value: boolean) => {
     if (selectedNoteIds.size === 0) return;
-    
+
     setIsRefreshing(true);
     try {
       const selectedNotes = notes.filter(n => selectedNoteIds.has(n.id));
@@ -194,20 +194,20 @@ export default function VisitNotesClient() {
         .map(n => {
           const record = recordsMap.get(n.leadId!);
           const updateData: any = { fieldSales: value };
-          
+
           // If moving out of Field Sales and lead is currently Lost, reset to New and unassign
           if (value === false && record?.status === 'Lost') {
             updateData.customerStatus = 'New';
             updateData.dialerAssigned = '';
           }
-          
+
           return {
             id: n.leadId!,
             type: (record?.sourceCollection || 'leads') as 'leads' | 'companies',
             data: updateData
           };
         });
-      
+
       if (updates.length === 0) {
         toast({ variant: 'destructive', title: 'Invalid Selection', description: 'None of the selected notes are converted or linked to a lead.' });
         return;
@@ -230,7 +230,7 @@ export default function VisitNotesClient() {
       setIsRefreshing(false);
     }
   };
-  
+
   const handleFilterChange = (filterName: keyof typeof draftFilters, value: any) => {
     updateDraftFilter(filterName, value);
   };
@@ -258,24 +258,24 @@ export default function VisitNotesClient() {
     if (!address) return '';
     const parts: string[] = [];
     if (address.address1 !== null && address.address1 !== undefined && address.address1 !== 'undefined' && address.address1.trim() !== '') {
-        parts.push(address.address1);
+      parts.push(address.address1);
     }
     if (address.street) {
-        parts.push(address.street);
+      parts.push(address.street);
     }
     return `${parts.join(' ')} ${address.city || ''}`.trim();
   };
-  
+
   const filteredNotes = useMemo(() => {
     let result = visibleNotes.filter(note => {
       const companyNameMatch = appliedFilters.companyName
         ? note.companyName?.toLowerCase().includes(appliedFilters.companyName.toLowerCase())
         : true;
-      
+
       const capturedByMatch = appliedFilters.capturedBy.length === 0
         ? true
         : appliedFilters.capturedBy.includes(note.capturedBy);
-        
+
       const outcomeMatch = appliedFilters.outcome.length === 0
         ? true
         : note.outcome?.type && appliedFilters.outcome.includes(note.outcome.type);
@@ -368,42 +368,42 @@ export default function VisitNotesClient() {
 
   const escapeCsvCell = (cellData: any) => {
     if (cellData === null || cellData === undefined) {
-        return '';
+      return '';
     }
     const stringData = String(cellData);
     if (stringData.includes('"') || stringData.includes(',') || stringData.includes('\n')) {
-        return `"${stringData.replace(/"/g, '""')}"`;
+      return `"${stringData.replace(/"/g, '""')}"`;
     }
     return stringData;
   };
 
   const handleExport = () => {
     if (filteredNotes.length === 0) {
-        toast({ title: 'No Data', description: 'There is no data to export with the current filters.'});
-        return;
+      toast({ title: 'No Data', description: 'There is no data to export with the current filters.' });
+      return;
     }
 
     const headers = ['Date', 'Time', 'Captured By', 'Company Name', 'Prospect+ ID', 'Address', 'Outcome', 'Note Status', 'Lead Status', 'Lead ID', 'Entity ID', 'Field Sales', 'Note Content'];
     const rows = filteredNotes.map(note => {
-        const record = note.leadId ? recordsMap.get(note.leadId) : null;
-        const noteDate = new Date(note.createdAt);
-        return [
-            escapeCsvCell(format(noteDate, 'PP')),
-            escapeCsvCell(new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', hour: '2-digit', minute: '2-digit', hour12: true }).format(noteDate)),
-            escapeCsvCell(note.capturedBy),
-            escapeCsvCell(note.companyName || 'N/A'),
-            escapeCsvCell(record?.prospectPlusId || (note as any).prospectPlusId || 'N/A'),
-            escapeCsvCell(formatAddressString(note.address) || 'N/A'),
-            escapeCsvCell(note.outcome?.type || 'N/A'),
-            escapeCsvCell(note.status),
-            escapeCsvCell(record?.status || 'N/A'),
-            escapeCsvCell(note.leadId || 'N/A'),
-            escapeCsvCell(record?.entityId || 'N/A'),
-            escapeCsvCell(record?.fieldSales ? 'Yes' : 'No'),
-            escapeCsvCell(note.content),
-        ];
+      const record = note.leadId ? recordsMap.get(note.leadId) : null;
+      const noteDate = new Date(note.createdAt);
+      return [
+        escapeCsvCell(format(noteDate, 'PP')),
+        escapeCsvCell(new Intl.DateTimeFormat('en-AU', { timeZone: 'Australia/Sydney', hour: '2-digit', minute: '2-digit', hour12: true }).format(noteDate)),
+        escapeCsvCell(note.capturedBy),
+        escapeCsvCell(note.companyName || 'N/A'),
+        escapeCsvCell(record?.prospectPlusId || (note as any).prospectPlusId || 'N/A'),
+        escapeCsvCell(formatAddressString(note.address) || 'N/A'),
+        escapeCsvCell(note.outcome?.type || 'N/A'),
+        escapeCsvCell(note.status),
+        escapeCsvCell(record?.status || 'N/A'),
+        escapeCsvCell(note.leadId || 'N/A'),
+        escapeCsvCell(record?.entityId || 'N/A'),
+        escapeCsvCell(record?.fieldSales ? 'Yes' : 'No'),
+        escapeCsvCell(note.content),
+      ];
     });
-    
+
     const csvContent = [headers.join(','), ...rows.map(row => row.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
@@ -439,14 +439,14 @@ export default function VisitNotesClient() {
               </CardTitle>
               <div className="flex items-center gap-2">
                 <Button onClick={fetchData} variant="outline" size="sm" disabled={isRefreshing || loading}>
-                    <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing || loading ? 'animate-spin' : ''}`} />
-                    {isRefreshing ? 'Refreshing...' : 'Refresh Data'}
+                  <RefreshCw className={`mr-2 h-4 w-4 ${isRefreshing || loading ? 'animate-spin' : ''}`} />
+                  {isRefreshing ? 'Refreshing...' : 'Refresh Data'}
                 </Button>
                 <CollapsibleTrigger asChild>
-                    <Button variant="ghost" size="sm">
+                  <Button variant="ghost" size="sm">
                     <SlidersHorizontal className="h-4 w-4" />
                     <span className="ml-2">Toggle Filters</span>
-                    </Button>
+                  </Button>
                 </CollapsibleTrigger>
               </div>
             </CardHeader>
@@ -498,10 +498,10 @@ export default function VisitNotesClient() {
                     />
                   </div>
                   <div className="flex items-center space-x-2 pb-2">
-                    <Checkbox 
-                      id="dashbackOnly" 
-                      checked={draftFilters.dashbackOnly} 
-                      onCheckedChange={(checked) => handleFilterChange('dashbackOnly', !!checked)} 
+                    <Checkbox
+                      id="dashbackOnly"
+                      checked={draftFilters.dashbackOnly}
+                      onCheckedChange={(checked) => handleFilterChange('dashbackOnly', !!checked)}
                     />
                     <Label htmlFor="dashbackOnly" className="text-sm font-medium leading-none">
                       Dashback Visit Notes Only
@@ -537,23 +537,23 @@ export default function VisitNotesClient() {
           </CardHeader>
           <CardContent>
             <div className="overflow-x-auto">
-                <Table>
+              <Table>
                 <TableHeader>
-                    <TableRow>
+                  <TableRow>
                     {isAdmin && (
-                        <TableHead className="w-[40px]">
-                          <Checkbox 
-                            checked={selectedNoteIds.size > 0 && selectedNoteIds.size === filteredNotes.filter(n => n.status === 'Converted' && n.leadId).length}
-                            onCheckedChange={(checked) => handleSelectAll(!!checked)}
-                          />
-                        </TableHead>
+                      <TableHead className="w-[40px]">
+                        <Checkbox
+                          checked={selectedNoteIds.size > 0 && selectedNoteIds.size === filteredNotes.filter(n => n.status === 'Converted' && n.leadId).length}
+                          onCheckedChange={(checked) => handleSelectAll(!!checked)}
+                        />
+                      </TableHead>
                     )}
                     {userProfile && ['admin', 'Lead Gen Admin', 'Field Sales Admin', 'Franchisee'].includes(userProfile.activeRole!) && (
-                        <TableHead>
-                          <Button variant="ghost" onClick={() => requestSort('capturedBy')} className="group -ml-4">
-                            Captured By{getSortIndicator('capturedBy')}
-                          </Button>
-                        </TableHead>
+                      <TableHead>
+                        <Button variant="ghost" onClick={() => requestSort('capturedBy')} className="group -ml-4">
+                          Captured By{getSortIndicator('capturedBy')}
+                        </Button>
+                      </TableHead>
                     )}
                     <TableHead>
                       <Button variant="ghost" onClick={() => requestSort('createdAt')} className="group -ml-4">
@@ -587,185 +587,186 @@ export default function VisitNotesClient() {
                     <TableHead>Entity ID</TableHead>
                     <TableHead>Lead ID</TableHead>
                     <TableHead className="text-right">Action</TableHead>
-                    </TableRow>
+                  </TableRow>
                 </TableHeader>
                 <TableBody>
-                    {loading ? (
+                  {loading ? (
                     <TableRow>
-                        <TableCell colSpan={9} className="text-center h-24">
+                      <TableCell colSpan={9} className="text-center h-24">
                         <Loader />
-                        </TableCell>
+                      </TableCell>
                     </TableRow>
-                    ) : filteredNotes.length > 0 ? (
+                  ) : filteredNotes.length > 0 ? (
                     filteredNotes.map((note) => {
-                        const canManage = userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Lead Gen Admin' || userProfile?.activeRole === 'Field Sales Admin' || note.capturedByUid === userProfile?.uid;
-                        const isFieldSales = userProfile?.activeRole === 'Field Sales';
-                        const isConverted = note.status === 'Converted';
-                        const canEdit = canManage && !(isFieldSales && isConverted);
-                        const canDelete = userProfile?.activeRole === 'admin';
-                        const isExpanded = expandedNoteIds.has(note.id);
-                        const isAwaitingDelete = confirmDeleteId === note.id;
-                        
-                        const linkedRecord = note.leadId ? recordsMap.get(note.leadId) : null;
-                        const isCompanyTarget = linkedRecord?.sourceCollection === 'companies';
+                      const canManage = userProfile?.activeRole === 'admin' || userProfile?.activeRole === 'Lead Gen Admin' || userProfile?.activeRole === 'Field Sales Admin' || note.capturedByUid === userProfile?.uid;
+                      const isFieldSales = userProfile?.activeRole === 'Field Sales';
+                      const isConverted = note.status === 'Converted';
+                      const canEdit = canManage && !(isFieldSales && isConverted);
+                      const canDelete = userProfile?.activeRole === 'admin';
+                      const isExpanded = expandedNoteIds.has(note.id);
+                      const isAwaitingDelete = confirmDeleteId === note.id;
 
-                        return (
+                      const linkedRecord = note.leadId ? recordsMap.get(note.leadId) : null;
+                      const isCompanyTarget = linkedRecord?.sourceCollection === 'companies';
+
+                      return (
                         <Fragment key={note.id}>
-                        <TableRow className={cn(isExpanded && "bg-muted/30", selectedNoteIds.has(note.id) && "bg-primary/5")}>
-                        {isAdmin && (
-                            <TableCell>
-                                <Checkbox 
+                          <TableRow className={cn(isExpanded && "bg-muted/30", selectedNoteIds.has(note.id) && "bg-primary/5")}>
+                            {isAdmin && (
+                              <TableCell>
+                                <Checkbox
                                   checked={selectedNoteIds.has(note.id)}
                                   onCheckedChange={() => handleSelectNote(note.id, note.status === 'Converted')}
                                   disabled={note.status !== 'Converted' || !note.leadId}
                                 />
-                            </TableCell>
-                        )}
-                        {userProfile && ['admin', 'Lead Gen Admin', 'Field Sales Admin', 'Franchisee'].includes(userProfile.activeRole!) && (
-                            <TableCell>{note.capturedBy}</TableCell>
-                        )}
-                        <TableCell>{format(new Date(note.createdAt), 'PP')}</TableCell>
-                        <TableCell>
-                            <div className="flex items-center gap-2">
-                                {new Intl.DateTimeFormat('en-AU', { 
-                                    timeZone: note.capturedTimezone || 'Australia/Sydney', 
-                                    hour: '2-digit', 
-                                    minute: '2-digit', 
-                                    hour12: true 
+                              </TableCell>
+                            )}
+                            {userProfile && ['admin', 'Lead Gen Admin', 'Field Sales Admin', 'Franchisee'].includes(userProfile.activeRole!) && (
+                              <TableCell>{note.capturedBy}</TableCell>
+                            )}
+                            <TableCell>{format(new Date(note.createdAt), 'PP')}</TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-2">
+                                {new Intl.DateTimeFormat('en-AU', {
+                                  timeZone: note.capturedTimezone || 'Australia/Sydney',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                  hour12: true
                                 }).format(new Date(note.createdAt))}
                                 {isOutsideOfficeHours(new Date(note.createdAt)) && (
-                                    <Badge variant="outline" className="text-[10px] py-0 px-1 border-amber-200 bg-amber-50 text-amber-700 flex items-center gap-0.5">
-                                        <Moon className="h-2 w-2" />
-                                        After Hours
-                                    </Badge>
+                                  <Badge variant="outline" className="text-[10px] py-0 px-1 border-amber-200 bg-amber-50 text-amber-700 flex items-center gap-0.5">
+                                    <Moon className="h-2 w-2" />
+                                    After Hours
+                                  </Badge>
                                 )}
-                            </div>
-                        </TableCell>
-                        <TableCell>{note.companyName || 'N/A'}</TableCell>
-                        <TableCell className="hidden sm:table-cell">{note.address ? `${note.address.street}, ${note.address.city}` : 'N/A'}</TableCell>
-                        <TableCell className="whitespace-normal max-w-[150px]">{note.outcome?.type || 'N/A'}</TableCell>
-                        <TableCell>
-                            <Badge className={statusColorMap[note.status]}>{note.status}</Badge>
-                        </TableCell>
-                        <TableCell>
-                            {note.outcome?.type === 'Qualified - Set Appointment' && note.scheduledDate ? (
+                              </div>
+                            </TableCell>
+                            <TableCell>{note.companyName || 'N/A'}</TableCell>
+                            <TableCell className="hidden sm:table-cell">{note.address ? `${note.address.street}, ${note.address.city}` : 'N/A'}</TableCell>
+                            <TableCell className="whitespace-normal max-w-[150px]">{note.outcome?.type || 'N/A'}</TableCell>
+                            <TableCell>
+                              <Badge className={statusColorMap[note.status]}>{note.status}</Badge>
+                            </TableCell>
+                            <TableCell>
+                              {note.outcome?.type === 'Qualified - Set Appointment' && note.scheduledDate ? (
                                 <div className="flex flex-col text-xs">
-                                    <div className="flex items-center gap-1 font-medium">
-                                        <CalendarIcon className="h-3 w-3" />
-                                        {isValid(new Date(note.scheduledDate)) ? formatInTimezone(note.scheduledDate, note.capturedTimezone || 'Australia/Sydney', 'PP') : 'Invalid Date'}
-                                    </div>
-                                    <div className="flex items-center gap-1 text-muted-foreground">
-                                        <Clock className="h-3 w-3" />
-                                        {note.scheduledTime || 'N/A'}
-                                    </div>
+                                  <div className="flex items-center gap-1 font-medium">
+                                    <CalendarIcon className="h-3 w-3" />
+                                    {isValid(new Date(note.scheduledDate)) ? formatInTimezone(note.scheduledDate, note.capturedTimezone || 'Australia/Sydney', 'PP') : 'Invalid Date'}
+                                  </div>
+                                  <div className="flex items-center gap-1 text-muted-foreground">
+                                    <Clock className="h-3 w-3" />
+                                    {note.scheduledTime || 'N/A'}
+                                  </div>
                                 </div>
-                            ) : (
+                              ) : (
                                 <span className="text-muted-foreground text-xs">-</span>
-                            )}
-                        </TableCell>
-                        <TableCell>
-                            {linkedRecord ? (
+                              )}
+                            </TableCell>
+                            <TableCell>
+                              {linkedRecord ? (
                                 <Badge variant={linkedRecord.fieldSales ? "default" : "secondary"}>
-                                    {linkedRecord.fieldSales ? "Yes" : "No"}
+                                  {linkedRecord.fieldSales ? "Yes" : "No"}
                                 </Badge>
-                            ) : '-'}
-                        </TableCell>
-                        <TableCell>
-                            {linkedRecord ? (
+                              ) : '-'}
+                            </TableCell>
+                            <TableCell>
+                              {linkedRecord ? (
                                 <LeadStatusBadge status={linkedRecord.status} />
-                            ) : '-'}
-                        </TableCell>
-                        <TableCell className="text-xs font-mono">{linkedRecord?.entityId || '-'}</TableCell>
-                        <TableCell className="text-xs font-mono">{note.leadId || '-'}</TableCell>
-                        <TableCell className="text-right">
-                            <div className="flex items-center justify-end gap-2">
-                            {note.status === 'Converted' && note.leadId ? (
-                                    <Button asChild size="sm" variant="outline">
-                                        <Link href={isCompanyTarget ? `/companies/${note.leadId}` : `/leads/${note.leadId}`} target="_blank">View Profile</Link>
-                                    </Button>
+                              ) : '-'}
+                            </TableCell>
+                            <TableCell className="text-xs font-mono">{linkedRecord?.entityId || '-'}</TableCell>
+                            <TableCell className="text-xs font-mono">{note.leadId || '-'}</TableCell>
+                            <TableCell className="text-right">
+                              <div className="flex items-center justify-end gap-2">
+                                {note.status === 'Converted' && note.leadId ? (
+                                  <Button asChild size="sm" variant="outline">
+                                    <Link href={isCompanyTarget ? `/companies/${note.leadId}` : `/leads/${note.leadId}`} target="_blank">View Profile</Link>
+                                  </Button>
                                 ) : canProcess ? (
-                                    <Button
+                                  <Button
                                     size="sm"
                                     onClick={() => handleProcessNote(note)}
-                                    >
+                                  >
                                     {note.status === 'New' ? (!!note.discoveryData?.lostPropertyProcess ? 'Dashback Note' : 'Process') : 'View'}
-                                    </Button>
+                                  </Button>
                                 ) : null}
-                            
-                            {!!note.discoveryData?.lostPropertyProcess && (note.outcome?.type === 'Qualified - Set Appointment' || note.outcome?.type === 'Qualified - Call Back/Send Info' || note.outcome?.type === 'Qualified - Call Back /Send Info') && (
-                                <Button 
-                                    size="sm" 
-                                    variant="outline" 
+
+                                {!!note.discoveryData?.lostPropertyProcess && (note.outcome?.type === 'Qualified - Set Appointment' || note.outcome?.type === 'Qualified - Call Back/Send Info' || note.outcome?.type === 'Qualified - Call Back /Send Info') && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
                                     className="bg-blue-50 border-blue-200 text-blue-700 hover:bg-blue-100"
                                     onClick={() => {
-                                        setDashbackNoteToEmail(note);
-                                        setIsDashbackEmailOpen(true);
+                                      setDashbackNoteToEmail(note);
+                                      setIsDashbackEmailOpen(true);
                                     }}
-                                >
+                                  >
                                     <MailIcon className="h-4 w-4 mr-1" />
                                     Email Andy
-                                </Button>
-                            )}
-                            {canEdit && (
-                                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => router.push(`/capture-visit?noteId=${note.id}`)}>
+                                  </Button>
+                                )}
+                                {canEdit && (
+                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => router.push(`/capture-visit?noteId=${note.id}`)}>
                                     <Edit className="h-4 w-4" />
-                                </Button>
-                            )}
-                            {canManage && (
-                                <Button 
-                                    variant="ghost" 
-                                    size="icon" 
-                                    className={cn("h-8 w-8", isExpanded && "bg-accent")} 
+                                  </Button>
+                                )}
+                                {canManage && (
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className={cn("h-8 w-8", isExpanded && "bg-accent")}
                                     disabled={!note.imageUrls || note.imageUrls.length === 0}
                                     onClick={() => toggleExpand(note.id)}
-                                >
+                                  >
                                     <ImageIcon className="h-4 w-4" />
-                                </Button>
-                            )}
-                            {canDelete && (
-                                isAwaitingDelete ? (
+                                  </Button>
+                                )}
+                                {canDelete && (
+                                  isAwaitingDelete ? (
                                     <div className="flex items-center gap-1">
-                                        <Button size="sm" variant="destructive" onClick={() => handleExecuteDelete(note.id)} disabled={isDeleting}>
-                                            {isDeleting ? <Loader /> : "Confirm"}
-                                        </Button>
-                                        <Button size="sm" variant="ghost" onClick={() => setConfirmDeleteId(null)}>Cancel</Button>
+                                      <Button size="sm" variant="destructive" onClick={() => handleExecuteDelete(note.id)} disabled={isDeleting}>
+                                        {isDeleting ? <Loader /> : "Confirm"}
+                                      </Button>
+                                      <Button size="sm" variant="ghost" onClick={() => setConfirmDeleteId(null)}>Cancel</Button>
                                     </div>
-                                ) : (
+                                  ) : (
                                     <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" onClick={() => setConfirmDeleteId(note.id)}>
-                                        <Trash2 className="h-4 w-4" />
+                                      <Trash2 className="h-4 w-4" />
                                     </Button>
-                                )
-                            )}
-                            </div>
-                        </TableCell>
-                        </TableRow>
-                        {isExpanded && (
+                                  )
+                                )}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                          {isExpanded && (
                             <TableRow className="bg-muted/30 border-b-0">
-                                <TableCell colSpan={9} className="p-4">
-                                    <div className="space-y-4">
-                                        <h4 className="font-semibold text-sm">Attached Images ({note.imageUrls?.length})</h4>
-                                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
-                                            {note.imageUrls?.map((url, i) => (
-                                                <div key={i} className="relative aspect-video rounded-md overflow-hidden border bg-background group cursor-pointer" onClick={() => window.open(url, '_blank')}>
-                                                    <Image src={url} alt="Visit image" fill className="object-cover transition-transform group-hover:scale-105" />
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-                                </TableCell>
+                              <TableCell colSpan={9} className="p-4">
+                                <div className="space-y-4">
+                                  <h4 className="font-semibold text-sm">Attached Images ({note.imageUrls?.length})</h4>
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                                    {note.imageUrls?.map((url, i) => (
+                                      <div key={i} className="relative aspect-video rounded-md overflow-hidden border bg-background group cursor-pointer" onClick={() => window.open(url, '_blank')}>
+                                        <Image src={url} alt="Visit image" fill className="object-cover transition-transform group-hover:scale-105" />
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              </TableCell>
                             </TableRow>
-                        )}
+                          )}
                         </Fragment>
-                    )})
-                    ) : (
+                      )
+                    })
+                  ) : (
                     <TableRow>
-                        <TableCell colSpan={9} className="text-center h-24">
+                      <TableCell colSpan={9} className="text-center h-24">
                         No visible visit notes found.
-                        </TableCell>
+                      </TableCell>
                     </TableRow>
-                    )}
+                  )}
                 </TableBody>
-                </Table>
+              </Table>
             </div>
           </CardContent>
         </Card>
@@ -779,12 +780,12 @@ export default function VisitNotesClient() {
                 <span className="text-sm font-bold text-primary">{selectedNoteIds.size} Selected</span>
                 <span className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold">Converted Notes Only</span>
               </div>
-              
+
               <div className="h-8 w-px bg-border" />
-              
+
               <div className="flex items-center gap-2">
-                <Button 
-                  size="sm" 
+                <Button
+                  size="sm"
                   className="bg-green-600 hover:bg-green-700 text-white gap-2 h-9"
                   onClick={() => handleBulkFieldSalesUpdate(true)}
                   disabled={isRefreshing}
@@ -792,9 +793,9 @@ export default function VisitNotesClient() {
                   <Check className="h-4 w-4" />
                   Mark Field Sales: True
                 </Button>
-                
-                <Button 
-                  size="sm" 
+
+                <Button
+                  size="sm"
                   variant="destructive"
                   className="gap-2 h-9"
                   onClick={() => handleBulkFieldSalesUpdate(false)}
@@ -803,10 +804,10 @@ export default function VisitNotesClient() {
                   <X className="h-4 w-4" />
                   Mark Field Sales: False
                 </Button>
-                
-                <Button 
-                  size="sm" 
-                  variant="ghost" 
+
+                <Button
+                  size="sm"
+                  variant="ghost"
                   onClick={() => setSelectedNoteIds(new Set())}
                   disabled={isRefreshing}
                   className="h-9"

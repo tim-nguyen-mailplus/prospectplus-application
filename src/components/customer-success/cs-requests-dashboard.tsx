@@ -2122,8 +2122,8 @@ export default function CSRequestsDashboard() {
               </div>
               <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden">
                 <div
-                  className="bg-slate-700 h-full rounded-full transition-all duration-500"
-                  style={{ width: '100%' }}
+                  className="bg-slate-700 w-full h-full origin-left rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
+                  style={{ transform: 'scaleX(1)' }}
                 />
               </div>
             </CardContent>
@@ -2156,8 +2156,8 @@ export default function CSRequestsDashboard() {
               </div>
               <div className="w-full bg-amber-100/80 h-1.5 rounded-full overflow-hidden">
                 <div
-                  className="bg-amber-500 h-full rounded-full transition-all duration-500"
-                  style={{ width: `${stats.total > 0 ? Math.min(100, Math.round((stats.pending / stats.total) * 100)) : 0}%` }}
+                  className="bg-amber-500 w-full h-full origin-left rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
+                  style={{ transform: `scaleX(${stats.total > 0 ? Math.min(100, Math.round((stats.pending / stats.total) * 100)) / 100 : 0})` }}
                 />
               </div>
             </CardContent>
@@ -2187,8 +2187,8 @@ export default function CSRequestsDashboard() {
               </div>
               <div className="w-full bg-sky-100 h-1.5 rounded-full overflow-hidden">
                 <div
-                  className="bg-[#095c7b] h-full rounded-full transition-all duration-500"
-                  style={{ width: `${stats.total > 0 ? Math.min(100, Math.round((stats.serviceChanges / stats.total) * 100)) : 0}%` }}
+                  className="bg-[#095c7b] w-full h-full origin-left rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
+                  style={{ transform: `scaleX(${stats.total > 0 ? Math.min(100, Math.round((stats.serviceChanges / stats.total) * 100)) / 100 : 0})` }}
                 />
               </div>
             </CardContent>
@@ -2218,8 +2218,8 @@ export default function CSRequestsDashboard() {
               </div>
               <div className="w-full bg-rose-100 h-1.5 rounded-full overflow-hidden">
                 <div
-                  className="bg-rose-600 h-full rounded-full transition-all duration-500"
-                  style={{ width: `${stats.total > 0 ? Math.min(100, Math.round((stats.cancellations / stats.total) * 100)) : 0}%` }}
+                  className="bg-rose-600 w-full h-full origin-left rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
+                  style={{ transform: `scaleX(${stats.total > 0 ? Math.min(100, Math.round((stats.cancellations / stats.total) * 100)) / 100 : 0})` }}
                 />
               </div>
             </CardContent>
@@ -2252,8 +2252,8 @@ export default function CSRequestsDashboard() {
               </div>
               <div className="w-full bg-emerald-100 h-1.5 rounded-full overflow-hidden">
                 <div
-                  className="bg-emerald-600 h-full rounded-full transition-all duration-500"
-                  style={{ width: `${stats.resolutionRate}%` }}
+                  className="bg-emerald-600 w-full h-full origin-left rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
+                  style={{ transform: `scaleX(${Math.min(100, Math.max(0, stats.resolutionRate)) / 100})` }}
                 />
               </div>
             </CardContent>

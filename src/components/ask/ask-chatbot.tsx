@@ -141,7 +141,7 @@ export function AskChatbot() {
           <Button
             onClick={() => setIsOpen(!isOpen)}
             aria-label={isOpen ? "Close Ask Prospect+ Assistant" : "Open Ask Prospect+ Assistant"}
-            className={`relative h-14 w-14 rounded-full shadow-xl flex items-center justify-center transition-all duration-300 border-none cursor-pointer ${
+            className={`relative h-14 w-14 rounded-full shadow-xl flex items-center justify-center transition-[transform,background-color,box-shadow] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-95 border-none cursor-pointer ${
               isOpen
                 ? "bg-rose-600 hover:bg-rose-700 text-white"
                 : "bg-[#095c7b] hover:bg-[#07475f] text-white"
@@ -150,7 +150,7 @@ export function AskChatbot() {
             {isOpen ? (
               <X className="h-6 w-6" aria-hidden="true" />
             ) : (
-              <Sparkles className="h-6 w-6 animate-pulse" aria-hidden="true" />
+              <Sparkles className="h-6 w-6" aria-hidden="true" />
             )}
           </Button>
         </div>
@@ -158,7 +158,7 @@ export function AskChatbot() {
 
       {/* Slide-out Drawer Container */}
       <div
-        className={`hidden md:flex fixed top-0 right-0 h-full w-[480px] max-w-[90vw] bg-white border-l border-slate-200 shadow-2xl z-40 transition-transform duration-300 ease-in-out flex-col ${
+        className={`hidden md:flex fixed top-0 right-0 h-full w-[480px] max-w-[90vw] bg-white/95 backdrop-blur-md border-l border-slate-200 shadow-2xl z-40 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] flex-col ${
           isOpen ? "translate-x-0" : "translate-x-full"
         }`}
       >

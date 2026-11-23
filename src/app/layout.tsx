@@ -89,7 +89,7 @@ export default function RootLayout({
         <AuthProvider>
           <LoadingProvider>
             <SidebarProvider>
-              <TooltipProvider>
+              <TooltipProvider delayDuration={300} skipDelayDuration={500}>
                 <CallNotificationListener />
                 <PermissionsProvider>
                   <OnboardingProvider>

@@ -622,7 +622,7 @@ export default function AdminAppTicketsPage() {
   if (loading || loadingTickets) return <FullScreenLoader message="Loading admin board..." />;
 
   return (
-    <div className="flex-1 space-y-6 p-4 md:p-8 pt-6 max-w-7xl mx-auto w-full animate-in fade-in duration-300">
+    <div className="flex-1 space-y-6 p-4 md:p-8 pt-6 max-w-7xl mx-auto w-full">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b pb-4 gap-4">
         <div>
           <h2 className="text-3xl font-extrabold tracking-tight text-[#095c7b] flex items-center gap-2">

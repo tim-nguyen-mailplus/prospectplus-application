@@ -163,8 +163,8 @@ const SectionHelp = ({ content }: { content: React.ReactNode }) => (
 );
 
 const StatCard = ({ title, value, icon: Icon, description, onClick, helpContent, className }: { title: string; value: string | number | React.ReactNode; icon: React.ElementType; description?: React.ReactNode; onClick?: () => void; helpContent?: React.ReactNode; className?: string }) => (
-    <Card className={cn("group relative overflow-hidden rounded-2xl border border-slate-200/80 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md bg-white dark:from-slate-900 dark:to-slate-900/80", onClick && "cursor-pointer hover:border-[#095c7b]/40 active:scale-[0.99]", className)} onClick={onClick}>
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] via-sky-500 to-[#103d39] transition-all duration-500 group-hover:h-1.5 opacity-90 group-hover:opacity-100" />
+    <Card className={cn("group relative overflow-hidden rounded-2xl border border-slate-200/80 shadow-sm transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:-translate-y-0.5 hover:shadow-md bg-white dark:from-slate-900 dark:to-slate-900/80", onClick && "cursor-pointer hover:border-[#095c7b]/40 active:scale-[0.99]", className)} onClick={onClick}>
+        <div className="absolute top-0 left-0 right-0 h-1.5 origin-top scale-y-[0.67] group-hover:scale-y-100 bg-gradient-to-r from-[#095c7b] via-sky-500 to-[#103d39] transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] opacity-90 group-hover:opacity-100" />
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 pt-4">
             <CardTitle className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                 <span>{title}</span>

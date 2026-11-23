@@ -2777,7 +2777,7 @@ export default function FinancialReportingClient() {
                       </div>
                       <div className="h-3 w-full bg-slate-100 rounded-full overflow-hidden flex shadow-inner">
                         <div
-                          className="bg-amber-500 h-full transition-all duration-500"
+                          className="bg-amber-500 h-full transition-[width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
                           style={{
                             width: `${data.kpis.totalInvoicedExGst > 0 ? Math.min(100, (data.kpis.totalCommissionExGst / data.kpis.totalInvoicedExGst) * 100) : 0}%`,
                           }}
@@ -2785,7 +2785,7 @@ export default function FinancialReportingClient() {
                         />
                         {!isFranchiseeView && (
                           <div
-                            className="bg-emerald-600 h-full transition-all duration-500"
+                            className="bg-emerald-600 h-full transition-[width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
                             style={{
                               width: `${Math.min(100, data.kpis.franchisorEffectiveMarginPercent)}%`,
                             }}

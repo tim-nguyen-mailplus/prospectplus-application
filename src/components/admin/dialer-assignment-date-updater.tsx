@@ -347,7 +347,7 @@ export function DialerAssignmentDateUpdater() {
         <div className="p-4 bg-muted/40 rounded-lg border border-primary/20 flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between transition-all duration-200">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-5 w-5 text-primary shrink-0 animate-bounce" />
+              <CheckCircle2 className="h-5 w-5 text-primary shrink-0" />
               <span className="font-semibold text-sm">
                 {selectedItems.length.toLocaleString()} Lead(s) Selected for Date Update
               </span>

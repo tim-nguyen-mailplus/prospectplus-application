@@ -333,7 +333,7 @@ export default function ArchivedTicketsListPage() {
   if (loading || loadingTickets) return <FullScreenLoader message="Loading archived tickets..." />;
 
   return (
-    <div className="min-h-screen bg-[#D7E3D2] text-[#0E3D3B] font-sans p-6 md:p-8 animate-in fade-in duration-300">
+    <div className="min-h-screen bg-[#D7E3D2] text-[#0E3D3B] font-sans p-6 md:p-8">
       {/* HEADER */}
       <PageHeader
         eyebrow={

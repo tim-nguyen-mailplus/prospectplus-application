@@ -50,6 +50,15 @@ export function UnifiedLoaderCard({
 
   // Smooth deterministic or asymptotic progress calculation
   useEffect(() => {
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+    if (prefersReducedMotion) {
+      setDisplayProgress(value !== undefined ? value : 96);
+      return;
+    }
+
     if (value !== undefined) {
       const interval = setInterval(() => {
         setDisplayProgress((prev) => {
@@ -127,7 +136,7 @@ export function UnifiedLoaderCard({
           prospect<span className="logo-plus">.plus</span>
         </div>
         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#095c7b] bg-[#095c7b]/8 px-2.5 py-1 rounded-full border border-[#095c7b]/20 font-mono tabular-nums">
-          <Clock className="h-3 w-3 animate-spin text-[#095c7b]" aria-hidden="true" />
+          <Clock className="h-3 w-3 text-[#095c7b]" aria-hidden="true" />
           <span>{seconds}s elapsed</span>
         </div>
       </div>
@@ -155,8 +164,8 @@ export function UnifiedLoaderCard({
         {/* Dual Progress Bar */}
         <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-slate-100 border border-slate-200/60">
           <div
-            className="h-full bg-gradient-to-r from-[#095c7b] via-[#0c749c] to-[#095c7b] transition-all duration-300 ease-out rounded-full"
-            style={{ width: `${currentVal}%` }}
+            className="h-full w-full origin-left bg-gradient-to-r from-[#095c7b] via-[#0c749c] to-[#095c7b] transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] rounded-full"
+            style={{ transform: `scaleX(${currentVal / 100})` }}
           />
         </div>
 

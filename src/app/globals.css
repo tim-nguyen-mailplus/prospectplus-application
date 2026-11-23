@@ -62,6 +62,11 @@ body {
     --ring: 33 49% 44%;
     --radius: 12px;
 
+    /* Canonical Motion Curves (Emil Kowalski / Apple Design) */
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+    --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
     /* Sidebar - Deep Teal/Blue */
     --sidebar-background: 196 86% 26%; /* #095C7B */
     --sidebar-foreground: 0 0% 100%;
@@ -227,16 +232,16 @@ html {
 }
 
 .stagger-grid > * {
-  animation: stagger-fade-up 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: stagger-fade-up 220ms var(--ease-out) both;
 }
 .stagger-grid > *:nth-child(1) { animation-delay: 0ms; }
 .stagger-grid > *:nth-child(2) { animation-delay: 35ms; }
-.stagger-grid > *:nth-child(3) { animation-delay: 70ms; }
-.stagger-grid > *:nth-child(4) { animation-delay: 105ms; }
-.stagger-grid > *:nth-child(5) { animation-delay: 140ms; }
-.stagger-grid > *:nth-child(6) { animation-delay: 175ms; }
-.stagger-grid > *:nth-child(7) { animation-delay: 210ms; }
-.stagger-grid > *:nth-child(8) { animation-delay: 245ms; }
+.stagger-grid > *:nth-child(3) { animation-delay: 65ms; }
+.stagger-grid > *:nth-child(4) { animation-delay: 90ms; }
+.stagger-grid > *:nth-child(5) { animation-delay: 110ms; }
+.stagger-grid > *:nth-child(6) { animation-delay: 125ms; }
+.stagger-grid > *:nth-child(7) { animation-delay: 138ms; }
+.stagger-grid > *:nth-child(8) { animation-delay: 150ms; }
 
 
 /* Apple Design Accessibility: Reduced Motion, Reduced Transparency & High Contrast */

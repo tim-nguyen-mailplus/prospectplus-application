@@ -710,7 +710,7 @@ export function ScansReportingClient({
   }
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-500 pb-12 max-w-[1700px] mx-auto">
+    <div className="space-y-6 pb-12 max-w-[1700px] mx-auto">
       {!hideFilters && (
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
           <div>

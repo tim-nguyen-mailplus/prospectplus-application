@@ -2458,7 +2458,7 @@ export default function LeadsClientPage({
 
         {/* CLOUD BATCH ENRICHMENT BANNER (COMPLETED RECENTLY) */}
         {backgroundJob && backgroundJob.status === 'completed' && !isJobBannerDismissed && (
-          <div className="bg-emerald-50/90 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs animate-in fade-in duration-300">
+          <div className="bg-emerald-50/90 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs animate-in fade-in slide-in-from-top-1.5 duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]">
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                 <CheckCircle2 className="h-5 w-5 text-white" />

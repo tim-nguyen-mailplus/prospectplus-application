@@ -277,10 +277,10 @@ export function TrainingAppointmentsClient() {
           actionType === 'COMPLETE'
             ? 'Completed'
             : actionType === 'NOSHOW'
-            ? 'No Show'
-            : actionType === 'RESCHEDULE'
-            ? 'Rescheduled'
-            : 'Pending';
+              ? 'No Show'
+              : actionType === 'RESCHEDULE'
+                ? 'Rescheduled'
+                : 'Pending';
 
         let notesText = actionNotes;
         if (actionType === 'RESCHEDULE' && rescheduleDate) {
@@ -846,13 +846,12 @@ export function TrainingAppointmentsClient() {
               size="sm"
               onClick={handleUpdateStatus}
               disabled={isSubmitting}
-              className={`text-xs font-bold ${
-                actionType === 'CANCEL'
-                  ? 'bg-rose-600 hover:bg-rose-700 text-white'
-                  : actionType === 'COMPLETE'
+              className={`text-xs font-bold ${actionType === 'CANCEL'
+                ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                : actionType === 'COMPLETE'
                   ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                   : 'bg-[#095c7b] hover:bg-[#084b64] text-white'
-              }`}
+                }`}
             >
               {isSubmitting ? 'Saving...' : 'Confirm Outcome'}
             </Button>

@@ -508,7 +508,7 @@ const StatCard = ({
       )}
       onClick={onClick}
     >
-      <div className={cn("absolute top-0 left-0 right-0 h-1 transition-all duration-500 group-hover:h-1.5 opacity-95 group-hover:opacity-100", styles.topBar)} />
+      <div className={cn("absolute top-0 left-0 right-0 h-1.5 origin-top scale-y-[0.67] group-hover:scale-y-100 transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] opacity-95 group-hover:opacity-100", styles.topBar)} />
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 pt-4">
         <CardTitle className={cn("text-[11px] uppercase tracking-wider flex items-center gap-1.5", styles.title)}>
           <span>{title}</span>

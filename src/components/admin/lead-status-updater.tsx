@@ -467,7 +467,7 @@ export function LeadStatusUpdater() {
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-primary shrink-0 animate-bounce" />
+                <CheckCircle2 className="h-5 w-5 text-primary shrink-0" />
                 <span className="font-semibold text-sm">
                   {selectedItems.length.toLocaleString()} Lead(s) Selected
                 </span>

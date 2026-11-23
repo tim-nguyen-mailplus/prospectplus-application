@@ -2133,13 +2133,13 @@ export default function FranchiseeHomeClient() {
                       </div>
                       <div className="w-full h-1.5 bg-sky-200/80 rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-sky-600 rounded-full transition-all duration-500"
+                          className="w-full h-full origin-left bg-sky-600 rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
                           style={{
-                            width: `${
+                            transform: `scaleX(${
                               monthlyInvoiceAnalytics.totalInvoicedAmount > 0
-                                ? Math.min(100, Math.round((monthlyInvoiceAnalytics.servicesLineRevenue / monthlyInvoiceAnalytics.totalInvoicedAmount) * 100))
+                                ? Math.min(100, Math.round((monthlyInvoiceAnalytics.servicesLineRevenue / monthlyInvoiceAnalytics.totalInvoicedAmount) * 100)) / 100
                                 : 0
-                            }%`,
+                            })`,
                           }}
                         />
                       </div>
@@ -2172,13 +2172,13 @@ export default function FranchiseeHomeClient() {
                       </div>
                       <div className="w-full h-1.5 bg-violet-200/80 rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-violet-600 rounded-full transition-all duration-500"
+                          className="w-full h-full origin-left bg-violet-600 rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
                           style={{
-                            width: `${
+                            transform: `scaleX(${
                               monthlyInvoiceAnalytics.totalInvoicedAmount > 0
-                                ? Math.min(100, Math.round((monthlyInvoiceAnalytics.productsLineRevenue / monthlyInvoiceAnalytics.totalInvoicedAmount) * 100))
+                                ? Math.min(100, Math.round((monthlyInvoiceAnalytics.productsLineRevenue / monthlyInvoiceAnalytics.totalInvoicedAmount) * 100)) / 100
                                 : 0
-                            }%`,
+                            })`,
                           }}
                         />
                       </div>
@@ -2214,13 +2214,13 @@ export default function FranchiseeHomeClient() {
                       </div>
                       <div className="w-full h-1.5 bg-emerald-200/80 rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-emerald-600 rounded-full transition-all duration-500"
+                          className="w-full h-full origin-left bg-emerald-600 rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
                           style={{
-                            width: `${
+                            transform: `scaleX(${
                               monthlyInvoiceAnalytics.totalSignedCustomers > 0
-                                ? Math.min(100, Math.round((monthlyInvoiceAnalytics.invoicedCustomersCount / monthlyInvoiceAnalytics.totalSignedCustomers) * 100))
+                                ? Math.min(100, Math.round((monthlyInvoiceAnalytics.invoicedCustomersCount / monthlyInvoiceAnalytics.totalSignedCustomers) * 100)) / 100
                                 : 0
-                            }%`,
+                            })`,
                           }}
                         />
                       </div>
@@ -2366,8 +2366,8 @@ export default function FranchiseeHomeClient() {
                               </div>
                               <div className={`w-full h-1 rounded-full overflow-hidden ${isSelected ? 'bg-white/20' : 'bg-slate-100'}`}>
                                 <div
-                                  className={`h-full rounded-full transition-all duration-500 ${isSelected ? 'bg-[#eaf143]' : barColor}`}
-                                  style={{ width: `${Math.max(item.count > 0 ? 6 : 0, sharePercent)}%` }}
+                                  className={`w-full h-full origin-left rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ${isSelected ? 'bg-[#eaf143]' : barColor}`}
+                                  style={{ transform: `scaleX(${Math.max(item.count > 0 ? 6 : 0, sharePercent) / 100})` }}
                                 />
                               </div>
                             </div>
@@ -2897,8 +2897,8 @@ export default function FranchiseeHomeClient() {
                   className="w-full bg-slate-200/90 h-2.5 rounded-full overflow-hidden"
                 >
                   <div
-                    className="bg-gradient-to-r from-[#095c7b] via-teal-600 to-emerald-500 h-full rounded-full transition-all duration-500"
-                    style={{ width: `${Math.max(8, currentMonthSnapshot.conversionRate)}%` }}
+                    className="bg-gradient-to-r from-[#095c7b] via-teal-600 to-emerald-500 w-full h-full origin-left rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
+                    style={{ transform: `scaleX(${Math.min(100, Math.max(8, currentMonthSnapshot.conversionRate)) / 100})` }}
                   />
                 </div>
 

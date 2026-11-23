@@ -483,7 +483,7 @@ export function OutlookSettings() {
                 </>
               ) : (
                 <>
-                  <div className="w-12 h-12 rounded-full bg-destructive/10 border border-destructive/20 flex items-center justify-center mx-auto animate-bounce">
+                  <div className="w-12 h-12 rounded-full bg-destructive/10 border border-destructive/20 flex items-center justify-center mx-auto">
                     <ShieldAlert className="h-6 w-6 text-destructive" />
                   </div>
                   <div className="space-y-3">

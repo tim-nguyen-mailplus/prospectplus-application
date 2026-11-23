@@ -136,7 +136,7 @@ export default function FieldDiscoveryStep({ onNext, onBack }: { onNext: () => v
   const activePathway = PATHWAYS.find(p => p.id === selectedPathway);
 
   return (
-    <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="space-y-8 animate-in fade-in slide-in-from-bottom-2 duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]">
       {!isDashbackOnly && (
         <div className="space-y-4">
           <h2 className="text-xl font-bold tracking-tight">Field Discovery</h2>
@@ -195,7 +195,7 @@ export default function FieldDiscoveryStep({ onNext, onBack }: { onNext: () => v
       )}
 
       {activePathway && activePathway.questions.length > 0 && (
-        <div className="space-y-6 pt-4 border-t animate-in fade-in duration-500">
+        <div className="space-y-6 pt-4 border-t animate-in fade-in duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]">
           {activePathway.questions.map((q) => (
             <DiscoveryNoteInput
               key={q.id}

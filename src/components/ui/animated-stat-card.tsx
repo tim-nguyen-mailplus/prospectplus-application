@@ -67,7 +67,7 @@ export function AnimatedStatCard({
     <Card
       onClick={onClick}
       className={cn(
-        "group relative overflow-hidden transition-all duration-300 hover:-translate-y-1 hover:shadow-xl border-slate-200/80 hover:border-slate-300 dark:border-slate-800 bg-gradient-to-b from-white to-slate-50/50 dark:from-slate-900 dark:to-slate-900/80 cursor-pointer",
+        "group relative overflow-hidden transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:-translate-y-1 hover:shadow-xl border-slate-200/80 hover:border-slate-300 dark:border-slate-800 bg-gradient-to-b from-white to-slate-50/50 dark:from-slate-900 dark:to-slate-900/80 cursor-pointer",
         onClick && "active:scale-[0.99]",
         className
       )}
@@ -75,13 +75,13 @@ export function AnimatedStatCard({
       {/* Top Gradient Sheen Accent Line */}
       <div
         className={cn(
-          "absolute top-0 left-0 right-0 h-1 bg-gradient-to-r transition-all duration-500 group-hover:h-1.5 opacity-90 group-hover:opacity-100",
+          "absolute top-0 left-0 right-0 h-1.5 origin-top scale-y-[0.67] group-hover:scale-y-100 bg-gradient-to-r transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] opacity-90 group-hover:opacity-100",
           accentBarColors[accentColor]
         )}
       />
 
       {/* Subtle Background Glow on Hover */}
-      <div className="absolute -right-12 -bottom-12 w-32 h-32 rounded-full bg-slate-100/50 dark:bg-slate-800/30 group-hover:scale-150 transition-transform duration-500 blur-2xl pointer-events-none" />
+      <div className="absolute -right-12 -bottom-12 w-32 h-32 rounded-full bg-slate-100/50 dark:bg-slate-800/30 group-hover:scale-150 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] blur-2xl pointer-events-none" />
 
       <div className="p-3.5 sm:p-4 relative z-10 flex flex-col justify-between h-full">
         <div>
@@ -96,7 +96,7 @@ export function AnimatedStatCard({
             {icon && (
               <div
                 className={cn(
-                  "p-1.5 sm:p-2 rounded-lg shrink-0 transition-all duration-300 group-hover:scale-110 shadow-xs",
+                  "p-1.5 sm:p-2 rounded-lg shrink-0 transition-[transform,background-color,color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:scale-110 shadow-xs",
                   iconBgColors[accentColor]
                 )}
               >

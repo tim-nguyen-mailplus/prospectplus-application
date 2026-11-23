@@ -167,8 +167,8 @@ const SectionHelp = ({ content }: { content: React.ReactNode }) => (
 );
 
 const StatCard = ({ title, value, icon: Icon, description, onClick, helpContent }: { title: string; value: string | number | React.ReactNode; icon: React.ElementType; description?: React.ReactNode; onClick?: () => void; helpContent?: React.ReactNode }) => (
-    <Card className={cn("group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md", onClick && "cursor-pointer hover:border-[#095c7b]/40 active:scale-[0.99]")} onClick={onClick}>
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#095c7b] via-sky-500 to-[#103d39] transition-all duration-500 group-hover:h-1.5 opacity-90 group-hover:opacity-100" />
+    <Card className={cn("group relative overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm transition-[transform,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:-translate-y-0.5 hover:shadow-md", onClick && "cursor-pointer hover:border-[#095c7b]/40 active:scale-[0.99]")} onClick={onClick}>
+        <div className="absolute top-0 left-0 right-0 h-1.5 origin-top scale-y-[0.67] group-hover:scale-y-100 bg-gradient-to-r from-[#095c7b] via-sky-500 to-[#103d39] transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] opacity-90 group-hover:opacity-100" />
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2 pt-4">
             <CardTitle className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
                 <span>{title}</span>
@@ -5166,8 +5166,8 @@ export default function InboundReportsClientPage({
                                                     <div className="mt-3 space-y-2">
                                                         <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden">
                                                             <div
-                                                                className="bg-primary h-full rounded-full transition-all duration-500"
-                                                                style={{ width: `${Math.max(b.percentage, 2)}%` }}
+                                                                className="bg-primary w-full h-full origin-left rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
+                                                                style={{ transform: `scaleX(${Math.max(b.percentage, 2) / 100})` }}
                                                             />
                                                         </div>
                                                         <p className="text-xs text-muted-foreground line-clamp-1">{b.description}</p>

@@ -2775,7 +2775,7 @@ export default function CancellationReportingClient() {
                 )}
               </p>
               <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-2">
-                <div className="bg-rose-600 h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, customerChurnShare)}%` }} />
+                <div className="bg-rose-600 w-full h-full origin-left rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]" style={{ transform: `scaleX(${Math.min(100, Math.max(0, customerChurnShare)) / 100})` }} />
               </div>
             </div>
           </CardContent>
@@ -2811,7 +2811,7 @@ export default function CancellationReportingClient() {
                 Entity: <strong>{metrics.subEntityCount}</strong> • Reloc: <strong>{metrics.subRelocationCount}</strong> • Wash: <strong>{metrics.subDatawashCount}</strong>
               </p>
               <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-2">
-                <div className="bg-slate-500 h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, nonTrueShare)}%` }} />
+                <div className="bg-slate-500 w-full h-full origin-left rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]" style={{ transform: `scaleX(${Math.min(100, Math.max(0, nonTrueShare)) / 100})` }} />
               </div>
             </div>
           </CardContent>
@@ -2849,7 +2849,7 @@ export default function CancellationReportingClient() {
                 )}
               </p>
               <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-2">
-                <div className="bg-emerald-500 h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, Number(metrics.saveRate) || 0)}%` }} />
+                <div className="bg-emerald-500 w-full h-full origin-left rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]" style={{ transform: `scaleX(${Math.min(100, Math.max(0, Number(metrics.saveRate) || 0)) / 100})` }} />
               </div>
             </div>
           </CardContent>
@@ -2885,7 +2885,7 @@ export default function CancellationReportingClient() {
                 Saved: <span className="font-bold text-amber-800">${metrics.reductionMRRSaved.toLocaleString()}/mo</span>
               </p>
               <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-2">
-                <div className="bg-amber-500 h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, commissionSaveShare)}%` }} />
+                <div className="bg-amber-500 w-full h-full origin-left rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]" style={{ transform: `scaleX(${Math.min(100, Math.max(0, commissionSaveShare)) / 100})` }} />
               </div>
             </div>
           </CardContent>
@@ -2911,7 +2911,7 @@ export default function CancellationReportingClient() {
                 <strong>{metrics.uniqueSavedCount}</strong> Saved / <strong>{totalActionedCustomers}</strong> Actioned
               </p>
               <div className="w-full bg-slate-100 h-1.5 rounded-full overflow-hidden mt-2">
-                <div className="bg-[#095c7b] h-full rounded-full transition-all duration-500" style={{ width: `${Math.min(100, Number(metrics.saveRate) || 0)}%` }} />
+                <div className="bg-[#095c7b] w-full h-full origin-left rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]" style={{ transform: `scaleX(${Math.min(100, Math.max(0, Number(metrics.saveRate) || 0)) / 100})` }} />
               </div>
             </div>
           </CardContent>
