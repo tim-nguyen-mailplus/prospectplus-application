@@ -41,7 +41,7 @@ export const check2FAVerified = (uid: string): boolean => {
     try {
         const stored = localStorage.getItem(`2fa_verified_${uid}`);
         if (!stored) return false;
-        
+
         // Handle migration from legacy string 'true' or raw timestamp
         const parsedTime = Number(stored);
         if (isNaN(parsedTime)) {
@@ -78,7 +78,7 @@ export const clear2FAVerifiedStorage = (uid: string) => {
     try {
         localStorage.removeItem(`2fa_verified_${uid}`);
         sessionStorage.removeItem(`2fa_verified_${uid}`);
-    } catch {}
+    } catch { }
 };
 
 const getSessionId = () => {
@@ -97,7 +97,7 @@ const trackDailyLogin = async (uid: string, email: string, displayName: string, 
         const sessionId = getSessionId();
         const docId = `${uid}_${dateStr}_${sessionId}`;
         const loginDocRef = doc(firestore, "logins", docId);
-        
+
         const existingLoginDoc = await getDoc(loginDocRef);
         const userDocRef = doc(firestore, "users", uid);
         const userDoc = await getDoc(userDocRef);
@@ -130,7 +130,7 @@ const trackDailyLogin = async (uid: string, email: string, displayName: string, 
                 userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : 'unknown',
             }, { merge: true });
         }
-        
+
         // Update lastLogin & lastLoginDateStr on the user profile doc
         const profileUpdate: Record<string, any> = {
             lastLogin: serverTimestamp(),
@@ -146,6 +146,24 @@ const trackDailyLogin = async (uid: string, email: string, displayName: string, 
 };
 
 
+
+const resolveActiveRole = (
+    profile: Partial<UserProfile>,
+    savedRole?: UserRole | null
+): UserRole | undefined => {
+    const assigned = Array.isArray(profile.assignedRoles) && profile.assignedRoles.length > 0
+        ? profile.assignedRoles
+        : null;
+
+    if (assigned) {
+        if (savedRole && assigned.includes(savedRole)) return savedRole;
+        if (profile.defaultRole && assigned.includes(profile.defaultRole)) return profile.defaultRole;
+        return assigned[0];
+    }
+
+    if (savedRole && profile.role === savedRole) return savedRole;
+    return profile.defaultRole || profile.role;
+};
 
 const isProfileAdminOrSuperAdmin = (profile?: UserProfile | null): boolean => {
     if (!profile) return false;
@@ -198,24 +216,24 @@ const AuthContext = createContext<AuthContextType>({
     isImpersonating: false,
     isStartingImpersonation: false,
     isRealAdmin: false,
-    impersonateFranchisee: async () => {},
-    stopImpersonating: async () => {},
+    impersonateFranchisee: async () => { },
+    stopImpersonating: async () => { },
     savedRoutes: [],
-    setSavedRoutes: () => {},
+    setSavedRoutes: () => { },
     loading: true,
     isSigningIn: false,
     isSigningOut: false,
     isSwitchingFranchisee: false,
-    signIn: async () => {},
-    signOut: async () => {},
-    sendPasswordReset: async () => {},
+    signIn: async () => { },
+    signOut: async () => { },
+    sendPasswordReset: async () => { },
     sendEmailVerificationLink: async () => ({ success: false }),
-    signUpAndCreateProfile: async () => {},
+    signUpAndCreateProfile: async () => { },
     refreshToken: async () => null,
-    switchRole: () => {},
-    switchFranchisee: async () => {},
-    completeOnboardingState: async () => {},
-    updateUserProfile: async () => {},
+    switchRole: () => { },
+    switchFranchisee: async () => { },
+    completeOnboardingState: async () => { },
+    updateUserProfile: async () => { },
     isSuperAdmin: false,
     is2FAVerified: false,
     verify2FACode: async () => ({ success: false }),
@@ -258,7 +276,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     const userDoc = await getDoc(userDocRef);
                     if (userDoc.exists()) {
                         const profileData = userDoc.data() as Omit<UserProfile, 'uid' | 'displayName'>;
-                        
+
                         if (profileData.disabled) {
                             await firebaseSignOut(authInstance);
                             setUser(null);
@@ -304,15 +322,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                         }
 
                         const displayName = `${profileData.firstName || ''} ${profileData.lastName || ''}`.trim();
-                        const fullProfile: UserProfile = { 
-                            uid: user.uid, 
+                        const fullProfile: UserProfile = {
+                            uid: user.uid,
                             displayName: displayName || user.email || '',
                             ...profileData,
                             requires2FA: serverRequires2FA,
                         };
                         const savedRole = typeof window !== 'undefined' ? localStorage.getItem(`activeRole_${user.uid}`) as UserRole : null;
-                        const validRole = savedRole && (fullProfile.assignedRoles?.includes(savedRole) || fullProfile.role === savedRole) ? savedRole : null;
-                        fullProfile.activeRole = validRole || fullProfile.defaultRole || (fullProfile.assignedRoles && fullProfile.assignedRoles[0]) || fullProfile.role;
+                        fullProfile.activeRole = resolveActiveRole(fullProfile, savedRole);
 
                         if (fullProfile.linkedFranchisees && fullProfile.linkedFranchisees.length > 0) {
                             const savedFranId = typeof window !== 'undefined' ? localStorage.getItem(`activeFranchiseeId_${user.uid}`) : null;
@@ -440,21 +457,21 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         const needs2FA = user && userProfile?.requires2FA && !isSessionVerified && !is2FAVerified;
 
         if (
-            !loading && 
-            (!user || needsEmailVerification || needs2FA) && 
-            pathname !== '/signup' && 
-            pathname !== '/signin' && 
+            !loading &&
+            (!user || needsEmailVerification || needs2FA) &&
+            pathname !== '/signup' &&
+            pathname !== '/signin' &&
             !pathname.startsWith('/verify-email') &&
             !pathname.startsWith('/reset-password') &&
             !pathname.startsWith('/__/auth/action') &&
             !pathname.startsWith('/auth/action') &&
             !pathname.startsWith('/customer-request') &&
-            !pathname.startsWith('/scf') && 
-            !pathname.startsWith('/sof') && 
-            !pathname.startsWith('/lpo-opportunity') && 
-            !pathname.startsWith('/hotel-leads') && 
-            !pathname.startsWith('/book') && 
-            !pathname.startsWith('/localmile-registration') && 
+            !pathname.startsWith('/scf') &&
+            !pathname.startsWith('/sof') &&
+            !pathname.startsWith('/lpo-opportunity') &&
+            !pathname.startsWith('/hotel-leads') &&
+            !pathname.startsWith('/book') &&
+            !pathname.startsWith('/localmile-registration') &&
             !pathname.startsWith('/deed-of-variation') &&
             !pathname.startsWith('/confidentiality-deed') &&
             !pathname.startsWith('/fact-sheet') &&
@@ -516,7 +533,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 const userDoc = await getDoc(userDocRef);
                 if (userDoc.exists()) {
                     const profileData = userDoc.data() as Omit<UserProfile, 'uid' | 'displayName'>;
-                    
+
                     if (profileData.disabled) {
                         await firebaseSignOut(auth);
                         setUser(null);
@@ -552,13 +569,13 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     }
 
                     const displayName = `${profileData.firstName || ''} ${profileData.lastName || ''}`.trim();
-                    const fullProfile: UserProfile = { 
-                        uid: loggedInUser.uid, 
-                        displayName: displayName || loggedInUser.email || '', 
+                    const fullProfile: UserProfile = {
+                        uid: loggedInUser.uid,
+                        displayName: displayName || loggedInUser.email || '',
                         ...profileData,
                         requires2FA: Boolean(sendData?.requires2FA),
                     };
-                    fullProfile.activeRole = fullProfile.defaultRole || (fullProfile.assignedRoles && fullProfile.assignedRoles[0]) || fullProfile.role;
+                    fullProfile.activeRole = resolveActiveRole(fullProfile);
                     if (fullProfile.linkedFranchisees && fullProfile.linkedFranchisees.length > 0) {
                         const savedFranId = typeof window !== 'undefined' ? localStorage.getItem(`activeFranchiseeId_${loggedInUser.uid}`) : null;
                         const activeFran =
@@ -595,7 +612,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                             };
                         }
                     }
-                    
+
                     set2FAVerifiedStorage(loggedInUser.uid);
                     setIs2FAVerified(true);
                     setImpersonatedProfile(null);
@@ -610,15 +627,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     }
 
                     // Background tracking & routes
-                    trackDailyLogin(loggedInUser.uid, loggedInUser.email || '', displayName || loggedInUser.email || '', fullProfile.activeRole || fullProfile.defaultRole || fullProfile.role).catch(() => {});
-                    getUserRoutes(loggedInUser.uid).then(setSavedRoutes).catch(() => {});
+                    trackDailyLogin(loggedInUser.uid, loggedInUser.email || '', displayName || loggedInUser.email || '', fullProfile.activeRole || fullProfile.defaultRole || fullProfile.role).catch(() => { });
+                    getUserRoutes(loggedInUser.uid).then(setSavedRoutes).catch(() => { });
                 } else {
                     set2FAVerifiedStorage(loggedInUser.uid);
                     setIs2FAVerified(true);
                 }
             }
             return userCredential;
-        } catch(error) {
+        } catch (error) {
             throw error;
         } finally {
             isSigningInRef.current = false;
@@ -654,7 +671,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 const profileData = userDoc.data() as Omit<UserProfile, 'uid' | 'displayName'>;
                 const displayName = `${profileData.firstName || ''} ${profileData.lastName || ''}`.trim();
                 const fullProfile: UserProfile = { uid, displayName: displayName || auth.currentUser.email || '', ...profileData };
-                fullProfile.activeRole = fullProfile.defaultRole || (fullProfile.assignedRoles && fullProfile.assignedRoles[0]) || fullProfile.role;
+                fullProfile.activeRole = resolveActiveRole(fullProfile);
                 if (fullProfile.linkedFranchisees && fullProfile.linkedFranchisees.length > 0) {
                     const savedFranId = typeof window !== 'undefined' ? localStorage.getItem(`activeFranchiseeId_${uid}`) : null;
                     const activeFran =
@@ -671,8 +688,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                     }
                 }
                 setUserProfile(fullProfile);
-                trackDailyLogin(uid, auth.currentUser.email || '', displayName || auth.currentUser.email || '', fullProfile.activeRole || fullProfile.defaultRole || fullProfile.role).catch(() => {});
-                getUserRoutes(uid).then(setSavedRoutes).catch(() => {});
+                trackDailyLogin(uid, auth.currentUser.email || '', displayName || auth.currentUser.email || '', fullProfile.activeRole || fullProfile.defaultRole || fullProfile.role).catch(() => { });
+                getUserRoutes(uid).then(setSavedRoutes).catch(() => { });
             }
         }
         return { success: true };
@@ -760,7 +777,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         };
         await sendPasswordResetEmail(auth, email, actionCodeSettings);
     }, [auth]);
-    
+
     const signUpAndCreateProfile = useCallback(async (userData: any) => {
         if (!auth) throw new Error("Firebase Auth not initialized");
 
@@ -945,8 +962,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                         'Authorization': `Bearer ${token}`,
                     },
                     body: JSON.stringify({ action: 'stop', targetUid: previousTargetUid }),
-                }).catch(() => {});
-            }).catch(() => {});
+                }).catch(() => { });
+            }).catch(() => { });
         }
         router.push('/admin/settings');
     }, [user, impersonatedProfile, router]);

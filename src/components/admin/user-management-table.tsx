@@ -350,7 +350,12 @@ export function UserManagementTable({
         setNewDefaultRole('Franchisee');
       } else {
         setNewAssignedRoles(assigned);
-        setNewDefaultRole(userToEdit.defaultRole || userToEdit.role || 'user');
+        const initialDefault = userToEdit.defaultRole || userToEdit.role || 'user';
+        setNewDefaultRole(
+          assigned.length > 0 && !assigned.includes(initialDefault)
+            ? assigned[0]
+            : initialDefault
+        );
       }
 
       const linkedFran = userToEdit.linkedFranchisees?.[0];
@@ -938,6 +943,10 @@ export function UserManagementTable({
         approvalRequested = true;
       }
 
+      if (effectiveAssignedRoles.length > 0 && !effectiveAssignedRoles.includes(effectiveDefaultRole as UserRole)) {
+        effectiveDefaultRole = effectiveAssignedRoles[0];
+      }
+
       const computedFirstName = newFirstName.trim();
       const computedLastName = newLastName.trim();
       const computedDisplayName = `${computedFirstName} ${computedLastName}`.trim() || userToEdit.email;
@@ -949,6 +958,7 @@ export function UserManagementTable({
         name: computedDisplayName,
         assignedRoles: effectiveAssignedRoles,
         defaultRole: effectiveDefaultRole as UserRole,
+        role: effectiveDefaultRole as UserRole,
         phoneNumber: newMobileNumber,
         mobileNumber: newMobileNumber,
         requires2FA: newTwoFactorOption !== 'disabled',
