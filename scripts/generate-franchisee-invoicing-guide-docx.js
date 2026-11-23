@@ -163,10 +163,10 @@ function createCalloutBox(title, text, borderColor = NAVY, bgColor = 'F0F9FF') {
                       borderColor === GREEN
                         ? GREEN
                         : borderColor === AMBER
-                        ? AMBER
-                        : borderColor === RED
-                        ? RED
-                        : NAVY,
+                          ? AMBER
+                          : borderColor === RED
+                            ? RED
+                            : NAVY,
                     font: 'Calibri',
                   }),
                 ],
@@ -265,14 +265,10 @@ function createImageBlock(imgBuffer, widthPx, heightPx, captionText) {
 
 async function generateFranchiseeInvoicingDocx() {
   const imgDir = path.join(__dirname, '../docs/images');
-  const imgOverviewFlow = fs.readFileSync(path.join(imgDir, 'franchisee_invoicing_overview_flow.png'));
-  const imgStep1 = fs.readFileSync(path.join(imgDir, 'franchisee_invoicing_step1_hub.png'));
-  const imgStep2 = fs.readFileSync(path.join(imgDir, 'franchisee_invoicing_step2_queue.png'));
-  const imgStep3 = fs.readFileSync(path.join(imgDir, 'franchisee_invoicing_step3_customer_details.png'));
-  const imgStep4 = fs.readFileSync(path.join(imgDir, 'franchisee_invoicing_step4_line_items.png'));
-  const imgStep5 = fs.readFileSync(path.join(imgDir, 'franchisee_invoicing_step5_preview_submit.png'));
-  const imgStep6 = fs.readFileSync(path.join(imgDir, 'franchisee_invoicing_step6_complete_month.png'));
-  const imgRecGuide = fs.readFileSync(path.join(imgDir, 'franchisee_invoicing_reconciliation_guide.png'));
+  const imgStep1Hub = fs.readFileSync(path.join(imgDir, 'live_step1_hub.png'));
+  const imgStep2Create = fs.readFileSync(path.join(imgDir, 'live_step2_create_invoice.png'));
+  const imgStep3Complete1 = fs.readFileSync(path.join(imgDir, 'live_step3_complete_step1.png'));
+  const imgStep4Complete2 = fs.readFileSync(path.join(imgDir, 'live_step4_complete_step2.png'));
 
   // Quick-Reference Info Table (Friendly & Concise)
   const quickInfoTable = new Table({
@@ -448,243 +444,130 @@ async function generateFranchiseeInvoicingDocx() {
 
           new Paragraph({ spacing: { after: 120 } }),
 
-          // VISUAL 6-STEP JOURNEY DIAGRAM
-          ...createImageBlock(
-            imgOverviewFlow,
-            610,
-            158,
-            'At a Glance: Your 6-step monthly invoicing flow from start to finish.'
-          ),
-
           createCalloutBox(
             'Good to Know: How the Billing Month Auto-Selects',
-            'If you log in between the 1st and 14th of the month, ProspectPlus automatically opens last month so you can finish billing for the month that just ended. From the 15th onward, it opens the current month. Need a different month? Just use the < and > arrows at the top.',
+            'If you log in between the 1st and 14th of the month, ProspectPlus automatically opens last month so you can finish billing for the month that just ended. From the 15th onward, it opens the current month. Need a different month? Just use the < and > arrows in the Filter bar.',
             GREEN,
             'ECFDF5'
           ),
 
           new Paragraph({ children: [new PageBreak()] }),
 
-          // STEP 1
+          // STEP 1: HUB
           createHeading1('Step 1: Open Your Customer Invoicing Hub'),
           createParagraph(
-            'This is your home base for monthly billing. At a glance, you can see how many customers are invoiced, who is still waiting, and your 3-step progress bar for the month.'
+            'This is your home base for monthly billing. At a glance, you can see how many customers are invoiced, who is still waiting, and launch your invoicing queue.'
           ),
 
           ...createImageBlock(
-            imgStep1,
-            610,
-            351,
-            'Figure 1: Your Customer Invoicing Hub — track progress, filter customers, and launch your queue.'
+            imgStep1Hub,
+            600,
+            474,
+            'Figure 1: Your Customer Invoicing Hub — track progress, filter customers, and start invoicing.'
           ),
 
-          createCalloutBullet(
-            1,
+          createBullet(
             'Customer Invoicing',
-            'Click Customer Invoicing in the left menu to open your territory hub.'
+            'Select Customer Invoicing under Finance & Accounting in the left navigation menu to see all of your signed customers for the month.'
           ),
-          createCalloutBullet(
-            2,
-            'Billing Month Switcher',
-            'Check the month shown here (or use < / > to switch). Between the 1st–14th it defaults to last month.'
+          createBullet(
+            'Start Invoicing Queue',
+            'Click Start Invoicing Queue to jump straight to your first customer who still needs an invoice. Clicking this — or clicking + Create Invoice on any row — opens the invoice screen in a new browser tab so your main list stays open in the background.'
           ),
-          createCalloutBullet(
-            3,
-            'Start / Continue Invoicing Queue',
-            'Click this to jump straight into your first uninvoiced customer and work through your list one by one.'
+          createBullet(
+            'Needs Invoicing Summary',
+            'Click Needs Invoicing in the summary bar anytime to filter your list down to customers still waiting on an invoice.'
           ),
-          createCalloutBullet(
-            4,
-            'Complete Invoicing Button',
-            'Once you have invoiced all customers who had services this month, click this yellow button to wrap up and notify Accounts.'
-          ),
-          createCalloutBullet(
-            5,
-            'Needs Invoicing Card',
-            'Click this amber card anytime to filter your table down to only the customers still waiting for an invoice.'
-          ),
-          createCalloutBullet(
-            6,
+          createBullet(
             '+ Create Invoice',
-            'Want to invoice a specific customer? Click + Create Invoice on their row. Rows with a green "Template Saved" tag load your saved setup automatically!'
+            'Click + Create Invoice next to any customer to open their invoice in a new tab. Customers with a green Template Saved badge load your saved services, days, and rates automatically.'
+          ),
+          createBullet(
+            'Complete Invoicing',
+            'Once you’ve invoiced everyone who had services this month, click Complete Invoicing for [Month] to review your numbers, account for uninvoiced customers, and lock the month.'
           ),
 
           new Paragraph({ spacing: { after: 60 } }),
           createCalloutBox(
             'Good to Know: MP Products Invoices',
-            'If a customer already has an MP Products invoice for the month, you’ll see a purple "MP Products: $XXX.XX" badge under Needs Invoicing (and inside Complete Month). You only need to create an invoice if they also received courier/postal services — otherwise, use the 1-click "Mark MP Products as No Services" button when completing the month.',
-            NAVY,
-            'F0F9FF'
-          ),
-
-          new Paragraph({ spacing: { after: 60 } }),
-          createCalloutBox(
-            'Tip: Using the Filter Bar',
-            'If you search by customer name, ID, or status in the filter bar, click the blue "Apply Filters" button on the right to refresh the list.',
+            'If a customer already has an MP Products invoice for the month, you’ll see an MP Products badge. You only need to create an invoice if they also received courier or postal services — otherwise, you can mark them as "No Services" in one click when completing the month.',
             NAVY,
             'F0F9FF'
           ),
 
           new Paragraph({ children: [new PageBreak()] }),
 
-          // STEP 2
-          createHeading1('Step 2: Glide Through Your Customer Queue'),
+          // STEP 2: CREATE INVOICE
+          createHeading1('Step 2: Create & Submit Your Customer Invoice'),
           createParagraph(
-            'Inside the Invoicing Workbench, the top bar helps you move smoothly from one customer to the next without ever having to go back to the main list.'
+            'Inside the invoice screen, your customer details, weekday schedule, public holiday deductions, and live Tax Invoice preview are all in one place.'
           ),
 
           ...createImageBlock(
-            imgStep2,
-            610,
-            199,
-            'Figure 2: The Top Command Bar — switch customers, search your queue, or turn on Auto-Next.'
-          ),
-
-          createCalloutBullet(
-            1,
-            'Back to Hub',
-            'Click ← Customer Invoicing anytime to return to your main customer table.'
-          ),
-          createCalloutBullet(
-            2,
-            'Queue Switcher (e.g. 3 / 28)',
-            'Click to open your full customer list. Filter by Pending or Done, or search by name/ID to jump to anyone.'
-          ),
-          createCalloutBullet(
-            3,
-            'Next Uninvoiced',
-            'Skips anyone you have already invoiced and jumps straight to the next pending customer.'
-          ),
-          createCalloutBullet(
-            4,
-            'Auto-Next Toggle (Recommended!)',
-            'Switch Auto-Next ON for hands-free flow — 1.5 seconds after you submit an invoice, ProspectPlus automatically opens your next uninvoiced customer.'
-          ),
-
-          new Paragraph({ spacing: { after: 60 } }),
-          createCalloutBox(
-            'Keyboard Shortcuts for Power Users',
-            'Alt + Left Arrow = Previous Customer   |   Alt + Right Arrow = Next Customer   |   Alt + N = Jump to Next Uninvoiced Customer',
-            NAVY,
-            'F0F9FF'
-          ),
-
-          new Paragraph({ spacing: { after: 100 } }),
-
-          // STEP 3
-          createHeading1('Step 3: Quick Check of Customer & Billing Details'),
-          createParagraph(
-            'Most of this card is filled in for you automatically. Just give the address and PO number a quick glance before adding your services.'
-          ),
-
-          ...createImageBlock(
-            imgStep3,
-            580,
-            279,
-            'Figure 3: Customer Info & Billing Period — PO#, address selector, and automatic payment due dates.'
-          ),
-
-          createCalloutBullet(
-            1,
-            'Your Territory & Invoice Type',
-            'Pre-filled and locked to your franchisee name and "Service" invoice type.'
-          ),
-          createCalloutBullet(
-            2,
-            'Customer PO# & Location / Dept',
-            'If a Customer PO# is saved on their profile, it appears here automatically. You can also type or update it anytime.'
-          ),
-          createCalloutBullet(
-            3,
-            'Billing Address',
-            'Need a different branch or PO Box? Click "Select Company Address" to pick a saved address, or click "Edit Fields" to tweak the Attention line, street, or ABN.'
-          ),
-          createCalloutBullet(
-            4,
-            'Billing Dates & Payment Terms',
-            'The month start/end dates and invoice date are set for you. Payment Terms (usually Net 15 Days) follow the customer’s profile rules.'
-          ),
-
-          new Paragraph({ children: [new PageBreak()] }),
-
-          // STEP 4
-          createHeading1('Step 4: Set Services, Days & Save Your Template'),
-          createParagraph(
-            'This is where you confirm what services the customer received. Select their pickup days (M–F) and ProspectPlus does the calendar math — including deducting state public holidays!'
-          ),
-
-          ...createImageBlock(
-            imgStep4,
-            580,
-            282,
-            'Figure 4: Services & Line Items — pick weekday schedules, auto-deduct public holidays, and save templates.'
-          ),
-
-          createCalloutBullet(
-            1,
-            '+ Add Service / + Add Extra',
-            'Add regular services (AMPO, PMPO, D2D, BNK) or one-off extras (Additional Pick Up, Extra Bags, Wait Time).'
-          ),
-          createCalloutBullet(
-            2,
-            'Save as Template (Huge Time-Saver!)',
-            'Click "Save as Template" once you set up a regular customer. Next month, their services, days, rates, and fee settings load automatically.'
-          ),
-          createCalloutBullet(
-            3,
-            'M–F Weekday Schedule & Holiday Deduction',
-            'Tap M, T, W, T, F (or pick a preset like Daily Mon–Fri). ProspectPlus counts the exact working days and automatically subtracts state public holidays (shown with the ⚡ holiday badge).'
-          ),
-          createCalloutBullet(
-            4,
-            'Days / Qty, Rate & Memo',
-            'Adjust Days/Qty or click any Rate (ex GST) to type a custom price. You can also toggle GST (10% vs Free) or add a quick + Memo note.'
-          ),
-          createCalloutBullet(
-            5,
-            'Account Admin Fee ($9.00 ex GST)',
-            'Included automatically unless the customer is marked exempt. (Note: An invoice needs at least one service or extra — it cannot be Admin Fee only.)'
-          ),
-          createCalloutBullet(
-            6,
-            'Include Fuel Surcharge',
-            'Tick this box to apply the customer’s fuel rate or the official MailPlus monthly fuel surcharge (automatically hidden if the customer is exempt).'
-          ),
-
-          new Paragraph({ children: [new PageBreak()] }),
-
-          // STEP 5
-          createHeading1('Step 5: Preview the Tax Invoice & Submit'),
-          createParagraph(
-            'Check the live Tax Invoice preview on the right side of your screen. When everything looks right, hit Submit — your invoice is sent straight to NetSuite and locked so it can never be double-billed.'
-          ),
-
-          ...createImageBlock(
-            imgStep5,
+            imgStep2Create,
             600,
-            285,
-            'Figure 5: Live Tax Invoice Preview & Submission — what you see is what your customer receives.'
+            475,
+            'Figure 2: Create Invoice Screen — customer details, weekday schedule, searchable services, and live Tax Invoice preview.'
           ),
 
-          createCalloutBullet(
-            1,
+          createHeading2('Move Smoothly Through Your Customer List'),
+          createBullet(
+            'Back to Customer Invoicing',
+            'Click ← Customer Invoicing in the top bar anytime to return to your main list.'
+          ),
+          createBullet(
+            'Customer Switcher & Next Uninvoiced',
+            'Use the customer dropdown (e.g. 1 / 49) to jump to any account, or click Next Uninvoiced to skip past customers you have already invoiced.'
+          ),
+          createBullet(
+            'Auto-Next (Recommended)',
+            'Turn Auto-Next ON if you want ProspectPlus to move on for you — 1.5 seconds after you submit an invoice, it automatically opens the next customer in your queue. (Keyboard shortcuts: Alt + Left, Alt + Right, Alt + N.)'
+          ),
+
+          createHeading2('Check Customer Details'),
+          createBullet(
+            'Customer Name & Territory',
+            'Your customer’s name and territory are already filled in and locked for you.'
+          ),
+          createBullet(
+            'Customer PO#',
+            'If the customer has a purchase order number saved on their profile, it appears automatically — or you can type one in if they need a PO on their invoice.'
+          ),
+          createParagraph(
+            'Everything else — their billing address, billing period, invoice date, and payment terms — is set up and locked automatically, so you don’t need to touch any of it.',
+            { italic: true, color: TEXT_MUTED }
+          ),
+
+          createHeading2('Add Services, Pick Service Days & Save Templates'),
+          createBullet(
+            '+ Add Service / + Add Extra',
+            'Use the search box inside + Add Service to find regular services (AMPO, PMPO, D2D, BNK), or + Add Extra for one-off items (Additional Pick Up, Extra Bags, Wait Time).'
+          ),
+          createBullet(
+            'Save as Template',
+            'For regular customers, click Save as Template (or Update Template) so their services, days, rates, and fee settings load in one click next month.'
+          ),
+          createBullet(
+            'Weekday Schedule & Public Holidays',
+            'Tap M, T, W, T, F (or choose a preset) to match the days you serviced the customer. ProspectPlus counts the working days in the month and automatically deducts state public holidays.'
+          ),
+          createBullet(
+            'Days / Qty, Rate & Memo',
+            'Adjust the number of days or quantity if needed, click any Rate (ex GST) to update it, or click + Memo to add a note to that line.'
+          ),
+          createBullet(
+            'Account Administration Fee & Fuel Surcharge',
+            'Applied automatically based on the customer’s profile settings and the current MailPlus monthly fuel surcharge rate. (Every invoice needs at least one service or extra — you can’t submit an invoice with only the Admin Fee.)'
+          ),
+
+          createHeading2('Preview the Tax Invoice & Submit'),
+          createBullet(
             'Live Tax Invoice Preview',
-            'Updates instantly as you edit services, PO#, or fees — showing GST, Subtotal, Total (Inc GST), and payment details.'
+            'As you make changes on the left, the Tax Invoice preview on the right updates straight away so you can double-check everything before sending.'
           ),
-          createCalloutBullet(
-            2,
+          createBullet(
             'Submit Invoice',
-            'Click "Submit Invoice ($XXX.XX AUD)" to create the official Tax Invoice in NetSuite.'
-          ),
-          createCalloutBullet(
-            3,
-            'Locked After Submission',
-            'Once submitted, you’ll see the official NetSuite ID (e.g. #INV-409281) and a green lock banner. If Auto-Next is ON, you’ll move to the next customer automatically!'
-          ),
-          createCalloutBullet(
-            4,
-            'Secure Cash Accounts',
-            'For Secure Cash parent accounts, ProspectPlus automatically splits Counter Banking (Section A → Secure Cash) from all other services/fees (Section B → End-Customer) and submits both invoices in one click.'
+            'When everything looks right, click Submit Invoice ($XXX.XX AUD) to send the invoice to NetSuite. If you need to tweak something before wrapping up the month, you can still click View / Edit from the hub until you lock the month.'
           ),
 
           new Paragraph({ spacing: { after: 60 } }),
@@ -697,50 +580,48 @@ async function generateFranchiseeInvoicingDocx() {
 
           new Paragraph({ children: [new PageBreak()] }),
 
-          // STEP 6
-          createHeading1('Step 6: Complete the Month & Reconcile'),
+          // STEP 3: COMPLETE MONTH (2 STEPS)
+          createHeading1('Step 3: Wrap Up, Compare & Lock the Month'),
           createParagraph(
-            'Once you’ve invoiced everyone who had services this month, there’s one final step: click the yellow "Complete Invoicing for [Month]" button so Accounts knows you’re finished.'
+            'Once you’ve finished invoicing your active customers, click Complete Invoicing for [Month] to walk through a quick 2-step check before closing off the month.'
           ),
 
+          createHeading2('Step 1 of 2: Compare This Month Against Your 3-Month Average'),
           ...createImageBlock(
-            imgRecGuide,
-            600,
-            141,
-            'Quick Guide: The 3 things you can do when wrapping up your month.'
+            imgStep3Complete1,
+            560,
+            523,
+            'Figure 3: Complete Monthly Invoicing (Step 1) — compare your current month against your past 3 months average.'
+          ),
+          createParagraph(
+            'Check your Monthly Total Invoiced, Avg Rate / Customer, and Customers Invoiced against your past 3 months average, along with the customer-by-customer table below, so you can spot any unusual jumps or drops before locking things in. When everything looks good, click Next: Uninvoiced Customers.'
           ),
 
+          new Paragraph({ children: [new PageBreak()] }),
+
+          createHeading2('Step 2 of 2: Account for Uninvoiced Customers & Lock the Month'),
           ...createImageBlock(
-            imgStep6,
-            575,
-            440,
-            'Figure 6: Complete Monthly Invoicing Dialog — report any missing companies, reconcile uninvoiced accounts, and notify Accounts.'
+            imgStep4Complete2,
+            460,
+            550,
+            'Figure 4: Complete Monthly Invoicing (Step 2) — choose No Services or Need to Cancel for any uninvoiced customers, then Confirm, Lock & Send.'
           ),
 
-          createCalloutBullet(
-            1,
-            'Can’t Find a Company in Your List?',
-            'If you serviced a customer this month who doesn’t appear in your list, type their Company Name (and any helpful details) right at the top and click "+ Add Company". Accounts will be notified to add them for you.'
+          createBullet(
+            'Missing a Customer?',
+            'If you serviced a customer this month who isn’t showing in your list, expand "Can’t find a customer in your list?", type their name and any helpful details, and add them so Accounts can follow up.'
           ),
-          createCalloutBullet(
-            2,
-            'Mark Unselected as "No Services"',
-            'Got several ad-hoc customers who didn’t use MailPlus this month? Click this shortcut to mark all remaining unselected customers as "No Services" in one click.'
+          createBullet(
+            'Quick Bulk Options',
+            'If your remaining uninvoiced customers are ad-hoc accounts with no pickups this month (or only have an MP Products invoice), you can clear them in one click using Mark MP Products as "No Services" or Mark Unselected as "No Services".'
           ),
-          createCalloutBullet(
-            3,
-            'No Services for Month',
-            'Pick this for active customers who simply had no pickups or jobs this month (e.g. ad-hoc or seasonal pause). You can add an optional note.'
+          createBullet(
+            'No Services for Month vs. Need to Cancel',
+            'For each remaining customer, pick "No Services for Month" if they are still active with no pickups this month, or "Need to Cancel" if they have permanently stopped or closed (enter a reason and effective date to raise a Cancellation Request for Customer Success). Need to invoice someone you missed? Click Invoice Now on their row.'
           ),
-          createCalloutBullet(
-            4,
-            'Need to Cancel',
-            'Pick this if the customer has permanently stopped or closed. Add a reason and last service date — this automatically creates a Cancellation Request for Customer Success.'
-          ),
-          createCalloutBullet(
-            5,
-            'Confirm & Notify Accounts',
-            'Once every uninvoiced customer is marked (and any missing companies are added), click "Confirm & Notify Accounts" to send your monthly wrap-up to accounts@mailplus.com.au. You’re done for the month!'
+          createBullet(
+            'Confirm, Lock & Send',
+            'Click Confirm, Lock & Send to email your monthly summary to accounts@mailplus.com.au and lock all invoices for that month. Once locked, invoices can’t be edited or changed, and your hub will show View Summary (Locked). (If something needs to be adjusted after locking, reach out to Head Office Finance to raise a Credit Memo.)'
           ),
 
           new Paragraph({ children: [new PageBreak()] }),

@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/workflow-customer-invoicing-20261123-125600/candidate.json",
+    "sha256": "4c94b48f8fb3c2a6c769461b7c8ef5a35ee38cd8526d59f3d5c0ae4d4b2db078",
+    "bytes": 7035
+  },
+  "artifact": {
+    "path": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/docs/customer-invoicing-process-diagram.html",
+    "sha256": "74105ccbc954d6e3d9f5fa70cd55352ec33793ca70bad761f29a87ecf9feb143",
+    "bytes": 856791
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/docs/customer-invoicing-process-diagram.finalize.json",
+    "summaryReceipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/docs/customer-invoicing-process-diagram.finalize-summary.json",
+    "browserCheckReceipt": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/docs/customer-invoicing-process-diagram.browser-check.json"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 2721,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

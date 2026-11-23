@@ -1,0 +1,195 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "MailPlus Customer Invoicing Process",
+    "quality_profile": "showcase",
+    "output": "docs/customer-invoicing-process-diagram.html",
+    "repository": {
+      "url": "https://github.com/ankith88/prospectplus-application.git",
+      "provider": "github",
+      "revision": "29485e39e28574212271390b403f6ff575679f47"
+    },
+    "legend": {
+      "mode": "auto",
+      "entries": {
+        "frontend": { "label": "Portal UI" },
+        "backend": { "label": "Head Office & API" },
+        "database": { "label": "Firestore & Rules" },
+        "cloud": { "label": "NetSuite ERP" },
+        "security": { "label": "Lock & Gate" },
+        "messagebus": { "label": "Email & Escalation" }
+      }
+    }
+  },
+  "lanes": [
+    { "id": "franchisee", "label": "Franchisee Portal" },
+    { "id": "headoffice", "label": "Head Office (Admin & Finance)" },
+    { "id": "platform", "label": "ProspectPlus & NetSuite" },
+    { "id": "exceptions", "label": "Escalations & Credits", "variant": "exception" }
+  ],
+  "phases": [
+    { "id": "setup", "label": "1. Setup & Queue", "fromCol": 0, "toCol": 1 },
+    { "id": "billing", "label": "2. Create & Sync", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "close", "label": "3. Reconcile, Lock & Audit", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": [
+    "hub",
+    "queue_tab",
+    "load_templates",
+    "submit_inv",
+    "netsuite_inv",
+    "wizard_compare",
+    "reconcile",
+    "lock_month",
+    "completion_dash"
+  ],
+  "nodes": [
+    {
+      "id": "hub",
+      "lane": "franchisee",
+      "col": 0,
+      "type": "frontend",
+      "icon": "start",
+      "label": "Customer Invoicing Hub",
+      "sublabel": "Auto month (1-14 prev)",
+      "sources": [{ "path": "src/components/admin/customer-invoicing-client.tsx", "line": 1667 }]
+    },
+    {
+      "id": "ho_reminders",
+      "lane": "headoffice",
+      "col": 0,
+      "type": "frontend",
+      "icon": "clock",
+      "label": "Track & Remind",
+      "sublabel": "Pending territories",
+      "sources": [{ "path": "src/app/api/invoices/remind-franchisee/route.ts", "line": 34 }]
+    },
+    {
+      "id": "queue_tab",
+      "lane": "franchisee",
+      "col": 1,
+      "type": "frontend",
+      "icon": "active",
+      "label": "Open Workbench Tab",
+      "sublabel": "Queue + Auto-Next",
+      "sources": [{ "path": "src/components/admin/customer-invoicing-client.tsx", "line": 1670 }]
+    },
+    {
+      "id": "load_templates",
+      "lane": "platform",
+      "col": 1,
+      "type": "database",
+      "label": "Templates & Holidays",
+      "sublabel": "M-F + state holidays",
+      "sources": [{ "path": "src/app/api/invoices/customer-invoicing/route.ts", "line": 1 }]
+    },
+    {
+      "id": "submit_inv",
+      "lane": "franchisee",
+      "col": 2,
+      "type": "frontend",
+      "label": "Preview & Submit",
+      "sublabel": "Service / Secure Cash",
+      "sources": [{ "path": "src/components/create-invoice-dialog.tsx", "line": 1 }]
+    },
+    {
+      "id": "netsuite_inv",
+      "lane": "platform",
+      "col": 2,
+      "type": "cloud",
+      "icon": "success",
+      "label": "NetSuite Tax Invoice",
+      "sublabel": "Sync ID + lock row",
+      "sources": [{ "path": "src/app/api/invoices/create/route.ts", "line": 1 }]
+    },
+    {
+      "id": "wizard_compare",
+      "lane": "franchisee",
+      "col": 3,
+      "type": "frontend",
+      "label": "Complete Month (Step 1)",
+      "sublabel": "Vs 3-month average",
+      "sources": [{ "path": "src/components/admin/complete-monthly-invoicing-dialog.tsx", "line": 1823 }]
+    },
+    {
+      "id": "missing_co",
+      "lane": "exceptions",
+      "col": 3,
+      "type": "messagebus",
+      "icon": "flag",
+      "label": "Missing Company -> IT",
+      "sublabel": "mailplusit@mailplus",
+      "sources": [{ "path": "src/app/api/invoices/notify-missing-companies/route.ts", "line": 95 }]
+    },
+    {
+      "id": "reconcile",
+      "lane": "franchisee",
+      "col": 4,
+      "type": "frontend",
+      "icon": "decision",
+      "label": "Reconcile Uninvoiced",
+      "sublabel": "No Svc / Asst / Cancel",
+      "sources": [{ "path": "src/components/admin/complete-monthly-invoicing-dialog.tsx", "line": 1244 }]
+    },
+    {
+      "id": "lock_month",
+      "lane": "platform",
+      "col": 4,
+      "type": "security",
+      "label": "Lock Month & Notify",
+      "sublabel": "isLocked + Accounts email",
+      "sources": [{ "path": "src/app/api/invoices/complete-month/route.ts", "line": 635 }]
+    },
+    {
+      "id": "completion_dash",
+      "lane": "headoffice",
+      "col": 5,
+      "type": "backend",
+      "icon": "success",
+      "label": "Completion Dashboard",
+      "sublabel": "KPIs, Drawer & CSV",
+      "sources": [{ "path": "src/components/invoices/invoicing-completion-client.tsx", "line": 113 }]
+    },
+    {
+      "id": "credit_memo",
+      "lane": "exceptions",
+      "col": 5,
+      "type": "backend",
+      "label": "Invoices & Credits",
+      "sublabel": "NetSuite Credit Memo",
+      "sources": [{ "path": "src/components/invoices/invoice-credit-drawer.tsx", "line": 67 }]
+    }
+  ],
+  "edges": [
+    { "id": "hub-to-tab", "from": "hub", "to": "queue_tab", "label": "new tab", "variant": "default" },
+    { "id": "tab-to-tpl", "from": "queue_tab", "to": "load_templates", "label": "load setup", "variant": "default" },
+    { "id": "tpl-to-sub", "from": "load_templates", "to": "submit_inv", "label": "pre-fill", "variant": "default" },
+    { "id": "sub-to-ns", "from": "submit_inv", "to": "netsuite_inv", "label": "create invoice", "variant": "emphasis" },
+    { "id": "ns-to-wiz", "from": "netsuite_inv", "to": "wizard_compare", "label": "all billed", "variant": "default" },
+    { "id": "wiz-to-rec", "from": "wizard_compare", "to": "reconcile", "label": "Step 2", "variant": "emphasis" },
+    { "id": "rec-to-it", "from": "reconcile", "to": "missing_co", "label": "missing?", "variant": "dashed", "role": "branch" },
+    { "id": "rec-to-lock", "from": "reconcile", "to": "lock_month", "label": "Confirm & Notify", "variant": "security" },
+    { "id": "lock-to-dash", "from": "lock_month", "to": "completion_dash", "label": "audit + CSV", "variant": "emphasis" },
+    { "id": "rem-to-hub", "from": "ho_reminders", "to": "hub", "label": "email + in-app", "variant": "dashed", "role": "async" },
+    { "id": "dash-to-cm", "from": "completion_dash", "to": "credit_memo", "label": "post-lock adj.", "variant": "security", "role": "branch" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Franchisee Flow",
+      "items": [
+        "Workbench opens in a new tab with Auto-Next queue",
+        "2-step completion compares 3-mo avg and reconciles exceptions"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Head Office & Locking",
+      "items": [
+        "Confirm & Notify Accounts locks all territory invoices (isLocked)",
+        "Post-lock adjustments use Invoices & Credits -> NetSuite Credit Memo"
+      ]
+    }
+  ]
+}
