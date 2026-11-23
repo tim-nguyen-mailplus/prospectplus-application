@@ -119,6 +119,17 @@ export async function POST(req: NextRequest) {
     const invoiceDocId = String(body?.invoiceDocId || '').trim();
     const memo = String(body?.memo || '').trim();
     const rawLines: IncomingLineInput[] = Array.isArray(body?.lines) ? body.lines : [];
+    const rawFuelSurchargePercent = body?.fuelSurchargePercent;
+    const fuelSurchargePercent =
+      rawFuelSurchargePercent !== undefined &&
+      rawFuelSurchargePercent !== null &&
+      Number.isFinite(Number(rawFuelSurchargePercent))
+        ? round2(Number(rawFuelSurchargePercent))
+        : undefined;
+    const fuelSurchargeSource =
+      typeof body?.fuelSurchargeSource === 'string' && body.fuelSurchargeSource.trim()
+        ? body.fuelSurchargeSource.trim()
+        : undefined;
 
     if (!companyId || !invoiceDocId) {
       return NextResponse.json(
@@ -389,6 +400,8 @@ export async function POST(req: NextRequest) {
       amountIncGst,
       creditType,
       lines: cmLines,
+      ...(fuelSurchargePercent !== undefined ? { fuelSurchargePercent } : {}),
+      ...(fuelSurchargeSource ? { fuelSurchargeSource } : {}),
       linkedBillCreditIds,
       ...(amountIncGst > 0 ? { linkedJournalEntryId: `JE-${deterministicId}` } : {}),
       source: 'prospectplus_app',

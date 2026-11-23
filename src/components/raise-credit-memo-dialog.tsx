@@ -25,10 +25,13 @@ import {
   getInvoiceDocId,
   getInvoiceInternalId,
   getInvoiceTotalIncGst,
+  isCreditFuelSurchargeLine,
   round2,
   validateAndBuildCreditPayloadLines,
   type CreditLineDraft,
 } from '@/lib/credit-memo-draft-utils';
+import { CreditFuelSurchargeCard } from '@/components/invoices/credit-fuel-surcharge-card';
+import { useCreditFuelSurcharge } from '@/hooks/use-credit-fuel-surcharge';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 
@@ -61,6 +64,15 @@ export function RaiseCreditMemoDialog({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
+  const fuelSurcharge = useCreditFuelSurcharge({
+    open: isOpen,
+    companyId,
+    invoice,
+    lines,
+    setLines,
+    user,
+  });
+
   const invoiceDocId = useMemo(() => getInvoiceDocId(invoice), [invoice]);
   const invoiceNumber = useMemo(() => getInvoiceDisplayNumber(invoice), [invoice]);
   const invoiceInternalId = useMemo(() => getInvoiceInternalId(invoice), [invoice]);
@@ -83,9 +95,13 @@ export function RaiseCreditMemoDialog({
   );
 
   const updateLine = (index: number, patch: Partial<CreditLineDraft>) => {
-    setLines((prev) =>
-      prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item))
-    );
+    setLines((prev) => {
+      const next = prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item));
+      const target = prev[index];
+      return target && isCreditFuelSurchargeLine(target)
+        ? next
+        : fuelSurcharge.recalculateLines(next);
+    });
   };
 
   const handleSubmit = async () => {
@@ -121,6 +137,10 @@ export function RaiseCreditMemoDialog({
           invoiceDocId,
           memo: memo.trim() || undefined,
           lines: payloadLines,
+          fuelSurchargePercent: fuelSurcharge.appliedRateNum,
+          fuelSurchargeSource: fuelSurcharge.isOverridden
+            ? 'credit_manual_override'
+            : fuelSurcharge.resolvedRate?.source,
         }),
       });
 
@@ -262,6 +282,19 @@ export function RaiseCreditMemoDialog({
               )}
             </div>
           </div>
+
+          <CreditFuelSurchargeCard
+            loading={fuelSurcharge.loading}
+            hasFuelLine={fuelSurcharge.hasFuelLine}
+            resolvedRate={fuelSurcharge.resolvedRate}
+            appliedRateInput={fuelSurcharge.appliedRateInput}
+            isOverridden={fuelSurcharge.isOverridden}
+            nonFuelExGst={fuelSurcharge.nonFuelExGst}
+            fuelAmountExGst={fuelSurcharge.fuelAmountExGst}
+            disabled={isSubmitting}
+            onRateInputChange={fuelSurcharge.handleRateInputChange}
+            onResetToHistorical={fuelSurcharge.handleResetToHistorical}
+          />
 
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-slate-700">

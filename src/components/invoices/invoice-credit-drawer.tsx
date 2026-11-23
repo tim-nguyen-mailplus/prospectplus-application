@@ -21,10 +21,13 @@ import {
   buildCreditLineDrafts,
   computeCreditSummary,
   getDuplicateSelectedItemIds,
+  isCreditFuelSurchargeLine,
   round2,
   validateAndBuildCreditPayloadLines,
   type CreditLineDraft,
 } from '@/lib/credit-memo-draft-utils';
+import { CreditFuelSurchargeCard } from '@/components/invoices/credit-fuel-surcharge-card';
+import { useCreditFuelSurcharge } from '@/hooks/use-credit-fuel-surcharge';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 
@@ -80,6 +83,15 @@ export function InvoiceCreditDrawer({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmStep, setConfirmStep] = useState(false);
   const [allowOverCreditOverride, setAllowOverCreditOverride] = useState(false);
+
+  const fuelSurcharge = useCreditFuelSurcharge({
+    open,
+    companyId: invoice?.companyId,
+    invoice,
+    lines,
+    setLines,
+    user,
+  });
 
   useEffect(() => {
     if (!open || !invoice) return;
@@ -138,15 +150,19 @@ export function InvoiceCreditDrawer({
 
   const updateLine = (index: number, patch: Partial<CreditLineDraft>) => {
     setConfirmStep(false);
-    setLines((prev) =>
-      prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item))
-    );
+    setLines((prev) => {
+      const next = prev.map((item, idx) => (idx === index ? { ...item, ...patch } : item));
+      const target = prev[index];
+      return target && isCreditFuelSurchargeLine(target)
+        ? next
+        : fuelSurcharge.recalculateLines(next);
+    });
   };
 
   const resetLineToOriginal = (index: number) => {
     setConfirmStep(false);
-    setLines((prev) =>
-      prev.map((item, idx) =>
+    setLines((prev) => {
+      const next = prev.map((item, idx) =>
         idx === index
           ? {
               ...item,
@@ -154,14 +170,19 @@ export function InvoiceCreditDrawer({
               rate: item.originalRate.toFixed(2),
             }
           : item
-      )
-    );
+      );
+      const target = prev[index];
+      return target && isCreditFuelSurchargeLine(target)
+        ? next
+        : fuelSurcharge.recalculateLines(next);
+    });
   };
 
   const selectAllEligible = (selected: boolean) => {
-    setLines((prev) =>
-      prev.map((l) => (l.itemId ? { ...l, selected } : l))
-    );
+    setLines((prev) => {
+      const next = prev.map((l) => (l.itemId ? { ...l, selected } : l));
+      return fuelSurcharge.recalculateLines(next);
+    });
   };
 
   const applyReasonChip = (reason: string) => {
@@ -211,6 +232,10 @@ export function InvoiceCreditDrawer({
           invoiceDocId: invoice.docId,
           memo: memo.trim() || undefined,
           lines: validation.payloadLines,
+          fuelSurchargePercent: fuelSurcharge.appliedRateNum,
+          fuelSurchargeSource: fuelSurcharge.isOverridden
+            ? 'credit_manual_override'
+            : fuelSurcharge.resolvedRate?.source,
         }),
       });
 
@@ -526,6 +551,22 @@ export function InvoiceCreditDrawer({
                 </div>
               )}
             </div>
+
+            {/* Historical Fuel Surcharge Rate & Credit-Only Override */}
+            {!isLockedStatus && (
+              <CreditFuelSurchargeCard
+                loading={fuelSurcharge.loading}
+                hasFuelLine={fuelSurcharge.hasFuelLine}
+                resolvedRate={fuelSurcharge.resolvedRate}
+                appliedRateInput={fuelSurcharge.appliedRateInput}
+                isOverridden={fuelSurcharge.isOverridden}
+                nonFuelExGst={fuelSurcharge.nonFuelExGst}
+                fuelAmountExGst={fuelSurcharge.fuelAmountExGst}
+                disabled={isSubmitting}
+                onRateInputChange={fuelSurcharge.handleRateInputChange}
+                onResetToHistorical={fuelSurcharge.handleResetToHistorical}
+              />
+            )}
 
             {/* Memo / Reason */}
             {!isLockedStatus && (

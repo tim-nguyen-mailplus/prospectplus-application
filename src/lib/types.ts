@@ -928,6 +928,8 @@ export interface Lead {
   poNumber?: string;
   serviceFuelSurcharge?: string;
   serviceFuelSurchargeValue?: string | number;
+  requiresPortalInvoiceSubmission?: boolean;
+  invoicePortalUrl?: string;
   ampoRate?: number;
   pmpoRate?: number;
   packageRate?: number;

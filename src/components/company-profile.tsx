@@ -169,6 +169,8 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const [fuelSurchargeValueDraft, setFuelSurchargeValueDraft] = useState('');
   const [maapBankAcctNoDraft, setMaapBankAcctNoDraft] = useState('');
   const [customerPoDraft, setCustomerPoDraft] = useState('');
+  const [requiresPortalInvoiceDraft, setRequiresPortalInvoiceDraft] = useState(false);
+  const [invoicePortalUrlDraft, setInvoicePortalUrlDraft] = useState('');
   const [savingInvoicingRules, setSavingInvoicingRules] = useState(false);
 
   const [isFuelHistoryOpen, setIsFuelHistoryOpen] = useState(false);
@@ -222,6 +224,8 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
       (company as any)?.purchaseOrderNumber ||
       ''
     );
+    setRequiresPortalInvoiceDraft(Boolean(company.requiresPortalInvoiceSubmission));
+    setInvoicePortalUrlDraft(company.invoicePortalUrl || '');
     setIsEditInvoicingRulesOpen(true);
   };
 
@@ -237,6 +241,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     try {
       setSavingInvoicingRules(true);
       const trimmedPo = customerPoDraft.trim();
+      const trimmedPortalUrl = invoicePortalUrlDraft.trim();
       const updates: any = {
         accountAdminFeeNotApplicable: adminFeeNotApplicableDraft,
         customerInvoiceTerms: customerInvoiceTermsDraft,
@@ -246,6 +251,8 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         customerPO: trimmedPo,
         customerPo: trimmedPo,
         poNumber: trimmedPo,
+        requiresPortalInvoiceSubmission: requiresPortalInvoiceDraft,
+        invoicePortalUrl: trimmedPortalUrl,
       };
 
       await updateDoc(doc(firestore, 'companies', company.id), updates);
@@ -289,6 +296,8 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         customerPO: trimmedPo,
         customerPo: trimmedPo,
         poNumber: trimmedPo,
+        requiresPortalInvoiceSubmission: requiresPortalInvoiceDraft,
+        invoicePortalUrl: trimmedPortalUrl,
       }));
 
       toast({
@@ -3882,6 +3891,34 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                       actionIcon={canManageInvoicingRules ? Edit : undefined}
                       onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                     />
+                    <DetailItem
+                      icon={Globe}
+                      label="Portal Invoice Submission"
+                      value={
+                        company.requiresPortalInvoiceSubmission
+                          ? company.invoicePortalUrl
+                            ? (
+                              <a
+                                href={
+                                  /^(https?:\/\/)/i.test(company.invoicePortalUrl.trim())
+                                    ? company.invoicePortalUrl.trim()
+                                    : `https://${company.invoicePortalUrl.trim()}`
+                                }
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[#095c7b] hover:underline font-medium break-all"
+                              >
+                                <span>Required — Open Portal</span>
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                              </a>
+                            )
+                            : 'Required (No link added)'
+                          : 'No (Standard Email)'
+                      }
+                      copyable={Boolean(company.invoicePortalUrl)}
+                      actionIcon={canManageInvoicingRules ? Edit : undefined}
+                      onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                    />
                   </div>
                 </div>
               </CardContent>
@@ -3997,6 +4034,39 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     <p className="text-[10px] text-slate-500 mt-1">
                       Customer purchase order number pre-filled and displayed when creating an invoice.
                     </p>
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                    <div>
+                      <Label className="text-xs font-semibold text-slate-700">Portal Invoice Submission</Label>
+                      <Select
+                        value={requiresPortalInvoiceDraft ? 'Yes' : 'No'}
+                        onValueChange={(v) => setRequiresPortalInvoiceDraft(v === 'Yes')}
+                      >
+                        <SelectTrigger className="h-8 text-xs mt-1 bg-white border-slate-300">
+                          <SelectValue placeholder="Select portal requirement" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="No">No — Standard Email Submission</SelectItem>
+                          <SelectItem value="Yes">Yes — Requires Portal Submission</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {requiresPortalInvoiceDraft && (
+                      <div>
+                        <Label className="text-xs font-semibold text-slate-700">Invoice Portal Link (URL)</Label>
+                        <Input
+                          type="url"
+                          value={invoicePortalUrlDraft}
+                          onChange={e => setInvoicePortalUrlDraft(e.target.value)}
+                          placeholder="https://portal.customer.com/invoices"
+                          className="h-8 text-xs mt-1 bg-white border-slate-300"
+                        />
+                        <p className="text-[10px] text-slate-500 mt-1">
+                          Link used by the accounts team to submit invoices for this customer.
+                        </p>
+                      </div>
+                    )}
                   </div>
                 </div>
 

@@ -923,5 +923,17 @@ export function getInvoiceLineItems(invoice: any): NormalizedInvoiceLineItem[] {
     });
 }
 
+/**
+ * Normalizes an external portal URL for safe rendering as an anchor href.
+ * Rejects unsafe schemes (e.g. javascript:) and prefixes https:// if omitted.
+ */
+export function normalizePortalUrl(rawUrl?: string | null): string {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return '';
+  if (/^(javascript|data|vbscript):/i.test(trimmed)) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
 
 

@@ -580,6 +580,8 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
             poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
             serviceFuelSurcharge: data.serviceFuelSurcharge,
             serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
+            requiresPortalInvoiceSubmission: Boolean(data.requiresPortalInvoiceSubmission),
+            invoicePortalUrl: data.invoicePortalUrl || '',
         };
 
         if (includeSubCollections) {
@@ -833,6 +835,8 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
             poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
             serviceFuelSurcharge: data.serviceFuelSurcharge,
             serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
+            requiresPortalInvoiceSubmission: Boolean(data.requiresPortalInvoiceSubmission),
+            invoicePortalUrl: data.invoicePortalUrl || '',
         };
 
         if (includeSubCollections) {
@@ -1074,6 +1078,8 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
                     poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
                     serviceFuelSurcharge: data.serviceFuelSurcharge,
                     serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
+                    requiresPortalInvoiceSubmission: Boolean(data.requiresPortalInvoiceSubmission),
+                    invoicePortalUrl: data.invoicePortalUrl || '',
                 } as Lead;
             });
 
@@ -1278,6 +1284,8 @@ function subscribeLeadsFromFirebase(
                     poNumber: data.poNumber || data.customerPO || data.customerPo || data.purchaseOrderNumber,
                     serviceFuelSurcharge: data.serviceFuelSurcharge,
                     serviceFuelSurchargeValue: data.serviceFuelSurchargeValue,
+                    requiresPortalInvoiceSubmission: Boolean(data.requiresPortalInvoiceSubmission),
+                    invoicePortalUrl: data.invoicePortalUrl || '',
                 } as Lead;
             });
         callback(leads);
@@ -1413,6 +1421,8 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                 poNumber: rawData.poNumber || rawData.customerPO || rawData.customerPo || rawData.purchaseOrderNumber,
                 serviceFuelSurcharge: rawData.serviceFuelSurcharge,
                 serviceFuelSurchargeValue: rawData.serviceFuelSurchargeValue,
+                requiresPortalInvoiceSubmission: Boolean(rawData.requiresPortalInvoiceSubmission),
+                invoicePortalUrl: rawData.invoicePortalUrl || '',
                 hasInvoiceTemplate: rawData.hasInvoiceTemplate,
                 cancellationRequested: resolveCancellationRequestedFlag(rawData),
                 serviceChangeRequested: resolveServiceChangeRequestedFlag(rawData),
@@ -2822,6 +2832,8 @@ async function updateLeadDetails(leadId: string, oldLead: Lead | MapLead, newLea
         { key: 'serviceFuelSurchargeValue', label: 'Service Fuel Surcharge Value' },
         { key: 'maapBankAcctNo', label: 'MAAP Bank Account No.' },
         { key: 'customerPO', label: 'Customer PO#' },
+        { key: 'requiresPortalInvoiceSubmission', label: 'Portal Invoice Submission Required' },
+        { key: 'invoicePortalUrl', label: 'Invoice Portal URL' },
     ];
 
     for (const item of fieldsToTrack) {

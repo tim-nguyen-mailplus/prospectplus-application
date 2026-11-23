@@ -353,6 +353,8 @@ export interface CustomerCreditMemo {
   amountIncGst: number;
   creditType: 'Full' | 'Partial';
   lines: CustomerCreditMemoLine[];
+  fuelSurchargePercent?: number;
+  fuelSurchargeSource?: string;
   linkedBillCreditIds: string[];
   linkedJournalEntryId?: string;
   source: 'csv_credit_memo_import' | 'prospectplus_app';

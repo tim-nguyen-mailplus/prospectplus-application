@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
+  applyFuelSurchargeRateToLines,
   buildCreditLineDrafts,
   computeCreditSummary,
+  computeSelectedNonFuelExGst,
   getDuplicateSelectedItemIds,
+  resolveHistoricalSurchargeForInvoice,
   round2,
   validateAndBuildCreditPayloadLines,
 } from './credit-memo-draft-utils';
@@ -79,5 +82,99 @@ describe('credit-memo-draft-utils', () => {
 
     const validation = validateAndBuildCreditPayloadLines(drafts, dups);
     expect(validation.ok).toBe(false);
+  });
+
+  it('resolves historical surcharge rate from customer timeline for invoice month', () => {
+    const resolved = resolveHistoricalSurchargeForInvoice({
+      invoice: {
+        id: 'INV400',
+        startDate: '2026-09-01',
+        invoiceDate: '2026-10-01',
+      },
+      timeline: [
+        {
+          monthKey: '2026-10',
+          monthLabel: 'October 2026',
+          mode: 'mailplus_standard',
+          rate: 32.8,
+          rateSource: 'mailplus_website',
+        },
+        {
+          monthKey: '2026-09',
+          monthLabel: 'September 2026',
+          mode: 'mailplus_standard',
+          rate: 28.6,
+          rateSource: 'mailplus_website',
+        },
+      ],
+      current: { mode: 'custom', customRate: 25 },
+    });
+
+    expect(resolved.rate).toBe(28.6);
+    expect(resolved.monthKey).toBe('2026-09');
+    expect(resolved.source).toBe('mailplus_website');
+    expect(resolved.sourceLabel).toContain('September 2026');
+  });
+
+  it('resolves custom override and exempt rates from historical timeline', () => {
+    const customResolved = resolveHistoricalSurchargeForInvoice({
+      invoice: { id: 'INV401', invoiceDate: '2026-08-15' },
+      timeline: [
+        {
+          monthKey: '2026-08',
+          monthLabel: 'August 2026',
+          mode: 'custom',
+          rate: 19.5,
+          rateSource: 'custom_override',
+        },
+      ],
+      current: { mode: 'mailplus_standard', customRate: null },
+    });
+    expect(customResolved.rate).toBe(19.5);
+    expect(customResolved.source).toBe('custom_override');
+
+    const exemptResolved = resolveHistoricalSurchargeForInvoice({
+      invoice: { id: 'INV402', invoiceDate: '2026-08-15' },
+      timeline: [
+        {
+          monthKey: '2026-08',
+          monthLabel: 'August 2026',
+          mode: 'exempt',
+          rate: 0,
+          rateSource: 'exempt',
+        },
+      ],
+      current: { mode: 'mailplus_standard', customRate: null },
+    });
+    expect(exemptResolved.rate).toBe(0);
+    expect(exemptResolved.source).toBe('exempt');
+  });
+
+  it('recalculates Fuel Surcharge line when rate or non-fuel lines change without mutating non-fuel lines', () => {
+    const drafts = buildCreditLineDrafts({
+      id: 'INV500',
+      totalAmountIncGst: 282.92,
+      lineItems: [
+        { itemId: '27', service: 'Daily Mail Collection', qty: 10, rate: 20, taxItem: 'GST' },
+        { itemId: '10909', service: 'Fuel Surcharge', qty: 1, rate: 57.2, taxItem: 'GST' },
+      ],
+    });
+
+    // Partial credit: qty 5 -> $100 ex GST non-fuel
+    const partial = drafts.map((d) =>
+      d.itemId === '27' ? { ...d, qty: '5' } : d
+    );
+    expect(computeSelectedNonFuelExGst(partial)).toBe(100);
+
+    const updated = applyFuelSurchargeRateToLines(partial, 28.6);
+    const fuelLine = updated.find((d) => d.itemName === 'Fuel Surcharge')!;
+    expect(fuelLine.rate).toBe('28.60');
+    expect(fuelLine.selected).toBe(true);
+
+    // Override to 0% -> deselects fuel surcharge line
+    const zeroed = applyFuelSurchargeRateToLines(partial, 0);
+    const zeroFuel = zeroed.find((d) => d.itemName === 'Fuel Surcharge')!;
+    expect(zeroFuel.rate).toBe('0.00');
+    expect(zeroFuel.selected).toBe(false);
   });
 });

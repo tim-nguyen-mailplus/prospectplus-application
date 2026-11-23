@@ -299,6 +299,23 @@ export async function POST(
       } catch (parentErr) {
         console.warn('[Aircall Webhook] Failed to update parent lastCallId:', parentErr);
       }
+
+      // Automatically refresh debt_metadata.lastContactedAt if this company is in Debt Management
+      if (collectionType === 'companies') {
+        try {
+          const { touchDebtLastContactedIfOverdue } = await import('@/lib/debt-management-server');
+          await touchDebtLastContactedIfOverdue(db, leadId, {
+            contactedAt: activityData.date,
+            contactedBy: {
+              name: activityData.author || 'Debt Management',
+              ...(callData.user?.email ? { email: callData.user.email } : {}),
+            },
+            contactMethod: 'call',
+          });
+        } catch (debtErr) {
+          console.warn('[Aircall Webhook] Failed to update debt lastContactedAt:', debtErr);
+        }
+      }
     }
 
     // Handle transcription.created event

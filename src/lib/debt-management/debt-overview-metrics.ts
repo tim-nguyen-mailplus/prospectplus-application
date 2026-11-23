@@ -2,6 +2,10 @@ import { Appointment, Lead, UserProfile } from '@/lib/types';
 import { getSydneyDateString } from '@/lib/account-manager/compute-am-priority';
 import { parseDateString } from '@/lib/utils';
 import type { DebtAccount, DebtStatus } from '@/lib/debt-management-types';
+import {
+  summarizeCollectorContactReviews,
+  type CollectorContactReviewSummary,
+} from '@/lib/debt-management/contact-verification';
 import type {
   DebtCollectorSummary,
   DebtPaidInvoiceItem,
@@ -42,6 +46,7 @@ export interface DebtOverviewMetrics {
   todayItems: OverviewTodayEntry[];
   leaderboard: OverviewLeaderboardEntry[];
   recentPaidInvoices: DebtPaidInvoiceItem[];
+  contactReviews: CollectorContactReviewSummary;
 }
 
 export function isDebtManagementUser(user: Partial<UserProfile> | null | undefined): boolean {
@@ -351,6 +356,7 @@ export function computeDebtOverviewMetrics({
   const recentPaidInvoices = [...paidInvoices].sort((a, b) =>
     b.paidAtIso.localeCompare(a.paidAtIso)
   );
+  const contactReviews = summarizeCollectorContactReviews(accounts, now);
 
   return {
     kpis: {
@@ -372,5 +378,6 @@ export function computeDebtOverviewMetrics({
     todayItems,
     leaderboard,
     recentPaidInvoices,
+    contactReviews,
   };
 }

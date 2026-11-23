@@ -10,10 +10,18 @@ import {
   DebtPaymentWatcher,
   DebtOpenTicket,
   DebtContact,
+  DebtContactActor,
+  DebtContactMethod,
   LogCallNoteRequest,
   AdjustPricingRequest,
   SendCancellationEscalationRequest,
+  UpsertDebtContactRequest,
 } from './debt-management-types';
+import { evaluateContactVerification } from './debt-management/contact-verification';
+import {
+  inferContactMethodFromOutcome,
+  parseContactTimestampMs,
+} from './debt-management/last-contact';
 import { sendCancellationNotificationEmail } from './cancellation-email';
 import { sendPhysicalEmail } from './email-dispatcher';
 import { differenceInCalendarDays, parseISO, isValid, format } from 'date-fns';
@@ -1056,6 +1064,11 @@ export async function loadOverdueDebtAccounts(
           mobile: c.mobile || '',
           isPrimary: Boolean(c.isPrimary),
           isAccountsPayable: Boolean(c.isAccountsPayable),
+          isInactive: Boolean(c.isInactive),
+          inactiveReason: c.inactiveReason || undefined,
+          inactiveAt: c.inactiveAt || undefined,
+          inactiveBy: c.inactiveBy || undefined,
+          verifiedAt: c.verifiedAt || undefined,
         }))
       : [];
 
@@ -1120,6 +1133,8 @@ export async function loadOverdueDebtAccounts(
       franchiseeName: comp.franchiseeName || comp.franchisee || comp.assignedFranchisee || rawInvoices[0]?.franchiseeName,
       serviceFuelSurcharge: comp.serviceFuelSurcharge || 'Yes',
       serviceFuelSurchargeValue: comp.serviceFuelSurchargeValue ?? '',
+      requiresPortalInvoiceSubmission: Boolean(comp.requiresPortalInvoiceSubmission),
+      invoicePortalUrl: comp.invoicePortalUrl || '',
       accountAdminFee: comp.accountAdminFee || 'Yes',
       accountAdminFeeNotApplicable: comp.accountAdminFeeNotApplicable || 'No',
       assignedTo: meta.assignedTo || null,
@@ -1134,6 +1149,10 @@ export async function loadOverdueDebtAccounts(
       agingBucket,
       lastContactedAt: meta.lastContactedAt || null,
       lastContactOutcome: meta.lastContactOutcome || null,
+      lastContactedBy: meta.lastContactedBy || null,
+      lastContactMethod:
+        meta.lastContactMethod ||
+        (meta.lastContactOutcome ? inferContactMethodFromOutcome(meta.lastContactOutcome) : null),
       lastNoteSnippet: meta.lastNoteSnippet || null,
       cancellationRequested: Boolean(meta.cancellationRequested || comp.cancellationRequested),
       cancellationRequestId: meta.cancellationRequestId,
@@ -1145,6 +1164,12 @@ export async function loadOverdueDebtAccounts(
       outstandingDebtIncGst,
       past12MonthsRevenueIncGst,
       debtorDays,
+      contactsLastVerifiedAt: meta.contactsLastVerifiedAt || null,
+      contactsLastVerifiedBy: meta.contactsLastVerifiedBy || null,
+      contactVerificationStatus: meta.contactVerificationStatus || (meta.contactsLastVerifiedAt ? 'verified' : 'unverified'),
+      contactNeedsUpdateReason: meta.contactNeedsUpdateReason || null,
+      contactFlaggedAt: meta.contactFlaggedAt || null,
+      contactFlaggedBy: meta.contactFlaggedBy || null,
       invoices,
       updatedAt: meta.updatedAt || comp.updatedAt,
     });
@@ -1162,10 +1187,17 @@ export async function loadOverdueDebtAccounts(
 export async function recordDebtCallNote(
   db: Firestore,
   request: LogCallNoteRequest,
-  author: { uid: string; name: string; email: string }
+  author: { uid: string; name: string; email: string },
+  options?: {
+    updateLastContacted?: boolean;
+    contactMethod?: DebtContactMethod;
+  }
 ): Promise<DebtCallNote> {
-  const { companyId, note, outcome, nextCallbackDate, promiseToPayDate, promisedAmount } = request;
+  const { companyId, note, outcome, contactMethod, nextCallbackDate, promiseToPayDate, promisedAmount } = request;
   const nowIso = new Date().toISOString();
+  const shouldUpdateLastContacted = options?.updateLastContacted !== false;
+  const resolvedContactMethod =
+    options?.contactMethod ?? contactMethod ?? inferContactMethodFromOutcome(outcome);
 
   let derivedStatus: DebtStatus = 'Pending Call';
   if (outcome === 'Spoke - Payment Promised' || promiseToPayDate) {
@@ -1195,26 +1227,79 @@ export async function recordDebtCallNote(
 
   const metaRef = db.collection('debt_metadata').doc(companyId);
 
+  const metaUpdates: Record<string, any> = {
+    companyId,
+    debtStatus: derivedStatus,
+    lastNoteSnippet: note.slice(0, 150),
+    ...(nextCallbackDate ? { nextCallbackDate: normalizeDateString(nextCallbackDate) } : {}),
+    ...(promiseToPayDate ? { promiseToPayDate: normalizeDateString(promiseToPayDate) } : {}),
+    ...(promisedAmount != null ? { promisedAmount: Number(promisedAmount) } : {}),
+    updatedAt: nowIso,
+  };
+
+  if (shouldUpdateLastContacted) {
+    metaUpdates.lastContactedAt = nowIso;
+    metaUpdates.lastContactOutcome = outcome;
+    metaUpdates.lastContactedBy = {
+      uid: author.uid,
+      name: author.name,
+      email: author.email,
+    } satisfies DebtContactActor;
+    metaUpdates.lastContactMethod = resolvedContactMethod;
+  }
+
   const batch = db.batch();
   batch.set(noteRef, noteData);
-  batch.set(
-    metaRef,
-    {
-      companyId,
-      debtStatus: derivedStatus,
-      lastContactedAt: nowIso,
-      lastContactOutcome: outcome,
-      lastNoteSnippet: note.slice(0, 150),
-      ...(nextCallbackDate ? { nextCallbackDate: normalizeDateString(nextCallbackDate) } : {}),
-      ...(promiseToPayDate ? { promiseToPayDate: normalizeDateString(promiseToPayDate) } : {}),
-      ...(promisedAmount != null ? { promisedAmount: Number(promisedAmount) } : {}),
-      updatedAt: nowIso,
-    },
-    { merge: true }
-  );
+  batch.set(metaRef, metaUpdates, { merge: true });
 
   await batch.commit();
   return noteData;
+}
+
+/**
+ * Updates `lastContactedAt` on `debt_metadata/{companyId}` when an external call/email
+ * activity is recorded (e.g., AirCall webhook), only if the company has an active
+ * `debt_metadata` record and the new timestamp is more recent than the stored one.
+ */
+export async function touchDebtLastContactedIfOverdue(
+  db: Firestore,
+  companyId: string,
+  params: {
+    contactedAt: string;
+    contactedBy?: DebtContactActor | null;
+    contactMethod?: DebtContactMethod;
+    outcome?: DebtCallOutcome;
+  }
+): Promise<boolean> {
+  if (!companyId || !params.contactedAt) return false;
+  const newMs = parseContactTimestampMs(params.contactedAt);
+  if (newMs === null) return false;
+
+  const metaRef = db.collection('debt_metadata').doc(companyId);
+  const metaSnap = await metaRef.get();
+  if (!metaSnap.exists) return false;
+
+  const existingData = metaSnap.data() || {};
+  const existingMs = parseContactTimestampMs(existingData.lastContactedAt);
+  if (existingMs !== null && existingMs >= newMs) {
+    return false;
+  }
+
+  const updates: Record<string, any> = {
+    lastContactedAt: params.contactedAt,
+    lastContactMethod: params.contactMethod || 'call',
+    updatedAt: new Date().toISOString(),
+  };
+  if (params.contactedBy) {
+    updates.lastContactedBy = params.contactedBy;
+  }
+  if (params.outcome) {
+    updates.lastContactOutcome = params.outcome;
+  }
+
+  await metaRef.set(updates, { merge: true });
+  invalidateDebtAccountsCache();
+  return true;
 }
 
 /**
@@ -1302,6 +1387,76 @@ export async function applyCustomerPricingAdjustment(
   }
 
   return { success: true, changes: auditChanges };
+}
+
+/**
+ * Updates whether a customer requires portal invoice submission and its portal URL
+ * directly on both `companies/{companyId}` and `leads/{companyId}` (if present),
+ * with an audit note and cache invalidation.
+ */
+export async function updateCustomerInvoicePortalSettings(
+  db: Firestore,
+  params: {
+    companyId: string;
+    requiresPortalInvoiceSubmission: boolean;
+    invoicePortalUrl?: string;
+  },
+  author: { uid: string; name: string; email: string }
+): Promise<{
+  success: boolean;
+  requiresPortalInvoiceSubmission: boolean;
+  invoicePortalUrl: string;
+}> {
+  const { companyId, requiresPortalInvoiceSubmission, invoicePortalUrl } = params;
+  const cleanUrl = (invoicePortalUrl || '').trim();
+  const nowIso = new Date().toISOString();
+
+  const updates: Record<string, any> = {
+    requiresPortalInvoiceSubmission: Boolean(requiresPortalInvoiceSubmission),
+    invoicePortalUrl: cleanUrl,
+    updatedAt: nowIso,
+  };
+
+  const compRef = db.collection('companies').doc(companyId);
+  const leadRef = db.collection('leads').doc(companyId);
+  const [compSnap, leadSnap] = await Promise.all([
+    compRef.get().catch(() => null),
+    leadRef.get().catch(() => null),
+  ]);
+
+  const batch = db.batch();
+  if (compSnap?.exists) {
+    batch.set(compRef, updates, { merge: true });
+  } else {
+    batch.set(compRef, { id: companyId, ...updates }, { merge: true });
+  }
+  if (leadSnap?.exists) {
+    batch.set(leadRef, updates, { merge: true });
+  }
+
+  const noteRef = compRef.collection('debt_notes').doc();
+  const statusText = requiresPortalInvoiceSubmission
+    ? `Required${cleanUrl ? ` (${cleanUrl})` : ' (No URL set)'}`
+    : 'Not Required';
+  batch.set(noteRef, {
+    id: noteRef.id,
+    companyId,
+    note: `[Invoice Portal Updated by ${author.name}]\nPortal Invoice Submission: ${statusText}`,
+    outcome: 'General Note',
+    authorUid: author.uid,
+    authorName: author.name,
+    authorEmail: author.email,
+    createdAt: nowIso,
+  });
+
+  await batch.commit();
+  invalidateDebtAccountsCache();
+
+  return {
+    success: true,
+    requiresPortalInvoiceSubmission: Boolean(requiresPortalInvoiceSubmission),
+    invoicePortalUrl: cleanUrl,
+  };
 }
 
 /**
@@ -1696,4 +1851,349 @@ export async function notifyInvoicePaymentWatchers(
   } catch {}
 
   return { notifiedCount: notifiedEmails.length, notifiedWatchers: notifiedEmails };
+}
+
+/**
+ * Confirms that customer contact details on file for a company have been reviewed
+ * and verified as up-to-date in Debt Management.
+ */
+export async function confirmContactsVerified(
+  db: Firestore,
+  companyId: string,
+  author: { uid: string; name: string; email?: string },
+  note?: string
+): Promise<{ contactsLastVerifiedAt: string }> {
+  const nowIso = new Date().toISOString();
+  const metaRef = db.collection('debt_metadata').doc(companyId);
+
+  await metaRef.set(
+    {
+      companyId,
+      contactsLastVerifiedAt: nowIso,
+      contactsLastVerifiedBy: {
+        uid: author.uid,
+        name: author.name,
+        email: author.email || '',
+      },
+      contactVerificationStatus: 'verified',
+      contactNeedsUpdateReason: null,
+      updatedAt: nowIso,
+    },
+    { merge: true }
+  );
+
+  if (note?.trim()) {
+    await db.collection('companies').doc(companyId).collection('debt_notes').add({
+      companyId,
+      note: `[Contact Verification Confirmed] ${note.trim()}`,
+      outcome: 'General Note',
+      authorUid: author.uid,
+      authorName: author.name,
+      authorEmail: author.email || '',
+      createdAt: nowIso,
+    });
+  }
+
+  invalidateDebtAccountsCache();
+  return { contactsLastVerifiedAt: nowIso };
+}
+
+/**
+ * Flags a company's contacts as needing update (e.g. contact left company or wrong number)
+ * and optionally marks the specific contact inactive so collectors don't re-dial them.
+ */
+export async function flagContactNeedsUpdate(
+  db: Firestore,
+  params: {
+    companyId: string;
+    contactId?: string;
+    contactName?: string;
+    reason: string;
+  },
+  author: { uid: string; name: string; email?: string }
+): Promise<{ contactFlaggedAt: string; contacts: DebtContact[] }> {
+  const { companyId, contactId, contactName, reason } = params;
+  const nowIso = new Date().toISOString();
+  const cleanReason = reason.trim() || 'Contact no longer at company / wrong number';
+
+  const compRef = db.collection('companies').doc(companyId);
+  const compSnap = await compRef.get();
+  let updatedContacts: DebtContact[] = [];
+
+  if (compSnap.exists) {
+    const compData = compSnap.data() || {};
+    const existingContacts: any[] = Array.isArray(compData.contacts) ? compData.contacts : [];
+    let matched = false;
+
+    updatedContacts = existingContacts.map((c: any) => {
+      const idMatches = contactId && c.id && String(c.id) === String(contactId);
+      const nameMatches =
+        !idMatches &&
+        contactName &&
+        String(c.name || '').trim().toLowerCase() === contactName.trim().toLowerCase();
+
+      if (idMatches || nameMatches) {
+        matched = true;
+        return {
+          ...c,
+          isInactive: true,
+          inactiveReason: cleanReason,
+          inactiveAt: nowIso,
+          inactiveBy: author.name,
+          isPrimary: false,
+        };
+      }
+      return c;
+    });
+
+    if (matched) {
+      await compRef.set(
+        {
+          contacts: updatedContacts,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+    }
+  }
+
+  await db.collection('debt_metadata').doc(companyId).set(
+    {
+      companyId,
+      contactVerificationStatus: 'needs_update',
+      contactNeedsUpdateReason: cleanReason,
+      contactFlaggedAt: nowIso,
+      contactFlaggedBy: {
+        uid: author.uid,
+        name: author.name,
+      },
+      updatedAt: nowIso,
+    },
+    { merge: true }
+  );
+
+  const targetLabel = contactName ? ` (${contactName})` : '';
+  await db.collection('companies').doc(companyId).collection('debt_notes').add({
+    companyId,
+    note: `[Contact Update Required]${targetLabel} Flagged by ${author.name}: ${cleanReason}`,
+    outcome: 'Contact Left / Wrong Number',
+    authorUid: author.uid,
+    authorName: author.name,
+    authorEmail: author.email || '',
+    createdAt: nowIso,
+  });
+
+  invalidateDebtAccountsCache();
+  return { contactFlaggedAt: nowIso, contacts: updatedContacts };
+}
+
+/**
+ * Adds or updates a customer contact directly from Debt Management, syncing to the
+ * company's contacts array (and subcollection if present) and marking contacts verified.
+ */
+export async function upsertDebtContact(
+  db: Firestore,
+  request: UpsertDebtContactRequest,
+  author: { uid: string; name: string; email?: string }
+): Promise<{ contact: DebtContact; contacts: DebtContact[]; contactsLastVerifiedAt: string }> {
+  const { companyId, contact } = request;
+  const nowIso = new Date().toISOString();
+
+  const firstName = (contact.firstName || '').trim();
+  const lastName = (contact.lastName || '').trim();
+  const fullName = (contact.name || `${firstName} ${lastName}`).trim();
+  const contactId = contact.id && !contact.id.startsWith('temp-')
+    ? contact.id
+    : `debt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+  const normalizedContact: DebtContact = {
+    id: contactId,
+    name: fullName,
+    firstName: firstName || fullName.split(' ')[0] || '',
+    lastName: lastName || fullName.split(' ').slice(1).join(' ') || '',
+    title: (contact.title || '').trim(),
+    email: (contact.email || '').trim(),
+    phone: (contact.phone || '').trim(),
+    mobile: (contact.mobile || '').trim(),
+    isPrimary: Boolean(contact.isPrimary),
+    isAccountsPayable: Boolean(contact.isAccountsPayable),
+    isInactive: false,
+    verifiedAt: nowIso,
+  };
+
+  const compRef = db.collection('companies').doc(companyId);
+  const compSnap = await compRef.get();
+  const compData = compSnap.exists ? compSnap.data() || {} : {};
+  const existingContacts: any[] = Array.isArray(compData.contacts) ? compData.contacts : [];
+
+  let found = false;
+  let updatedContacts: DebtContact[] = existingContacts.map((c: any) => {
+    const isMatch = c.id && String(c.id) === String(contactId);
+    if (isMatch) {
+      found = true;
+      return {
+        ...c,
+        ...normalizedContact,
+        inactiveReason: undefined,
+        inactiveAt: undefined,
+        inactiveBy: undefined,
+      };
+    }
+    return normalizedContact.isPrimary ? { ...c, isPrimary: false } : c;
+  });
+
+  if (!found) {
+    if (normalizedContact.isPrimary) {
+      updatedContacts = updatedContacts.map((c) => ({ ...c, isPrimary: false }));
+    }
+    updatedContacts.push(normalizedContact);
+  }
+
+  const companyUpdates: Record<string, any> = {
+    contacts: updatedContacts,
+    updatedAt: nowIso,
+  };
+  if (normalizedContact.isPrimary || updatedContacts.length === 1) {
+    if (normalizedContact.phone) companyUpdates.phone = normalizedContact.phone;
+    if (normalizedContact.email) companyUpdates.email = normalizedContact.email;
+    companyUpdates.contactName = normalizedContact.name;
+  }
+
+  await compRef.set(companyUpdates, { merge: true });
+
+  // Best-effort sync to subcollection for parity with /leads/[id]
+  try {
+    await compRef.collection('contacts').doc(contactId).set(
+      {
+        ...normalizedContact,
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+  } catch {}
+
+  await db.collection('debt_metadata').doc(companyId).set(
+    {
+      companyId,
+      contactsLastVerifiedAt: nowIso,
+      contactsLastVerifiedBy: {
+        uid: author.uid,
+        name: author.name,
+        email: author.email || '',
+      },
+      contactVerificationStatus: 'verified',
+      contactNeedsUpdateReason: null,
+      updatedAt: nowIso,
+    },
+    { merge: true }
+  );
+
+  await compRef.collection('debt_notes').add({
+    companyId,
+    note: `[Contact ${found ? 'Updated' : 'Added'}] ${normalizedContact.name}${normalizedContact.title ? ` (${normalizedContact.title})` : ''} — ${normalizedContact.phone || normalizedContact.mobile || normalizedContact.email || 'Details saved'}`,
+    outcome: 'General Note',
+    authorUid: author.uid,
+    authorName: author.name,
+    authorEmail: author.email || '',
+    createdAt: nowIso,
+  });
+
+  invalidateDebtAccountsCache();
+  return {
+    contact: normalizedContact,
+    contacts: updatedContacts,
+    contactsLastVerifiedAt: nowIso,
+  };
+}
+
+/**
+ * Sends periodic (weekly cooldown) in-app notifications to Debt Management collectors
+ * who have assigned overdue accounts needing contact review or replacement.
+ */
+export async function dispatchPeriodicDebtContactReminders(
+  db: Firestore,
+  now: Date = new Date()
+): Promise<{
+  collectorsNotified: number;
+  collectorsSkippedCooldown: number;
+  totalAccountsFlagged: number;
+}> {
+  const accounts = await loadOverdueDebtAccounts(db, undefined, { forceRefresh: true });
+  const byCollector = new Map<string, { name: string; needsUpdate: number; dueReview: number }>();
+
+  for (const acc of accounts) {
+    const uid = acc.assignedTo?.uid;
+    if (!uid) continue;
+    const evaluation = evaluateContactVerification(acc, now);
+    if (!evaluation.isReminderDue) continue;
+
+    const existing = byCollector.get(uid) || {
+      name: acc.assignedTo?.name || 'Collector',
+      needsUpdate: 0,
+      dueReview: 0,
+    };
+    if (evaluation.state === 'needs_update') {
+      existing.needsUpdate += 1;
+    } else {
+      existing.dueReview += 1;
+    }
+    byCollector.set(uid, existing);
+  }
+
+  let collectorsNotified = 0;
+  let collectorsSkippedCooldown = 0;
+  let totalAccountsFlagged = 0;
+  const nowIso = now.toISOString();
+  const sevenDaysMs = 7 * 86_400_000;
+
+  for (const [uid, stats] of byCollector.entries()) {
+    const totalForCollector = stats.needsUpdate + stats.dueReview;
+    totalAccountsFlagged += totalForCollector;
+
+    const stateRef = db.collection('debt_contact_reminder_state').doc(uid);
+    const stateSnap = await stateRef.get().catch(() => null);
+    const lastSentIso = stateSnap?.exists ? stateSnap.data()?.lastReminderSentAt : null;
+
+    if (lastSentIso) {
+      const lastSentMs = Date.parse(lastSentIso);
+      if (!Number.isNaN(lastSentMs) && now.getTime() - lastSentMs < sevenDaysMs) {
+        collectorsSkippedCooldown += 1;
+        continue;
+      }
+    }
+
+    const parts: string[] = [];
+    if (stats.needsUpdate > 0) {
+      parts.push(`${stats.needsUpdate} flagged as outdated/wrong contact`);
+    }
+    if (stats.dueReview > 0) {
+      parts.push(`${stats.dueReview} due for 30-day contact check`);
+    }
+
+    await db.collection('users').doc(uid).collection('notifications').add({
+      title: `Contact Review Reminder (${totalForCollector} Account${totalForCollector === 1 ? '' : 's'})`,
+      message: `You have ${parts.join(' and ')}. Review and confirm customer contact details during your calls.`,
+      type: 'debt_contact_verification_reminder',
+      link: '/admin/debt-management?tab=contact_review',
+      createdAt: nowIso,
+      isRead: false,
+    });
+
+    await stateRef.set(
+      {
+        uid,
+        lastReminderSentAt: nowIso,
+        needsUpdateCount: stats.needsUpdate,
+        dueReviewCount: stats.dueReview,
+      },
+      { merge: true }
+    );
+    collectorsNotified += 1;
+  }
+
+  return {
+    collectorsNotified,
+    collectorsSkippedCooldown,
+    totalAccountsFlagged,
+  };
 }

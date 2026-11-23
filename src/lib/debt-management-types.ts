@@ -15,9 +15,18 @@ export type DebtCallOutcome =
   | 'Left Voicemail'
   | 'Sent Email / SMS'
   | 'No Answer'
+  | 'Contact Left / Wrong Number'
   | 'Escalated to CS'
   | 'Fee Concession Applied'
   | 'General Note';
+
+export type DebtContactMethod = 'call' | 'email' | 'note' | 'other';
+
+export interface DebtContactActor {
+  uid?: string;
+  name: string;
+  email?: string;
+}
 
 export interface DebtAssignedUser {
   uid: string;
@@ -48,6 +57,8 @@ export interface DebtOpenTicket {
   customerAccountNumber?: string;
 }
 
+export type ContactVerificationStatus = 'verified' | 'needs_update' | 'unverified';
+
 export interface DebtContact {
   id?: string;
   name: string;
@@ -59,6 +70,11 @@ export interface DebtContact {
   mobile?: string;
   isPrimary?: boolean;
   isAccountsPayable?: boolean;
+  isInactive?: boolean;
+  inactiveReason?: string;
+  inactiveAt?: string;
+  inactiveBy?: string;
+  verifiedAt?: string;
 }
 
 export interface DebtInvoice {
@@ -116,6 +132,8 @@ export interface DebtAccount {
   franchiseeName?: string;
   serviceFuelSurcharge?: string;
   serviceFuelSurchargeValue?: number | string;
+  requiresPortalInvoiceSubmission?: boolean;
+  invoicePortalUrl?: string;
   accountAdminFee?: string;
   accountAdminFeeNotApplicable?: string;
   assignedTo: DebtAssignedUser | null;
@@ -130,6 +148,8 @@ export interface DebtAccount {
   agingBucket: DebtAgingBucket;
   lastContactedAt: string | null;
   lastContactOutcome: DebtCallOutcome | null;
+  lastContactedBy?: DebtContactActor | null;
+  lastContactMethod?: DebtContactMethod | null;
   lastNoteSnippet: string | null;
   cancellationRequested: boolean;
   cancellationRequestId?: string;
@@ -141,6 +161,12 @@ export interface DebtAccount {
   outstandingDebtIncGst?: number;
   past12MonthsRevenueIncGst?: number;
   debtorDays?: number | null;
+  contactsLastVerifiedAt?: string | null;
+  contactsLastVerifiedBy?: { uid: string; name: string; email?: string } | null;
+  contactVerificationStatus?: ContactVerificationStatus;
+  contactNeedsUpdateReason?: string | null;
+  contactFlaggedAt?: string | null;
+  contactFlaggedBy?: { uid: string; name: string } | null;
   invoices: DebtInvoice[];
   updatedAt?: string;
 }
@@ -175,6 +201,7 @@ export interface LogCallNoteRequest {
   companyId: string;
   note: string;
   outcome: DebtCallOutcome;
+  contactMethod?: DebtContactMethod;
   nextCallbackDate?: string | null;
   promiseToPayDate?: string | null;
   promisedAmount?: number | null;
@@ -266,16 +293,64 @@ export interface SetRtaCustomerStatusRequest {
   reason?: string;
 }
 
+export interface UpdateInvoicePortalRequest {
+  action: 'update_invoice_portal';
+  companyId: string;
+  requiresPortalInvoiceSubmission: boolean;
+  invoicePortalUrl?: string;
+}
+
+export interface ConfirmContactsVerifiedRequest {
+  action: 'confirm_contacts_verified';
+  companyId: string;
+  note?: string;
+}
+
+export interface FlagContactNeedsUpdateRequest {
+  action: 'flag_contact_needs_update';
+  companyId: string;
+  contactId?: string;
+  contactName?: string;
+  reason: string;
+}
+
+export interface UpsertDebtContactRequest {
+  action: 'upsert_debt_contact';
+  companyId: string;
+  contact: {
+    id?: string;
+    firstName: string;
+    lastName: string;
+    name?: string;
+    title?: string;
+    email?: string;
+    phone?: string;
+    mobile?: string;
+    isPrimary?: boolean;
+    isAccountsPayable?: boolean;
+  };
+}
+
+export interface AddToMyListRequest {
+  action: 'add_to_my_list';
+  companyId: string;
+}
+
 export type DebtManagementPostRequest =
   | AssignEvenSplitRequest
   | AssignSingleRequest
+  | AddToMyListRequest
   | LogCallNoteRequest
   | AdjustPricingRequest
+  | UpdateInvoicePortalRequest
   | SendCancellationEscalationRequest
   | ToggleInvoicePaymentWatchRequest
   | MarkInvoicePaidRequest
   | SendInvoicesEmailRequest
-  | SetRtaCustomerStatusRequest;
+  | SetRtaCustomerStatusRequest
+  | ConfirmContactsVerifiedRequest
+  | FlagContactNeedsUpdateRequest
+  | UpsertDebtContactRequest;
 
 /**
  * Formats a financial amount as Australian currency with commas.

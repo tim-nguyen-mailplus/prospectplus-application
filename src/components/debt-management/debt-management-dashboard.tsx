@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import {
   DebtAccount,
@@ -14,6 +14,12 @@ import {
   resolveNextAssignedAccount,
   resolvePrevAssignedAccount,
 } from '@/lib/debt-management-types';
+import {
+  compareLastContacted,
+  evaluateLastContact,
+  LastContactFilterValue,
+  matchesLastContactFilter,
+} from '@/lib/debt-management/last-contact';
 import {
   DollarSign,
   Users,
@@ -49,6 +55,7 @@ import {
   BellRing,
   BarChart3,
   X,
+  UserPlus,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -68,14 +75,16 @@ import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filte
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { DebtActionDrawer } from './debt-action-drawer';
 import { DebtActionWorkbench } from './debt-action-workbench';
+import { InvoicePortalEditor } from './invoice-portal-editor';
 import { DebtAnalyticsSection } from './debt-analytics-section';
 import { SplitWorkloadDialog } from './split-workload-dialog';
+import { evaluateContactVerification } from '@/lib/debt-management/contact-verification';
 import { LogEnquiryDialog } from '@/components/accounts-enquiries/log-enquiry-dialog';
 import { canManageDebtAllocations } from '@/lib/lead-permissions';
 import { useToast } from '@/hooks/use-toast';
 
-type WorkflowTab = 'all' | 'action_today' | 'my_accounts' | 'unassigned' | 'critical_60';
-type SortField = 'balance' | 'days_overdue' | 'name' | 'invoices_count' | 'invoice_id' | 'oldest_due_date' | 'debtor_days';
+type WorkflowTab = 'all' | 'action_today' | 'my_accounts' | 'unassigned' | 'critical_60' | 'contact_review';
+type SortField = 'balance' | 'days_overdue' | 'name' | 'invoices_count' | 'invoice_id' | 'oldest_due_date' | 'debtor_days' | 'last_contacted';
 type SortDirection = 'asc' | 'desc';
 
 export default function DebtManagementDashboard() {
@@ -90,6 +99,47 @@ export default function DebtManagementDashboard() {
 
   // Workflow Tabs & Filters
   const [activeTab, setActiveTab] = useState<WorkflowTab>('all');
+  const [pendingCompanyId, setPendingCompanyId] = useState<string | null>(null);
+  const [addingToListId, setAddingToListId] = useState<string | null>(null);
+  const hasInitializedDefaultTab = useRef(false);
+
+  // Permissions (Finance Manager / Admin / SuperAdmin)
+  const canDistribute = canManageDebtAllocations(userProfile, isSuperAdmin, user?.uid);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    const searchParam = params.get('search');
+    const companyIdParam = params.get('companyId');
+
+    if (searchParam) {
+      applyFilters((prev) => ({ ...prev, search: searchParam }));
+      setActiveTab('all');
+      hasInitializedDefaultTab.current = true;
+    }
+    if (companyIdParam) {
+      setPendingCompanyId(companyIdParam);
+      setActiveTab('all');
+      hasInitializedDefaultTab.current = true;
+    }
+    if (
+      tabParam === 'contact_review' ||
+      tabParam === 'action_today' ||
+      tabParam === 'critical_60' ||
+      tabParam === 'my_accounts' ||
+      tabParam === 'unassigned' ||
+      tabParam === 'all'
+    ) {
+      setActiveTab(tabParam);
+      hasInitializedDefaultTab.current = true;
+    } else if (!hasInitializedDefaultTab.current && userProfile) {
+      if (!canDistribute) {
+        setActiveTab('my_accounts');
+      }
+      hasInitializedDefaultTab.current = true;
+    }
+  }, [canDistribute, userProfile]);
   const {
     draftFilters,
     appliedFilters,
@@ -105,6 +155,7 @@ export default function DebtManagementDashboard() {
     companyStatusFilter: string;
     agingFilter: DebtAgingBucket | 'all';
     statusFilter: DebtStatus | 'all';
+    lastContactFilter: LastContactFilterValue;
   }>({
     search: '',
     assigneeFilter: 'all',
@@ -112,6 +163,7 @@ export default function DebtManagementDashboard() {
     companyStatusFilter: 'all',
     agingFilter: 'all',
     statusFilter: 'all',
+    lastContactFilter: 'all',
   });
 
   // Sorting
@@ -132,9 +184,6 @@ export default function DebtManagementDashboard() {
   // Copied indicator
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showCharts, setShowCharts] = useState<boolean>(true);
-
-  // Permissions (Finance Manager / Admin / SuperAdmin)
-  const canDistribute = canManageDebtAllocations(userProfile, isSuperAdmin, user?.uid);
 
   const fetchAccounts = async (isManualRefresh = false) => {
     if (isManualRefresh) setRefreshing(true);
@@ -188,22 +237,24 @@ export default function DebtManagementDashboard() {
     fetchAccounts();
   }, [user?.uid, userProfile?.activeRole, userProfile?.role]);
 
-  // Ensure regular users cannot stay on manager-only tabs
   useEffect(() => {
-    if (!canDistribute && (activeTab === 'unassigned' || activeTab === 'my_accounts')) {
-      setActiveTab('all');
+    if (!pendingCompanyId || accounts.length === 0) return;
+    const match = accounts.find((a) => a.companyId === pendingCompanyId);
+    if (match) {
+      setActiveAccount(match);
+      setViewMode('workbench');
+      setPendingCompanyId(null);
     }
-  }, [canDistribute, activeTab]);
+  }, [pendingCompanyId, accounts]);
 
   const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
 
-  // Strict role scoping:
-  // Managers (Admins, Superadmins, Finance Manager) see all accounts (assigned & unassigned).
-  // Non-managers (regular Finance collectors) see ONLY accounts assigned to them.
+  // All authorized Debt Management users can view/search overdue accounts so they can
+  // chase unassigned/other accounts and add them to their own list.
+  // Non-managers default to the "My List" (my_accounts) tab on load.
   const visibleAccounts = useMemo(() => {
-    if (canDistribute) return accounts;
-    return accounts.filter((a) => a.assignedTo && a.assignedTo.uid === user?.uid);
-  }, [accounts, canDistribute, user?.uid]);
+    return accounts;
+  }, [accounts]);
 
   // Quick Tab Counts computed strictly from visible accounts
   const tabCounts = useMemo(() => {
@@ -217,12 +268,14 @@ export default function DebtManagementDashboard() {
       (a) => a.assignedTo && a.assignedTo.uid === user?.uid
     ).length;
 
-    const unassignedCount = canDistribute
-      ? visibleAccounts.filter((a) => !a.assignedTo).length
-      : 0;
+    const unassignedCount = visibleAccounts.filter((a) => !a.assignedTo).length;
 
     const criticalCount = visibleAccounts.filter(
       (a) => a.maxDaysOverdue >= 60 || a.cancellationRequested
+    ).length;
+
+    const contactReviewCount = visibleAccounts.filter(
+      (a) => evaluateContactVerification(a).isReminderDue
     ).length;
 
     return {
@@ -231,6 +284,7 @@ export default function DebtManagementDashboard() {
       my_accounts: myAccountsCount,
       unassigned: unassignedCount,
       critical_60: criticalCount,
+      contact_review: contactReviewCount,
     };
   }, [visibleAccounts, todayStr, user?.uid, canDistribute]);
 
@@ -248,6 +302,8 @@ export default function DebtManagementDashboard() {
         if (acc.assignedTo) return false;
       } else if (activeTab === 'critical_60') {
         if (acc.maxDaysOverdue < 60 && !acc.cancellationRequested) return false;
+      } else if (activeTab === 'contact_review') {
+        if (!evaluateContactVerification(acc).isReminderDue) return false;
       }
 
       // Search Query
@@ -294,6 +350,14 @@ export default function DebtManagementDashboard() {
         return false;
       }
 
+      // Last Contacted Filter
+      if (
+        appliedFilters.lastContactFilter !== 'all' &&
+        !matchesLastContactFilter(acc.lastContactedAt, appliedFilters.lastContactFilter)
+      ) {
+        return false;
+      }
+
       return true;
     });
 
@@ -318,6 +382,8 @@ export default function DebtManagementDashboard() {
         comparison = dateA.localeCompare(dateB);
       } else if (sortField === 'debtor_days') {
         comparison = (a.debtorDays ?? -1) - (b.debtorDays ?? -1);
+      } else if (sortField === 'last_contacted') {
+        comparison = compareLastContacted(a.lastContactedAt, b.lastContactedAt);
       }
       return sortDirection === 'asc' ? comparison : -comparison;
     });
@@ -555,6 +621,67 @@ export default function DebtManagementDashboard() {
     }
   };
 
+  const handleAddToMyList = async (companyId: string) => {
+    if (!user?.uid) {
+      toast({
+        title: 'Sign in required',
+        description: 'You must be signed in to add an account to your list.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setAddingToListId(companyId);
+    try {
+      const userRole = userProfile?.activeRole || userProfile?.role || '';
+      const res = await fetch('/api/debt-management', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-name': userProfile?.displayName || user?.displayName || userProfile?.firstName || 'Debt Specialist',
+          'x-user-email': userProfile?.email || user?.email || '',
+          'x-user-uid': user.uid,
+          'x-user-role': userRole,
+        },
+        body: JSON.stringify({
+          action: 'add_to_my_list',
+          companyId,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to add account to your list.');
+      }
+
+      if (data.assignedTo) {
+        setAccounts((prev) =>
+          prev.map((acc) =>
+            acc.companyId === companyId ? { ...acc, assignedTo: data.assignedTo } : acc
+          )
+        );
+        setActiveAccount((prev) =>
+          prev && prev.companyId === companyId ? { ...prev, assignedTo: data.assignedTo } : prev
+        );
+      }
+
+      toast({
+        title: 'Added to My List',
+        description: data.message || 'Account assigned to your list.',
+      });
+
+      fetchAccounts(false);
+    } catch (err: any) {
+      toast({
+        title: 'Action Failed',
+        description: err.message || 'Could not add account to your list.',
+        variant: 'destructive',
+      });
+    } finally {
+      setAddingToListId(null);
+    }
+  };
+
   const handleToggleWatch = async (
     companyId: string,
     invoiceId: string,
@@ -699,12 +826,17 @@ export default function DebtManagementDashboard() {
       'Aging Bucket',
       'Invoice Terms',
       'Customer Invoice Terms',
+      'Requires Portal Submission',
+      'Invoice Portal URL',
       'Debtor Days',
       'Debt Status',
       'Assigned Collector',
       'Next Callback Date',
       'Promise to Pay Date',
       'Promised Amount',
+      'Last Contacted At',
+      'Last Contact Outcome',
+      'Last Contacted By',
       'Cancellation Escalated',
     ];
 
@@ -727,12 +859,17 @@ export default function DebtManagementDashboard() {
       escapeCsv(a.agingBucket),
       escapeCsv(a.invoiceTerms || ''),
       escapeCsv(a.customerInvoiceTerms || ''),
+      a.requiresPortalInvoiceSubmission ? 'YES' : 'NO',
+      escapeCsv(a.invoicePortalUrl || ''),
       a.debtorDays != null ? a.debtorDays.toFixed(1) : '',
       escapeCsv(a.debtStatus),
       escapeCsv(a.assignedTo?.name || 'Unassigned'),
       escapeCsv(a.nextCallbackDate || ''),
       escapeCsv(a.promiseToPayDate || ''),
       a.promisedAmount != null ? a.promisedAmount.toFixed(2) : '',
+      escapeCsv(a.lastContactedAt || ''),
+      escapeCsv(a.lastContactOutcome || ''),
+      escapeCsv(a.lastContactedBy?.name || ''),
       a.cancellationRequested ? 'YES' : 'NO',
     ]);
 
@@ -969,7 +1106,7 @@ export default function DebtManagementDashboard() {
           />
         </div>
 
-        <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 ${canDistribute ? 'xl:grid-cols-6' : 'xl:grid-cols-5'} gap-3.5 items-end`}>
+        <div className={`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 ${canDistribute ? 'xl:grid-cols-7' : 'xl:grid-cols-6'} gap-3.5 items-end`}>
           {/* Search Input */}
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
@@ -1088,6 +1225,28 @@ export default function DebtManagementDashboard() {
               triggerClassName="w-full h-9 text-xs bg-white border-slate-200"
             />
           </div>
+
+          {/* Last Contacted Filter */}
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-slate-700 flex items-center gap-1.5">
+              <PhoneCall className="w-3.5 h-3.5 text-slate-400" />
+              Last Contacted
+            </label>
+            <SearchableSelect
+              value={draftFilters.lastContactFilter}
+              onValueChange={(val: any) => updateDraftFilter('lastContactFilter', val)}
+              placeholder="All Contact States"
+              searchPlaceholder="Search contact state..."
+              options={[
+                { value: "all", label: "All Contact States" },
+                { value: "never", label: "Never Contacted" },
+                { value: "7d_plus", label: "Needs Follow-up (7+ Days / Never)" },
+                { value: "14d_plus", label: "Critical Stale (14+ Days / Never)" },
+                { value: "recent_7d", label: "Contacted Last 7 Days" },
+              ]}
+              triggerClassName="w-full h-9 text-xs bg-white border-slate-200"
+            />
+          </div>
         </div>
       </div>
 
@@ -1104,7 +1263,7 @@ export default function DebtManagementDashboard() {
                 : 'text-slate-600 hover:text-slate-900 hover:bg-white'
                 }`}
             >
-              {canDistribute ? 'All Overdue Queue' : 'My Assigned Queue'}
+              All Overdue Queue
               <span
                 className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${activeTab === 'all' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
                   }`}
@@ -1131,45 +1290,41 @@ export default function DebtManagementDashboard() {
               </span>
             </button>
 
-            {canDistribute && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('my_accounts')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'my_accounts'
-                  ? 'bg-[#095c7b] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+            <button
+              type="button"
+              onClick={() => setActiveTab('my_accounts')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'my_accounts'
+                ? 'bg-[#095c7b] text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                }`}
+            >
+              <Users className={`w-3.5 h-3.5 ${activeTab === 'my_accounts' ? 'text-white' : 'text-[#095c7b]'}`} />
+              My List
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${activeTab === 'my_accounts' ? 'bg-white/20 text-white' : 'bg-[#095c7b]/10 text-[#095c7b]'
                   }`}
               >
-                <Users className={`w-3.5 h-3.5 ${activeTab === 'my_accounts' ? 'text-white' : 'text-[#095c7b]'}`} />
-                My Accounts
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${activeTab === 'my_accounts' ? 'bg-white/20 text-white' : 'bg-[#095c7b]/10 text-[#095c7b]'
-                    }`}
-                >
-                  {tabCounts.my_accounts}
-                </span>
-              </button>
-            )}
+                {tabCounts.my_accounts}
+              </span>
+            </button>
 
-            {canDistribute && (
-              <button
-                type="button"
-                onClick={() => setActiveTab('unassigned')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'unassigned'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+            <button
+              type="button"
+              onClick={() => setActiveTab('unassigned')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'unassigned'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                }`}
+            >
+              <AlertCircle className={`w-3.5 h-3.5 ${activeTab === 'unassigned' ? 'text-white' : 'text-amber-600'}`} />
+              Unallocated Pool
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${activeTab === 'unassigned' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
                   }`}
               >
-                <AlertCircle className={`w-3.5 h-3.5 ${activeTab === 'unassigned' ? 'text-white' : 'text-amber-600'}`} />
-                Unallocated Pool
-                <span
-                  className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${activeTab === 'unassigned' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
-                    }`}
-                >
-                  {tabCounts.unassigned}
-                </span>
-              </button>
-            )}
+                {tabCounts.unassigned}
+              </span>
+            </button>
 
             <button
               type="button"
@@ -1186,6 +1341,24 @@ export default function DebtManagementDashboard() {
                   }`}
               >
                 {tabCounts.critical_60}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('contact_review')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${activeTab === 'contact_review'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                }`}
+            >
+              <BellRing className={`w-3.5 h-3.5 ${activeTab === 'contact_review' ? 'text-white' : 'text-amber-600'}`} />
+              Contact Review
+              <span
+                className={`px-1.5 py-0.2 rounded-full text-[10px] font-extrabold ${activeTab === 'contact_review' ? 'bg-white/20 text-white' : 'bg-amber-100 text-amber-800'
+                  }`}
+              >
+                {tabCounts.contact_review}
               </span>
             </button>
           </div>
@@ -1375,6 +1548,7 @@ export default function DebtManagementDashboard() {
                 </th>
                 <th className="py-3 px-4 text-left whitespace-nowrap">Invoice Terms</th>
                 <th className="py-3 px-4 text-left whitespace-nowrap">Customer Invoice Terms</th>
+                <th className="py-3 px-4 text-left whitespace-nowrap">Invoice Portal</th>
                 <th
                   onClick={() => toggleSort('debtor_days')}
                   className={`py-3 px-4 text-right cursor-pointer select-none transition-colors duration-150 whitespace-nowrap ${sortField === 'debtor_days'
@@ -1391,6 +1565,21 @@ export default function DebtManagementDashboard() {
                   </div>
                 </th>
                 <th className="py-3 px-4 text-left">Assigned Collector</th>
+                <th
+                  onClick={() => toggleSort('last_contacted')}
+                  className={`py-3 px-4 text-left cursor-pointer select-none transition-colors duration-150 whitespace-nowrap ${sortField === 'last_contacted'
+                    ? 'bg-[#095c7b]/10 text-[#095c7b] font-black'
+                    : 'hover:bg-slate-100/80 text-slate-700'
+                    }`}
+                  title="Sort by Last Contacted Date"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <span>Last Contacted</span>
+                    {sortField === 'last_contacted' && (
+                      sortDirection === 'asc' ? <ArrowUp className="w-3.5 h-3.5 text-[#095c7b] shrink-0" /> : <ArrowDown className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
+                    )}
+                  </div>
+                </th>
                 <th className="py-3 px-4 text-left">Follow-up / Promise</th>
                 <th className="py-3 px-4 text-center">Status</th>
                 <th className="py-3 px-4 text-right">Action</th>
@@ -1431,11 +1620,17 @@ export default function DebtManagementDashboard() {
                     <td className="py-3 px-4">
                       <div className="h-5 bg-slate-200 rounded w-20" />
                     </td>
+                    <td className="py-3 px-4">
+                      <div className="h-5 bg-slate-200 rounded w-16" />
+                    </td>
                     <td className="py-3 px-4 text-right">
                       <div className="h-5 bg-slate-200 rounded w-16 ml-auto" />
                     </td>
                     <td className="py-3 px-4">
                       <div className="h-7 bg-slate-200 rounded-md w-32" />
+                    </td>
+                    <td className="py-3 px-4">
+                      <div className="h-5 bg-slate-200 rounded w-24" />
                     </td>
                     <td className="py-3 px-4">
                       <div className="h-5 bg-slate-200 rounded w-24" />
@@ -1450,7 +1645,7 @@ export default function DebtManagementDashboard() {
                 ))
               ) : processedAccounts.length === 0 ? (
                 <tr>
-                  <td colSpan={canDistribute ? 12 : 11} className="py-20 text-center text-slate-400">
+                  <td colSpan={canDistribute ? 14 : 13} className="py-20 text-center text-slate-400">
                     <div className="flex flex-col items-center justify-center gap-2.5 max-w-md mx-auto">
                       <div className="p-3.5 rounded-full bg-emerald-50 text-emerald-600 border border-emerald-200 shadow-xs">
                         <CheckCircle2 className="w-8 h-8" />
@@ -1571,6 +1766,25 @@ export default function DebtManagementDashboard() {
                                   </a>
                                 </>
                               )}
+                              {(() => {
+                                const cv = evaluateContactVerification(acc);
+                                if (!cv.isReminderDue) return null;
+                                return (
+                                  <>
+                                    <span className="text-slate-300">•</span>
+                                    <span
+                                      className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                                        cv.state === 'needs_update'
+                                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                          : 'bg-amber-50 text-amber-700 border-amber-200'
+                                      }`}
+                                      title={cv.description}
+                                    >
+                                      {cv.badgeLabel}
+                                    </span>
+                                  </>
+                                );
+                              })()}
                             </div>
                           </div>
                         </div>
@@ -1725,6 +1939,36 @@ export default function DebtManagementDashboard() {
                         )}
                       </td>
 
+                      {/* Invoice Portal */}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <InvoicePortalEditor
+                          companyId={acc.companyId}
+                          companyName={acc.companyName}
+                          requiresPortalInvoiceSubmission={acc.requiresPortalInvoiceSubmission}
+                          invoicePortalUrl={acc.invoicePortalUrl}
+                          currentUser={{
+                            name: userProfile?.displayName || user?.displayName || userProfile?.firstName || 'Staff',
+                            email: userProfile?.email || user?.email || '',
+                            uid: user?.uid,
+                          }}
+                          variant="compact"
+                          onUpdated={(next) => {
+                            setAccounts((prev) =>
+                              prev.map((item) =>
+                                item.companyId === next.companyId
+                                  ? {
+                                    ...item,
+                                    requiresPortalInvoiceSubmission:
+                                      next.requiresPortalInvoiceSubmission,
+                                    invoicePortalUrl: next.invoicePortalUrl,
+                                  }
+                                  : item
+                              )
+                            );
+                          }}
+                        />
+                      </td>
+
                       {/* Debtor Days */}
                       <td
                         className="py-3 px-4 text-right whitespace-nowrap"
@@ -1758,39 +2002,107 @@ export default function DebtManagementDashboard() {
                       {/* Assigned Collector / Inline Reassignment */}
                       <td className="py-3 px-4">
                         {canDistribute ? (
-                          <Select
-                            value={acc.assignedTo?.uid || 'none'}
-                            onValueChange={(val) => handleInlineReassign(acc.companyId, val)}
-                          >
-                            <SelectTrigger className="h-7.5 text-xs bg-white border-slate-200 w-36 shadow-2xs hover:border-slate-300">
-                              <SelectValue placeholder="Unassigned" />
-                            </SelectTrigger>
-                            <SelectContent className="bg-white">
-                              <SelectItem value="none" className="text-xs text-amber-800 font-semibold">
-                                Unassigned
-                              </SelectItem>
-                              {teamMembers.map((m) => (
-                                <SelectItem key={m.uid} value={m.uid} className="text-xs">
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                    <span>{m.name}</span>
-                                  </div>
+                          <div className="flex flex-col items-start gap-1">
+                            <Select
+                              value={acc.assignedTo?.uid || 'none'}
+                              onValueChange={(val) => handleInlineReassign(acc.companyId, val)}
+                            >
+                              <SelectTrigger className="h-7.5 text-xs bg-white border-slate-200 w-36 shadow-2xs hover:border-slate-300">
+                                <SelectValue placeholder="Unassigned" />
+                              </SelectTrigger>
+                              <SelectContent className="bg-white">
+                                <SelectItem value="none" className="text-xs text-amber-800 font-semibold">
+                                  Unassigned
                                 </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        ) : acc.assignedTo ? (
-                          <div className="flex items-center gap-1.5">
-                            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                            <span className="font-semibold text-slate-800 text-xs truncate max-w-[130px]">
-                              {acc.assignedTo.name}
-                            </span>
+                                {teamMembers.map((m) => (
+                                  <SelectItem key={m.uid} value={m.uid} className="text-xs">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                      <span>{m.name}</span>
+                                    </div>
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            {acc.assignedTo?.uid !== user?.uid && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={addingToListId === acc.companyId}
+                                onClick={() => handleAddToMyList(acc.companyId)}
+                                className="h-6 px-2 text-[11px] font-semibold text-[#095c7b] hover:text-[#074760] hover:bg-[#095c7b]/10 gap-1 cursor-pointer"
+                              >
+                                <UserPlus className="w-3 h-3" />
+                                <span>{addingToListId === acc.companyId ? 'Adding...' : 'Add to My List'}</span>
+                              </Button>
+                            )}
                           </div>
                         ) : (
-                          <Badge variant="outline" className="text-[10px] text-amber-800 border-amber-200 bg-amber-50">
-                            Unassigned
-                          </Badge>
+                          <div className="flex flex-col items-start gap-1.5">
+                            {acc.assignedTo ? (
+                              <div className="flex items-center gap-1.5">
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                                <span className="font-semibold text-slate-800 text-xs truncate max-w-[130px]">
+                                  {acc.assignedTo.uid === user?.uid ? 'Assigned to You' : acc.assignedTo.name}
+                                </span>
+                              </div>
+                            ) : (
+                              <Badge variant="outline" className="text-[10px] text-amber-800 border-amber-200 bg-amber-50">
+                                Unassigned
+                              </Badge>
+                            )}
+                            {acc.assignedTo?.uid !== user?.uid && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={addingToListId === acc.companyId}
+                                onClick={() => handleAddToMyList(acc.companyId)}
+                                className="h-6.5 px-2 text-[11px] font-semibold bg-white hover:bg-[#095c7b]/5 text-[#095c7b] border-[#095c7b]/30 gap-1 cursor-pointer"
+                              >
+                                <UserPlus className="w-3 h-3" />
+                                <span>{addingToListId === acc.companyId ? 'Adding...' : 'Add to My List'}</span>
+                              </Button>
+                            )}
+                          </div>
                         )}
+                      </td>
+
+                      {/* Last Contacted */}
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {(() => {
+                          const lc = evaluateLastContact(acc.lastContactedAt);
+                          const pillClass =
+                            lc.status === 'never'
+                              ? 'bg-rose-50 text-rose-700 border-rose-200'
+                              : lc.status === 'stale'
+                                ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                : lc.status === 'aging'
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200';
+                          const titleParts = [
+                            lc.formattedDateTime ? `Last contacted: ${lc.formattedDateTime}` : 'Never contacted by Debt Management',
+                            acc.lastContactOutcome ? `Outcome: ${acc.lastContactOutcome}` : null,
+                            acc.lastContactedBy?.name ? `By: ${acc.lastContactedBy.name}` : null,
+                          ].filter(Boolean);
+                          return (
+                            <div className="space-y-0.5" title={titleParts.join(' • ')}>
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold ${pillClass}`}
+                              >
+                                <Clock className="w-3 h-3 shrink-0" />
+                                <span>{lc.label}</span>
+                              </span>
+                              {lc.formattedDate && (
+                                <div className="text-[10px] text-slate-500 font-medium truncate max-w-[140px]">
+                                  {lc.formattedDate}
+                                  {acc.lastContactedBy?.name ? ` • ${acc.lastContactedBy.name.split(' ')[0]}` : ''}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       {/* Follow-up / Promise */}

@@ -34,6 +34,7 @@ import {
   DebtContact,
   formatCurrency,
 } from '@/lib/debt-management-types';
+import { evaluateLastContact } from '@/lib/debt-management/last-contact';
 import { cn } from '@/lib/utils';
 import {
   Phone,
@@ -45,6 +46,7 @@ import {
   AlertCircle,
   FileText,
   UserCheck,
+  UserPlus,
   Send,
   Save,
   CheckCircle2,
@@ -73,6 +75,7 @@ import { DebtCancellationDialog } from './debt-cancellation-dialog';
 import { LogEnquiryDialog } from '@/components/accounts-enquiries/log-enquiry-dialog';
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
 import { DebtEmailInvoicesDialog } from './debt-email-invoices-dialog';
+import { InvoicePortalEditor } from './invoice-portal-editor';
 import { doc, getDoc, collection, query, where, orderBy, getDocs, limit } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { useAuth } from '@/hooks/use-auth';
@@ -825,6 +828,56 @@ export function DebtActionDrawer({
     }
   };
 
+  const handleAddToMyList = async () => {
+    if (!account) return;
+    if (!currentUser?.uid) {
+      toast({
+        title: 'Sign in required',
+        description: 'You must be signed in to add an account to your list.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setIsReassigning(true);
+    try {
+      const res = await fetch('/api/debt-management', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-name': currentUser.name || 'Debt Specialist',
+          'x-user-email': currentUser.email || '',
+          'x-user-uid': currentUser.uid,
+        },
+        body: JSON.stringify({
+          action: 'add_to_my_list',
+          companyId: account.companyId,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to add account to your list.');
+      }
+
+      setReassignUid(currentUser.uid);
+      toast({
+        title: 'Added to My List',
+        description: data.message || 'Account assigned to your list.',
+      });
+
+      onUpdated();
+    } catch (err: any) {
+      toast({
+        title: 'Action Failed',
+        description: err.message || 'Could not add account to your list.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsReassigning(false);
+    }
+  };
+
   const handleMarkPaid = async (inv: DebtInvoice) => {
     if (!account) return;
     const confirmed = window.confirm(
@@ -937,6 +990,17 @@ export function DebtActionDrawer({
                         </span>
                       )}
                     </div>
+                    <div className="mt-2">
+                      <InvoicePortalEditor
+                        companyId={account.companyId}
+                        companyName={account.companyName}
+                        requiresPortalInvoiceSubmission={account.requiresPortalInvoiceSubmission}
+                        invoicePortalUrl={account.invoicePortalUrl}
+                        currentUser={currentUser}
+                        variant="dark-banner"
+                        onUpdated={() => onUpdated()}
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1027,6 +1091,39 @@ export function DebtActionDrawer({
                   {account.overdueInvoicesCount} Overdue Invoice{account.overdueInvoicesCount !== 1 ? 's' : ''}
                 </button>
 
+                {(() => {
+                  const lc = evaluateLastContact(account.lastContactedAt);
+                  const pillStyle =
+                    lc.status === 'never' || lc.status === 'stale'
+                      ? 'bg-rose-500/25 border-rose-300/40 text-rose-100'
+                      : lc.status === 'aging'
+                        ? 'bg-amber-500/25 border-amber-300/40 text-amber-100'
+                        : 'bg-emerald-500/25 border-emerald-300/40 text-emerald-100';
+                  return (
+                    <span
+                      className={cn(
+                        'inline-flex items-center gap-1.5 py-1.5 px-3 rounded-xl border text-xs font-semibold',
+                        pillStyle
+                      )}
+                      title={
+                        [
+                          lc.formattedDateTime ? `Last contacted: ${lc.formattedDateTime}` : 'Never contacted by Debt Management',
+                          account.lastContactOutcome ? `Outcome: ${account.lastContactOutcome}` : null,
+                          account.lastContactedBy?.name ? `By: ${account.lastContactedBy.name}` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' • ')
+                      }
+                    >
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Last Contacted: {lc.label}
+                        {account.lastContactedBy?.name ? ` (${account.lastContactedBy.name.split(' ')[0]})` : ''}
+                      </span>
+                    </span>
+                  );
+                })()}
+
                 {account.email && (
                   <a
                     href={`mailto:${account.email}?subject=Overdue%20MailPlus%20Invoices%20-%20${encodeURIComponent(account.companyName)}`}
@@ -1048,8 +1145,8 @@ export function DebtActionDrawer({
                 </button>
               </div>
 
-              {/* Reassignment Dropdown */}
-              <div className="flex items-center gap-2">
+              {/* Reassignment Dropdown & Add to My List */}
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs text-white/70 font-medium">Assigned:</span>
                 {canManageAllocations ? (
                   <Select
@@ -1074,8 +1171,28 @@ export function DebtActionDrawer({
                 ) : (
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white/15 border border-white/20 text-white text-xs font-medium">
                     <UserCheck className="w-3.5 h-3.5 text-emerald-300" />
-                    {account.assignedTo?.name || 'Assigned to You'}
+                    {account.assignedTo
+                      ? account.assignedTo.uid === currentUser?.uid
+                        ? 'Assigned to You'
+                        : account.assignedTo.name
+                      : 'Unassigned'}
                   </span>
+                )}
+                {account.assignedTo?.uid !== currentUser?.uid && (
+                  <button
+                    type="button"
+                    disabled={isReassigning}
+                    onClick={handleAddToMyList}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs font-semibold shadow-sm transition-all active:scale-95 cursor-pointer"
+                    title="Assign this account to yourself and add it to My List"
+                  >
+                    {isReassigning ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <UserPlus className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isReassigning ? 'Adding...' : 'Add to My List'}</span>
+                  </button>
                 )}
               </div>
             </div>

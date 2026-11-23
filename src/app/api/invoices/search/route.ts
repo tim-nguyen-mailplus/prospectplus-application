@@ -35,7 +35,9 @@ export interface SearchableInvoiceItem {
   franchiseeId: string;
   franchiseeName: string;
   invoiceDate: string;
+  startDate?: string;
   dueDate: string;
+  fuelSurchargePercent?: number;
   effectiveTerms: string;
   termsSource: 'customer' | 'invoice' | 'default';
   daysOverdue: number;
@@ -433,7 +435,13 @@ export async function GET(req: NextRequest) {
         franchiseeId,
         franchiseeName,
         invoiceDate,
+        startDate: toIsoDate(data.startDate || data.billingPeriodStart) || undefined,
         dueDate,
+        ...(data.fuelSurchargePercent !== undefined &&
+        data.fuelSurchargePercent !== null &&
+        !Number.isNaN(Number(data.fuelSurchargePercent))
+          ? { fuelSurchargePercent: Number(Number(data.fuelSurchargePercent).toFixed(2)) }
+          : {}),
         effectiveTerms,
         termsSource,
         daysOverdue,

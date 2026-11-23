@@ -13,7 +13,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ArrowRight, CheckCircle2, ChevronRight, RefreshCw } from 'lucide-react';
+import { ArrowRight, BellRing, CheckCircle2, ChevronRight, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { firestore } from '@/lib/firebase';
@@ -348,6 +348,37 @@ export default function DebtOverviewDashboard() {
             </>
           }
         />
+
+        {metrics.contactReviews.totalNeedingReview > 0 && (
+          <div className="rounded-2xl bg-white border border-amber-300/80 px-5 py-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+                <BellRing className="w-4 h-4" />
+              </div>
+              <div className="text-xs sm:text-sm text-[#1A3D33]">
+                <span className="font-semibold">
+                  {metrics.contactReviews.totalNeedingReview} assigned account
+                  {metrics.contactReviews.totalNeedingReview === 1 ? '' : 's'} need
+                  {metrics.contactReviews.totalNeedingReview === 1 ? 's' : ''} contact verification
+                </span>
+                <span className="text-[#2A4E43] ml-1.5">
+                  ({metrics.contactReviews.needsUpdateCount} flagged outdated ·{' '}
+                  {metrics.contactReviews.dueReviewCount} due for 30-day review)
+                </span>
+              </div>
+            </div>
+            <Button
+              asChild
+              size="sm"
+              className="bg-[#095C7B] hover:bg-[#074760] text-white h-8 text-xs font-semibold"
+            >
+              <Link href="/admin/debt-management?tab=contact_review">
+                Review Contacts
+                <ArrowRight className="h-3.5 w-3.5 ml-1.5" />
+              </Link>
+            </Button>
+          </div>
+        )}
 
         {/* 4-KPI Strip */}
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

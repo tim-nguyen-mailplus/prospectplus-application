@@ -1771,6 +1771,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [fuelSurchargeValueDraft, setFuelSurchargeValueDraft] = useState('');
   const [maapBankAcctNoDraft, setMaapBankAcctNoDraft] = useState('');
   const [customerPoDraft, setCustomerPoDraft] = useState('');
+  const [requiresPortalInvoiceDraft, setRequiresPortalInvoiceDraft] = useState(false);
+  const [invoicePortalUrlDraft, setInvoicePortalUrlDraft] = useState('');
   const [savingInvoicingRules, setSavingInvoicingRules] = useState(false);
 
   const handleOpenEditInvoicingRules = () => {
@@ -1792,6 +1794,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       (lead as any)?.purchaseOrderNumber ||
       ''
     );
+    setRequiresPortalInvoiceDraft(Boolean(lead.requiresPortalInvoiceSubmission));
+    setInvoicePortalUrlDraft(lead.invoicePortalUrl || '');
     setIsEditInvoicingRulesOpen(true);
   };
 
@@ -1810,6 +1814,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         ? (parseFloat(fuelSurchargeValueDraft.trim()) || fuelSurchargeValueDraft.trim())
         : '';
       const trimmedPo = customerPoDraft.trim();
+      const trimmedPortalUrl = invoicePortalUrlDraft.trim();
       const updates: Partial<Lead> = {
         accountAdminFeeNotApplicable: adminFeeNotApplicableDraft,
         customerInvoiceTerms: customerInvoiceTermsDraft,
@@ -1820,6 +1825,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         customerPO: trimmedPo,
         customerPo: trimmedPo,
         poNumber: trimmedPo,
+        requiresPortalInvoiceSubmission: requiresPortalInvoiceDraft,
+        invoicePortalUrl: trimmedPortalUrl,
       };
 
       await updateLeadDetails(lead.id, lead, updates);
@@ -1839,6 +1846,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               customerPO: trimmedPo,
               customerPo: trimmedPo,
               poNumber: trimmedPo,
+              requiresPortalInvoiceSubmission: requiresPortalInvoiceDraft,
+              invoicePortalUrl: trimmedPortalUrl,
             });
           }
         } catch { }
@@ -1855,6 +1864,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         customerPO: trimmedPo,
         customerPo: trimmedPo,
         poNumber: trimmedPo,
+        requiresPortalInvoiceSubmission: requiresPortalInvoiceDraft,
+        invoicePortalUrl: trimmedPortalUrl,
       }));
 
       // Record fuel surcharge history entry if rate/mode changed
@@ -2330,6 +2341,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [loadingInvoices, setLoadingInvoices] = useState(false);
   const [invoicesLoaded, setInvoicesLoaded] = useState(false);
   const [debtNotes, setDebtNotes] = useState<any[]>([]);
+  const [debtLastContact, setDebtLastContact] = useState<{
+    lastContactedAt: string | null;
+    lastContactOutcome: string | null;
+    lastContactedBy: { name: string } | null;
+  } | null>(null);
   const [loadingDebtNotes, setLoadingDebtNotes] = useState(false);
   const [showAllInvoices, setShowAllInvoices] = useState(false);
   const [expandedInvoiceIds, setExpandedInvoiceIds] = useState<Set<string>>(new Set());
@@ -3851,8 +3867,14 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         if (res.ok) {
           const d = await res.json();
           setDebtNotes(d.notes || []);
+          setDebtLastContact({
+            lastContactedAt: d.lastContactedAt || null,
+            lastContactOutcome: d.lastContactOutcome || null,
+            lastContactedBy: d.lastContactedBy || null,
+          });
         } else {
           setDebtNotes([]);
+          setDebtLastContact(null);
         }
       } catch (err) {
         console.error('Failed to fetch debt notes in profile:', err);
@@ -11842,7 +11864,43 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             </div>
                           </div>
 
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            {debtLastContact && (() => {
+                              const rawAt = debtLastContact.lastContactedAt;
+                              const parsedMs = rawAt ? Date.parse(rawAt) : NaN;
+                              const isValidDate = !Number.isNaN(parsedMs);
+                              const daysAgo = isValidDate
+                                ? Math.max(0, Math.floor((Date.now() - parsedMs) / 86_400_000))
+                                : null;
+                              const ageLabel =
+                                daysAgo === null
+                                  ? 'Never contacted'
+                                  : daysAgo === 0
+                                    ? 'Today'
+                                    : daysAgo === 1
+                                      ? '1d ago'
+                                      : `${daysAgo}d ago`;
+                              const toneClass =
+                                daysAgo === null || daysAgo >= 14
+                                  ? 'bg-rose-50 border-rose-200 text-rose-800'
+                                  : daysAgo >= 7
+                                    ? 'bg-amber-50 border-amber-200 text-amber-800'
+                                    : 'bg-slate-50 border-slate-200 text-slate-700';
+                              return (
+                                <div className={cn("text-right text-xs border rounded-md px-2.5 py-1", toneClass)}>
+                                  <span className="font-semibold block">Last Contacted</span>
+                                  <span>
+                                    {ageLabel}
+                                    {isValidDate
+                                      ? ` (${new Date(parsedMs).toLocaleDateString('en-AU', { day: '2-digit', month: 'short' })})`
+                                      : ''}
+                                    {debtLastContact.lastContactedBy?.name
+                                      ? ` • ${debtLastContact.lastContactedBy.name}`
+                                      : ''}
+                                  </span>
+                                </div>
+                              );
+                            })()}
                             {lead.debtPromiseDate && (
                               <div className="text-right text-xs bg-emerald-50 border border-emerald-200 rounded-md px-2.5 py-1 text-emerald-800">
                                 <span className="font-semibold block">Promise to Pay</span>
@@ -12014,6 +12072,35 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           label="Customer PO#"
                           value={lead.customerPO || lead.customerPo || lead.poNumber || (lead as any)?.purchaseOrderNumber || '-'}
                           copyable={Boolean(lead.customerPO || lead.customerPo || lead.poNumber || (lead as any)?.purchaseOrderNumber)}
+                          actionIcon={canManageInvoicingRules ? Edit : undefined}
+                          onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
+                          actionClassName="text-primary hover:text-primary/80 h-6 w-6"
+                        />
+                        <DetailItem
+                          icon={Globe}
+                          label="Portal Invoice Submission"
+                          value={
+                            lead.requiresPortalInvoiceSubmission
+                              ? lead.invoicePortalUrl
+                                ? (
+                                  <a
+                                    href={
+                                      /^(https?:\/\/)/i.test(lead.invoicePortalUrl.trim())
+                                        ? lead.invoicePortalUrl.trim()
+                                        : `https://${lead.invoicePortalUrl.trim()}`
+                                    }
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[#095c7b] hover:underline font-medium break-all"
+                                  >
+                                    <span>Required — Open Portal</span>
+                                    <ExternalLink className="w-3 h-3 shrink-0" />
+                                  </a>
+                                )
+                                : 'Required (No link added)'
+                              : 'No (Standard Email)'
+                          }
+                          copyable={Boolean(lead.invoicePortalUrl)}
                           actionIcon={canManageInvoicingRules ? Edit : undefined}
                           onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                           actionClassName="text-primary hover:text-primary/80 h-6 w-6"
@@ -14466,6 +14553,39 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               <p className="text-[10px] text-slate-500 mt-1">
                 Customer purchase order number pre-filled and displayed when creating an invoice.
               </p>
+            </div>
+
+            <div className="pt-2 border-t border-slate-100 space-y-2.5">
+              <div>
+                <Label className="text-xs font-semibold text-slate-700">Portal Invoice Submission</Label>
+                <Select
+                  value={requiresPortalInvoiceDraft ? 'Yes' : 'No'}
+                  onValueChange={(v) => setRequiresPortalInvoiceDraft(v === 'Yes')}
+                >
+                  <SelectTrigger className="h-8 text-xs mt-1 bg-white border-slate-300">
+                    <SelectValue placeholder="Select portal requirement" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="No">No — Standard Email Submission</SelectItem>
+                    <SelectItem value="Yes">Yes — Requires Portal Submission</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {requiresPortalInvoiceDraft && (
+                <div>
+                  <Label className="text-xs font-semibold text-slate-700">Invoice Portal Link (URL)</Label>
+                  <Input
+                    type="url"
+                    value={invoicePortalUrlDraft}
+                    onChange={e => setInvoicePortalUrlDraft(e.target.value)}
+                    placeholder="https://portal.customer.com/invoices"
+                    className="h-8 text-xs mt-1 bg-white border-slate-300"
+                  />
+                  <p className="text-[10px] text-slate-500 mt-1">
+                    Link used by the accounts team to submit invoices for this customer.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 

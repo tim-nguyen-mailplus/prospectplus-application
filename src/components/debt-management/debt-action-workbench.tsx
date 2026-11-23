@@ -23,8 +23,12 @@ import {
   DebtAssignedUser,
   DebtOpenTicket,
   DebtContact,
+  ContactVerificationStatus,
   formatCurrency,
 } from '@/lib/debt-management-types';
+import { evaluateContactVerification } from '@/lib/debt-management/contact-verification';
+import { evaluateLastContact } from '@/lib/debt-management/last-contact';
+import { DebtContactDialog } from './debt-contact-dialog';
 import { cn } from '@/lib/utils';
 import { LeadStatusBadge } from '@/components/lead-status-badge';
 import type { LeadStatus } from '@/lib/types';
@@ -68,12 +72,17 @@ import {
   Wand2,
   Power,
   PowerOff,
+  UserPlus,
+  Pencil,
+  UserX,
+  ShieldCheck,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { DebtCancellationDialog } from './debt-cancellation-dialog';
 import { RtaShipMateStatusDialog } from '@/components/rta-shipmate-status-dialog';
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
 import { DebtEmailInvoicesDialog } from './debt-email-invoices-dialog';
+import { InvoicePortalEditor } from './invoice-portal-editor';
 import { LogEnquiryDialog } from '@/components/accounts-enquiries/log-enquiry-dialog';
 import { doc, getDoc, collection, query, where, getDocs, limit } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
@@ -112,6 +121,7 @@ const CALL_OUTCOMES: Array<{ label: string; value: DebtCallOutcome }> = [
   { label: 'Left Voicemail', value: 'Left Voicemail' },
   { label: 'Sent Email / SMS Reminder', value: 'Sent Email / SMS' },
   { label: 'No Answer', value: 'No Answer' },
+  { label: 'Contact Left / Wrong Number', value: 'Contact Left / Wrong Number' },
   { label: 'Escalated to CS', value: 'Escalated to CS' },
   { label: 'General Note', value: 'General Note' },
 ];
@@ -157,6 +167,14 @@ const QUICK_NOTE_TEMPLATES = [
     chipClass: 'bg-sky-50 text-sky-800 border-sky-200/90 hover:bg-sky-100 hover:border-sky-300',
     iconClass: 'text-sky-600',
   },
+  {
+    label: 'Contact Left / Wrong #',
+    outcome: 'Contact Left / Wrong Number' as DebtCallOutcome,
+    text: 'Called contact number on file — advised contact no longer works at the company / wrong number. Need updated accounts payable contact.',
+    icon: UserX,
+    chipClass: 'bg-rose-50 text-rose-800 border-rose-200/90 hover:bg-rose-100 hover:border-rose-300',
+    iconClass: 'text-rose-600',
+  },
 ];
 
 const getOutcomeBadgeStyle = (outcome: DebtCallOutcome) => {
@@ -171,6 +189,8 @@ const getOutcomeBadgeStyle = (outcome: DebtCallOutcome) => {
       return 'bg-amber-50 text-amber-800 border-amber-200';
     case 'Sent Email / SMS':
       return 'bg-sky-50 text-sky-800 border-sky-200';
+    case 'Contact Left / Wrong Number':
+      return 'bg-rose-50 text-rose-800 border-rose-200';
     case 'Escalated to CS':
       return 'bg-rose-50 text-rose-800 border-rose-200';
     case 'No Answer':
@@ -268,6 +288,19 @@ export function DebtActionWorkbench({
   const [activeTab, setActiveTab] = useState<string>('call_down');
   const [markingPaidId, setMarkingPaidId] = useState<string | null>(null);
 
+  // Contact Verification & Inline Contact Editor States
+  const [contactVerificationMeta, setContactVerificationMeta] = useState<{
+    contactsLastVerifiedAt?: string | null;
+    contactVerificationStatus?: ContactVerificationStatus;
+    contactNeedsUpdateReason?: string | null;
+  }>({});
+  const [isContactDialogOpen, setIsContactDialogOpen] = useState(false);
+  const [editingContact, setEditingContact] = useState<DebtContact | null>(null);
+  const [contactDialogSubtitle, setContactDialogSubtitle] = useState<string | undefined>(undefined);
+  const [isConfirmingContacts, setIsConfirmingContacts] = useState(false);
+  const [flaggingContactKey, setFlaggingContactKey] = useState<string | null>(null);
+  const [postCallContactPrompt, setPostCallContactPrompt] = useState<'none' | 'left_company' | 'confirm_due'>('none');
+
   // Quick date calculators
   const getOffsetDate = (days: number) => {
     const d = new Date();
@@ -333,6 +366,11 @@ export function DebtActionWorkbench({
           if (Array.isArray(d.company.contacts) && d.company.contacts.length > 0) {
             setContacts(d.company.contacts);
           }
+          setContactVerificationMeta({
+            contactsLastVerifiedAt: d.company.contactsLastVerifiedAt ?? account?.contactsLastVerifiedAt ?? null,
+            contactVerificationStatus: d.company.contactVerificationStatus ?? account?.contactVerificationStatus,
+            contactNeedsUpdateReason: d.company.contactNeedsUpdateReason ?? account?.contactNeedsUpdateReason ?? null,
+          });
         }
       }
     } catch (err) {
@@ -348,6 +386,12 @@ export function DebtActionWorkbench({
       setOpenTickets(account.openTickets || []);
       setSelectedContact(null);
       setActiveTab('call_down');
+      setPostCallContactPrompt('none');
+      setContactVerificationMeta({
+        contactsLastVerifiedAt: account.contactsLastVerifiedAt || null,
+        contactVerificationStatus: account.contactVerificationStatus,
+        contactNeedsUpdateReason: account.contactNeedsUpdateReason || null,
+      });
       setNextCallbackDate(account.nextCallbackDate || '');
       setPromiseToPayDate(account.promiseToPayDate || '');
       setPromisedAmount(
@@ -614,6 +658,125 @@ export function DebtActionWorkbench({
 
   const risk = getRiskLevel();
 
+  const contactVerification = useMemo(() => {
+    return evaluateContactVerification({
+      contactsLastVerifiedAt: contactVerificationMeta.contactsLastVerifiedAt ?? account?.contactsLastVerifiedAt,
+      contactVerificationStatus: contactVerificationMeta.contactVerificationStatus ?? account?.contactVerificationStatus,
+      contactNeedsUpdateReason: contactVerificationMeta.contactNeedsUpdateReason ?? account?.contactNeedsUpdateReason,
+      contacts,
+    });
+  }, [contactVerificationMeta, account?.contactsLastVerifiedAt, account?.contactVerificationStatus, account?.contactNeedsUpdateReason, contacts]);
+
+  const handleOpenAddContact = (subtitle?: string) => {
+    setEditingContact(null);
+    setContactDialogSubtitle(subtitle);
+    setIsContactDialogOpen(true);
+  };
+
+  const handleOpenEditContact = (contact: DebtContact) => {
+    setEditingContact(contact);
+    setContactDialogSubtitle(undefined);
+    setIsContactDialogOpen(true);
+  };
+
+  const handleConfirmContactsVerified = async () => {
+    if (!account) return;
+    setIsConfirmingContacts(true);
+    try {
+      const res = await fetch('/api/debt-management', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-name': currentUser?.name || 'Debt Specialist',
+          'x-user-email': currentUser?.email || '',
+          'x-user-uid': currentUser?.uid || '',
+        },
+        body: JSON.stringify({
+          action: 'confirm_contacts_verified',
+          companyId: account.companyId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to confirm contacts.');
+      }
+      setContactVerificationMeta({
+        contactsLastVerifiedAt: data.contactsLastVerifiedAt || new Date().toISOString(),
+        contactVerificationStatus: 'verified',
+        contactNeedsUpdateReason: null,
+      });
+      setPostCallContactPrompt('none');
+      toast({
+        title: 'Contacts Confirmed',
+        description: `Contact details for ${account.companyName} marked as verified.`,
+      });
+      onUpdated();
+    } catch (err: any) {
+      toast({
+        title: 'Verification Failed',
+        description: err?.message || 'Could not confirm contacts.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsConfirmingContacts(false);
+    }
+  };
+
+  const handleFlagContactNeedsUpdate = async (contact?: DebtContact, reasonOverride?: string) => {
+    if (!account) return;
+    const key = contact?.id || contact?.name || 'account';
+    setFlaggingContactKey(key);
+    const reason = reasonOverride || (contact ? `${contact.name} no longer at company / wrong number` : 'Contact no longer at company / wrong number');
+    try {
+      const res = await fetch('/api/debt-management', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-name': currentUser?.name || 'Debt Specialist',
+          'x-user-email': currentUser?.email || '',
+          'x-user-uid': currentUser?.uid || '',
+        },
+        body: JSON.stringify({
+          action: 'flag_contact_needs_update',
+          companyId: account.companyId,
+          contactId: contact?.id,
+          contactName: contact?.name,
+          reason,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to flag contact.');
+      }
+      if (Array.isArray(data.contacts) && data.contacts.length > 0) {
+        setContacts(data.contacts);
+      }
+      setContactVerificationMeta((prev) => ({
+        ...prev,
+        contactVerificationStatus: 'needs_update',
+        contactNeedsUpdateReason: reason,
+      }));
+      if (selectedContact && contact && selectedContact.name === contact.name) {
+        setSelectedContact(null);
+      }
+      toast({
+        title: 'Contact Flagged as Outdated',
+        description: 'Please add the replacement contact details below.',
+      });
+      onUpdated();
+      fetchNotes(account.companyId);
+      handleOpenAddContact(`${contact ? `${contact.name} was marked inactive. ` : ''}Add the new accounts payable or primary contact for ${account.companyName}.`);
+    } catch (err: any) {
+      toast({
+        title: 'Flag Failed',
+        description: err?.message || 'Could not flag contact.',
+        variant: 'destructive',
+      });
+    } finally {
+      setFlaggingContactKey(null);
+    }
+  };
+
   const handleViewInvoice = async (inv: DebtInvoice) => {
     setIsLoadingInvoice(true);
     try {
@@ -718,6 +881,38 @@ export function DebtActionWorkbench({
       if (data.note) {
         setCallNotes((prev) => [data.note, ...prev]);
       }
+
+      if (outcome === 'Contact Left / Wrong Number') {
+        await fetch('/api/debt-management', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-user-name': currentUser?.name || 'Debt Specialist',
+            'x-user-email': currentUser?.email || '',
+            'x-user-uid': currentUser?.uid || '',
+          },
+          body: JSON.stringify({
+            action: 'flag_contact_needs_update',
+            companyId: account.companyId,
+            contactId: selectedContact?.id,
+            contactName: selectedContact?.name,
+            reason: selectedContact
+              ? `${selectedContact.name} left company / wrong number`
+              : 'Contact left company / wrong number',
+          }),
+        }).catch(() => null);
+        setContactVerificationMeta((prev) => ({
+          ...prev,
+          contactVerificationStatus: 'needs_update',
+          contactNeedsUpdateReason: selectedContact
+            ? `${selectedContact.name} left company / wrong number`
+            : 'Contact left company / wrong number',
+        }));
+        setPostCallContactPrompt('left_company');
+      } else if (contactVerification.isReminderDue) {
+        setPostCallContactPrompt('confirm_due');
+      }
+
       onUpdated();
     } catch (err: any) {
       toast({
@@ -819,6 +1014,56 @@ export function DebtActionWorkbench({
       toast({
         title: 'Assignment Failed',
         description: err.message || 'Could not update assignment.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsReassigning(false);
+    }
+  };
+
+  const handleAddToMyList = async () => {
+    if (!account) return;
+    if (!currentUser?.uid) {
+      toast({
+        title: 'Sign in required',
+        description: 'You must be signed in to add an account to your list.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setIsReassigning(true);
+    try {
+      const res = await fetch('/api/debt-management', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-name': currentUser.name || 'Debt Specialist',
+          'x-user-email': currentUser.email || '',
+          'x-user-uid': currentUser.uid,
+        },
+        body: JSON.stringify({
+          action: 'add_to_my_list',
+          companyId: account.companyId,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to add account to your list.');
+      }
+
+      setReassignUid(currentUser.uid);
+      toast({
+        title: 'Added to My List',
+        description: data.message || 'Account assigned to your list.',
+      });
+
+      onUpdated();
+    } catch (err: any) {
+      toast({
+        title: 'Action Failed',
+        description: err.message || 'Could not add account to your list.',
         variant: 'destructive',
       });
     } finally {
@@ -975,6 +1220,39 @@ export function DebtActionWorkbench({
                   Franchisee: {account.franchiseeName}
                 </span>
               )}
+              {(() => {
+                const lc = evaluateLastContact(account.lastContactedAt);
+                const pillStyle =
+                  lc.status === 'never' || lc.status === 'stale'
+                    ? 'bg-rose-50 text-rose-800 border-rose-200'
+                    : lc.status === 'aging'
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-200';
+                return (
+                  <span
+                    className={cn(
+                      'inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1 rounded-lg border',
+                      pillStyle
+                    )}
+                    title={
+                      [
+                        lc.formattedDateTime ? `Last contacted: ${lc.formattedDateTime}` : 'Never contacted by Debt Management',
+                        account.lastContactOutcome ? `Outcome: ${account.lastContactOutcome}` : null,
+                        account.lastContactedBy?.name ? `By: ${account.lastContactedBy.name}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' • ')
+                    }
+                  >
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      Last Contacted: <strong>{lc.label}</strong>
+                      {lc.formattedDate ? ` (${lc.formattedDate})` : ''}
+                      {account.lastContactedBy?.name ? ` · ${account.lastContactedBy.name}` : ''}
+                    </span>
+                  </span>
+                );
+              })()}
             </div>
 
             {/* Company Name & Core Identity */}
@@ -1009,6 +1287,17 @@ export function DebtActionWorkbench({
                     <span>{resolvedPhone || account.phone}</span>
                   </span>
                 )}
+              </div>
+              <div className="mt-2.5">
+                <InvoicePortalEditor
+                  companyId={account.companyId}
+                  companyName={account.companyName}
+                  requiresPortalInvoiceSubmission={account.requiresPortalInvoiceSubmission}
+                  invoicePortalUrl={account.invoicePortalUrl}
+                  currentUser={currentUser}
+                  variant="banner"
+                  onUpdated={() => onUpdated()}
+                />
               </div>
             </div>
           </div>
@@ -1111,8 +1400,8 @@ export function DebtActionWorkbench({
             )}
           </div>
 
-          {/* Assigned Collector Selector */}
-          <div className="flex items-center gap-2">
+          {/* Assigned Collector Selector & Add to My List */}
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-slate-500 font-semibold">Assigned Specialist:</span>
             {canManageAllocations ? (
               <Select
@@ -1137,8 +1426,29 @@ export function DebtActionWorkbench({
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
                 <UserCheck className="w-4 h-4 text-emerald-600" />
-                {account.assignedTo?.name || 'Assigned to You'}
+                {account.assignedTo
+                  ? account.assignedTo.uid === currentUser?.uid
+                    ? 'Assigned to You'
+                    : account.assignedTo.name
+                  : 'Unassigned'}
               </span>
+            )}
+            {account.assignedTo?.uid !== currentUser?.uid && (
+              <Button
+                type="button"
+                size="sm"
+                disabled={isReassigning}
+                onClick={handleAddToMyList}
+                className="h-9 px-3 rounded-xl bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
+                title="Assign this account to yourself and add it to My List"
+              >
+                {isReassigning ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <UserPlus className="w-3.5 h-3.5" />
+                )}
+                <span>{isReassigning ? 'Adding...' : 'Add to My List'}</span>
+              </Button>
             )}
           </div>
         </div>
@@ -1163,6 +1473,100 @@ export function DebtActionWorkbench({
         )}
       </div>
 
+      {/* Periodic / Flagged Contact Verification Reminder Banner */}
+      {contactVerification.isReminderDue && (
+        <div
+          className={cn(
+            'rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs',
+            contactVerification.state === 'needs_update'
+              ? 'bg-rose-50/95 border-rose-300 text-rose-950'
+              : 'bg-amber-50/95 border-amber-300 text-amber-950'
+          )}
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <div
+              className={cn(
+                'w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5',
+                contactVerification.state === 'needs_update'
+                  ? 'bg-rose-100 text-rose-700'
+                  : 'bg-amber-100 text-amber-700'
+              )}
+            >
+              {contactVerification.state === 'needs_update' ? (
+                <UserX className="w-4 h-4" />
+              ) : (
+                <BellRing className="w-4 h-4" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold uppercase tracking-wider flex items-center gap-2">
+                <span>
+                  {contactVerification.state === 'needs_update'
+                    ? 'Contact Update Required'
+                    : 'Periodic Contact Verification Due'}
+                </span>
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    'text-[10px] font-bold',
+                    contactVerification.state === 'needs_update'
+                      ? 'bg-white text-rose-700 border-rose-300'
+                      : 'bg-white text-amber-800 border-amber-300'
+                  )}
+                >
+                  {contactVerification.badgeLabel}
+                </Badge>
+              </div>
+              <p className="text-xs mt-1 opacity-90">{contactVerification.description}</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() =>
+                handleOpenAddContact(
+                  contactVerification.state === 'needs_update'
+                    ? `Add replacement contact details for ${account.companyName}.`
+                    : `Add a new contact or update details for ${account.companyName}.`
+                )
+              }
+              className={cn(
+                'h-8 text-xs font-bold gap-1.5 cursor-pointer',
+                contactVerification.state === 'needs_update'
+                  ? 'bg-rose-600 hover:bg-rose-700 text-white'
+                  : 'bg-[#095c7b] hover:bg-[#074760] text-white'
+              )}
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>
+                {contactVerification.state === 'needs_update'
+                  ? 'Add Replacement Contact'
+                  : 'Add / Update Contact'}
+              </span>
+            </Button>
+            {contactVerification.state === 'due' && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={isConfirmingContacts}
+                onClick={handleConfirmContactsVerified}
+                className="h-8 text-xs font-bold bg-white border-amber-300 text-amber-900 hover:bg-amber-100 gap-1.5 cursor-pointer"
+              >
+                {isConfirmingContacts ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                )}
+                <span>Confirm Up-to-Date</span>
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 3. DUAL-COLUMN WORKBENCH GRID */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         
@@ -1177,24 +1581,45 @@ export function DebtActionWorkbench({
                   <Users className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider">
-                    Linked Contacts ({contacts.length})
-                  </h3>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider">
+                      Linked Contacts ({contacts.filter((c) => !c.isInactive).length})
+                    </h3>
+                    {contactVerification.state === 'verified' && (
+                      <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold gap-1">
+                        <ShieldCheck className="w-3 h-3" />
+                        {contactVerification.badgeLabel}
+                      </Badge>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-400">Direct contacts &amp; accounts payable roster</p>
                 </div>
               </div>
-              {(resolvedPhone || account.phone) && (
+              <div className="flex items-center gap-1.5">
                 <Button
                   type="button"
                   size="sm"
-                  onClick={() => handleInitiateCall(resolvedPhone || account.phone)}
-                  className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs h-8 px-3 font-bold gap-1.5 shadow-2xs cursor-pointer"
-                  title="Dial main company number"
+                  variant="outline"
+                  onClick={() => handleOpenAddContact()}
+                  className="h-8 px-2.5 text-xs font-bold border-slate-200 text-slate-700 hover:text-[#095c7b] hover:border-[#095c7b] gap-1 cursor-pointer"
+                  title="Add new customer contact"
                 >
-                  <Phone className="w-3.5 h-3.5 text-emerald-300" />
-                  <span>Dial Main</span>
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>Add</span>
                 </Button>
-              )}
+                {(resolvedPhone || account.phone) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => handleInitiateCall(resolvedPhone || account.phone)}
+                    className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs h-8 px-3 font-bold gap-1.5 shadow-2xs cursor-pointer"
+                    title="Dial main company number"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-emerald-300" />
+                    <span>Dial Main</span>
+                  </Button>
+                )}
+              </div>
             </div>
 
             {contacts.length === 0 ? (
@@ -1205,12 +1630,16 @@ export function DebtActionWorkbench({
               <div className="space-y-3">
                 {contacts.map((contact, idx) => {
                   const isSelected = selectedContact?.name === contact.name;
+                  const contactKey = contact.id || contact.name || String(idx);
+                  const isFlagging = flaggingContactKey === contactKey;
                   return (
                     <div
                       key={contact.id || idx}
                       className={cn(
                         "p-4 rounded-2xl border transition-all text-xs flex flex-col justify-between gap-3",
-                        isSelected
+                        contact.isInactive
+                          ? "bg-slate-50/50 border-slate-200/70 opacity-65"
+                          : isSelected
                           ? "bg-sky-50/90 border-sky-300 shadow-xs"
                           : "bg-slate-50/60 hover:bg-slate-50 border-slate-200/90"
                       )}
@@ -1218,13 +1647,20 @@ export function DebtActionWorkbench({
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <div className="font-bold text-slate-900 text-sm flex items-center gap-2 truncate">
-                            <span className="truncate">{contact.name}</span>
-                            {contact.isAccountsPayable && (
+                            <span className={cn("truncate", contact.isInactive && "line-through text-slate-500")}>
+                              {contact.name}
+                            </span>
+                            {contact.isInactive && (
+                              <Badge variant="outline" className="text-[10px] uppercase px-2 py-0.5 font-bold bg-rose-50 text-rose-700 border-rose-200 shrink-0">
+                                Inactive
+                              </Badge>
+                            )}
+                            {!contact.isInactive && contact.isAccountsPayable && (
                               <Badge variant="outline" className="text-[10px] uppercase px-2 py-0.5 font-bold bg-emerald-50 text-emerald-700 border-emerald-300 shrink-0">
                                 Accounts Payable
                               </Badge>
                             )}
-                            {contact.isPrimary && !contact.isAccountsPayable && (
+                            {!contact.isInactive && contact.isPrimary && !contact.isAccountsPayable && (
                               <Badge variant="outline" className="text-[10px] uppercase px-2 py-0.5 font-bold bg-sky-50 text-sky-700 border-sky-300 shrink-0">
                                 Primary
                               </Badge>
@@ -1233,20 +1669,54 @@ export function DebtActionWorkbench({
                           {contact.title && (
                             <div className="text-xs text-slate-500 truncate mt-0.5">{contact.title}</div>
                           )}
+                          {contact.isInactive && contact.inactiveReason && (
+                            <div className="text-[11px] text-rose-600 mt-1">{contact.inactiveReason}</div>
+                          )}
                         </div>
 
-                        <Button
-                          type="button"
-                          variant={isSelected ? "default" : "outline"}
-                          size="sm"
-                          onClick={() => setSelectedContact(isSelected ? null : contact)}
-                          className={cn(
-                            "h-7 text-xs px-2.5 font-bold shrink-0 cursor-pointer",
-                            isSelected ? "bg-[#095c7b] text-white" : "bg-white text-slate-700 hover:text-slate-900 border-slate-200"
+                        <div className="flex items-center gap-1 shrink-0">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleOpenEditContact(contact)}
+                            className="h-7 w-7 p-0 text-slate-500 hover:text-[#095c7b] cursor-pointer"
+                            title={`Edit ${contact.name}`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </Button>
+                          {!contact.isInactive && (
+                            <>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={isFlagging}
+                                onClick={() => handleFlagContactNeedsUpdate(contact)}
+                                className="h-7 px-2 text-[11px] text-rose-600 hover:text-rose-700 hover:bg-rose-50 font-semibold cursor-pointer"
+                                title="Mark contact as no longer at company or wrong number"
+                              >
+                                {isFlagging ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <span>Left / Wrong #</span>
+                                )}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant={isSelected ? "default" : "outline"}
+                                size="sm"
+                                onClick={() => setSelectedContact(isSelected ? null : contact)}
+                                className={cn(
+                                  "h-7 text-xs px-2.5 font-bold shrink-0 cursor-pointer",
+                                  isSelected ? "bg-[#095c7b] text-white" : "bg-white text-slate-700 hover:text-slate-900 border-slate-200"
+                                )}
+                              >
+                                {isSelected ? "✓ Spoke With" : "Select"}
+                              </Button>
+                            </>
                           )}
-                        >
-                          {isSelected ? "✓ Spoke With" : "Select"}
-                        </Button>
+                        </div>
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/60 text-xs">
@@ -1881,6 +2351,67 @@ export function DebtActionWorkbench({
                   </div>
                 </div>
 
+                {/* Post-Call Contact Update / Confirmation Prompt */}
+                {postCallContactPrompt !== 'none' && (
+                  <div
+                    className={cn(
+                      'p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3',
+                      postCallContactPrompt === 'left_company'
+                        ? 'bg-rose-50 border-rose-300 text-rose-950'
+                        : 'bg-sky-50 border-sky-200 text-sky-950'
+                    )}
+                  >
+                    <div className="text-xs space-y-0.5">
+                      <div className="font-bold">
+                        {postCallContactPrompt === 'left_company'
+                          ? 'Contact marked outdated — add the new contact now?'
+                          : 'Did you verify the customer contact details on this call?'}
+                      </div>
+                      <p className="opacity-85">
+                        {postCallContactPrompt === 'left_company'
+                          ? 'Capture the replacement contact name, phone, or email while it is fresh.'
+                          : 'Confirming keeps the 30-day contact verification schedule up to date.'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => {
+                          setPostCallContactPrompt('none');
+                          handleOpenAddContact(`Add or update contact details for ${account.companyName}.`);
+                        }}
+                        className="h-8 text-xs font-bold bg-[#095c7b] hover:bg-[#074760] text-white gap-1.5 cursor-pointer"
+                      >
+                        <UserPlus className="w-3.5 h-3.5" />
+                        <span>Add / Update Contact</span>
+                      </Button>
+                      {postCallContactPrompt === 'confirm_due' && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={isConfirmingContacts}
+                          onClick={handleConfirmContactsVerified}
+                          className="h-8 text-xs font-bold bg-white border-sky-300 text-sky-900 hover:bg-sky-100 gap-1.5 cursor-pointer"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Confirm Valid</span>
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setPostCallContactPrompt('none')}
+                        className="h-8 text-xs cursor-pointer"
+                      >
+                        Dismiss
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
                 {/* Promise to Pay Container */}
                 <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 space-y-3.5">
                   <div className="flex items-center justify-between">
@@ -2512,6 +3043,29 @@ export function DebtActionWorkbench({
             currentFuelSurchargeRate: account.serviceFuelSurchargeValue
               ? Number(account.serviceFuelSurchargeValue)
               : undefined,
+          }}
+        />
+      )}
+
+      {account && (
+        <DebtContactDialog
+          open={isContactDialogOpen}
+          onOpenChange={setIsContactDialogOpen}
+          companyId={account.companyId}
+          companyName={account.companyName}
+          initialContact={editingContact}
+          promptSubtitle={contactDialogSubtitle}
+          currentUser={currentUser}
+          onSaved={(updatedContacts, verifiedAt) => {
+            setContacts(updatedContacts);
+            setContactVerificationMeta({
+              contactsLastVerifiedAt: verifiedAt,
+              contactVerificationStatus: 'verified',
+              contactNeedsUpdateReason: null,
+            });
+            setPostCallContactPrompt('none');
+            onUpdated();
+            fetchNotes(account.companyId);
           }}
         />
       )}

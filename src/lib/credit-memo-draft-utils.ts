@@ -1,6 +1,13 @@
 import type { Invoice } from '@/lib/types';
-import { getInvoiceLineItems } from '@/lib/utils';
+import { getInvoiceLineItems, isFuelSurchargeLineItem } from '@/lib/utils';
 import { resolveServiceCatalogItem, type ServiceCatalogItem } from '@/lib/invoice-services-catalog';
+import {
+  extractMonthKeyFromDate,
+  formatMonthKeyToLabel,
+  type FuelSurchargeMode,
+  type FuelSurchargeRateRecord,
+  type ResolvedMonthlyFuelSurcharge,
+} from '@/lib/fuel-surcharge-history';
 
 export interface CreditLineDraft {
   key: string;
@@ -244,4 +251,239 @@ export function validateAndBuildCreditPayloadLines(
   }
 
   return { ok: true, payloadLines };
+}
+
+export interface ResolvedInvoiceSurchargeRate {
+  rate: number;
+  monthKey: string | null;
+  monthLabel: string;
+  source:
+    | 'mailplus_website'
+    | 'custom_override'
+    | 'exempt'
+    | 'invoice_snapshot'
+    | 'current_fallback'
+    | 'unavailable';
+  sourceLabel: string;
+}
+
+export function isCreditFuelSurchargeLine(
+  line: Pick<CreditLineDraft, 'itemId' | 'itemName'>
+): boolean {
+  return isFuelSurchargeLineItem({
+    itemId: line.itemId,
+    itemName: line.itemName,
+    service: line.itemName,
+  });
+}
+
+export function computeSelectedNonFuelExGst(lines: CreditLineDraft[]): number {
+  let sum = 0;
+  for (const l of lines) {
+    if (!l.selected || isCreditFuelSurchargeLine(l)) continue;
+    const qtyNum = Number(l.qty);
+    const rateNum = Number(l.rate);
+    if (!Number.isFinite(qtyNum) || qtyNum <= 0 || !Number.isFinite(rateNum) || rateNum < 0) {
+      continue;
+    }
+    sum += round2(qtyNum * rateNum);
+  }
+  return round2(sum);
+}
+
+/**
+ * Recalculates the Fuel Surcharge line item in a credit draft using the given percentage rate
+ * applied to the selected non-fuel line items' ex-GST subtotal.
+ */
+export function applyFuelSurchargeRateToLines(
+  lines: CreditLineDraft[],
+  ratePercent: number,
+  options?: { autoSelectFuelLine?: boolean }
+): CreditLineDraft[] {
+  const hasFuelLine = lines.some((l) => isCreditFuelSurchargeLine(l));
+  if (!hasFuelLine) return lines;
+
+  const safeRate = Number.isFinite(ratePercent) && ratePercent >= 0 ? ratePercent : 0;
+  const nonFuelExGst = computeSelectedNonFuelExGst(lines);
+  const fuelAmount =
+    nonFuelExGst > 0 && safeRate > 0 ? round2((nonFuelExGst * safeRate) / 100) : 0;
+  const autoSelect = options?.autoSelectFuelLine !== false;
+
+  return lines.map((line) => {
+    if (!isCreditFuelSurchargeLine(line)) return line;
+    const nextSelected = autoSelect
+      ? fuelAmount > 0 && Boolean(line.itemId)
+      : fuelAmount > 0
+        ? line.selected
+        : false;
+    return {
+      ...line,
+      qty: '1',
+      rate: fuelAmount.toFixed(2),
+      selected: nextSelected,
+    };
+  });
+}
+
+/**
+ * Resolves the historical fuel surcharge rate (%) that applied to an invoice's billing month.
+ */
+export function resolveHistoricalSurchargeForInvoice(params: {
+  invoice: Invoice | Record<string, any> | null | undefined;
+  timeline?: ResolvedMonthlyFuelSurcharge[];
+  surchargeRates?: Record<string, FuelSurchargeRateRecord>;
+  current?: {
+    mode: FuelSurchargeMode;
+    customRate: number | null;
+  };
+}): ResolvedInvoiceSurchargeRate {
+  const { invoice, timeline = [], surchargeRates = {}, current } = params;
+  const dateCandidate =
+    (invoice as any)?.startDate ||
+    (invoice as any)?.invoiceDate ||
+    (invoice as any)?.billingPeriodStart ||
+    (invoice as any)?.createdAt ||
+    null;
+  const monthKey = extractMonthKeyFromDate(dateCandidate);
+  const monthLabel = monthKey ? formatMonthKeyToLabel(monthKey) : '';
+
+  // 1. Customer-specific historical timeline for that billing month
+  if (monthKey) {
+    const timelineEntry = timeline.find((t) => t.monthKey === monthKey);
+    if (timelineEntry && timelineEntry.rate !== null && timelineEntry.rate !== undefined) {
+      const rate = round2(Number(timelineEntry.rate));
+      let sourceLabel = `Historical · ${timelineEntry.monthLabel} (MailPlus Standard)`;
+      if (timelineEntry.rateSource === 'exempt') {
+        sourceLabel = `Historical · ${timelineEntry.monthLabel} (Exempt)`;
+      } else if (timelineEntry.rateSource === 'custom_override') {
+        sourceLabel = `Historical · ${timelineEntry.monthLabel} (Customer Custom Rate)`;
+      } else if (timelineEntry.rateSource === 'invoice_snapshot') {
+        sourceLabel = `Historical · ${timelineEntry.monthLabel} (Invoice Snapshot)`;
+      }
+      return {
+        rate,
+        monthKey,
+        monthLabel: timelineEntry.monthLabel,
+        source: timelineEntry.rateSource,
+        sourceLabel,
+      };
+    }
+  }
+
+  // 2. Explicit fuelSurchargePercent stored on the invoice
+  const invPctRaw = (invoice as any)?.fuelSurchargePercent;
+  const invPct =
+    invPctRaw !== undefined && invPctRaw !== null && Number.isFinite(Number(invPctRaw))
+      ? round2(Number(invPctRaw))
+      : null;
+
+  if (invPct !== null && invPct > 0) {
+    return {
+      rate: invPct,
+      monthKey,
+      monthLabel,
+      source: 'invoice_snapshot',
+      sourceLabel: monthLabel
+        ? `Invoice Snapshot · ${monthLabel}`
+        : 'Invoice Snapshot',
+    };
+  }
+
+  // 3. Back-calculate from invoice line items if a Fuel Surcharge line exists
+  const rawLines = getInvoiceLineItems(invoice as Invoice);
+  let nonFuelTotal = 0;
+  let fuelTotal = 0;
+  let hasFuelLine = false;
+  for (const item of rawLines) {
+    const qty = Number(item.qty ?? 1) || 0;
+    const rate = Number(item.rate ?? 0) || 0;
+    const lineAmt = round2(qty * rate);
+    if (isFuelSurchargeLineItem(item)) {
+      hasFuelLine = true;
+      fuelTotal += lineAmt;
+    } else {
+      nonFuelTotal += lineAmt;
+    }
+  }
+  const backCalculated =
+    hasFuelLine && nonFuelTotal > 0 && fuelTotal > 0
+      ? round2((fuelTotal / nonFuelTotal) * 100)
+      : null;
+
+  // 4. Official MailPlus rate for that month
+  const officialRecord = monthKey ? surchargeRates[monthKey] : undefined;
+  if (officialRecord && typeof officialRecord.rate === 'number') {
+    const officialRate = round2(officialRecord.rate);
+    if (backCalculated !== null && Math.abs(backCalculated - officialRate) > 0.25) {
+      return {
+        rate: backCalculated,
+        monthKey,
+        monthLabel,
+        source: 'invoice_snapshot',
+        sourceLabel: monthLabel
+          ? `Invoice Snapshot · ${monthLabel}`
+          : 'Invoice Snapshot',
+      };
+    }
+    if ((invoice as any)?.includeFuelSurcharge === false || (current?.mode === 'exempt' && !hasFuelLine)) {
+      return {
+        rate: 0,
+        monthKey,
+        monthLabel,
+        source: 'exempt',
+        sourceLabel: monthLabel
+          ? `Historical · ${monthLabel} (Exempt)`
+          : 'Exempt',
+      };
+    }
+    return {
+      rate: officialRate,
+      monthKey,
+      monthLabel,
+      source: 'mailplus_website',
+      sourceLabel: monthLabel
+        ? `Historical · ${monthLabel} (MailPlus Standard)`
+        : 'MailPlus Standard',
+    };
+  }
+
+  if (backCalculated !== null) {
+    return {
+      rate: backCalculated,
+      monthKey,
+      monthLabel,
+      source: 'invoice_snapshot',
+      sourceLabel: monthLabel
+        ? `Invoice Snapshot · ${monthLabel}`
+        : 'Invoice Snapshot',
+    };
+  }
+
+  // 5. Fallback to current customer setting
+  if (current?.mode === 'exempt') {
+    return {
+      rate: 0,
+      monthKey,
+      monthLabel,
+      source: 'exempt',
+      sourceLabel: 'Customer Setting (Exempt)',
+    };
+  }
+  if (current?.mode === 'custom' && current.customRate !== null) {
+    return {
+      rate: round2(current.customRate),
+      monthKey,
+      monthLabel,
+      source: 'current_fallback',
+      sourceLabel: 'Customer Custom Rate',
+    };
+  }
+
+  return {
+    rate: 0,
+    monthKey,
+    monthLabel,
+    source: 'unavailable',
+    sourceLabel: 'Rate unavailable',
+  };
 }

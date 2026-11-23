@@ -8,11 +8,15 @@ import {
   distributeAccountsEvenly,
   recordDebtCallNote,
   applyCustomerPricingAdjustment,
+  updateCustomerInvoicePortalSettings,
   escalateDebtCancellationRequest,
   toggleInvoicePaymentWatch,
   notifyInvoicePaymentWatchers,
   fetchOpenTicketsForCompany,
   resolveCompanyPhoneNumber,
+  confirmContactsVerified,
+  flagContactNeedsUpdate,
+  upsertDebtContact,
 } from '@/lib/debt-management-server';
 import { sendOverdueInvoicesEmail } from '@/lib/debt-management-email';
 import { DebtManagementPostRequest, DebtAssignedUser } from '@/lib/debt-management-types';
@@ -69,21 +73,36 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      const notesSnap = await db
-        .collection('companies')
-        .doc(notesForCompany)
-        .collection('debt_notes')
-        .orderBy('createdAt', 'desc')
-        .limit(100)
-        .get()
-        .catch(() => ({ docs: [] } as any));
+      const [notesSnap, metaSnap] = await Promise.all([
+        db
+          .collection('companies')
+          .doc(notesForCompany)
+          .collection('debt_notes')
+          .orderBy('createdAt', 'desc')
+          .limit(100)
+          .get()
+          .catch(() => ({ docs: [] } as any)),
+        db
+          .collection('debt_metadata')
+          .doc(notesForCompany)
+          .get()
+          .catch(() => null),
+      ]);
 
       const notes = notesSnap.docs.map((d: any) => ({
         id: d.id,
         ...d.data(),
       }));
+      const metaData = metaSnap && metaSnap.exists ? metaSnap.data() || {} : {};
 
-      return NextResponse.json({ success: true, notes });
+      return NextResponse.json({
+        success: true,
+        notes,
+        lastContactedAt: metaData.lastContactedAt || null,
+        lastContactOutcome: metaData.lastContactOutcome || null,
+        lastContactedBy: metaData.lastContactedBy || null,
+        lastContactMethod: metaData.lastContactMethod || null,
+      });
     }
 
     // If caller wants open tickets for a company:
@@ -166,6 +185,8 @@ export async function GET(req: NextRequest) {
 
       const phone = resolveCompanyPhoneNumber(compData);
       const contacts = Array.isArray(compData.contacts) ? compData.contacts : [];
+      const metaSnap = await db.collection('debt_metadata').doc(compDoc.id).get().catch(() => null);
+      const metaData = metaSnap && metaSnap.exists ? metaSnap.data() || {} : {};
 
       return NextResponse.json({
         success: true,
@@ -177,6 +198,12 @@ export async function GET(req: NextRequest) {
           companyName: compData.companyName || compData.name || '',
           accountNumber: compData.accountNumber || compData.customerEntityId || compData.netsuiteId || compDoc.id,
           email: compData.email || compData.billingEmail || compData.accountsEmail || '',
+          requiresPortalInvoiceSubmission: Boolean(compData.requiresPortalInvoiceSubmission),
+          invoicePortalUrl: compData.invoicePortalUrl || '',
+          contactsLastVerifiedAt: metaData.contactsLastVerifiedAt || null,
+          contactsLastVerifiedBy: metaData.contactsLastVerifiedBy || null,
+          contactVerificationStatus: metaData.contactVerificationStatus || (metaData.contactsLastVerifiedAt ? 'verified' : 'unverified'),
+          contactNeedsUpdateReason: metaData.contactNeedsUpdateReason || null,
         },
       });
     }
@@ -206,13 +233,6 @@ export async function GET(req: NextRequest) {
     ]);
 
     let allAccounts = loadedAccounts;
-
-    // Rule: Each user that is not a Finance Manager, Admin, or Superadmin
-    // must ONLY see accounts/invoices that are assigned to them.
-    // Only Admins, Superadmins, and Finance Managers can see all and unassigned accounts.
-    if (callerUid && !isManager) {
-      allAccounts = allAccounts.filter((acc) => acc.assignedTo?.uid === callerUid);
-    }
 
     // 2. Compute overall summary based on visible accounts
     const summary = computeDebtSummary(allAccounts, asOfDate);
@@ -310,16 +330,17 @@ export async function POST(req: NextRequest) {
     const author = { uid: callerUid || 'system-finance-user', name: callerName, email: callerEmail };
 
     let isManager = false;
+    let canAccessDebt = false;
     if (callerUid) {
       const userDoc = await db.collection('users').doc(callerUid).get().catch(() => null);
       const uData = userDoc && userDoc.exists ? userDoc.data() : null;
-      isManager = canManageDebtAllocations(
-        uData || { role: callerRole as any, email: callerEmail },
-        false,
-        callerUid
-      );
+      const profile = uData || { role: callerRole as any, email: callerEmail };
+      isManager = canManageDebtAllocations(profile, false, callerUid);
+      canAccessDebt = canAccessDebtManagement(profile, false, callerUid);
     } else if (callerRole) {
-      isManager = canManageDebtAllocations({ role: callerRole as any, email: callerEmail }, false);
+      const profile = { role: callerRole as any, email: callerEmail };
+      isManager = canManageDebtAllocations(profile, false);
+      canAccessDebt = canAccessDebtManagement(profile, false);
     }
 
     invalidateDebtAccountsCache();
@@ -431,6 +452,57 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      case 'add_to_my_list': {
+        if ((callerUid || callerRole) && !canAccessDebt) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: 'Forbidden. You are not authorized to manage debt accounts.',
+            },
+            { status: 403 }
+          );
+        }
+
+        const { companyId } = body;
+        if (!companyId) {
+          return NextResponse.json(
+            { success: false, message: 'Missing companyId.' },
+            { status: 400 }
+          );
+        }
+        if (!callerUid) {
+          return NextResponse.json(
+            { success: false, message: 'Sign in required to add an account to your list.' },
+            { status: 401 }
+          );
+        }
+
+        const nowIso = new Date().toISOString();
+        const selfAssignee: DebtAssignedUser = {
+          uid: callerUid,
+          name: author.name,
+          email: author.email || callerEmail,
+          assignedAt: nowIso,
+          assignedBy: author.name,
+        };
+
+        const metaRef = db.collection('debt_metadata').doc(companyId);
+        await metaRef.set(
+          {
+            companyId,
+            assignedTo: selfAssignee,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+
+        return NextResponse.json({
+          success: true,
+          message: 'Added account to your list.',
+          assignedTo: selfAssignee,
+        });
+      }
+
       case 'log_call_note': {
         const { companyId, note, outcome } = body;
         if (!companyId || !note || !outcome) {
@@ -462,6 +534,32 @@ export async function POST(req: NextRequest) {
           success: true,
           message: 'Pricing concession applied successfully.',
           changes: res.changes,
+        });
+      }
+
+      case 'update_invoice_portal': {
+        const { companyId, requiresPortalInvoiceSubmission, invoicePortalUrl } = body as any;
+        if (!companyId) {
+          return NextResponse.json(
+            { success: false, message: 'Missing companyId.' },
+            { status: 400 }
+          );
+        }
+
+        const res = await updateCustomerInvoicePortalSettings(
+          db,
+          {
+            companyId,
+            requiresPortalInvoiceSubmission: Boolean(requiresPortalInvoiceSubmission),
+            invoicePortalUrl: typeof invoicePortalUrl === 'string' ? invoicePortalUrl : '',
+          },
+          author
+        );
+        return NextResponse.json({
+          success: true,
+          message: 'Invoice portal settings updated on company & lead records.',
+          requiresPortalInvoiceSubmission: res.requiresPortalInvoiceSubmission,
+          invoicePortalUrl: res.invoicePortalUrl,
         });
       }
 
@@ -614,7 +712,8 @@ export async function POST(req: NextRequest) {
             note: noteText,
             outcome: 'Sent Email / SMS',
           },
-          author
+          author,
+          { updateLastContacted: true, contactMethod: 'email' }
         );
 
         return NextResponse.json({
@@ -738,7 +837,8 @@ export async function POST(req: NextRequest) {
             note: auditNote,
             outcome: 'General Note',
           },
-          author
+          author,
+          { updateLastContacted: false }
         );
 
         invalidateDebtAccountsCache();
@@ -748,6 +848,69 @@ export async function POST(req: NextRequest) {
           nsId: apiResult.nsId,
           mailplusCustomerDeactivated: rtaAction === 'deactivate',
           message: apiResult.message,
+        });
+      }
+
+      case 'confirm_contacts_verified': {
+        const { companyId, note } = body;
+        if (!companyId) {
+          return NextResponse.json(
+            { success: false, message: 'Missing companyId.' },
+            { status: 400 }
+          );
+        }
+
+        const res = await confirmContactsVerified(db, companyId, author, note);
+        return NextResponse.json({
+          success: true,
+          message: 'Customer contact details confirmed as up-to-date.',
+          contactsLastVerifiedAt: res.contactsLastVerifiedAt,
+        });
+      }
+
+      case 'flag_contact_needs_update': {
+        const { companyId, contactId, contactName, reason } = body;
+        if (!companyId) {
+          return NextResponse.json(
+            { success: false, message: 'Missing companyId.' },
+            { status: 400 }
+          );
+        }
+
+        const res = await flagContactNeedsUpdate(
+          db,
+          {
+            companyId,
+            contactId,
+            contactName,
+            reason: reason || 'Contact no longer at company / wrong number',
+          },
+          author
+        );
+        return NextResponse.json({
+          success: true,
+          message: 'Contact flagged for update.',
+          contactFlaggedAt: res.contactFlaggedAt,
+          contacts: res.contacts,
+        });
+      }
+
+      case 'upsert_debt_contact': {
+        const { companyId, contact } = body;
+        if (!companyId || !contact || (!contact.firstName && !contact.name)) {
+          return NextResponse.json(
+            { success: false, message: 'Missing companyId or contact name.' },
+            { status: 400 }
+          );
+        }
+
+        const res = await upsertDebtContact(db, { action: 'upsert_debt_contact', companyId, contact }, author);
+        return NextResponse.json({
+          success: true,
+          message: `Contact ${res.contact.name} saved and marked verified.`,
+          contact: res.contact,
+          contacts: res.contacts,
+          contactsLastVerifiedAt: res.contactsLastVerifiedAt,
         });
       }
 
