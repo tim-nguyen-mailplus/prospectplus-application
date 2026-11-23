@@ -18,7 +18,7 @@ import {
   canAccessDebtReporting,
   isExcludedAccountingUser,
 } from '@/lib/lead-permissions';
-import { EMPTY_NAVIGATION_CONFIG, NavigationConfig, UserAccessOverride } from '@/lib/navigation-config';
+import { EMPTY_NAVIGATION_CONFIG, NavigationConfig, UserAccessOverride, getParentFeatureId } from '@/lib/navigation-config';
 
 interface PermissionsContextType {
   roleAccessMatrix: Record<string, string[]>;
@@ -223,13 +223,20 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     const uid = userProfile?.uid;
     if (!uid) return false;
     const override = userOverrides[uid];
-    return Boolean(override?.grant?.includes(feature) && !override?.deny?.includes(feature));
+    if (override?.deny?.includes(feature)) return false;
+    if (override?.grant?.includes(feature)) return true;
+    const parentId = getParentFeatureId(feature);
+    if (parentId && override?.grant?.includes(parentId) && !override?.deny?.includes(parentId)) {
+      return true;
+    }
+    return false;
   };
 
   const canView = (feature: string): boolean => {
     if (!userProfile) return false;
 
     const isSuper = Boolean(userProfile.uid && (SUPER_ADMIN_UIDS.includes(userProfile.uid) || userProfile.activeRole?.toLowerCase() === 'superadmin'));
+    const parentFeature = getParentFeatureId(feature);
 
     // Explicitly block restricted admin/accounting UIDs from finance & partners features even when activeRole is admin/superadmin
     const excludedAdminFeatures = [
@@ -242,7 +249,10 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
       'customerInvoicing',
       'lpoLeads',
     ];
-    if (excludedAdminFeatures.includes(feature) && isExcludedAccountingUser(userProfile, userProfile.uid)) {
+    if (
+      (excludedAdminFeatures.includes(feature) || (parentFeature && excludedAdminFeatures.includes(parentFeature))) &&
+      isExcludedAccountingUser(userProfile, userProfile.uid)
+    ) {
       return false;
     }
 
@@ -263,6 +273,21 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     if (hasExplicitMatrix) {
       const explicitRoles = roleAccessMatrix[feature] || [];
       return explicitRoles.some(r => r.toLowerCase().replace(/_/g, ' ').trim() === userRoleNormalized);
+    }
+
+    // If this individual page hasn't been customized yet, inherit from its parent group feature if present
+    if (parentFeature) {
+      if (userProfile.uid && userOverrides[userProfile.uid]) {
+        const override = userOverrides[userProfile.uid];
+        if (override.deny?.includes(parentFeature)) return false;
+        if (override.grant?.includes(parentFeature)) return true;
+      }
+      if (Object.prototype.hasOwnProperty.call(roleAccessMatrix, parentFeature)) {
+        const parentRoles = roleAccessMatrix[parentFeature] || [];
+        return parentRoles.some(r => r.toLowerCase().replace(/_/g, ' ').trim() === userRoleNormalized);
+      }
+      const parentDefaultRoles = DEFAULT_ROLE_ACCESS[parentFeature] || [];
+      return parentDefaultRoles.some(r => r.toLowerCase().replace(/_/g, ' ').trim() === userRoleNormalized);
     }
 
     // Explicitly restrict importLeads to superadmins and Marketing Specialist by default

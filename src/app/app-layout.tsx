@@ -1432,6 +1432,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       const ov = overrides[item.href];
       const vis = resolveMenuItemVisibility(ov, currentUid, userProfile?.activeRole, isAdminOrSuper);
       if (vis === 'hide') return;
+      if (vis === 'default') {
+        const itemFeature = getFeatureIdForPath(item.href);
+        if (itemFeature && !canView(itemFeature)) return;
+      }
       if (ov?.group && ov.group !== groupId) return;
       seenDefaultHrefs.add(item.href);
       collected.push({
@@ -1452,6 +1456,10 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
         if (!ov || ov.group !== groupId) return;
         const vis = resolveMenuItemVisibility(ov, currentUid, userProfile?.activeRole, isAdminOrSuper);
         if (vis === 'hide') return;
+        if (vis === 'default') {
+          const itemFeature = getFeatureIdForPath(item.href);
+          if (itemFeature && !canView(itemFeature)) return;
+        }
         seenDefaultHrefs.add(item.href);
         collected.push({
           href: ov.href?.trim() ? ov.href.trim() : item.href,
@@ -1463,23 +1471,24 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
       });
     });
 
-    // 3. Built-in catalog items explicitly granted to this user or role via Menu Links overrides
+    // 3. Built-in catalog items explicitly granted to this user/role via Menu Links overrides OR Page Access
     DEFAULT_MENU_CATALOG.forEach((catalogItem, idx) => {
       if (seenDefaultHrefs.has(catalogItem.defaultHref)) return;
       const ov = overrides[catalogItem.defaultHref];
-      if (!ov) return;
-      const effectiveGroup = ov.group || catalogItem.defaultGroup;
+      const effectiveGroup = ov?.group || catalogItem.defaultGroup;
       if (effectiveGroup !== groupId) return;
       if (isExcludedAcct && catalogItem.featureId && excludedFeatureSet.has(catalogItem.featureId)) return;
       const vis = resolveMenuItemVisibility(ov, currentUid, userProfile?.activeRole, isAdminOrSuper);
-      if (vis !== 'show') return;
+      if (vis === 'hide') return;
+      const pageGranted = Boolean(catalogItem.featureId && canView(catalogItem.featureId));
+      if (vis !== 'show' && !pageGranted) return;
       const IconComp = NAV_ICON_MAP[catalogItem.iconName] || Globe;
       seenDefaultHrefs.add(catalogItem.defaultHref);
       collected.push({
-        href: ov.href?.trim() ? ov.href.trim() : catalogItem.defaultHref,
-        label: ov.label?.trim() ? ov.label.trim() : catalogItem.defaultLabel,
+        href: ov?.href?.trim() ? ov.href.trim() : catalogItem.defaultHref,
+        label: ov?.label?.trim() ? ov.label.trim() : catalogItem.defaultLabel,
         icon: IconComp,
-        _order: typeof ov.order === 'number' ? ov.order : 700 + idx * 10,
+        _order: typeof ov?.order === 'number' ? ov.order : 700 + idx * 10,
       });
     });
 

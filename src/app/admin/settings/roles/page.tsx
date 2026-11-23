@@ -27,12 +27,15 @@ import {
   NAV_ICON_OPTIONS,
   NavigationConfig,
   UserAccessOverride,
+  getParentFeatureId,
   normalizeRoleName,
   resolveMenuItemVisibility,
 } from '@/lib/navigation-config';
 import {
   ArrowLeft,
   Check,
+  ChevronDown,
+  ChevronRight,
   Eye,
   EyeOff,
   Globe,
@@ -151,6 +154,8 @@ export default function RoleSettingsPage() {
   // Filters
   const [featureSearch, setFeatureSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [accessStatusFilter, setAccessStatusFilter] = useState<'all' | 'allowed' | 'blocked' | 'overridden'>('all');
+  const [collapsedCategories, setCollapsedCategories] = useState<Record<string, boolean>>({});
   const [menuSearch, setMenuSearch] = useState('');
   const [selectedMenuGroup, setSelectedMenuGroup] = useState('all');
 
@@ -338,12 +343,19 @@ export default function RoleSettingsPage() {
     });
   }, [menuSearch, selectedMenuGroup, navConfig.customItems]);
 
-  // Role-level feature check
+  // Role-level feature check (inherits from parentFeatureId when not explicitly set)
   const isRoleAllowedForFeature = useCallback(
     (featureId: string, role: string): boolean => {
       const norm = normalizeRoleName(role);
       if (norm === 'admin' || norm === 'superadmin') return true;
-      return (matrix[featureId] || []).some((r) => normalizeRoleName(r) === norm);
+      if (Object.prototype.hasOwnProperty.call(matrix, featureId)) {
+        return (matrix[featureId] || []).some((r) => normalizeRoleName(r) === norm);
+      }
+      const parentId = getParentFeatureId(featureId);
+      if (parentId) {
+        return (matrix[parentId] || []).some((r) => normalizeRoleName(r) === norm);
+      }
+      return false;
     },
     [matrix]
   );
@@ -367,7 +379,11 @@ export default function RoleSettingsPage() {
   const getUserFeatureState = useCallback(
     (featureId: string, targetUser: UserProfile | null) => {
       if (!targetUser) return { allowed: false, origin: 'role' as const, locked: false };
-      if (EXCLUDED_ADMIN_FEATURES.has(featureId) && isExcludedAccountingUser(targetUser, targetUser.uid)) {
+      const parentId = getParentFeatureId(featureId);
+      if (
+        (EXCLUDED_ADMIN_FEATURES.has(featureId) || (parentId && EXCLUDED_ADMIN_FEATURES.has(parentId))) &&
+        isExcludedAccountingUser(targetUser, targetUser.uid)
+      ) {
         return { allowed: false, origin: 'locked' as const, roleAllows: false, locked: true };
       }
 
@@ -383,6 +399,12 @@ export default function RoleSettingsPage() {
       if (ov?.grant?.includes(featureId)) {
         return { allowed: true, origin: 'granted' as const, roleAllows, locked: false };
       }
+      if (parentId && ov?.deny?.includes(parentId)) {
+        return { allowed: false, origin: 'denied' as const, roleAllows, locked: false };
+      }
+      if (parentId && ov?.grant?.includes(parentId)) {
+        return { allowed: true, origin: 'granted' as const, roleAllows, locked: false };
+      }
       return { allowed: roleAllows, origin: 'role' as const, roleAllows, locked: false };
     },
     [EXCLUDED_ADMIN_FEATURES, isRoleAllowedForFeature, userOverrides]
@@ -390,7 +412,12 @@ export default function RoleSettingsPage() {
 
   const handleToggleRoleAccess = (featureId: string, role: string, forceValue?: boolean) => {
     setMatrix((prev) => {
-      const currentRoles = prev[featureId] || [];
+      const parentId = getParentFeatureId(featureId);
+      const currentRoles = Object.prototype.hasOwnProperty.call(prev, featureId)
+        ? prev[featureId] || []
+        : parentId
+          ? [...(prev[parentId] || [])]
+          : [];
       const exists = currentRoles.some((r) => normalizeRoleName(r) === normalizeRoleName(role));
       const shouldAllow = forceValue !== undefined ? forceValue : !exists;
       const newRoles = shouldAllow
@@ -735,7 +762,7 @@ export default function RoleSettingsPage() {
 
   const selectedUserOverrideCount = selectedUserObj
     ? (userOverrides[selectedUserObj.uid]?.grant?.length || 0) +
-      (userOverrides[selectedUserObj.uid]?.deny?.length || 0)
+    (userOverrides[selectedUserObj.uid]?.deny?.length || 0)
     : 0;
 
   return (
@@ -911,14 +938,14 @@ export default function RoleSettingsPage() {
       {activeTab === 'access' ? (
         <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
           {/* Filter Bar */}
-          <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 max-w-2xl">
+          <div className="p-4 border-b border-slate-100 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 max-w-xl">
               <div className="relative">
                 <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <Input
                   value={featureSearch}
                   onChange={(e) => setFeatureSearch(e.target.value)}
-                  placeholder="Search page, feature, or route..."
+                  placeholder="Search page or route..."
                   className="pl-9 bg-white"
                 />
               </div>
@@ -931,9 +958,51 @@ export default function RoleSettingsPage() {
               />
             </div>
 
-            <div className="text-xs text-slate-500 tabular-nums">
-              Showing <span className="font-semibold text-slate-800">{filteredFeatures.length}</span> of{' '}
-              {APP_FEATURES.length} features
+            <div className="flex flex-wrap items-center justify-between lg:justify-end gap-3">
+              {(scopeMode === 'user' || selectedRole !== 'all') && (
+                <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200/80" role="group" aria-label="Filter by access status">
+                  {(['all', 'allowed', 'blocked', ...(scopeMode === 'user' ? ['overridden'] : [])] as Array<'all' | 'allowed' | 'blocked' | 'overridden'>).map((status) => (
+                    <button
+                      key={status}
+                      type="button"
+                      aria-pressed={accessStatusFilter === status}
+                      onClick={() => setAccessStatusFilter(status)}
+                      className={cn(
+                        'px-2.5 py-1 rounded-md text-xs font-semibold capitalize transition-colors',
+                        accessStatusFilter === status
+                          ? 'bg-white text-[#095c7b] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      {status}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {(scopeMode === 'user' || selectedRole !== 'all') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const allCollapsed = groupedFeatures.every(([cat]) => collapsedCategories[cat]);
+                    const next: Record<string, boolean> = {};
+                    if (!allCollapsed) {
+                      groupedFeatures.forEach(([cat]) => {
+                        next[cat] = true;
+                      });
+                    }
+                    setCollapsedCategories(next);
+                  }}
+                  className="text-xs font-semibold text-[#095c7b] hover:underline"
+                >
+                  {groupedFeatures.every(([cat]) => collapsedCategories[cat]) ? 'Expand all' : 'Collapse all'}
+                </button>
+              )}
+
+              <div className="text-xs text-slate-500 tabular-nums">
+                <span className="font-semibold text-slate-800">{filteredFeatures.length}</span> of{' '}
+                {APP_FEATURES.length} pages
+              </div>
             </div>
           </div>
 
@@ -941,28 +1010,188 @@ export default function RoleSettingsPage() {
           {scopeMode === 'user' ? (
             !selectedUserObj ? (
               <div className="p-12 text-center text-sm text-slate-500">
-                Select a user above to manage their individual page and feature access.
+                Select a user above to manage their individual page access.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
-                {groupedFeatures.map(([category, features]) => (
+                {groupedFeatures.map(([category, features]) => {
+                  const allowedCount = features.filter((f) => getUserFeatureState(f.id, selectedUserObj).allowed).length;
+                  const visibleFeatures = features.filter((f) => {
+                    const st = getUserFeatureState(f.id, selectedUserObj);
+                    if (accessStatusFilter === 'allowed') return st.allowed;
+                    if (accessStatusFilter === 'blocked') return !st.allowed;
+                    if (accessStatusFilter === 'overridden') return st.origin === 'granted' || st.origin === 'denied';
+                    return true;
+                  });
+                  if (visibleFeatures.length === 0) return null;
+                  const isCollapsed = Boolean(collapsedCategories[category]);
+
+                  return (
+                    <div key={category}>
+                      <div className="px-4 py-2.5 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          aria-expanded={!isCollapsed}
+                          onClick={() =>
+                            setCollapsedCategories((prev) => ({ ...prev, [category]: !prev[category] }))
+                          }
+                          className="flex items-center gap-2 text-left group"
+                        >
+                          {isCollapsed ? (
+                            <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-slate-700" />
+                          ) : (
+                            <ChevronDown className="h-4 w-4 text-slate-400 group-hover:text-slate-700" />
+                          )}
+                          <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                            {category}
+                          </span>
+                          <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                            ({allowedCount}/{features.length} allowed)
+                          </span>
+                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => features.forEach((f) => handleSetUserFeatureOverride(f.id, selectedUserObj.uid, true))}
+                            className="text-[11px] font-semibold text-[#095c7b] hover:underline"
+                          >
+                            Grant all
+                          </button>
+                          <span className="text-slate-300">·</span>
+                          <button
+                            type="button"
+                            onClick={() => features.forEach((f) => handleSetUserFeatureOverride(f.id, selectedUserObj.uid, false))}
+                            className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 hover:underline"
+                          >
+                            Remove all
+                          </button>
+                        </div>
+                      </div>
+
+                      {!isCollapsed && (
+                        <div className="divide-y divide-slate-100">
+                          {visibleFeatures.map((feature) => {
+                            const state = getUserFeatureState(feature.id, selectedUserObj);
+                            return (
+                              <div
+                                key={feature.id}
+                                className="px-4 py-2.5 flex items-center justify-between gap-4 hover:bg-slate-50/60 transition-colors"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-sm font-semibold text-slate-900">
+                                      {feature.label}
+                                    </span>
+                                    {state.origin === 'granted' && (
+                                      <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-50 text-[10px]">
+                                        User Grant
+                                      </Badge>
+                                    )}
+                                    {state.origin === 'denied' && (
+                                      <Badge className="bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-50 text-[10px]">
+                                        User Removed
+                                      </Badge>
+                                    )}
+                                    {state.origin === 'locked' && (
+                                      <Badge className="bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-100 text-[10px]">
+                                        Security Locked
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <div className="text-xs font-mono text-slate-500 truncate mt-0.5">
+                                    {feature.route}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-3 shrink-0">
+                                  {state.origin !== 'role' && state.origin !== 'locked' && (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => handleResetUserFeatureOverride(feature.id, selectedUserObj.uid)}
+                                      className="h-7 px-2 text-xs text-slate-500 hover:text-slate-900"
+                                      title="Reset to role default"
+                                    >
+                                      <RotateCcw className="h-3.5 w-3.5 mr-1" />
+                                      Reset
+                                    </Button>
+                                  )}
+                                  <span
+                                    className={cn(
+                                      'text-xs font-semibold w-14 text-right',
+                                      state.allowed ? 'text-emerald-700' : 'text-slate-400'
+                                    )}
+                                  >
+                                    {state.allowed ? 'Allowed' : 'Blocked'}
+                                  </span>
+                                  <ToggleSwitch
+                                    checked={state.allowed}
+                                    disabled={state.locked}
+                                    onCheckedChange={(next) =>
+                                      handleSetUserFeatureOverride(feature.id, selectedUserObj.uid, next)
+                                    }
+                                    label={`Toggle ${feature.label} for ${selectedUserObj.displayName || selectedUserObj.email}`}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          ) : selectedRole !== 'all' ? (
+            /* VIEW B: SINGLE ROLE FOCUSED CHECKLIST */
+            <div className="divide-y divide-slate-100">
+              {groupedFeatures.map(([category, features]) => {
+                const allowedCount = features.filter((f) => isRoleAllowedForFeature(f.id, selectedRole)).length;
+                const visibleFeatures = features.filter((f) => {
+                  const allowed = isRoleAllowedForFeature(f.id, selectedRole);
+                  if (accessStatusFilter === 'allowed') return allowed;
+                  if (accessStatusFilter === 'blocked') return !allowed;
+                  return true;
+                });
+                if (visibleFeatures.length === 0) return null;
+                const isCollapsed = Boolean(collapsedCategories[category]);
+
+                return (
                   <div key={category}>
-                    <div className="px-4 py-2.5 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                        {category}
-                      </span>
+                    <div className="px-4 py-2.5 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        aria-expanded={!isCollapsed}
+                        onClick={() =>
+                          setCollapsedCategories((prev) => ({ ...prev, [category]: !prev[category] }))
+                        }
+                        className="flex items-center gap-2 text-left group"
+                      >
+                        {isCollapsed ? (
+                          <ChevronRight className="h-4 w-4 text-slate-400 group-hover:text-slate-700" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4 text-slate-400 group-hover:text-slate-700" />
+                        )}
+                        <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                          {category}
+                        </span>
+                        <span className="text-[11px] font-medium text-slate-500 tabular-nums">
+                          ({allowedCount}/{features.length} allowed)
+                        </span>
+                      </button>
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => features.forEach((f) => handleSetUserFeatureOverride(f.id, selectedUserObj.uid, true))}
+                          onClick={() => features.forEach((f) => handleToggleRoleAccess(f.id, selectedRole, true))}
                           className="text-[11px] font-semibold text-[#095c7b] hover:underline"
                         >
-                          Grant all
+                          Allow all
                         </button>
                         <span className="text-slate-300">·</span>
                         <button
                           type="button"
-                          onClick={() => features.forEach((f) => handleSetUserFeatureOverride(f.id, selectedUserObj.uid, false))}
+                          onClick={() => features.forEach((f) => handleToggleRoleAccess(f.id, selectedRole, false))}
                           className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 hover:underline"
                         >
                           Remove all
@@ -970,149 +1199,47 @@ export default function RoleSettingsPage() {
                       </div>
                     </div>
 
-                    <div className="divide-y divide-slate-100">
-                      {features.map((feature) => {
-                        const state = getUserFeatureState(feature.id, selectedUserObj);
-                        return (
-                          <div
-                            key={feature.id}
-                            className="px-4 py-3 flex items-center justify-between gap-4 hover:bg-slate-50/60 transition-colors"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-sm font-semibold text-slate-900">
-                                  {feature.label}
-                                </span>
-                                {state.origin === 'granted' && (
-                                  <Badge className="bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-50 text-[10px]">
-                                    User Grant
-                                  </Badge>
-                                )}
-                                {state.origin === 'denied' && (
-                                  <Badge className="bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-50 text-[10px]">
-                                    User Removed
-                                  </Badge>
-                                )}
-                                {state.origin === 'locked' && (
-                                  <Badge className="bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-100 text-[10px]">
-                                    Security Locked
-                                  </Badge>
-                                )}
-                                {state.origin === 'role' && (
-                                  <Badge variant="outline" className="text-[10px] text-slate-500 border-slate-200 font-normal">
-                                    From Role
-                                  </Badge>
-                                )}
-                              </div>
-                              <div className="text-xs font-mono text-slate-500 truncate mt-0.5">
-                                {feature.route}
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-3 shrink-0">
-                              {state.origin !== 'role' && state.origin !== 'locked' && (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => handleResetUserFeatureOverride(feature.id, selectedUserObj.uid)}
-                                  className="h-7 px-2 text-xs text-slate-500 hover:text-slate-900"
-                                  title="Reset to role default"
-                                >
-                                  <RotateCcw className="h-3.5 w-3.5 mr-1" />
-                                  Reset
-                                </Button>
-                              )}
-                              <span
-                                className={cn(
-                                  'text-xs font-semibold w-14 text-right',
-                                  state.allowed ? 'text-emerald-700' : 'text-slate-400'
-                                )}
-                              >
-                                {state.allowed ? 'Allowed' : 'Blocked'}
-                              </span>
-                              <ToggleSwitch
-                                checked={state.allowed}
-                                disabled={state.locked}
-                                onCheckedChange={(next) =>
-                                  handleSetUserFeatureOverride(feature.id, selectedUserObj.uid, next)
-                                }
-                                label={`Toggle ${feature.label} for ${selectedUserObj.displayName || selectedUserObj.email}`}
-                              />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )
-          ) : selectedRole !== 'all' ? (
-            /* VIEW B: SINGLE ROLE FOCUSED CHECKLIST */
-            <div className="divide-y divide-slate-100">
-              {groupedFeatures.map(([category, features]) => (
-                <div key={category}>
-                  <div className="px-4 py-2.5 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                      {category}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => features.forEach((f) => handleToggleRoleAccess(f.id, selectedRole, true))}
-                        className="text-[11px] font-semibold text-[#095c7b] hover:underline"
-                      >
-                        Allow all
-                      </button>
-                      <span className="text-slate-300">·</span>
-                      <button
-                        type="button"
-                        onClick={() => features.forEach((f) => handleToggleRoleAccess(f.id, selectedRole, false))}
-                        className="text-[11px] font-semibold text-slate-500 hover:text-rose-600 hover:underline"
-                      >
-                        Remove all
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="divide-y divide-slate-100">
-                    {features.map((feature) => {
-                      const allowed = isRoleAllowedForFeature(feature.id, selectedRole);
-                      return (
-                        <div
-                          key={feature.id}
-                          className="px-4 py-3 flex items-center justify-between gap-4 hover:bg-slate-50/60 transition-colors"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="text-sm font-semibold text-slate-900">
-                              {feature.label}
-                            </div>
-                            <div className="text-xs font-mono text-slate-500 truncate mt-0.5">
-                              {feature.route}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-3 shrink-0">
-                            <span
-                              className={cn(
-                                'text-xs font-semibold w-14 text-right',
-                                allowed ? 'text-emerald-700' : 'text-slate-400'
-                              )}
+                    {!isCollapsed && (
+                      <div className="divide-y divide-slate-100">
+                        {visibleFeatures.map((feature) => {
+                          const allowed = isRoleAllowedForFeature(feature.id, selectedRole);
+                          return (
+                            <div
+                              key={feature.id}
+                              className="px-4 py-2.5 flex items-center justify-between gap-4 hover:bg-slate-50/60 transition-colors"
                             >
-                              {allowed ? 'Allowed' : 'Blocked'}
-                            </span>
-                            <ToggleSwitch
-                              checked={allowed}
-                              onCheckedChange={(next) => handleToggleRoleAccess(feature.id, selectedRole, next)}
-                              label={`Toggle ${feature.label} for ${selectedRole}`}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
+                              <div className="min-w-0 flex-1">
+                                <div className="text-sm font-semibold text-slate-900">
+                                  {feature.label}
+                                </div>
+                                <div className="text-xs font-mono text-slate-500 truncate mt-0.5">
+                                  {feature.route}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-3 shrink-0">
+                                <span
+                                  className={cn(
+                                    'text-xs font-semibold w-14 text-right',
+                                    allowed ? 'text-emerald-700' : 'text-slate-400'
+                                  )}
+                                >
+                                  {allowed ? 'Allowed' : 'Blocked'}
+                                </span>
+                                <ToggleSwitch
+                                  checked={allowed}
+                                  onCheckedChange={(next) => handleToggleRoleAccess(feature.id, selectedRole, next)}
+                                  label={`Toggle ${feature.label} for ${selectedRole}`}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             /* VIEW C: ALL ROLES MATRIX */
@@ -1734,6 +1861,43 @@ export default function RoleSettingsPage() {
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* Sticky Unsaved Changes Bar */}
+      {hasUnsavedChanges && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100%-2rem)] max-w-2xl">
+          <div className="bg-white border border-slate-200 shadow-lg rounded-xl px-4 py-3 flex items-center justify-between gap-4">
+            <div className="text-xs sm:text-sm font-medium text-slate-700">
+              You have unsaved{' '}
+              <span className="font-semibold text-slate-900">
+                {[hasUnsavedAccessChanges && 'Page Access', hasUnsavedNavChanges && 'Menu Links']
+                  .filter(Boolean)
+                  .join(' & ')}
+              </span>{' '}
+              changes.
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleDiscardChanges}
+                disabled={saving}
+                className="text-slate-600"
+              >
+                Discard
+              </Button>
+              <Button
+                size="sm"
+                onClick={handleSaveAll}
+                disabled={saving}
+                className="bg-[#095c7b] hover:bg-[#07475f] text-white"
+              >
+                <Save className="h-3.5 w-3.5 mr-1.5" />
+                {saving ? 'Saving...' : 'Save Changes'}
+              </Button>
+            </div>
+          </div>
         </div>
       )}
     </div>
