@@ -37,6 +37,7 @@ import {
   MapPin,
   Network,
   Package,
+  Percent,
   Phone,
   PhoneCall,
   PhoneIncoming,
@@ -68,6 +69,10 @@ export interface MenuItemOverride {
   group?: string;
   hidden?: boolean;
   order?: number;
+  visibleToRoles?: string[];
+  hiddenForRoles?: string[];
+  visibleToUsers?: string[];
+  hiddenForUsers?: string[];
 }
 
 export interface CustomMenuItem {
@@ -77,8 +82,16 @@ export interface CustomMenuItem {
   group: string;
   iconName: string;
   roles: string[]; // empty = all authenticated users
+  hiddenForRoles?: string[];
+  visibleToUsers?: string[];
+  hiddenForUsers?: string[];
   hidden?: boolean;
   order?: number;
+}
+
+export interface UserAccessOverride {
+  grant?: string[];
+  deny?: string[];
 }
 
 export interface NavigationConfig {
@@ -120,6 +133,7 @@ export const NAV_ICON_MAP: Record<string, LucideIcon> = {
   BarChart3,
   BarChart2,
   Package,
+  Percent,
   Box,
   FileText,
   PhoneCall,
@@ -398,4 +412,149 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   { id: '/franchisee/leave-coverage', defaultLabel: 'Leave & Coverage Tracker', defaultHref: '/franchisee/leave-coverage', defaultGroup: 'network-group', iconName: 'ShieldCheck', featureId: 'franchiseeLeaveRegister' },
   { id: '/admin/franchisees/territory-map', defaultLabel: 'Franchisee Territory Map', defaultHref: '/admin/franchisees/territory-map', defaultGroup: 'network-group', iconName: 'Map', featureId: 'territoryMap' },
   { id: '/admin/franchisees/suburb-mapping', defaultLabel: 'Suburb & Lodgement Mapping', defaultHref: '/admin/franchisees/suburb-mapping', defaultGroup: 'network-group', iconName: 'MapPin', featureId: 'franchisees' },
+
+  // Additional Built-in Routes
+  { id: '/admin/accounts-enquiries', defaultLabel: 'Accounts Enquiries', defaultHref: '/admin/accounts-enquiries', defaultGroup: 'debt-management', iconName: 'Mail', featureId: 'debtManagement' },
+  { id: '/admin/accounts-enquiries/reporting', defaultLabel: 'Accounts Enquiries Report', defaultHref: '/admin/accounts-enquiries/reporting', defaultGroup: 'customer-success-group', iconName: 'BarChart3' },
+  { id: '/admin/franchisee-invoicing', defaultLabel: 'Franchisee Invoicing', defaultHref: '/admin/franchisee-invoicing', defaultGroup: 'analytics-reports', iconName: 'DollarSign' },
+  { id: '/franchisee-leads', defaultLabel: 'All Leads (Franchisee)', defaultHref: '/franchisee-leads', defaultGroup: 'sales-crm', iconName: 'Briefcase' },
+
+  // My Franchise (Franchisee)
+  { id: '/franchisee-home', defaultLabel: 'Franchisee Home', defaultHref: '/franchisee-home', defaultGroup: 'my-franchise-group', iconName: 'Home' },
+  { id: '/my-franchise', defaultLabel: 'My Franchise Profile', defaultHref: '/my-franchise', defaultGroup: 'my-franchise-group', iconName: 'Store' },
+  { id: '/franchisee/operators', defaultLabel: 'Operators Directory', defaultHref: '/franchisee/operators', defaultGroup: 'my-franchise-group', iconName: 'Users' },
+  { id: '/franchisee/update-details', defaultLabel: 'Contact & 2FA', defaultHref: '/franchisee/update-details', defaultGroup: 'my-franchise-group', iconName: 'KeyRound' },
 ];
+
+export function normalizeRoleName(role?: string | null): string {
+  return String(role || '').toLowerCase().replace(/_/g, ' ').trim();
+}
+
+const ROUTE_FEATURE_PREFIXES: Array<{ prefix: string; featureId: string }> = [
+  { prefix: '/admin/dashboard', featureId: 'executiveDashboard' },
+  { prefix: '/admin/mailbox', featureId: 'aiMailbox' },
+  { prefix: '/admin/chart-of-accounts', featureId: 'accountingAndFinance' },
+  { prefix: '/admin/financial-dashboard', featureId: 'accountingAndFinance' },
+  { prefix: '/admin/accounting', featureId: 'accountingAndFinance' },
+  { prefix: '/admin/services', featureId: 'invoicingCatalog' },
+  { prefix: '/admin/products', featureId: 'invoicingCatalog' },
+  { prefix: '/admin/surcharges-fees', featureId: 'invoicingCatalog' },
+  { prefix: '/admin/non-customer-items', featureId: 'invoicingCatalog' },
+  { prefix: '/admin/customer-invoicing', featureId: 'customerInvoicing' },
+  { prefix: '/admin/franchisee-commission', featureId: 'franchiseeCommission' },
+  { prefix: '/financial-reporting', featureId: 'financialReporting' },
+  { prefix: '/admin/debt-management/overview', featureId: 'debtManagement' },
+  { prefix: '/admin/debt-management', featureId: 'debtManagement' },
+  { prefix: '/admin/accounts-enquiries/reporting', featureId: 'customerSuccessPipeline' },
+  { prefix: '/admin/accounts-enquiries', featureId: 'debtManagement' },
+  { prefix: '/admin/debt-reporting', featureId: 'debtReporting' },
+  { prefix: '/ask', featureId: 'askProspectPlus' },
+  { prefix: '/leads/new', featureId: 'newLead' },
+  { prefix: '/leads/archive', featureId: 'archivedLeads' },
+  { prefix: '/leads/map', featureId: 'routesCoverage' },
+  { prefix: '/leads', featureId: 'outboundLeads' },
+  { prefix: '/inbound-leads', featureId: 'inboundLeads' },
+  { prefix: '/admin/marketing/import-leads', featureId: 'importLeads' },
+  { prefix: '/franchisee-lead-verification', featureId: 'franchiseeVerification' },
+  { prefix: '/admin/in-review-leads', featureId: 'inReviewLeads' },
+  { prefix: '/admin/unassigned-leads', featureId: 'unassignedLeads' },
+  { prefix: '/account-manager/overview', featureId: 'accountManagerPipeline' },
+  { prefix: '/account-manager/pipeline', featureId: 'accountManagerPipeline' },
+  { prefix: '/account-manager/reports', featureId: 'amReporting' },
+  { prefix: '/signed-customers', featureId: 'signedCustomers' },
+  { prefix: '/lost-customers', featureId: 'signedCustomers' },
+  { prefix: '/customer-success/onboarding', featureId: 'customerSuccessOnboarding' },
+  { prefix: '/customer-success/cancellation-reporting', featureId: 'cancellationReporting' },
+  { prefix: '/customer-success', featureId: 'customerSuccessPipeline' },
+  { prefix: '/field-sales/schedules', featureId: 'teamSchedules' },
+  { prefix: '/field-sales', featureId: 'fieldSalesD2D' },
+  { prefix: '/saved-routes', featureId: 'fieldSalesD2D' },
+  { prefix: '/prospecting-areas', featureId: 'fieldSalesD2D' },
+  { prefix: '/completed-routes', featureId: 'fieldSalesD2D' },
+  { prefix: '/capture-visit', featureId: 'captureVisit' },
+  { prefix: '/visit-notes', featureId: 'visitNotes' },
+  { prefix: '/admin/marketing', featureId: 'marketingGroup' },
+  { prefix: '/admin/brand-bot', featureId: 'marketingGroup' },
+  { prefix: '/lpo-leads', featureId: 'lpoLeads' },
+  { prefix: '/lpo-opportunities', featureId: 'lpoLeads' },
+  { prefix: '/lpo-reporting', featureId: 'lpoLeads' },
+  { prefix: '/scans/top-users', featureId: 'topBarcodesUsers' },
+  { prefix: '/scans', featureId: 'scans' },
+  { prefix: '/admin/tickets', featureId: 'tickets' },
+  { prefix: '/operations/run-schedules', featureId: 'runSchedules' },
+  { prefix: '/appointments', featureId: 'historyAppointments' },
+  { prefix: '/calls', featureId: 'historyCallsTranscripts' },
+  { prefix: '/unassigned-calls', featureId: 'historyCallsTranscripts' },
+  { prefix: '/transcripts', featureId: 'historyCallsTranscripts' },
+  { prefix: '/check-ins', featureId: 'checkIns' },
+  { prefix: '/sales-snapshot', featureId: 'reporting' },
+  { prefix: '/reports/missed-calls', featureId: 'missedCallsReport' },
+  { prefix: '/reports', featureId: 'reporting' },
+  { prefix: '/outbound-dialer-performance', featureId: 'reporting' },
+  { prefix: '/appointment-reporting', featureId: 'appointmentReporting' },
+  { prefix: '/inbound-reporting', featureId: 'inboundReporting' },
+  { prefix: '/posthog-analytics', featureId: 'posthogReporting' },
+  { prefix: '/multisite-reporting', featureId: 'multisiteReporting' },
+  { prefix: '/multisites', featureId: 'multisiteReporting' },
+  { prefix: '/revenue-analysis', featureId: 'revenueAnalysis' },
+  { prefix: '/field-activity-report', featureId: 'fieldActivityReport' },
+  { prefix: '/admin/deployments', featureId: 'deploymentHistory' },
+  { prefix: '/admin/franchisees/territory-map', featureId: 'territoryMap' },
+  { prefix: '/admin/franchisees', featureId: 'franchisees' },
+  { prefix: '/franchisee/leave-register', featureId: 'franchiseeLeaveRegister' },
+  { prefix: '/franchisee/leave-coverage', featureId: 'franchiseeLeaveRegister' },
+];
+
+export function getFeatureIdForPath(path: string): string | null {
+  if (!path) return null;
+  for (const entry of ROUTE_FEATURE_PREFIXES) {
+    if (path === entry.prefix || path.startsWith(entry.prefix + '/')) {
+      return entry.featureId;
+    }
+  }
+  return null;
+}
+
+export type MenuVisibilityResolution = 'show' | 'hide' | 'default';
+
+export function resolveMenuItemVisibility(
+  rule: {
+    hidden?: boolean;
+    roles?: string[];
+    visibleToRoles?: string[];
+    hiddenForRoles?: string[];
+    visibleToUsers?: string[];
+    hiddenForUsers?: string[];
+  } | undefined,
+  userUid?: string | null,
+  activeRole?: string | null,
+  isAdminOrSuper?: boolean
+): MenuVisibilityResolution {
+  if (!rule) return 'default';
+  if (rule.hidden) return 'hide';
+
+  if (userUid) {
+    if (Array.isArray(rule.hiddenForUsers) && rule.hiddenForUsers.includes(userUid)) {
+      return 'hide';
+    }
+    if (Array.isArray(rule.visibleToUsers) && rule.visibleToUsers.includes(userUid)) {
+      return 'show';
+    }
+  }
+
+  const roleNorm = normalizeRoleName(activeRole);
+  if (roleNorm) {
+    if (Array.isArray(rule.hiddenForRoles) && rule.hiddenForRoles.some((r) => normalizeRoleName(r) === roleNorm)) {
+      return 'hide';
+    }
+    const allowedRoles = rule.visibleToRoles ?? rule.roles;
+    if (Array.isArray(allowedRoles) && allowedRoles.length > 0 && !isAdminOrSuper) {
+      return allowedRoles.some((r) => normalizeRoleName(r) === roleNorm) ? 'show' : 'hide';
+    }
+    if (Array.isArray(rule.visibleToRoles) && rule.visibleToRoles.some((r) => normalizeRoleName(r) === roleNorm)) {
+      return 'show';
+    }
+  }
+
+  return 'default';
+}

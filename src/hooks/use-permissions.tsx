@@ -18,19 +18,23 @@ import {
   canAccessDebtReporting,
   isExcludedAccountingUser,
 } from '@/lib/lead-permissions';
-import { EMPTY_NAVIGATION_CONFIG, NavigationConfig } from '@/lib/navigation-config';
+import { EMPTY_NAVIGATION_CONFIG, NavigationConfig, UserAccessOverride } from '@/lib/navigation-config';
 
 interface PermissionsContextType {
   roleAccessMatrix: Record<string, string[]>;
+  userOverrides: Record<string, UserAccessOverride>;
   navigationConfig: NavigationConfig;
   canView: (feature: string) => boolean;
+  isExplicitUserGrant: (feature: string) => boolean;
   loadingPermissions: boolean;
 }
 
 const PermissionsContext = createContext<PermissionsContextType>({
   roleAccessMatrix: {},
+  userOverrides: {},
   navigationConfig: EMPTY_NAVIGATION_CONFIG,
   canView: () => false,
+  isExplicitUserGrant: () => false,
   loadingPermissions: true,
 });
 
@@ -103,6 +107,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
 export const PermissionsProvider = ({ children }: { children: React.ReactNode }) => {
   const { userProfile } = useAuth();
   const [roleAccessMatrix, setRoleAccessMatrix] = useState<Record<string, string[]>>({});
+  const [userOverrides, setUserOverrides] = useState<Record<string, UserAccessOverride>>({});
   const [navigationConfig, setNavigationConfig] = useState<NavigationConfig>(EMPTY_NAVIGATION_CONFIG);
   const [loadingPermissions, setLoadingPermissions] = useState(true);
 
@@ -178,14 +183,18 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
 
     const unsubscribeMatrix = onSnapshot(matrixDocRef, (docSnap) => {
       if (docSnap.exists()) {
-        setRoleAccessMatrix(docSnap.data().features || {});
+        const data = docSnap.data() || {};
+        setRoleAccessMatrix(data.features || {});
+        setUserOverrides(data.userOverrides || {});
       } else {
         setRoleAccessMatrix(DEFAULT_ROLE_ACCESS);
+        setUserOverrides({});
       }
       setLoadingPermissions(false);
     }, (error) => {
       console.error("Error fetching permissions:", error);
       setRoleAccessMatrix(DEFAULT_ROLE_ACCESS);
+      setUserOverrides({});
       setLoadingPermissions(false);
     });
 
@@ -210,15 +219,17 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     };
   }, []);
 
+  const isExplicitUserGrant = (feature: string): boolean => {
+    const uid = userProfile?.uid;
+    if (!uid) return false;
+    const override = userOverrides[uid];
+    return Boolean(override?.grant?.includes(feature) && !override?.deny?.includes(feature));
+  };
+
   const canView = (feature: string): boolean => {
     if (!userProfile) return false;
 
     const isSuper = Boolean(userProfile.uid && (SUPER_ADMIN_UIDS.includes(userProfile.uid) || userProfile.activeRole?.toLowerCase() === 'superadmin'));
-
-    // Explicitly restrict importLeads to superadmins and Marketing Specialist
-    if (feature === 'importLeads') {
-      return isSuper || userProfile.activeRole?.toLowerCase() === 'marketing specialist';
-    }
 
     // Explicitly block restricted admin/accounting UIDs from finance & partners features even when activeRole is admin/superadmin
     const excludedAdminFeatures = [
@@ -235,6 +246,13 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
       return false;
     }
 
+    // Per-user explicit overrides take precedence over role matrix
+    if (userProfile.uid && userOverrides[userProfile.uid]) {
+      const override = userOverrides[userProfile.uid];
+      if (override.deny?.includes(feature)) return false;
+      if (override.grant?.includes(feature)) return true;
+    }
+
     if (!userProfile.activeRole) return false;
 
     // Admin / Superadmin always has access
@@ -245,6 +263,11 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     if (hasExplicitMatrix) {
       const explicitRoles = roleAccessMatrix[feature] || [];
       return explicitRoles.some(r => r.toLowerCase().replace(/_/g, ' ').trim() === userRoleNormalized);
+    }
+
+    // Explicitly restrict importLeads to superadmins and Marketing Specialist by default
+    if (feature === 'importLeads') {
+      return isSuper || userRoleNormalized === 'marketing specialist';
     }
 
     // Fallback defaults when feature has not been explicitly customized in Firestore
@@ -288,7 +311,7 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
   };
 
   return (
-    <PermissionsContext.Provider value={{ roleAccessMatrix, navigationConfig, canView, loadingPermissions }}>
+    <PermissionsContext.Provider value={{ roleAccessMatrix, userOverrides, navigationConfig, canView, isExplicitUserGrant, loadingPermissions }}>
       {children}
     </PermissionsContext.Provider>
   );
