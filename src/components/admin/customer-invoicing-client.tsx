@@ -86,7 +86,7 @@ import {
   canDeleteCustomerInvoice,
   canManageInvoiceTemplatesImport,
 } from '@/lib/lead-permissions';
-import { resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
+import { resolveSpecialCustomerInfo, isEligibleForCustomerInvoicingList } from '@/lib/special-customer-utils';
 import { useAuth } from '@/hooks/use-auth';
 import type { Lead, Invoice, Franchisee } from '@/lib/types';
 import { buildFranchiseeLookup, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
@@ -858,15 +858,7 @@ export function CustomerInvoicingClient() {
           signedWonOnly = signedWonOnly.filter((c) => canFranchiseeAccessLead(c, scopedProfile));
         }
 
-        signedWonOnly = signedWonOnly.filter((c) => {
-          const specInfo = resolveSpecialCustomerInfo(c);
-          if (specInfo.isSpecial && specInfo.type === 'Secure Cash') {
-            const isParentBilled =
-              c.specialBillingRole === 'Parent Company' || specInfo.role === 'Parent Company';
-            return isParentBilled;
-          }
-          return true;
-        });
+        signedWonOnly = signedWonOnly.filter((c) => isEligibleForCustomerInvoicingList(c));
 
         signedWonOnly.sort((a, b) =>
           (a.companyName || '').localeCompare(b.companyName || '')
@@ -3389,6 +3381,8 @@ export function CustomerInvoicingClient() {
                           <div className="flex flex-col">
                             <Link
                               href={`/companies/${company.id}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
                               className="font-bold text-slate-900 hover:text-[#095c7b] hover:underline flex items-center gap-1.5 text-sm"
                             >
                               {company.companyName}

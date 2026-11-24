@@ -13,6 +13,8 @@ import {
   deduplicateCompanyServices,
   resolveCanonicalServiceIdentity,
   resolveServiceCatalogItem,
+  calculateFuelSurchargeBaseSubtotal,
+  calculateFuelSurchargeAmount,
 } from '@/lib/invoice-services-catalog';
 import { calculateMonthlyValue } from '@/lib/mrr';
 import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
@@ -559,14 +561,25 @@ async function handleInvoiceUpdate(req: NextRequest) {
       ? 0
       : parseFloat(String(rawFuelPercent));
 
+    const fuelSurchargeBase = calculateFuelSurchargeBaseSubtotal(
+      activeResolvedLines.map((l) => ({
+        amount: l.amountNum,
+        itemName: l.itemName,
+        itemCode: l.code,
+      })),
+      adminFeesTotal
+    );
+
     let safeFuelSurchargeAmount = 0;
-    if (effectiveIncludeFuel) {
+    if (effectiveIncludeFuel && fuelSurchargeBase > 0) {
       if (fuelSurchargeAmount !== undefined) {
         const parsedFuelAmt = parseFloat(String(fuelSurchargeAmount));
         safeFuelSurchargeAmount = isNaN(parsedFuelAmt) ? 0 : parsedFuelAmt;
       } else if (safeFuelSurchargePercent > 0) {
-        safeFuelSurchargeAmount = Number(
-          ((linesTotal + adminFeesTotal) * (safeFuelSurchargePercent / 100)).toFixed(2)
+        safeFuelSurchargeAmount = calculateFuelSurchargeAmount(
+          fuelSurchargeBase,
+          safeFuelSurchargePercent,
+          true
         );
       } else if (existingInvoiceData.fuelSurchargeAmount) {
         const parsedExistingFuel = parseFloat(String(existingInvoiceData.fuelSurchargeAmount));

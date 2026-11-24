@@ -501,6 +501,80 @@ export function isLineGstApplied(item?: { gstApplicable?: 'Yes' | 'No' | boolean
   return true;
 }
 
+const COGS_NO_GST_PATTERN = /^cogs\s*\(\s*no\s*gst\s*\)$/i;
+
+/**
+ * Returns true if a line item is exempt from fuel surcharge (e.g. "COGS (No GST)").
+ */
+export function isFuelSurchargeExemptLineItem(
+  item?: {
+    itemName?: string;
+    service?: string;
+    itemCode?: string;
+    code?: string;
+    displayName?: string;
+    netsuiteItemName?: string;
+    name?: string;
+  } | null
+): boolean {
+  if (!item) return false;
+  const candidates = [
+    item.itemName,
+    item.service,
+    item.itemCode,
+    item.code,
+    item.displayName,
+    item.netsuiteItemName,
+    item.name,
+  ];
+  return candidates.some((c) => {
+    const trimmed = String(c ?? '').trim();
+    return trimmed.length > 0 && COGS_NO_GST_PATTERN.test(trimmed);
+  });
+}
+
+/**
+ * Calculates the fuel-surcharge-eligible subtotal (excluding exempt items such as "COGS (No GST)").
+ */
+export function calculateFuelSurchargeBaseSubtotal(
+  lines: Array<{
+    amount?: number | string;
+    totalAmount?: number | string;
+    itemName?: string;
+    service?: string;
+    itemCode?: string;
+    code?: string;
+    displayName?: string;
+    netsuiteItemName?: string;
+    name?: string;
+  }> = [],
+  adminFeeTotal = 0
+): number {
+  const eligibleLinesTotal = (lines || []).reduce((acc, l) => {
+    if (isFuelSurchargeExemptLineItem(l)) return acc;
+    const raw = l?.amount ?? l?.totalAmount ?? 0;
+    const amt = typeof raw === 'number' ? raw : parseFloat(String(raw || '0'));
+    return acc + (isNaN(amt) ? 0 : amt);
+  }, 0);
+  const safeAdminFee = Number(adminFeeTotal) || 0;
+  return Number((eligibleLinesTotal + safeAdminFee).toFixed(2));
+}
+
+/**
+ * Calculates the fuel surcharge dollar amount from the eligible base subtotal and percentage rate.
+ */
+export function calculateFuelSurchargeAmount(
+  baseSubtotal: number,
+  fuelSurchargePercent: number,
+  includeFuelSurcharge: boolean
+): number {
+  if (!includeFuelSurcharge) return 0;
+  const rate = Number(fuelSurchargePercent) || 0;
+  const base = Number(baseSubtotal) || 0;
+  if (rate <= 0 || base <= 0) return 0;
+  return Number(((base * rate) / 100).toFixed(2));
+}
+
 function searchServicePool(raw: string, pool: ServiceCatalogItem[]): ServiceCatalogItem | null {
   const lower = raw.toLowerCase().trim();
   const normalized = lower.replace(/[^a-z0-9]/g, '');

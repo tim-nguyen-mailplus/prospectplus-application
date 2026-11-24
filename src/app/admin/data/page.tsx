@@ -73,6 +73,7 @@ const BulkImportCreditMemos = dynamic(() => import('@/components/admin/bulk-impo
 const BulkImportBillCredits = dynamic(() => import('@/components/admin/bulk-import-bill-credits').then(m => m.BulkImportBillCredits));
 const BulkImportJournals = dynamic(() => import('@/components/admin/bulk-import-journals').then(m => m.BulkImportJournals));
 const BulkImportInvoiceTemplates = dynamic(() => import('@/components/admin/bulk-import-invoice-templates').then(m => m.BulkImportInvoiceTemplates));
+const BulkImportDebtAssignments = dynamic(() => import('@/components/admin/bulk-import-debt-assignments').then(m => m.BulkImportDebtAssignments));
 const LeadTagManager = dynamic(() => import('@/components/admin/lead-tag-manager').then(m => m.LeadTagManager));
 const LeadStatusUpdater = dynamic(() => import('@/components/admin/lead-status-updater').then(m => m.LeadStatusUpdater));
 const BulkBucketUpdater = dynamic(() => import('@/components/admin/bulk-bucket-updater').then(m => m.BulkBucketUpdater));
@@ -423,6 +424,17 @@ export default function AdminDataPage() {
         keywords: ['export', 'leads', 'csv', 'download', 'visit notes', 'contacts'],
         icon: Download,
         render: () => <BulkExportLeads />,
+      },
+      {
+        id: 'bulk-import-debt-assignments',
+        title: 'Bulk Import Debt Management Assignments (CSV / Excel)',
+        description:
+          'Upload a CSV or Excel file using "Debt Coll - Customer ID" and "Author Email" to assign the debt management user on company and lead records.',
+        category: 'import-export',
+        badge: 'Debt Assignment Sync',
+        keywords: ['import', 'debt', 'debt management', 'debtManagementAssigned', 'author email', 'customer id', 'csv', 'excel'],
+        icon: Upload,
+        render: () => <BulkImportDebtAssignments />,
       },
     ];
 

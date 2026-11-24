@@ -129,7 +129,10 @@ import {
   isSecureCashParentAllowedService,
   SECURE_CASH_PARENT_ALLOWED_SERVICES,
   ServiceCatalogItem,
-  isLineGstApplied
+  isLineGstApplied,
+  isFuelSurchargeExemptLineItem,
+  calculateFuelSurchargeBaseSubtotal,
+  calculateFuelSurchargeAmount
 } from '@/lib/invoice-services-catalog';
 import {
   resolveSpecialCustomerInfo,
@@ -2845,26 +2848,37 @@ export function CreateInvoiceWorkbench({
     return Number((linesSubtotal + adminFeeTotal).toFixed(2));
   }, [linesSubtotal, adminFeeTotal]);
 
-  // Fuel surcharge amount calculated over the whole invoice
+  // Eligible subtotal for fuel surcharge (excludes COGS (No GST) line items)
+  const fuelSurchargeBaseSubtotal = useMemo(() => {
+    return calculateFuelSurchargeBaseSubtotal(lines, adminFeeTotal);
+  }, [lines, adminFeeTotal]);
+
+  const hasFuelExemptLineItems = useMemo(() => {
+    return lines.some(l => isFuelSurchargeExemptLineItem(l));
+  }, [lines]);
+
+  // Fuel surcharge amount calculated over eligible invoice lines
   const fuelSurchargeAmount = useMemo(() => {
-    if (!includeFuelSurcharge) return 0;
-    const rate = Number(fuelSurchargePercent) || 0;
-    return Number(((subtotalBeforeFuel * rate) / 100).toFixed(2));
-  }, [includeFuelSurcharge, fuelSurchargePercent, subtotalBeforeFuel]);
+    return calculateFuelSurchargeAmount(fuelSurchargeBaseSubtotal, fuelSurchargePercent, includeFuelSurcharge);
+  }, [includeFuelSurcharge, fuelSurchargePercent, fuelSurchargeBaseSubtotal]);
 
   // For Secure Cash: Parent invoice is strictly Counter Banking only (no admin fee).
   // Admin fee is billed under the linked account. Fuel surcharge applies proportionally.
+  const parentFuelSurchargeBaseSubtotal = useMemo(() => {
+    return calculateFuelSurchargeBaseSubtotal(parentLines, 0);
+  }, [parentLines]);
+
   const parentFuelSurcharge = useMemo(() => {
-    if (!includeFuelSurcharge) return 0;
-    const rate = Number(fuelSurchargePercent) || 0;
-    return Number(((parentLinesSubtotal * rate) / 100).toFixed(2));
-  }, [includeFuelSurcharge, fuelSurchargePercent, parentLinesSubtotal]);
+    return calculateFuelSurchargeAmount(parentFuelSurchargeBaseSubtotal, fuelSurchargePercent, includeFuelSurcharge);
+  }, [includeFuelSurcharge, fuelSurchargePercent, parentFuelSurchargeBaseSubtotal]);
+
+  const linkedFuelSurchargeBaseSubtotal = useMemo(() => {
+    return calculateFuelSurchargeBaseSubtotal(linkedLines, adminFeeTotal);
+  }, [linkedLines, adminFeeTotal]);
 
   const linkedFuelSurcharge = useMemo(() => {
-    if (!includeFuelSurcharge) return 0;
-    const rate = Number(fuelSurchargePercent) || 0;
-    return Number((((linkedLinesSubtotal + adminFeeTotal) * rate) / 100).toFixed(2));
-  }, [includeFuelSurcharge, fuelSurchargePercent, linkedLinesSubtotal, adminFeeTotal]);
+    return calculateFuelSurchargeAmount(linkedFuelSurchargeBaseSubtotal, fuelSurchargePercent, includeFuelSurcharge);
+  }, [includeFuelSurcharge, fuelSurchargePercent, linkedFuelSurchargeBaseSubtotal]);
 
   const parentGrandTotal = useMemo(() => {
     return Number((parentLinesSubtotal + parentFuelSurcharge).toFixed(2));
@@ -6355,7 +6369,10 @@ export function CreateInvoiceWorkbench({
             {isFuelSurchargeAllowed && includeFuelSurcharge && (
               <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-slate-500 pt-1 border-t border-slate-100">
                 <span>
-                  Calculated on {isSecureCashParent ? 'linked account services' : 'entire invoice'} (${(isSecureCashParent ? linkedLinesSubtotal : subtotalBeforeFuel).toFixed(2)})
+                  Calculated on {isSecureCashParent ? 'linked account services' : 'eligible invoice subtotal'} (${(isSecureCashParent ? linkedFuelSurchargeBaseSubtotal : fuelSurchargeBaseSubtotal).toFixed(2)})
+                  {hasFuelExemptLineItems && (
+                    <span className="ml-1 text-amber-700 font-medium">(excludes COGS (No GST))</span>
+                  )}
                 </span>
                 {fuelSurchargeSource === 'company' ? (
                   <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">
@@ -6555,8 +6572,8 @@ export function CreateInvoiceWorkbench({
                   : includeAdminFee;
 
                 const showFuelSurcharge = isSecureCashParent
-                  ? (previewTarget === 'linked' && includeFuelSurcharge)
-                  : includeFuelSurcharge;
+                  ? (previewTarget === 'linked' && includeFuelSurcharge && linkedFuelSurcharge > 0)
+                  : (includeFuelSurcharge && fuelSurchargeAmount > 0);
 
                 const activeSubtotal = isSecureCashParent
                   ? (previewTarget === 'parent' ? parentGrandTotal : linkedGrandTotal)
@@ -6660,7 +6677,7 @@ export function CreateInvoiceWorkbench({
                                   </span>
                                 </div>
                                 <div className="text-[9px] text-slate-500 leading-tight">
-                                  {fuelSurchargePercent.toFixed(2)}% on subtotal (${(isSecureCashParent ? linkedLinesSubtotal : subtotalBeforeFuel).toFixed(2)})
+                                  {fuelSurchargePercent.toFixed(2)}% on subtotal (${(isSecureCashParent ? linkedFuelSurchargeBaseSubtotal : fuelSurchargeBaseSubtotal).toFixed(2)})
                                 </div>
                               </td>
                               <td className="py-1.5 px-1.5 text-center font-semibold text-slate-800 align-top tabular-nums">

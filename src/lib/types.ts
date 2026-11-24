@@ -879,6 +879,7 @@ export interface Lead {
   dialerAssigned?: string
   fieldRepAssigned?: string
   accountManagerAssigned?: string
+  debtManagementAssigned?: string
   campaign?: string
   weeklyParcels?: string;
   customerEmail?: string

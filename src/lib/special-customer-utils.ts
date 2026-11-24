@@ -128,3 +128,24 @@ export function resolveSpecialCustomerInfo(leadOrCompany?: Partial<Lead> | any):
     hasPrefix: false,
   };
 }
+
+/**
+ * Returns true if a company should appear in the Customer Invoicing list.
+ * Excludes companies whose name begins with "NP -" (their linked MailPlus accounts remain),
+ * and for Secure Cash only includes Parent Company accounts.
+ */
+export function isEligibleForCustomerInvoicingList(leadOrCompany?: Partial<Lead> | any): boolean {
+  if (!leadOrCompany) return false;
+  const rawName = String(leadOrCompany.companyName || leadOrCompany.name || '').trim();
+  if (/^np\s*-/i.test(rawName)) {
+    return false;
+  }
+  const specInfo = resolveSpecialCustomerInfo(leadOrCompany);
+  if (specInfo.isSpecial && specInfo.type === 'Secure Cash') {
+    return (
+      leadOrCompany.specialBillingRole === 'Parent Company' ||
+      specInfo.role === 'Parent Company'
+    );
+  }
+  return true;
+}

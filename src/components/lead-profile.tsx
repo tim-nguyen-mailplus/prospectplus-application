@@ -10853,9 +10853,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                     return (
                                       <TableRow key={idx} className={idx % 2 === 0 ? "bg-slate-50/80" : "bg-white"}>
                                         <TableCell className="font-medium min-w-[200px]">
-                                              <div className="flex items-center justify-between gap-1.5">
-                                                <span className="font-semibold text-slate-800">{name}</span>
-                                                {displayType === 'live' && !isFranchiseeUser && (
+                                          <div className="flex items-center justify-between gap-1.5">
+                                            <span className="font-semibold text-slate-800">{name}</span>
+                                            {displayType === 'live' && !isFranchiseeUser && (
                                               <Popover
                                                 open={editingServiceDescIdx === idx}
                                                 onOpenChange={(open) => {
@@ -12195,6 +12195,13 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           onActionClick={canManageInvoicingRules ? handleOpenEditInvoicingRules : undefined}
                           actionClassName="text-primary hover:text-primary/80 h-6 w-6"
                         />
+                        {isCompanyProfile && (
+                          <DetailItem
+                            icon={User}
+                            label="Debt Management Assigned"
+                            value={lead.debtManagementAssigned || 'Unassigned'}
+                          />
+                        )}
                       </div>
                     </div>
                   </CardContent>

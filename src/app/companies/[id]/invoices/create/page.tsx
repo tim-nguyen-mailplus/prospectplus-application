@@ -18,7 +18,7 @@ import {
   isFranchiseeRole,
 } from '@/lib/lead-permissions';
 import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog';
-import { resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
+import { resolveSpecialCustomerInfo, isEligibleForCustomerInvoicingList } from '@/lib/special-customer-utils';
 import type { Lead, Invoice } from '@/lib/types';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useAuth } from '@/hooks/use-auth';
@@ -218,16 +218,7 @@ export default function CreateCompanyInvoicePage() {
                   if (isFranchiseeRole(userProfile) && !isSuperAdmin) {
                     signed = signed.filter((c) => canFranchiseeAccessLead(c, userProfile));
                   }
-                  signed = signed.filter((c) => {
-                    const specInfo = resolveSpecialCustomerInfo(c);
-                    if (specInfo.isSpecial && specInfo.type === 'Secure Cash') {
-                      return (
-                        c.specialBillingRole === 'Parent Company' ||
-                        specInfo.role === 'Parent Company'
-                      );
-                    }
-                    return true;
-                  });
+                  signed = signed.filter((c) => isEligibleForCustomerInvoicingList(c));
                   signed.sort((a, b) =>
                     (a.companyName || '').localeCompare(b.companyName || '')
                   );

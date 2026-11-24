@@ -208,6 +208,7 @@ export async function POST(req: NextRequest) {
     if (body.accountManagerAssigned !== undefined) companyPayload.accountManagerAssigned = body.accountManagerAssigned;
     if (body.fieldRepAssigned !== undefined) companyPayload.fieldRepAssigned = body.fieldRepAssigned;
     if (body.customerSuccessAssigned !== undefined) companyPayload.customerSuccessAssigned = body.customerSuccessAssigned;
+    if (body.debtManagementAssigned !== undefined) companyPayload.debtManagementAssigned = body.debtManagementAssigned;
 
     // Billing / Payment Terms
     if (body.mpexInvoicingCycle !== undefined) companyPayload.mpexInvoicingCycle = body.mpexInvoicingCycle;

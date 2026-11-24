@@ -10,6 +10,8 @@ import {
   deduplicateCompanyServices,
   resolveCanonicalServiceIdentity,
   resolveServiceCatalogItem,
+  calculateFuelSurchargeBaseSubtotal,
+  calculateFuelSurchargeAmount,
 } from '@/lib/invoice-services-catalog';
 import { calculateMonthlyValue } from '@/lib/mrr';
 import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
@@ -578,15 +580,21 @@ export async function POST(req: NextRequest) {
       return acc + ((isNaN(q) ? 1 : q) * (isNaN(rate) ? 0 : rate));
     }, 0);
 
-    const rawFuelSurchargeAmount = typeof fuelSurchargeAmount === 'number'
-      ? fuelSurchargeAmount
-      : parseFloat(String(fuelSurchargeAmount || '0'));
-    const safeFuelSurchargeAmount = isNaN(rawFuelSurchargeAmount) ? 0 : rawFuelSurchargeAmount;
-
     const rawFuelSurchargePercent = typeof fuelSurchargePercent === 'number'
       ? fuelSurchargePercent
       : parseFloat(String(fuelSurchargePercent || '0'));
     const safeFuelSurchargePercent = isNaN(rawFuelSurchargePercent) ? 0 : rawFuelSurchargePercent;
+
+    const fuelSurchargeBase = calculateFuelSurchargeBaseSubtotal(nonFuelLines, adminFeesTotal);
+    const rawFuelSurchargeAmount = typeof fuelSurchargeAmount === 'number'
+      ? fuelSurchargeAmount
+      : parseFloat(String(fuelSurchargeAmount || '0'));
+    const safeFuelSurchargeAmount =
+      !includeFuelSurcharge || fuelSurchargeBase <= 0
+        ? 0
+        : fuelSurchargeAmount !== undefined
+          ? (isNaN(rawFuelSurchargeAmount) ? 0 : rawFuelSurchargeAmount)
+          : calculateFuelSurchargeAmount(fuelSurchargeBase, safeFuelSurchargePercent, true);
 
     // Calculate GST based on line item setup (10% if gstApplicable is 'Yes', 0% if 'No')
     let linesGst = 0;

@@ -7,7 +7,7 @@ import {
   isFranchiseeRole,
   canFranchiseeAccessLead,
 } from '@/lib/lead-permissions';
-import { resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
+import { isEligibleForCustomerInvoicingList } from '@/lib/special-customer-utils';
 import { getInvoiceLineItems } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -1159,12 +1159,8 @@ export async function GET(request: NextRequest) {
           }
         }
       }
-      const specInfo = resolveSpecialCustomerInfo(mapped);
-      if (specInfo.isSpecial && specInfo.type === 'Secure Cash') {
-        const isParentBilled =
-          mapped.specialBillingRole === 'Parent Company' ||
-          specInfo.role === 'Parent Company';
-        if (!isParentBilled) continue;
+      if (!isEligibleForCustomerInvoicingList(mapped)) {
+        continue;
       }
       signedCompanies.push(mapped);
     }

@@ -446,6 +446,7 @@ async function getLeadFromFirebase(leadId: string, includeSubCollections = true)
             assignedToDialerAt: data.assignedToDialerAt,
             accountManagerAssigned: data.accountManagerAssigned,
             customerSuccessAssigned: data.customerSuccessAssigned,
+            debtManagementAssigned: data.debtManagementAssigned,
             fieldRepAssigned: data.fieldRepAssigned,
             campaign: resolveLeadCampaign(data),
             customerEmail: data.customerEmail,
@@ -707,6 +708,7 @@ async function getCompanyFromFirebase(companyId: string, includeSubCollections =
             assignedToDialerAt: data.assignedToDialerAt,
             accountManagerAssigned: data.accountManagerAssigned,
             customerSuccessAssigned: data.customerSuccessAssigned,
+            debtManagementAssigned: data.debtManagementAssigned,
             fieldRepAssigned: data.fieldRepAssigned,
             campaign: resolveLeadCampaign(data),
             customerEmail: data.customerEmail,
@@ -961,6 +963,7 @@ async function getLeadsFromFirebase(options?: { leadId?: string, leadIds?: strin
                     assignedToDialerAt: data.assignedToDialerAt,
                     accountManagerAssigned: data.accountManagerAssigned,
                     customerSuccessAssigned: data.customerSuccessAssigned,
+                    debtManagementAssigned: data.debtManagementAssigned,
                     fieldRepAssigned: data.fieldRepAssigned,
                     campaign: resolveLeadCampaign(data),
                     customerEmail: data.customerEmail,
@@ -1168,6 +1171,7 @@ function subscribeLeadsFromFirebase(
                     assignedToDialerAt: data.assignedToDialerAt,
                     accountManagerAssigned: data.accountManagerAssigned,
                     customerSuccessAssigned: data.customerSuccessAssigned,
+                    debtManagementAssigned: data.debtManagementAssigned,
                     fieldRepAssigned: data.fieldRepAssigned,
                     campaign: resolveLeadCampaign(data),
                     customerEmail: data.customerEmail,
@@ -1356,6 +1360,7 @@ async function getCompaniesFromFirebase(options?: { franchisee?: string, skipCoo
                 assignedToDialerAt: sanitizeData(rawData.assignedToDialerAt),
                 accountManagerAssigned: rawData.accountManagerAssigned,
                 customerSuccessAssigned: rawData.customerSuccessAssigned,
+                debtManagementAssigned: rawData.debtManagementAssigned,
                 fieldRepAssigned: rawData.fieldRepAssigned,
                 campaign: resolveLeadCampaign(rawData),
                 fieldSales: rawData.fieldSales,
@@ -1465,6 +1470,7 @@ async function getArchivedLeads(franchisee?: string): Promise<Lead[]> {
                 salesRepAssigned: data.salesRepAssigned,
                 accountManagerAssigned: data.accountManagerAssigned,
                 customerSuccessAssigned: data.customerSuccessAssigned,
+                debtManagementAssigned: data.debtManagementAssigned,
                 fieldRepAssigned: data.fieldRepAssigned,
                 industryCategory: data.industryCategory,
                 abn: data.abn,
@@ -1527,6 +1533,7 @@ async function getAllLeadsForReport(franchisee?: string): Promise<Lead[]> {
                 salesRepAssigned: data.salesRepAssigned,
                 accountManagerAssigned: data.accountManagerAssigned,
                 customerSuccessAssigned: data.customerSuccessAssigned,
+                debtManagementAssigned: data.debtManagementAssigned,
                 fieldRepAssigned: data.fieldRepAssigned,
                 status: safeGetStatus(data.customerStatus),
                 customerStatus: data.customerStatus,
@@ -2376,7 +2383,7 @@ async function updateLeadSingleBucket(
         isDataManagement?: boolean;
         author?: string;
         assignee?: string;
-        assigneeField?: 'dialerAssigned' | 'accountManagerAssigned' | 'fieldRepAssigned' | 'salesRepAssigned' | 'customerSuccessAssigned';
+        assigneeField?: 'dialerAssigned' | 'accountManagerAssigned' | 'fieldRepAssigned' | 'salesRepAssigned' | 'customerSuccessAssigned' | 'debtManagementAssigned';
         extraUpdates?: Record<string, any>;
     }
 ): Promise<void> {

@@ -52,7 +52,7 @@ export const COLLECTION_FIELDS = {
   leads: [
     'customerStatus', 'status', 'statusReason', 'bucket', 'dialerAssigned',
     'accountManagerAssigned', 'salesRepAssigned', 'fieldRepAssigned',
-    'customerSuccessAssigned', 'franchisee', 'franchiseeName', 'franchisee_id',
+    'customerSuccessAssigned', 'debtManagementAssigned', 'franchisee', 'franchiseeName', 'franchisee_id',
     'companyName', 'leadType', 'accountType', 'specialCustomerType',
     'totalScore', 'aiScore', 'behavioralScore', 'velocityScore', 'demographicScore',
     'dateLeadEntered', 'lastProspected', 'lastContactedDate', 'lastActivityDate',
@@ -74,7 +74,7 @@ export const COLLECTION_FIELDS = {
   companies: [
     'companyName', 'customerStatus', 'status', 'bucket', 'franchisee', 'franchisee_id',
     'dialerAssigned', 'accountManagerAssigned', 'salesRepAssigned', 'fieldRepAssigned',
-    'customerSuccessAssigned', 'customerSalesRep', 'entityId', 'customerEntityId',
+    'customerSuccessAssigned', 'debtManagementAssigned', 'customerSalesRep', 'entityId', 'customerEntityId',
     'internalid', 'netsuiteId', 'salesRecordInternalId', 'prospectPlusId', 'abn',
     'industryCategory', 'industrySubCategory', 'customerIndustryCategory', 'industry',
     'accountType', 'specialCustomerType', 'state', 'city', 'zip', 'street',
