@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import {
   Plus,
   Search,
@@ -98,6 +100,7 @@ interface FranchiseeInfo {
 export function ProductsCatalogManager() {
   const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('finance_invoicing_debt', 'Products Catalog');
   const canEdit = canManageInvoicingCatalog(userProfile, isSuperAdmin, user?.uid);
 
   const [products, setProducts] = useState<ProductDoc[]>([]);
@@ -533,6 +536,11 @@ export function ProductsCatalogManager() {
 
   // Export CSV matching exact NetSuite Price Plans format
   const handleExportCSV = () => {
+    const grant = exportAccess.getApprovedGrant('Products Catalog CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Products Catalog CSV', `${products.length} products`);
+      return;
+    }
     const headers = [
       'Internal ID',
       'Name',
@@ -1591,6 +1599,7 @@ export function ProductsCatalogManager() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import {
   DebtAccount,
   DebtAgingSummary,
@@ -90,6 +92,7 @@ type SortDirection = 'asc' | 'desc';
 export default function DebtManagementDashboard() {
   const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('finance_invoicing_debt', 'Debt Management');
 
   const [accounts, setAccounts] = useState<DebtAccount[]>([]);
   const [summary, setSummary] = useState<DebtAgingSummary | null>(null);
@@ -811,6 +814,11 @@ export default function DebtManagementDashboard() {
       });
       return;
     }
+    const grant = exportAccess.getApprovedGrant('Debt Collection CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Debt Collection CSV', `Tab: ${activeTab}`);
+      return;
+    }
 
     const headers = [
       'Account Number',
@@ -891,6 +899,9 @@ export default function DebtManagementDashboard() {
       title: 'Report Exported',
       description: `Downloaded CSV with ${processedAccounts.length} overdue accounts.`,
     });
+    if (grant) {
+      void exportAccess.consumeGrant(grant.id);
+    }
   };
 
   const getAgingBadgeClass = (bucket: DebtAgingBucket) => {
@@ -1038,7 +1049,9 @@ export default function DebtManagementDashboard() {
             className="bg-white hover:bg-slate-50 text-slate-800 text-xs gap-1.5 border-slate-300 shadow-xs font-semibold active:scale-95 transition-all"
           >
             <Download className="w-3.5 h-3.5" />
-            Export CSV
+            {exportAccess.canExport || exportAccess.getApprovedGrant('Debt Collection CSV')
+              ? 'Export CSV'
+              : 'Request Export'}
           </Button>
 
           {canDistribute && (
@@ -2388,6 +2401,7 @@ export default function DebtManagementDashboard() {
             : null
         }
       />
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

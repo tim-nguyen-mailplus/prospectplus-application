@@ -32,6 +32,8 @@ interface FranchiseeLeagueTableProps {
   gstMode?: 'ex' | 'inc';
   selectedState?: string;
   onSelectState?: (state: string) => void;
+  canExport?: boolean;
+  onExportCsv?: (filteredRows: FranchiseeLeagueRow[]) => void;
 }
 
 type SortField =
@@ -49,6 +51,8 @@ export function FranchiseeLeagueTable({
   gstMode = 'ex',
   selectedState = 'ALL',
   onSelectState,
+  canExport = true,
+  onExportCsv,
 }: FranchiseeLeagueTableProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortField, setSortField] = useState<SortField>('totalCommissionExGst');
@@ -182,11 +186,15 @@ export function FranchiseeLeagueTable({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => exportFranchiseeLeagueCsv(filteredRows, selectedMonthLabel)}
+              onClick={() =>
+                onExportCsv
+                  ? onExportCsv(filteredRows)
+                  : exportFranchiseeLeagueCsv(filteredRows, selectedMonthLabel)
+              }
               className="h-8 text-xs bg-white border-slate-200 text-slate-700 hover:bg-slate-50 gap-1.5 shadow-xs cursor-pointer"
             >
               <Download className="h-3.5 w-3.5 text-[#095c7b]" />
-              Export League CSV
+              {canExport ? 'Export League CSV' : 'Request League Export'}
             </Button>
           </div>
         </div>

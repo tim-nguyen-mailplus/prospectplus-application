@@ -1,6 +1,8 @@
 'use client'
 
 import React, { useEffect, useState, useMemo } from 'react'
+import { useExportAccess } from '@/hooks/use-export-access'
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Loader, FullScreenLoader } from '@/components/ui/loader'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -156,6 +158,7 @@ const UsageBadge = ({ current, average }: { current: number, average: number }) 
 }
 
 export function TopUsersClient() {
+  const exportAccess = useExportAccess('marketing_scans', 'Top Users Scans')
   const { userProfile } = useAuth();
   const isFranchisee = isFranchiseeRole(userProfile);
   const activeFranchisee = useMemo(() => getActiveFranchiseeForUser(userProfile), [userProfile]);
@@ -478,6 +481,11 @@ export function TopUsersClient() {
   };
 
   const handleExportCSV = () => {
+    const grant = exportAccess.getApprovedGrant('Top Users CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Top Users CSV', 'Top Users Report');
+      return;
+    }
     const headers = [
       'Rank',
       'Customer Name',
@@ -1156,6 +1164,7 @@ export function TopUsersClient() {
           </DialogContent>
         </Dialog>
       )}
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   )
 }

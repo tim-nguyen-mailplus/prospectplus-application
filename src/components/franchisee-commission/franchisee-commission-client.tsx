@@ -54,9 +54,15 @@ import { FranchiseeLeagueTable } from './franchisee-league-table';
 import { ItemizedBillsTable } from './itemized-bills-table';
 import { exportItemizedBillsCsv, exportFranchiseeLeagueCsv } from './commission-export';
 import type { AllTimeOutstandingSummary } from '@/lib/commission-server';
+import { useExportAccess } from '@/hooks/use-export-access';
+import {
+  ExportRestrictedBanner,
+  ExportRequestDialog,
+} from '@/components/shared/export-request-dialog';
 
 export default function FranchiseeCommissionClient() {
   const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth();
+  const exportAccess = useExportAccess('finance_invoicing_debt', 'Franchisee Commission');
 
   // Core asynchronous data state
   const [loading, setLoading] = useState(true);
@@ -810,17 +816,24 @@ export default function FranchiseeCommissionClient() {
             variant="outline"
             size="sm"
             onClick={() =>
-              exportItemizedBillsCsv(
-                filteredBills,
-                formatBillingMonth(selectedMonth),
-                effectiveFranchiseeLabel,
-                isFranchiseeView
+              exportAccess.runProtectedExport(
+                'Statement CSV',
+                `Month: ${formatBillingMonth(selectedMonth)}, Territory: ${effectiveFranchiseeLabel}`,
+                () =>
+                  exportItemizedBillsCsv(
+                    filteredBills,
+                    formatBillingMonth(selectedMonth),
+                    effectiveFranchiseeLabel,
+                    isFranchiseeView
+                  )
               )
             }
             className="h-9 bg-white border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
           >
             <Download className="h-3.5 w-3.5 text-[#095c7b]" />
-            Export Statement CSV
+            {exportAccess.canExport || exportAccess.getApprovedGrant('Statement CSV')
+              ? 'Export Statement CSV'
+              : 'Request Statement Export'}
           </Button>
 
           <Button
@@ -842,6 +855,8 @@ export default function FranchiseeCommissionClient() {
       </div>
 
       {/* Multi-Dimensional Filter Deck */}
+      <ExportRestrictedBanner {...exportAccess.bannerProps} />
+
       <CommissionFilters
         availableMonths={availableMonths}
         selectedMonth={selectedMonth}
@@ -1097,8 +1112,18 @@ export default function FranchiseeCommissionClient() {
           gstMode={gstMode}
           selectedState={selectedState}
           onSelectState={setSelectedState}
+          canExport={exportAccess.canExport || Boolean(exportAccess.getApprovedGrant('League CSV'))}
+          onExportCsv={(filteredRows) =>
+            exportAccess.runProtectedExport(
+              'League CSV',
+              `Month: ${formatBillingMonth(selectedMonth)}, State: ${selectedState}`,
+              () => exportFranchiseeLeagueCsv(filteredRows, formatBillingMonth(selectedMonth))
+            )
+          }
         />
       )}
+
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

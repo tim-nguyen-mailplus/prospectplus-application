@@ -259,7 +259,7 @@ interface ValidationErrors {
 }
 
 export default function FranchiseeLeaveRegisterClient() {
-  const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth();
+  const { user, userProfile, isSuperAdmin, isImpersonating, loading: authLoading } = useAuth();
   const searchParams = useSearchParams();
   const urlToken = (searchParams?.get('token') || '').trim();
   const urlAction = (searchParams?.get('action') || searchParams?.get('response') || '').trim();
@@ -436,6 +436,7 @@ export default function FranchiseeLeaveRegisterClient() {
   }, [urlToken, tokenFranchiseeInfo, userProfile]);
 
   const isAdminOrSuperAdmin = useMemo(() => {
+    if (isFranchiseeUser) return false;
     if (isSuperAdmin) return true;
     if (isInternalStaff) return true;
     if (!userProfile) return false;
@@ -526,6 +527,9 @@ export default function FranchiseeLeaveRegisterClient() {
     if (urlToken) {
       headers['x-franchisee-token'] = urlToken;
     }
+    if (isImpersonating && userProfile?.uid) {
+      headers['x-impersonate-uid'] = userProfile.uid;
+    }
     const currentUser = auth.currentUser;
     if (currentUser) {
       headers['x-user-uid'] = currentUser.uid;
@@ -539,7 +543,7 @@ export default function FranchiseeLeaveRegisterClient() {
       headers['x-user-uid'] = String(user?.uid || userProfile?.uid);
     }
     return headers;
-  }, [urlToken, user, userProfile]);
+  }, [urlToken, isImpersonating, user, userProfile]);
 
   const loadLeaveData = useCallback(
     async (isSilentRefresh = false) => {
@@ -580,7 +584,7 @@ export default function FranchiseeLeaveRegisterClient() {
             setActiveCycle(data.activeCycle);
           }
           setTerritoryOperators(Array.isArray(data.operators) ? data.operators : []);
-          setIsInternalStaff(Boolean(data.isInternalStaff));
+          setIsInternalStaff(isFranchiseeUser ? false : Boolean(data.isInternalStaff));
 
           if (data.resolvedFranchisee) {
             setTokenFranchiseeInfo(data.resolvedFranchisee);

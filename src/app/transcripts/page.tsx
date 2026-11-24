@@ -21,6 +21,8 @@ import type { Transcript, Lead } from '@/lib/types'
 import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/hooks/use-auth'
+import { useExportAccess } from '@/hooks/use-export-access'
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog'
 import { usePermissions } from '@/hooks/use-permissions'
 import { SUPER_ADMIN_UIDS } from '@/lib/constants'
 import { Loader, FullScreenLoader } from '@/components/ui/loader'
@@ -54,6 +56,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { buildTranscriptsCsv, buildTranscriptsTxt, triggerFileDownload, type ExportableTranscriptItem } from '@/lib/transcript-export'
 
 export default function TranscriptsPage() {
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Transcripts');
   const [allTranscripts, setAllTranscripts] = useState<Transcript[]>([]);
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
@@ -226,6 +229,12 @@ export default function TranscriptsPage() {
     });
 
     const dateStamp = new Date().toISOString().split('T')[0];
+    const exportLabel = formatType === 'csv' ? 'Transcripts CSV' : 'Transcripts TXT';
+    const grant = exportAccess.getApprovedGrant(exportLabel);
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(exportLabel, `${items.length} transcripts`);
+      return;
+    }
     if (formatType === 'csv') {
       triggerFileDownload(
         buildTranscriptsCsv(items),
@@ -539,6 +548,7 @@ export default function TranscriptsPage() {
             )}
         </DialogContent>
     </Dialog>
+    <ExportRequestDialog {...exportAccess.dialogProps} />
     </>
   )
 }

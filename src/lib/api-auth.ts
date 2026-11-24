@@ -7,6 +7,57 @@ import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 
 const db = getFirestore(adminApp);
 
+/**
+ * Resolves the effective UID when an authorized Admin or Super Admin sends `x-impersonate-uid`.
+ * Super Admins (in SUPER_ADMIN_UIDS) can impersonate any user; other Admins can impersonate Franchisees.
+ */
+export async function resolveImpersonatedUid(
+  request: Request,
+  callerUid: string
+): Promise<string> {
+  const impersonateUid = (request.headers.get('x-impersonate-uid') || '').trim();
+  if (!impersonateUid || impersonateUid === callerUid) {
+    return callerUid;
+  }
+
+  try {
+    if (SUPER_ADMIN_UIDS.includes(callerUid)) {
+      const targetDoc = await db.collection('users').doc(impersonateUid).get();
+      return targetDoc.exists ? impersonateUid : callerUid;
+    }
+
+    const callerDoc = await db.collection('users').doc(callerUid).get();
+    if (!callerDoc.exists) return callerUid;
+    const callerData = callerDoc.data() || {};
+    const checkRole = (r?: unknown) => {
+      const norm = String(r || '').trim().toLowerCase();
+      return norm === 'admin' || norm === 'superadmin' || norm === 'super user';
+    };
+    const isCallerAdmin =
+      checkRole(callerData.role) ||
+      checkRole(callerData.activeRole) ||
+      (Array.isArray(callerData.assignedRoles) && callerData.assignedRoles.some(checkRole));
+
+    if (!isCallerAdmin) return callerUid;
+
+    const targetDoc = await db.collection('users').doc(impersonateUid).get();
+    if (!targetDoc.exists) return callerUid;
+    const targetData = targetDoc.data() || {};
+    const targetRole = String(targetData.activeRole || targetData.role || '').trim().toLowerCase();
+    if (
+      targetRole === 'franchisee' ||
+      targetData.franchiseeId ||
+      (Array.isArray(targetData.linkedFranchisees) && targetData.linkedFranchisees.length > 0)
+    ) {
+      return impersonateUid;
+    }
+  } catch (err) {
+    console.warn('[API Auth] Failed to resolve impersonated UID:', err);
+  }
+
+  return callerUid;
+}
+
 export interface AuthUser {
   uid: string;
   email?: string;
@@ -354,15 +405,17 @@ export async function requireUser(
     };
   }
 
+  const effectiveUid = await resolveImpersonatedUid(request, decodedToken.uid);
+
   // Fetch user profile from Firestore
   let userProfile: Record<string, any> = {};
   try {
-    const userDoc = await db.collection('users').doc(decodedToken.uid).get();
+    const userDoc = await db.collection('users').doc(effectiveUid).get();
     if (userDoc.exists) {
       userProfile = userDoc.data() || {};
     }
   } catch (dbErr) {
-    console.warn(`[API Auth] Could not fetch Firestore profile for ${decodedToken.uid}:`, dbErr);
+    console.warn(`[API Auth] Could not fetch Firestore profile for ${effectiveUid}:`, dbErr);
   }
 
   const role = (userProfile.role || userProfile.activeRole || 'user').trim();
@@ -372,8 +425,8 @@ export async function requireUser(
     : [role];
 
   const authUser: AuthUser = {
-    uid: decodedToken.uid,
-    email: decodedToken.email || userProfile.email,
+    uid: effectiveUid,
+    email: effectiveUid === decodedToken.uid ? (decodedToken.email || userProfile.email) : userProfile.email,
     role,
     activeRole,
     assignedRoles,
@@ -381,7 +434,7 @@ export async function requireUser(
     decodedToken
   };
 
-  const isSuperAdmin = SUPER_ADMIN_UIDS.includes(decodedToken.uid);
+  const isSuperAdmin = SUPER_ADMIN_UIDS.includes(effectiveUid);
 
   // Block base 'user' role by default (Super Admins are exempt)
   const normalizedEffectiveRole = activeRole.toLowerCase();
@@ -492,7 +545,9 @@ export async function requireSuperAdmin(
     };
   }
 
-  if (!SUPER_ADMIN_UIDS.includes(decodedToken.uid)) {
+  const effectiveUid = await resolveImpersonatedUid(request, decodedToken.uid);
+
+  if (!SUPER_ADMIN_UIDS.includes(effectiveUid)) {
     return {
       errorResponse: NextResponse.json(
         {
@@ -508,12 +563,12 @@ export async function requireSuperAdmin(
   // Fetch user profile from Firestore
   let userProfile: Record<string, any> = {};
   try {
-    const userDoc = await db.collection('users').doc(decodedToken.uid).get();
+    const userDoc = await db.collection('users').doc(effectiveUid).get();
     if (userDoc.exists) {
       userProfile = userDoc.data() || {};
     }
   } catch (dbErr) {
-    console.warn(`[API Auth] Could not fetch Firestore profile for Super Admin ${decodedToken.uid}:`, dbErr);
+    console.warn(`[API Auth] Could not fetch Firestore profile for Super Admin ${effectiveUid}:`, dbErr);
   }
 
   const role = (userProfile.role || userProfile.activeRole || 'super user').trim();
@@ -523,8 +578,8 @@ export async function requireSuperAdmin(
     : [role];
 
   const authUser: AuthUser = {
-    uid: decodedToken.uid,
-    email: decodedToken.email || userProfile.email,
+    uid: effectiveUid,
+    email: effectiveUid === decodedToken.uid ? (decodedToken.email || userProfile.email) : userProfile.email,
     role,
     activeRole,
     assignedRoles,

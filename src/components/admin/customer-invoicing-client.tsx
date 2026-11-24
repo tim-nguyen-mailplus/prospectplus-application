@@ -93,6 +93,8 @@ import { buildFranchiseeLookup, resolveFranchiseeDisplayName } from '@/lib/franc
 import { SearchableSelect, SearchableSelectItem } from '@/components/ui/searchable-select';
 import { safeFormatDate } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import dynamic from 'next/dynamic';
 import { CreateInvoiceDialog } from '@/components/create-invoice-dialog';
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
@@ -344,6 +346,7 @@ export function CustomerInvoicingClient() {
   const searchParams = useSearchParams();
   const { toast } = useToast();
   const { user, userProfile, isSuperAdmin } = useAuth();
+  const exportAccess = useExportAccess('finance_invoicing_debt', 'Customer Invoicing');
   const isFranchisee = isFranchiseeRole(userProfile) && !isSuperAdmin;
   const canDeleteInvoice = canDeleteCustomerInvoice(userProfile, isSuperAdmin);
   const canImportTemplates = canManageInvoiceTemplatesImport(
@@ -1745,6 +1748,11 @@ export function CustomerInvoicingClient() {
       });
       return;
     }
+    const grant = exportAccess.getApprovedGrant('Customer Invoicing CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Customer Invoicing CSV', `Month: ${selectedMonthLabel}`);
+      return;
+    }
 
     const headers = [
       'Company ID',
@@ -1964,7 +1972,11 @@ export function CustomerInvoicingClient() {
       description: `Exported ${filteredCompanies.length.toLocaleString()} customer invoicing ${filteredCompanies.length === 1 ? 'record' : 'records'
         } for ${selectedMonthLabel}.`,
     });
+    if (grant) {
+      void exportAccess.consumeGrant(grant.id);
+    }
   }, [
+    exportAccess,
     filteredCompanies,
     selectedMonth,
     selectedMonthLabel,
@@ -2067,7 +2079,9 @@ export function CustomerInvoicingClient() {
               title="Export filtered customer invoicing records to CSV"
             >
               <Download className="h-4 w-4 mr-1.5" />
-              Export CSV
+              {exportAccess.canExport || exportAccess.getApprovedGrant('Customer Invoicing CSV')
+                ? 'Export CSV'
+                : 'Request Export'}
             </Button>
 
             <Button
@@ -3171,7 +3185,9 @@ export function CustomerInvoicingClient() {
               className="h-8 text-xs font-semibold border-slate-200 text-slate-700 hover:bg-slate-50 hover:text-[#095c7b] gap-1.5"
             >
               <Download className="h-3.5 w-3.5 text-[#095c7b]" />
-              Export CSV ({filteredCompanies.length.toLocaleString()})
+              {exportAccess.canExport || exportAccess.getApprovedGrant('Customer Invoicing CSV')
+                ? `Export CSV (${filteredCompanies.length.toLocaleString()})`
+                : `Request Export (${filteredCompanies.length.toLocaleString()})`}
             </Button>
 
             <div className="flex items-center gap-2 text-xs text-slate-600">
@@ -3913,6 +3929,7 @@ export function CustomerInvoicingClient() {
           }}
         />
       )}
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

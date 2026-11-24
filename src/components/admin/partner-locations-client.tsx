@@ -3,6 +3,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { PageHeader } from '@/components/ui/page-header';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { 
   MapPin, Plus, Search, Filter, Download, RefreshCw, Upload, Edit, Trash2, 
   Building2, Landmark, Store, CheckCircle2, AlertCircle, Phone, Key
@@ -55,6 +57,7 @@ const COMMON_LOCATION_TYPES = [
 export function PartnerLocationsClient() {
   const { isSuperAdmin } = useAuth();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('franchisee_operations_directory', 'Partner Locations');
 
   const [locations, setLocations] = useState<PartnerLocationRecord[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -350,6 +353,11 @@ export function PartnerLocationsClient() {
   const handleExportCsv = () => {
     if (filteredLocations.length === 0) {
       toast({ title: 'No Data', description: 'No locations available to export.' });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant('Partner Locations CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Partner Locations CSV', `${filteredLocations.length} locations`);
       return;
     }
 
@@ -949,7 +957,7 @@ export function PartnerLocationsClient() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

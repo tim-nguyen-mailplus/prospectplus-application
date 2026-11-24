@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { usePerformance } from '@/hooks/use-performance';
 import { collection, query, where, getDocs, collectionGroup } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
@@ -529,6 +531,7 @@ const StatCard = ({
 };
 
 export default function RevenueAnalysisClient() {
+  const exportAccess = useExportAccess('finance_invoicing_debt', 'Revenue Analysis');
   const { userProfile, loading } = useAuth();
   const { setLoadTime } = usePerformance();
   const { toast } = useToast();
@@ -1601,6 +1604,11 @@ export default function RevenueAnalysisClient() {
 
   // CSV Export Handlers
   const handleExportRevenueAnalysisCSV = () => {
+    const grant = exportAccess.getApprovedGrant('Revenue Analysis CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Revenue Analysis CSV', 'Full Revenue Analysis');
+      return;
+    }
     const csvParts: string[] = [];
     const dateStr = new Date().toISOString().split('T')[0];
     const escapeCsv = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
@@ -1634,11 +1642,19 @@ export default function RevenueAnalysisClient() {
       title: 'Export Complete',
       description: 'Revenue Analysis report exported to CSV successfully.'
     });
+    if (grant) {
+      void exportAccess.consumeGrant(grant.id);
+    }
   };
 
   const exportCustomDataToCsv = (data: Record<string, any>[], filename: string) => {
     if (!data || data.length === 0) {
       toast({ title: 'No Data', description: 'The dataset is empty.' });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant(filename);
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(filename, 'Revenue Analysis Breakdown');
       return;
     }
     const headers = Object.keys(data[0]);
@@ -1653,6 +1669,9 @@ export default function RevenueAnalysisClient() {
     link.click();
     document.body.removeChild(link);
     toast({ title: 'Export Complete', description: `${filename}.csv exported successfully.` });
+    if (grant) {
+      void exportAccess.consumeGrant(grant.id);
+    }
   };
 
   // Drilldown Modal Filters & Data
@@ -3451,6 +3470,7 @@ export default function RevenueAnalysisClient() {
           </div>
         </DialogContent>
       </Dialog>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

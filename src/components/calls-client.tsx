@@ -10,6 +10,8 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { PageHeader } from '@/components/ui/page-header'
+import { useExportAccess } from '@/hooks/use-export-access'
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog'
 import {
   Table,
   TableBody,
@@ -138,6 +140,7 @@ function cleanCallNotes(notes: string): string {
 }
 
 export default function CallsClientPage() {
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Calls');
   const [allCalls, setAllCalls] = useState<CallActivity[]>([]);
   const [allTranscripts, setAllTranscripts] = useState<Transcript[]>([]);
   const [allAircallUsers, setAllAircallUsers] = useState<UserProfile[]>([]);
@@ -867,6 +870,11 @@ export default function CallsClientPage() {
   };
 
   const handleExport = () => {
+    const grant = exportAccess.getApprovedGrant('Calls CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Calls CSV', `${sortedCalls.length} calls`);
+      return;
+    }
     const headers = ['Lead Name', 'Prospect+ ID', 'User', 'Account Manager', 'Status', 'Bucket', 'Call ID', 'Date', 'Time', 'Duration', 'Notes', 'Reviewed By', 'Review Notes', 'Review Category'];
     const rows = sortedCalls.map(call => [
       escapeCsvCell(call.leadName),
@@ -2063,7 +2071,7 @@ export default function CallsClientPage() {
           setReassigningCall(null);
         }}
       />
-
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </>
   )
 }

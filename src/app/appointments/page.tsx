@@ -1,6 +1,8 @@
 "use client"
 
 import { PageHeader } from '@/components/ui/page-header';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import {
   Card,
   CardContent,
@@ -63,6 +65,7 @@ type SortableAppointmentKeys = 'leadName' | 'leadStatus' | 'appointmentStatus' |
 
 
 export default function AllAppointmentsPage() {
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Appointments');
   const [allAppointments, setAllAppointments] = useState<AppointmentWithLead[]>([]);
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
   const [loading, setLoading] = useState(true);
@@ -386,6 +389,11 @@ export default function AllAppointmentsPage() {
   };
 
   const handleExport = () => {
+    const grant = exportAccess.getApprovedGrant('Appointments CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Appointments CSV', `${sortedAppointments.length} appointments`);
+      return;
+    }
     const headers = ['Lead Name', 'Lead Status', 'Appointment Status', 'Date Created', 'Assigned To (Lead)', 'Assigned To (Appointment)', 'Date', 'Time', 'Sourced from Field', 'Captured By', 'Captured Date'];
     const rows = sortedAppointments.map(appt => {
         const createdDate = parseDateString(appt.appointmentDate);
@@ -820,6 +828,7 @@ export default function AllAppointmentsPage() {
         </CardContent>
       </Card>
     </div>
+    <ExportRequestDialog {...exportAccess.dialogProps} />
     </>
   )
 }

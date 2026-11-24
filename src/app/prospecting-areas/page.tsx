@@ -3,6 +3,8 @@
 import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { PageHeader } from '@/components/ui/page-header';
 import type { SavedRoute, Lead, Address, VisitNote, LeadStatus } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -68,6 +70,7 @@ const escapeCsvCell = (cellData: any) => {
 };
 
 export default function ProspectingAreasPage() {
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Prospecting Areas');
   const [prospectingAreas, setProspectingAreas] = useState<SavedRoute[]>([]);
   const [allMapItems, setAllMapItems] = useState<Lead[]>([]);
   const [allVisitNotes, setAllVisitNotes] = useState<VisitNote[]>([]);
@@ -524,6 +527,11 @@ export default function ProspectingAreasPage() {
       if (timelineItems.length === 0) {
           toast({ title: 'No Data', description: 'No visits to export.' });
           return;
+      }
+      const grant = exportAccess.getApprovedGrant('Path Audit CSV');
+      if (!exportAccess.canExport && !grant) {
+        exportAccess.openExportRequest('Path Audit CSV', selectedArea?.name || 'Prospecting Area');
+        return;
       }
       const headers = ['Sequence', 'Date', 'Day', 'Time', 'Company', 'Captured By', 'Status', 'Outcome'];
       const rows = timelineItems.map((item, index) => {
@@ -1331,6 +1339,7 @@ export default function ProspectingAreasPage() {
             </AlertDialogFooter>
         </AlertDialogContent>
     </AlertDialog>
+    <ExportRequestDialog {...exportAccess.dialogProps} />
     </>
   );
 }

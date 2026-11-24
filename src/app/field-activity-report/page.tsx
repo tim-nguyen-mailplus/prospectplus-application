@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { PageHeader } from '@/components/ui/page-header';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { usePermissions } from '@/hooks/use-permissions';
 import { AccessDenied } from '@/components/access-denied';
 import type { Lead, VisitNote, Appointment, UserProfile, DiscoveryData, Upsell, Activity, LeadStatus } from '@/lib/types';
@@ -108,6 +110,7 @@ const StatCard = ({ title, value, icon: Icon, description, onClick }: { title: s
 );
 
 export default function FieldActivityReportPage() {
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Field Activity Report');
   const [allVisitNotes, setAllVisitNotes] = useState<VisitNote[]>([]);
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
   const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
@@ -597,6 +600,11 @@ export default function FieldActivityReportPage() {
     if (data.length === 0) {
         toast({ title: 'No Data', description: 'List is empty.' });
         return;
+    }
+    const grant = exportAccess.getApprovedGrant(filename);
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(filename, `${data.length} records`);
+      return;
     }
     const csvContent = [headers.join(','), ...data.map(item => rowMapper(item).map(escapeCsvCell).join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });

@@ -1,6 +1,8 @@
 "use client";
 
 import React, { useEffect, useState, useMemo } from 'react';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { PageHeader } from '@/components/ui/page-header';
@@ -179,6 +181,7 @@ function parseYearMonth(dateStr?: string): string | null {
 }
 
 export default function FranchiseeInvoicingClient() {
+  const exportAccess = useExportAccess('finance_invoicing_debt', 'Franchisee Invoicing');
   const [loading, setLoading] = useState<boolean>(true);
   const [invoices, setInvoices] = useState<ExtendedInvoice[]>([]);
   const [companies, setCompanies] = useState<Lead[]>([]);
@@ -621,36 +624,42 @@ export default function FranchiseeInvoicingClient() {
 
   // Export CSV Handler
   const handleExportCSV = () => {
-    const headers = [
-      'Franchisee Name',
-      'Active Customers',
-      'Signed Customers',
-      'Lost Customers',
-      'Net Customer Growth',
-      'Services Revenue ($)',
-      'Products Revenue ($)',
-      'Total Invoiced Revenue ($)'
-    ];
+    exportAccess.runProtectedExport(
+      'Franchisee Invoicing CSV',
+      `Franchisee: ${selectedFranchisee}`,
+      () => {
+        const headers = [
+          'Franchisee Name',
+          'Active Customers',
+          'Signed Customers',
+          'Lost Customers',
+          'Net Customer Growth',
+          'Services Revenue ($)',
+          'Products Revenue ($)',
+          'Total Invoiced Revenue ($)'
+        ];
 
-    const rows = filteredSummaries.map(s => [
-      `"${s.franchiseeName}"`,
-      s.activeCount,
-      s.signedCount,
-      s.lostCount,
-      s.netGrowth,
-      s.servicesRevenue.toFixed(2),
-      s.productsRevenue.toFixed(2),
-      s.totalRevenue.toFixed(2)
-    ]);
+        const rows = filteredSummaries.map(s => [
+          `"${s.franchiseeName}"`,
+          s.activeCount,
+          s.signedCount,
+          s.lostCount,
+          s.netGrowth,
+          s.servicesRevenue.toFixed(2),
+          s.productsRevenue.toFixed(2),
+          s.totalRevenue.toFixed(2)
+        ]);
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `franchisee_invoicing_report_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+        const csvContent = 'data:text/csv;charset=utf-8,' + [headers.join(','), ...rows.map(e => e.join(','))].join('\n');
+        const encodedUri = encodeURI(csvContent);
+        const link = document.createElement('a');
+        link.setAttribute('href', encodedUri);
+        link.setAttribute('download', `franchisee_invoicing_report_${new Date().toISOString().slice(0, 10)}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      }
+    );
   };
 
   if (loading) {
@@ -678,11 +687,16 @@ export default function FranchiseeInvoicingClient() {
               <RefreshCw className="h-4 w-4" /> Refresh
             </Button>
             <Button variant="default" size="sm" onClick={handleExportCSV} className="gap-2 bg-[#095c7b] hover:bg-[#074760]">
-              <Download className="h-4 w-4" /> Export CSV
+              <Download className="h-4 w-4" />{' '}
+              {exportAccess.canExport || exportAccess.getApprovedGrant('Franchisee Invoicing CSV')
+                ? 'Export CSV'
+                : 'Request Export'}
             </Button>
           </>
         }
       />
+
+      <ExportRestrictedBanner {...exportAccess.bannerProps} />
 
       {/* KPI Cards Overview */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
@@ -1281,6 +1295,7 @@ export default function FranchiseeInvoicingClient() {
         invoice={selectedInvoice}
         companyName={selectedInvoiceCompName}
       />
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

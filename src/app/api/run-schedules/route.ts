@@ -11,6 +11,7 @@ import {
   isLostCustomerOrLead,
 } from '@/lib/lead-permissions';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { resolveImpersonatedUid } from '@/lib/api-auth';
 import {
   CustomerRunScheduleSummary,
   CustomerScheduledVisit,
@@ -47,7 +48,7 @@ async function resolveAuthenticatedUser(
     if (token) {
       try {
         const decoded = await getAuth(adminApp).verifyIdToken(token);
-        uid = decoded.uid;
+        uid = await resolveImpersonatedUid(req, decoded.uid);
       } catch {
         // Fallback to header/query UID if token verification fails
       }

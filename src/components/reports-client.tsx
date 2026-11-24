@@ -4,6 +4,8 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { usePerformance } from '@/hooks/use-performance';
 import type { Lead, Activity, LeadStatus, UserProfile, Appointment, DiscoveryData, ReviewCategory, VisitNote } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from '@/components/ui/card';
@@ -394,6 +396,7 @@ export default function ReportsClientPage({
     defaultDialers,
     isDialerPerformanceOnly = false,
 }: ReportsClientPageProps = {}) {
+    const exportAccess = useExportAccess('sales_leads_reporting', 'Reports');
     const [allCalls, setAllCalls] = useState<CallActivity[]>([]);
     const [allActivities, setAllActivities] = useState<Array<Activity & { leadId: string }>>([]);
     const [allLeads, setAllLeads] = useState<Lead[]>([]);
@@ -2975,6 +2978,11 @@ export default function ReportsClientPage({
             toast({ title: 'No Data', description: 'The chart is empty.' });
             return;
         }
+        const grant = exportAccess.getApprovedGrant(filename);
+        if (!exportAccess.canExport && !grant) {
+            exportAccess.openExportRequest(filename, `${data.length} rows`);
+            return;
+        }
         const headers = Object.keys(data[0]);
         const csvRows = data.map(item => headers.map(h => escapeCsvCell(item[h])).join(','));
         const csvContent = [headers.join(','), ...csvRows].join('\n');
@@ -2991,6 +2999,11 @@ export default function ReportsClientPage({
     const handleExportList = (data: any[], headers: string[], filename: string, rowMapper: (item: any) => string[]) => {
         if (data.length === 0) {
             toast({ title: 'No Data', description: 'List is empty.' });
+            return;
+        }
+        const grant = exportAccess.getApprovedGrant(filename);
+        if (!exportAccess.canExport && !grant) {
+            exportAccess.openExportRequest(filename, `${data.length} rows`);
             return;
         }
         const csvContent = [headers.join(','), ...data.map(item => rowMapper(item).map(escapeCsvCell).join(','))].join('\n');
@@ -6089,6 +6102,7 @@ export default function ReportsClientPage({
                     </div>
                 </DialogContent>
             </Dialog>
+            <ExportRequestDialog {...exportAccess.dialogProps} />
         </div>
     );
 }

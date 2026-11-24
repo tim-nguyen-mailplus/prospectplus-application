@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, doc, setDoc } from 'firebase/firestore';
 import { 
@@ -103,6 +105,7 @@ interface Campaign {
 }
 
 export function CampaignAnalytics() {
+  const exportAccess = useExportAccess('marketing_scans', 'Marketing Campaign Analytics');
   const { user, userProfile } = useAuth();
   const [deliveries, setDeliveries] = useState<DeliveryLog[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -494,6 +497,11 @@ export function CampaignAnalytics() {
       });
       return;
     }
+    const grant = exportAccess.getApprovedGrant('Button Clickers CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Button Clickers CSV', `${stat.recipients.length} recipients`);
+      return;
+    }
 
     const headers = [
       'Recipient Name',
@@ -607,6 +615,11 @@ export function CampaignAnalytics() {
         title: 'Export Blocked',
         description: 'There are no delivery records to export.'
       });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant('Campaign Analytics CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Campaign Analytics CSV', `${recordsToExport.length} deliveries`);
       return;
     }
 
@@ -2097,6 +2110,7 @@ export function CampaignAnalytics() {
           }}
         />
       )}
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

@@ -8,11 +8,14 @@ import { firestore } from '@/lib/firebase';
 import { collectionGroup, getDocs } from 'firebase/firestore';
 import type { Lead } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { Download, FileSpreadsheet, Calendar, DollarSign } from 'lucide-react';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
 
 export function BulkExportInvoices() {
+  const exportAccess = useExportAccess('finance_invoicing_debt', 'Bulk Export Invoices');
   const [loading, setLoading] = useState(false);
   const [countLoading, setCountLoading] = useState(true);
   const [totalInvoicesCount, setTotalInvoicesCount] = useState(0);
@@ -36,6 +39,11 @@ export function BulkExportInvoices() {
   }, []);
 
   const handleExport = async () => {
+    const grant = exportAccess.getApprovedGrant('Bulk Invoices CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Bulk Invoices CSV', `${startDate || 'All'} to ${endDate || 'All'}`);
+      return;
+    }
     setLoading(true);
     try {
       // 1. Fetch all invoices
@@ -255,6 +263,8 @@ export function BulkExportInvoices() {
           </div>
         </div>
       </div>
+      <ExportRestrictedBanner {...exportAccess.bannerProps} className="mt-4" />
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

@@ -5,6 +5,8 @@ import { Loader } from '../ui/loader';
 import { getLeadsFromFirebase, getVisitNotes } from '@/services/firebase';
 import type { Lead, VisitNote } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { Download } from 'lucide-react';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -32,6 +34,7 @@ const OUTCOME_TYPES = [
 ];
 
 export function BulkExportLeads() {
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Bulk Export Leads');
   const [loading, setLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [bucketFilter, setBucketFilter] = useState<string>('all');
@@ -43,6 +46,11 @@ export function BulkExportLeads() {
   const { toast } = useToast();
 
   const handleExport = async () => {
+    const grant = exportAccess.getApprovedGrant('Bulk Leads CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Bulk Leads CSV', `Status: ${statusFilter}, Bucket: ${bucketFilter}`);
+      return;
+    }
     setLoading(true);
     try {
       const allLeadsP = getLeadsFromFirebase({ summary: false });
@@ -321,9 +329,20 @@ export function BulkExportLeads() {
 
       <div className="flex justify-end pt-4">
         <Button onClick={handleExport} disabled={loading}>
-          {loading ? <Loader /> : <><Download className="mr-2 h-4 w-4" /> Export to CSV</>}
+          {loading ? (
+            <Loader />
+          ) : (
+            <>
+              <Download className="mr-2 h-4 w-4" />{' '}
+              {exportAccess.canExport || exportAccess.getApprovedGrant('Bulk Leads CSV')
+                ? 'Export to CSV'
+                : 'Request Export'}
+            </>
+          )}
         </Button>
       </div>
+      <ExportRestrictedBanner {...exportAccess.bannerProps} className="mt-4" />
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

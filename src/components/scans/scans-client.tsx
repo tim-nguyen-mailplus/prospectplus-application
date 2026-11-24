@@ -6,6 +6,8 @@ import { Operator } from '@/lib/types'
 import { collection, getDocs, addDoc, serverTimestamp, query, where, documentId, orderBy, limit } from 'firebase/firestore'
 import { getQuickDateRange } from '@/lib/utils'
 import { useAuth } from '@/hooks/use-auth'
+import { useExportAccess } from '@/hooks/use-export-access'
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog'
 import { isFranchiseeRole, getActiveFranchiseeForUser, isCustomerLinkedToLoggedInFranchisee } from '@/lib/lead-permissions'
 import {
   Table,
@@ -105,6 +107,7 @@ export const isMissingRealTimeStatus = (pkg: PackageRecord) => {
 };
 
 export function ScansClient() {
+  const exportAccess = useExportAccess('marketing_scans', 'Scans')
   const { userProfile } = useAuth()
   const isFranchisee = isFranchiseeRole(userProfile)
   const [packages, setPackages] = useState<PackageRecord[]>([])
@@ -502,6 +505,11 @@ export function ScansClient() {
   }
 
   const exportToCSV = () => {
+    const grant = exportAccess.getApprovedGrant('Scans CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Scans CSV', `${filteredPackages.length} packages`);
+      return;
+    }
     const headers = ['Scan Date', 'Barcode', 'Connote Number', 'Courier & Speed', 'Product Type', 'MailPlus Scan', 'Real-time Status', 'Signed Customer', 'Prospect+ ID', 'Franchisee', 'Operator', 'Receiver Details'];
     const rows = filteredPackages.map(pkg => {
       let customerNsId = null;
@@ -1721,6 +1729,7 @@ export function ScansClient() {
           )}
         </CardContent>
       </Card>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   )
 }

@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { PageHeader } from '@/components/ui/page-header';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import {
   RefreshCw,
   BookOpen,
@@ -107,6 +109,7 @@ const COA_CACHE_STORAGE_KEY = 'prospectplus_coa_cache_v2';
 export default function ChartOfAccountsClient() {
   const { toast } = useToast();
   const { user } = useAuth();
+  const exportAccess = useExportAccess('finance_invoicing_debt', 'Chart of Accounts');
 
   const [loading, setLoading] = useState<boolean>(true);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
@@ -432,6 +435,12 @@ export default function ChartOfAccountsClient() {
   };
 
   const handleExportCsv = () => {
+    const exportType = activeTab === 'coa' ? 'Chart of Accounts CSV' : 'General Ledger CSV';
+    const grant = exportAccess.getApprovedGrant(exportType);
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(exportType, `Month: ${selectedMonth}`);
+      return;
+    }
     if (activeTab === 'coa') {
       const headers = [
         'Account Code',
@@ -1365,6 +1374,7 @@ export default function ChartOfAccountsClient() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

@@ -4,6 +4,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { usePerformance } from '@/hooks/use-performance';
 import { PageHeader } from '@/components/ui/page-header';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { collection, query, where, getDocs, collectionGroup } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { Lead, UserProfile, Activity, Appointment, LeadStatus, Franchisee } from '@/lib/types';
@@ -253,6 +255,7 @@ const parseDurationToMinutes = (durationStr?: string): number => {
 
 export default function AMReportsDashboard() {
     const { userProfile, loading } = useAuth();
+    const exportAccess = useExportAccess('account_management_customer_success', 'Account Manager Reports');
     const isFranchiseeRole = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
 
     const [leads, setLeads] = useState<Lead[]>([]);
@@ -287,6 +290,11 @@ export default function AMReportsDashboard() {
     const handleExportAppointments = (appsToExport: ExtendedAppointment[], filename: string) => {
         if (appsToExport.length === 0) {
             toast({ title: 'No Data', description: 'The dataset is empty.' });
+            return;
+        }
+        const grant = exportAccess.getApprovedGrant(filename);
+        if (!exportAccess.canExport && !grant) {
+            exportAccess.openExportRequest(filename, `${appsToExport.length} appointments`);
             return;
         }
         const exportData = appsToExport.map(app => {
@@ -341,6 +349,11 @@ export default function AMReportsDashboard() {
     const handleExportData = (leadsToExport: Lead[], filename: string) => {
         if (leadsToExport.length === 0) {
             toast({ title: 'No Data', description: 'The dataset is empty.' });
+            return;
+        }
+        const grant = exportAccess.getApprovedGrant(filename);
+        if (!exportAccess.canExport && !grant) {
+            exportAccess.openExportRequest(filename, `${leadsToExport.length} leads`);
             return;
         }
         const exportData = leadsToExport.map(l => {
@@ -1898,6 +1911,11 @@ export default function AMReportsDashboard() {
     };
 
     const handleExportAllSectionsCSV = () => {
+        const grant = exportAccess.getApprovedGrant('AM Reports Full CSV');
+        if (!exportAccess.canExport && !grant) {
+            exportAccess.openExportRequest('AM Reports Full CSV', 'All Sections');
+            return;
+        }
         const csvParts: string[] = [];
         const dateStr = new Date().toISOString().split('T')[0];
         const escapeCsv = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
@@ -2059,6 +2077,11 @@ export default function AMReportsDashboard() {
     };
 
     const handleExportRevenueAnalysisCSV = () => {
+        const grant = exportAccess.getApprovedGrant('AM Revenue Analysis CSV');
+        if (!exportAccess.canExport && !grant) {
+            exportAccess.openExportRequest('AM Revenue Analysis CSV', 'Pipeline Revenue');
+            return;
+        }
         const csvParts: string[] = [];
         const dateStr = new Date().toISOString().split('T')[0];
         const escapeCsv = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
@@ -2095,6 +2118,11 @@ export default function AMReportsDashboard() {
     const exportCustomDataToCsv = (data: Record<string, any>[], filename: string) => {
         if (!data || data.length === 0) {
             toast({ title: 'No Data', description: 'The dataset is empty.' });
+            return;
+        }
+        const grant = exportAccess.getApprovedGrant(filename);
+        if (!exportAccess.canExport && !grant) {
+            exportAccess.openExportRequest(filename, `${data.length} rows`);
             return;
         }
         const headers = Object.keys(data[0]);
@@ -5439,6 +5467,7 @@ export default function AMReportsDashboard() {
                     </div>
                 </DialogContent>
             </Dialog>
+            <ExportRequestDialog {...exportAccess.dialogProps} />
         </div>
     );
 }

@@ -19,6 +19,7 @@ import {
   hasFranchiseeCustomerInvoicingAccess,
   isFranchiseeRole,
 } from '@/lib/lead-permissions';
+import { verifyAndConsumeServerExport } from '@/lib/export-permissions-server';
 import type { UserProfile } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -349,6 +350,18 @@ export async function GET(req: NextRequest) {
     // Server-side CSV exports for large datasets (handles 73k+ rows safely)
     const exportType = (searchParams.get('export') || '').trim();
     if (exportType === 'invoices' || exportType === 'lineItems') {
+      const exportCheck = await verifyAndConsumeServerExport({
+        domain: 'finance_invoicing_debt',
+        uid,
+        exportRequestId: searchParams.get('exportRequestId'),
+      });
+      if (!exportCheck.allowed) {
+        return NextResponse.json(
+          { success: false, error: exportCheck.error },
+          { status: exportCheck.status || 403 }
+        );
+      }
+
       const periodStr = formatMonthLabel(pnlLedger.selectedMonth || 'all');
       const lines: string[] = [];
       if (exportType === 'invoices') {

@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import {
   Card,
   CardContent,
@@ -128,6 +130,7 @@ interface CallerPhoneGroup {
 export default function MissedCallsClient() {
   const { toast } = useToast();
   const { userProfile } = useAuth();
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Missed Calls Report');
 
   const handleDialCaller = async (phoneNumber: string, matchedLead?: MatchedLeadInfo | null) => {
     if (!phoneNumber) return;
@@ -515,6 +518,11 @@ export default function MissedCallsClient() {
   const exportToCSV = () => {
     if (!filteredCalls || filteredCalls.length === 0) {
       toast({ title: 'No Data', description: 'No calls to export' });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant('Missed Calls CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Missed Calls CSV', `${filteredCalls.length} calls`);
       return;
     }
 
@@ -1769,6 +1777,7 @@ export default function MissedCallsClient() {
           }}
           onResolved={handleCallResolved}
         />
+        <ExportRequestDialog {...exportAccess.dialogProps} />
       </div>
     </TooltipProvider>
   );

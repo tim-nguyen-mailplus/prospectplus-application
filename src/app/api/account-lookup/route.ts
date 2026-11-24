@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
+import { resolveImpersonatedUid } from '@/lib/api-auth';
 import { scoreSearchResult } from '@/lib/search/search-utils';
 import { findAllLeadsByPhoneNumberServer } from '@/services/firebase-server';
 
@@ -108,7 +109,7 @@ export async function GET(req: NextRequest) {
       const idToken = authHeader.substring(7);
       try {
         const decodedToken = await getAuth(adminApp).verifyIdToken(idToken);
-        const uid = decodedToken.uid;
+        const uid = await resolveImpersonatedUid(req, decodedToken.uid);
         const userDoc = await db.collection('users').doc(uid).get();
         if (userDoc.exists) {
           const userProfile = userDoc.data() || {};

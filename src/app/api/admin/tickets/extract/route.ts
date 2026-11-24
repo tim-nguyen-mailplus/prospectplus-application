@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { verifyAndConsumeServerExport } from '@/lib/export-permissions-server';
 import {
   extractTicketsAndNotes,
   convertExtractedTicketsToCsv,
@@ -24,7 +25,7 @@ async function authorizeUser(req: NextRequest, explicitUid?: string) {
   const validKey = process.env.PROSPECTPLUS_API_KEY || process.env.NETSUITE_API_KEY;
 
   if (validKey && (apiKeyHeader === validKey || apiKeyQuery === validKey)) {
-    return { authorized: true, isFranchisee: false, franchiseeNames: new Set<string>(), franchiseeIds: new Set<string>() };
+    return { authorized: true, isApiKey: true, uid: undefined as string | undefined, isFranchisee: false, franchiseeNames: new Set<string>(), franchiseeIds: new Set<string>() };
   }
 
   // 2. Bearer Token Verification
@@ -130,6 +131,8 @@ async function authorizeUser(req: NextRequest, explicitUid?: string) {
 
     return {
       authorized: hasPermission,
+      isApiKey: false,
+      uid,
       isFranchisee,
       franchiseeNames,
       franchiseeIds,
@@ -172,6 +175,19 @@ export async function GET(req: NextRequest) {
     const result = await extractTicketsAndNotes(filters, authContext);
 
     if (format === 'csv') {
+      if (!(authContext as any).isApiKey) {
+        const exportCheck = await verifyAndConsumeServerExport({
+          domain: 'tickets',
+          uid: (authContext as any).uid || explicitUid,
+          exportRequestId: searchParams.get('exportRequestId'),
+        });
+        if (!exportCheck.allowed) {
+          return NextResponse.json(
+            { success: false, message: exportCheck.error },
+            { status: exportCheck.status || 403 }
+          );
+        }
+      }
       const csv = convertExtractedTicketsToCsv(result.tickets);
       const dateTag = new Date().toISOString().split('T')[0];
       return new NextResponse(csv, {
@@ -225,6 +241,19 @@ export async function POST(req: NextRequest) {
     const result = await extractTicketsAndNotes(filters, authContext);
 
     if (format === 'csv') {
+      if (!(authContext as any).isApiKey) {
+        const exportCheck = await verifyAndConsumeServerExport({
+          domain: 'tickets',
+          uid: (authContext as any).uid || explicitUid,
+          exportRequestId: body.exportRequestId,
+        });
+        if (!exportCheck.allowed) {
+          return NextResponse.json(
+            { success: false, message: exportCheck.error },
+            { status: exportCheck.status || 403 }
+          );
+        }
+      }
       const csv = convertExtractedTicketsToCsv(result.tickets);
       const dateTag = new Date().toISOString().split('T')[0];
       return new NextResponse(csv, {

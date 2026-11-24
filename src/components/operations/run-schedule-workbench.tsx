@@ -4,6 +4,8 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useToast } from '@/hooks/use-toast';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
@@ -141,6 +143,7 @@ function getCurrentWeekday(): RunDayOfWeek {
 
 export function RunScheduleWorkbench() {
   const { userProfile, isSuperAdmin, loading: authLoading } = useAuth();
+  const exportAccess = useExportAccess('run_schedules', 'Run Schedules');
   const { toast } = useToast();
   const searchParams = useSearchParams();
 
@@ -1067,6 +1070,11 @@ export function RunScheduleWorkbench() {
   };
 
   const handleExportCsv = () => {
+    const grant = exportAccess.getApprovedGrant('Run Schedule CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Run Schedule CSV', 'Run Schedule');
+      return;
+    }
     const headers = [
       'Day',
       'Stop #',
@@ -3246,6 +3254,7 @@ export function RunScheduleWorkbench() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

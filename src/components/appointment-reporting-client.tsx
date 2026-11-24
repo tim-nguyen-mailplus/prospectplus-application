@@ -4,6 +4,8 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
@@ -189,6 +191,7 @@ export function AppointmentReportingClient() {
   const router = useRouter();
   const { user, userProfile, loading: authLoading, isSuperAdmin } = useAuth();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Appointment Reporting');
 
   const allowedRoles = useMemo(() => [
     'admin',
@@ -893,6 +896,11 @@ export function AppointmentReportingClient() {
 
   // Export to CSV
   const handleExportCSV = () => {
+    const grant = exportAccess.getApprovedGrant('Appointment Reporting CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Appointment Reporting CSV', 'Filtered Appointments');
+      return;
+    }
     try {
       const headers = [
         'Lead ID',
@@ -2636,6 +2644,7 @@ export function AppointmentReportingClient() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

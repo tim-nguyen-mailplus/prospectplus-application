@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { PageHeader } from '@/components/ui/page-header';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { useAuth } from '@/hooks/use-auth';
 import { collection, getDocs, updateDoc, doc, getDoc, query, where } from 'firebase/firestore';
 import { firestore, storage } from '@/lib/firebase';
@@ -23,6 +25,7 @@ import { Table, TableHeader, TableBody, TableRow, TableCell, TableHead } from '@
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import type { CompanyUnpaidInvoiceSummary } from '@/app/api/cs-requests/unpaid-invoices/route';
+import type { InvoiceMrrSummary } from '@/lib/cancellation-invoice-calc';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Textarea } from '@/components/ui/textarea';
@@ -190,13 +193,36 @@ export const normalizeInitialServices = (services: ServiceSelection[]): ServiceS
 export default function CSRequestsDashboard() {
   const { userProfile } = useAuth();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('account_management_customer_success', 'Customer Success Requests');
   const [requests, setRequests] = useState<CSRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [unpaidInvoicesMap, setUnpaidInvoicesMap] = useState<Record<string, CompanyUnpaidInvoiceSummary>>({});
   const [loadingUnpaidInvoices, setLoadingUnpaidInvoices] = useState(false);
+  const [invoiceMrrMap, setInvoiceMrrMap] = useState<Record<string, InvoiceMrrSummary>>({});
+  const [loadingInvoiceMrr, setLoadingInvoiceMrr] = useState(false);
 
   const getRequestCompanyKey = (req: CSRequest): string =>
     String(req.leadId || req.prospectPlusId || req.netsuiteId || req.companyName || req.id);
+
+  const getRequestMRRWithSource = (
+    req: CSRequest
+  ): { amount: number; source: 'invoice_net' | 'service_estimate'; summary?: InvoiceMrrSummary } => {
+    const summary = invoiceMrrMap[getRequestCompanyKey(req)];
+    if (summary && summary.source === 'invoice_net') {
+      return { amount: summary.avgMonthlyInvoice, source: 'invoice_net', summary };
+    }
+    const activeServicesList = req.updatedServices?.length
+      ? req.updatedServices
+      : (req.requestedServices?.length ? req.requestedServices : req.originalServices || []);
+    const serviceEst = calculateTotalMRR(activeServicesList);
+    if (serviceEst > 0) {
+      return { amount: serviceEst, source: 'service_estimate' };
+    }
+    if (typeof req.originalMRR === 'number' && req.originalMRR > 0) {
+      return { amount: req.originalMRR, source: 'service_estimate' };
+    }
+    return { amount: 0, source: 'service_estimate' };
+  };
 
   // Filtering
   const [activeTab, setActiveTab] = useState<'all' | 'change_of_service' | 'cancellation'>('all');
@@ -291,6 +317,10 @@ export default function CSRequestsDashboard() {
   // Live MRR Computations
   const baselineMRR = useMemo(() => {
     if (!selectedRequest) return 0;
+    const invoiceSummary = invoiceMrrMap[getRequestCompanyKey(selectedRequest)];
+    if (invoiceSummary && invoiceSummary.source === 'invoice_net') {
+      return invoiceSummary.avgMonthlyInvoice;
+    }
     if (typeof selectedRequest.originalMRR === 'number' && selectedRequest.originalMRR > 0) {
       return selectedRequest.originalMRR;
     }
@@ -298,7 +328,7 @@ export default function CSRequestsDashboard() {
       ? selectedRequest.originalServices 
       : selectedRequest.requestedServices || [];
     return calculateTotalMRR(orig);
-  }, [selectedRequest]);
+  }, [selectedRequest, invoiceMrrMap]);
 
   const newMRR = useMemo(() => {
     return calculateTotalMRR(editServices);
@@ -597,6 +627,62 @@ export default function CSRequestsDashboard() {
     }
   };
 
+  const fetchInvoiceMrrForRequests = async (reqs: CSRequest[]) => {
+    if (!reqs || reqs.length === 0) {
+      setInvoiceMrrMap({});
+      return;
+    }
+    setLoadingInvoiceMrr(true);
+    try {
+      const byCustomer = new Map<string, {
+        customerKey: string;
+        companyId?: string;
+        leadId?: string;
+        netsuiteId?: string;
+        prospectPlusId?: string;
+        referenceDate?: string;
+      }>();
+
+      for (const req of reqs) {
+        const key = getRequestCompanyKey(req);
+        if (!byCustomer.has(key)) {
+          byCustomer.set(key, {
+            customerKey: key,
+            companyId: req.leadId || undefined,
+            leadId: req.leadId || undefined,
+            netsuiteId: req.netsuiteId || undefined,
+            prospectPlusId: req.prospectPlusId || undefined,
+            referenceDate: req.cancellationDate || req.effectiveDate || req.requestedDate || undefined,
+          });
+        }
+      }
+
+      const items = Array.from(byCustomer.values());
+      const mergedResults: Record<string, InvoiceMrrSummary> = {};
+
+      for (let i = 0; i < items.length; i += 150) {
+        const chunk = items.slice(i, i + 150);
+        const res = await fetch('/api/cancellations/invoice-mrr', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: chunk }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.results) {
+            Object.assign(mergedResults, data.results);
+          }
+        }
+      }
+
+      setInvoiceMrrMap(mergedResults);
+    } catch (e) {
+      console.warn('[CS Requests Dashboard] Error fetching invoice MRR:', e);
+    } finally {
+      setLoadingInvoiceMrr(false);
+    }
+  };
+
   const fetchRequests = async () => {
     setLoading(true);
     try {
@@ -687,6 +773,7 @@ export default function CSRequestsDashboard() {
 
       setRequests(merged);
       fetchUnpaidInvoicesForRequests(merged);
+      fetchInvoiceMrrForRequests(merged);
     } catch (e) {
       console.error('[CS Requests Dashboard] Error fetching requests:', e);
       toast({
@@ -754,6 +841,11 @@ export default function CSRequestsDashboard() {
 
   const handleExportCSV = async () => {
     if (sortedRequests.length === 0) return;
+    const grant = exportAccess.getApprovedGrant('CS Requests CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('CS Requests CSV', `${sortedRequests.length} requests`);
+      return;
+    }
 
     // Safety pass: ensure any remaining unassigned requests in the export have their franchisee resolved
     const unassignedInExport = sortedRequests.filter(r => !r.franchisee || r.franchisee === 'Unassigned');
@@ -871,10 +963,8 @@ export default function CSRequestsDashboard() {
           bVal = unpaidInvoicesMap[getRequestCompanyKey(b)]?.totalUnpaidBalance ?? 0;
           break;
         case 'estMRR': {
-          const aServices = a.updatedServices?.length ? a.updatedServices : (a.requestedServices?.length ? a.requestedServices : a.originalServices || []);
-          const bServices = b.updatedServices?.length ? b.updatedServices : (b.requestedServices?.length ? b.requestedServices : b.originalServices || []);
-          aVal = calculateTotalMRR(aServices);
-          bVal = calculateTotalMRR(bServices);
+          aVal = getRequestMRRWithSource(a).amount;
+          bVal = getRequestMRRWithSource(b).amount;
           break;
         }
         default:
@@ -890,7 +980,7 @@ export default function CSRequestsDashboard() {
       if (aVal > bVal) return sortDirection === 'asc' ? 1 : -1;
       return 0;
     });
-  }, [filteredRequests, sortField, sortDirection, unpaidInvoicesMap]);
+  }, [filteredRequests, sortField, sortDirection, unpaidInvoicesMap, invoiceMrrMap]);
 
   // Statistics
   const stats = useMemo(() => {
@@ -1279,9 +1369,13 @@ export default function CSRequestsDashboard() {
           ? existingData.monthlyValue 
           : (typeof existingData?.mrr === 'number' && existingData.mrr > 0 ? existingData.mrr : 0);
         
-        const effectiveBaselineMRR = selectedRequest.originalMRR ?? (
-          existingMonthlyValue > 0 ? existingMonthlyValue : calculateTotalMRR(originalServices)
-        );
+        const invoiceSummary = invoiceMrrMap[getRequestCompanyKey(selectedRequest)];
+        const effectiveBaselineMRR =
+          invoiceSummary && invoiceSummary.source === 'invoice_net'
+            ? invoiceSummary.avgMonthlyInvoice
+            : (selectedRequest.originalMRR ?? (
+                existingMonthlyValue > 0 ? existingMonthlyValue : calculateTotalMRR(originalServices)
+              ));
         const calculatedNewMRR = calculateTotalMRR(editServices);
         const calculatedDelta = Math.round((calculatedNewMRR - effectiveBaselineMRR) * 100) / 100;
         const deltaFormatted = calculatedDelta >= 0 ? `+$${calculatedDelta.toFixed(2)}` : `-$${Math.abs(calculatedDelta).toFixed(2)}`;
@@ -2561,10 +2655,8 @@ export default function CSRequestsDashboard() {
                       const formattedDate = req.requestedDate 
                         ? new Date(req.requestedDate).toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' })
                         : 'N/A';
-                      const activeServicesList = req.updatedServices?.length
-                        ? req.updatedServices
-                        : (req.requestedServices?.length ? req.requestedServices : req.originalServices || []);
-                      const estMRR = calculateTotalMRR(activeServicesList);
+                      const mrrInfo = getRequestMRRWithSource(req);
+                      const estMRR = mrrInfo.amount;
                       const unpaidSummary = unpaidInvoicesMap[getRequestCompanyKey(req)];
                       const hasUnpaid = Boolean(unpaidSummary && unpaidSummary.unpaidCount > 0);
                       const hasOverdue = Boolean(unpaidSummary && unpaidSummary.overdueCount > 0);
@@ -2787,10 +2879,27 @@ export default function CSRequestsDashboard() {
 
                           {/* Est. MRR */}
                           <TableCell className="px-4 py-4 align-top text-right whitespace-nowrap">
-                            {estMRR > 0 ? (
-                              <span className="text-xs font-bold text-slate-900 tabular-nums">
-                                ${estMRR.toFixed(2)}<span className="text-[10.5px] font-medium text-slate-400">/mo</span>
-                              </span>
+                            {loadingInvoiceMrr && !invoiceMrrMap[getRequestCompanyKey(req)] ? (
+                              <div className="inline-flex flex-col items-end space-y-1.5">
+                                <div className="h-4 w-20 rounded-md bg-slate-100 animate-pulse" />
+                                <div className="h-2.5 w-14 rounded bg-slate-100 animate-pulse" />
+                              </div>
+                            ) : estMRR > 0 ? (
+                              <div
+                                className="inline-flex flex-col items-end"
+                                title={
+                                  mrrInfo.source === 'invoice_net' && mrrInfo.summary?.monthsUsed?.length
+                                    ? `Net invoice avg (${mrrInfo.summary.monthsUsed.join(', ')})`
+                                    : 'Estimated from configured services'
+                                }
+                              >
+                                <span className="text-xs font-bold text-slate-900 tabular-nums">
+                                  ${estMRR.toFixed(2)}<span className="text-[10.5px] font-medium text-slate-400">/mo</span>
+                                </span>
+                                <span className="text-[10px] font-medium text-slate-400">
+                                  {mrrInfo.source === 'invoice_net' ? 'Invoice avg' : 'Service est.'}
+                                </span>
+                              </div>
                             ) : (
                               <span className="text-xs text-slate-400">—</span>
                             )}
@@ -4550,7 +4659,7 @@ export default function CSRequestsDashboard() {
           onSuccess={handleResellSuccess}
         />
       )}
-
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

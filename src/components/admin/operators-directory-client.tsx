@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { Operator, Franchisee } from '@/lib/types';
 import { getAllFranchisees } from '@/services/firebase';
 import { collection, getDocs, doc, updateDoc } from 'firebase/firestore';
@@ -58,6 +60,7 @@ export function getOperatorStatusStyle(status?: string) {
 }
 
 export default function OperatorsDirectoryClient() {
+  const exportAccess = useExportAccess('franchisee_operations_directory', 'Operators Directory');
   const [operators, setOperators] = useState<Operator[]>([]);
   const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
   const [loading, setLoading] = useState(true);
@@ -323,6 +326,11 @@ export default function OperatorsDirectoryClient() {
   };
 
   const downloadCSV = () => {
+    const grant = exportAccess.getApprovedGrant('Operators Directory CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Operators Directory CSV', `${filteredOperators.length} operators`);
+      return;
+    }
     const header = [
       "Internal ID", "Title", "Given Names", "Surname", "Phone", "Email", 
       "Status", "Employment", "Main Franchisee", "Linked Franchisees"
@@ -635,6 +643,7 @@ export default function OperatorsDirectoryClient() {
           recipientName={smsDialogTarget.name}
         />
       )}
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

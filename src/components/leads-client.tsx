@@ -1,6 +1,9 @@
 
 "use client"
 
+import { useExportAccess } from '@/hooks/use-export-access'
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog'
+
 import {
   Card,
   CardContent,
@@ -493,6 +496,7 @@ export default function LeadsClientPage({
   const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth();
   const { isSessionActive, startSession, endSession } = useDialingSession();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('sales_leads_reporting', title);
   const isFranchisee = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
 
   const [allLeads, setAllLeads] = useState<LeadWithDetails[]>([]);
@@ -1468,6 +1472,11 @@ export default function LeadsClientPage({
   ];
 
   const handleExportAll = async () => {
+    const grant = exportAccess.getApprovedGrant('All Leads CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('All Leads CSV', title);
+      return;
+    }
     toast({ title: 'Starting Export', description: 'Fetching all lead data. This may take a moment...' });
     try {
       const allLeadsData = await getLeadsFromFirebase({
@@ -1488,6 +1497,11 @@ export default function LeadsClientPage({
 
   const handleExportSelected = async () => {
     if (selectedLeads.length === 0) return;
+    const grant = exportAccess.getApprovedGrant('Selected Leads CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Selected Leads CSV', `${selectedLeads.length} selected leads`);
+      return;
+    }
 
     toast({ title: 'Starting Export', description: `Fetching data for ${selectedLeads.length} selected leads...` });
     try {
@@ -1508,6 +1522,11 @@ export default function LeadsClientPage({
   };
 
   const handleExportMyLeads = async () => {
+    const grant = exportAccess.getApprovedGrant('My Leads CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('My Leads CSV', `${myLeads.length} leads`);
+      return;
+    }
     toast({ title: 'Starting Export', description: `Fetching full data for ${myLeads.length} leads...` });
     try {
       const leadIds = myLeads.map(l => l.id);
@@ -1530,6 +1549,11 @@ export default function LeadsClientPage({
   const handleExportAllAssigned = async () => {
     const assignedLeads = filteredLeads.filter(l => l.dialerAssigned || l.salesRepAssigned);
     if (assignedLeads.length === 0) return;
+    const grant = exportAccess.getApprovedGrant('Assigned Leads CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Assigned Leads CSV', `${assignedLeads.length} leads`);
+      return;
+    }
 
     toast({ title: 'Starting Export', description: `Fetching full data for ${assignedLeads.length} leads...` });
     try {
@@ -3769,6 +3793,7 @@ export default function LeadsClientPage({
           </button>
         </aside>
       )}
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </>
   )
 }

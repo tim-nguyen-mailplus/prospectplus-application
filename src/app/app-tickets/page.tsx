@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useMemo } from "react";
 import { useAuth } from "@/hooks/use-auth";
+import { useExportAccess } from "@/hooks/use-export-access";
+import { ExportRestrictedBanner, ExportRequestDialog } from "@/components/shared/export-request-dialog";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FullScreenLoader } from "@/components/ui/loader";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -87,6 +89,7 @@ interface AppTicket {
 
 export default function AppTicketsPage() {
   const { userProfile, loading, isSuperAdmin } = useAuth();
+  const exportAccess = useExportAccess("tickets", "App Tickets");
   const router = useRouter();
   const searchParams = useSearchParams();
   const ticketId = searchParams.get("ticketId");
@@ -500,6 +503,11 @@ export default function AppTicketsPage() {
   const handleExportCSV = () => {
     if (filteredTickets.length === 0) {
       toast.error("No tickets to export.");
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant("App Tickets CSV");
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest("App Tickets CSV", `${filteredTickets.length} tickets`);
       return;
     }
 
@@ -1698,6 +1706,7 @@ export default function AppTicketsPage() {
           </DialogContent>
         )}
       </Dialog>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

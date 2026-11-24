@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { Franchisee, Operator, UserProfile } from '@/lib/types';
 import { getAllFranchisees, getAllUsers, getOperatorsForFranchisee, updateFranchiseeCampaigns, logFranchiseeActivity, getFranchiseeCallActivities } from '@/services/firebase';
 import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
@@ -263,6 +265,7 @@ export function getLinkedUsersForFranchisee(f: Franchisee | null, allUsers: User
 }
 
 export default function FranchiseeDirectoryClient() {
+  const exportAccess = useExportAccess('franchisee_operations_directory', 'Franchisee Directory');
   const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -647,6 +650,11 @@ export default function FranchiseeDirectoryClient() {
   }, [selectedFranchisee]);
 
   const downloadCSV = () => {
+    const grant = exportAccess.getApprovedGrant('Franchisee Directory CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Franchisee Directory CSV', `${franchisees.length} franchisees`);
+      return;
+    }
     const header = [
       "Internal ID", "Name", "Ownership", "Main Contact", "Linked Users",
       ...(canViewFeeData
@@ -2335,6 +2343,7 @@ export default function FranchiseeDirectoryClient() {
           </DialogContent>
         </Dialog>
       )}
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

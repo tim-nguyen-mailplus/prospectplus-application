@@ -3,6 +3,8 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { usePerformance } from '@/hooks/use-performance';
 import type { Lead, Activity, LeadStatus, Appointment, VisitNote, LeadBucket } from '@/lib/types';
 import { calculateMonthlyValue } from '@/lib/mrr';
@@ -350,6 +352,7 @@ let amUsersCacheTime = 0;
 const USER_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
 export default function SalesSnapshotClient() {
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Sales Snapshot');
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
   const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
   const [activities, setActivities] = useState<(Activity & { leadId: string })[]>([]);
@@ -1420,6 +1423,11 @@ export default function SalesSnapshotClient() {
       toast({ title: 'No Data', description: 'List is empty.' });
       return;
     }
+    const grant = exportAccess.getApprovedGrant(filename);
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(filename, `${data.length} leads`);
+      return;
+    }
     const headers = ['Company Name', 'Prospect+ ID', 'Status', 'Bucket', 'User in Charge', 'Lead Type', 'MRR Value', 'Dialer Assigned', 'AM Assigned', 'Franchisee'];
     const csvContent = [
       headers.join(','),
@@ -1473,6 +1481,11 @@ export default function SalesSnapshotClient() {
   const handleExportPipelineExcel = async () => {
     if (filteredLeads.length === 0) {
       toast({ title: 'No Data', description: 'No leads available to export with current filters.' });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant('Sales Snapshot Pipeline Excel');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Sales Snapshot Pipeline Excel', `${filteredLeads.length} leads`);
       return;
     }
 
@@ -1794,6 +1807,11 @@ export default function SalesSnapshotClient() {
   const handleExportDrilldownExcel = (data: Lead[], filename: string) => {
     if (data.length === 0) {
       toast({ title: 'No Data', description: 'List is empty.' });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant(`${filename} Excel`);
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(`${filename} Excel`, `${data.length} leads`);
       return;
     }
 
@@ -3093,6 +3111,7 @@ export default function SalesSnapshotClient() {
           </div>
         </DialogContent>
       </Dialog>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

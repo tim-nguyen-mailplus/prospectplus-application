@@ -1,6 +1,9 @@
 
 "use client"
 
+import { useExportAccess } from '@/hooks/use-export-access'
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog'
+
 import {
   Card,
   CardContent,
@@ -158,6 +161,7 @@ const getDefaultFilters = (role?: string) => {
 };
 
 export default function ArchivedLeadsClientPage() {
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Archived Leads');
   const [allLeads, setAllLeads] = useState<LeadWithDetails[]>([]);
   const [allDialers, setAllDialers] = useState<UserProfile[]>([]);
   const [franchisees, setFranchisees] = useState<Franchisee[]>([]);
@@ -595,6 +599,11 @@ export default function ArchivedLeadsClientPage() {
   };
 
   const handleExport = () => {
+      const grant = exportAccess.getApprovedGrant('Archived Leads CSV');
+      if (!exportAccess.canExport && !grant) {
+        exportAccess.openExportRequest('Archived Leads CSV', `${sortedLeads.length} leads`);
+        return;
+      }
       const headers = [
           'Company Name', 'Prospect+ ID', 'Website URL', 'Company Phone', 'Company Email', 'ABN', 'Street Address', 'Suburb / City', 'State', 'Postcode', 'Country',
           'Postal Street Address', 'Postal Suburb / City', 'Postal State', 'Postal Postcode',
@@ -1335,6 +1344,7 @@ export default function ArchivedLeadsClientPage() {
         onClose={() => setSelectedAddress(null)}
         address={selectedAddress || ''}
       />
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </>
   )
 }

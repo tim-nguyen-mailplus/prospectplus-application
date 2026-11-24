@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { 
   getLeadsFromFirebase, 
   getAllFranchisees, 
@@ -125,6 +127,7 @@ function formatBucketDisplay(bucketKey?: string): string {
 export function MailPlusTerritoryAuditor() {
   const { userProfile } = useAuth();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('franchisee_operations_directory', 'Territory Auditor');
   const { isLoaded: isMapsLoaded } = useGoogleMapsScript();
 
   // Core Data
@@ -1238,6 +1241,11 @@ export function MailPlusTerritoryAuditor() {
     const leadsToExport = selectedLeadIds.length > 0
       ? sortedLeads.filter((l) => selectedLeadIds.includes(l.id))
       : sortedLeads;
+    const grant = exportAccess.getApprovedGrant('Territory Auditor CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Territory Auditor CSV', `${leadsToExport.length} leads`);
+      return;
+    }
 
     if (leadsToExport.length === 0) {
       toast({
@@ -2821,6 +2829,7 @@ export function MailPlusTerritoryAuditor() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

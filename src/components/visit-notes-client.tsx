@@ -12,6 +12,8 @@ import { format, startOfDay, endOfDay, isValid, parseISO } from 'date-fns';
 import { VisitNoteProcessorDialog } from './visit-note-processor-dialog';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { LeadStatusBadge } from './lead-status-badge';
 import { Trash2, Edit, Filter, SlidersHorizontal, X, Calendar as CalendarIcon, Camera, ChevronDown, ChevronUp, Image as ImageIcon, ArrowUpDown, RefreshCw, Download, Clock } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
@@ -38,6 +40,7 @@ import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filte
 type SortableKeys = 'capturedBy' | 'createdAt' | 'companyName' | 'address' | 'outcome' | 'status';
 
 export default function VisitNotesClient() {
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Visit Notes');
   const [notes, setNotes] = useState<VisitNote[]>([]);
   const [allRecords, setAllRecords] = useState<(Lead & { sourceCollection?: 'leads' | 'companies' })[]>([]);
   const [loading, setLoading] = useState(true);
@@ -380,6 +383,11 @@ export default function VisitNotesClient() {
   const handleExport = () => {
     if (filteredNotes.length === 0) {
       toast({ title: 'No Data', description: 'There is no data to export with the current filters.' });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant('Visit Notes CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Visit Notes CSV', `${filteredNotes.length} notes`);
       return;
     }
 
@@ -837,6 +845,7 @@ export default function VisitNotesClient() {
           onProcessed={handleNoteProcessed}
         />
       )}
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </>
   );
 }

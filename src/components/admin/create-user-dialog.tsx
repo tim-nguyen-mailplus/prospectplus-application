@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/form';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
@@ -51,6 +52,7 @@ const formSchema = z.object({
   preferredTelephonyProvider: z.enum(['default', 'aircall', 'dialpad']).default('default'),
   linkedSalesRep: z.string().optional(),
   linkedBDR: z.string().optional(),
+  managerId: z.string().optional(),
   franchisee: z.string().optional(),
   franchiseeId: z.string().optional(),
   franchiseeRole: z.enum(['owner', 'investor']).default('owner'),
@@ -109,6 +111,7 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
       preferredTelephonyProvider: 'default',
       linkedSalesRep: '',
       linkedBDR: '',
+      managerId: '',
       franchisee: '',
       franchiseeId: '',
       franchiseeRole: 'owner',
@@ -152,6 +155,19 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
 
   const activeBDRs = allUsers.filter(u => u.assignedRoles?.includes('user') && !u.disabled);
 
+  const availableManagers = allUsers
+    .filter((u) => {
+      if (u.disabled) return false;
+      const roles = u.assignedRoles || [];
+      return !roles.includes('Franchisee') && u.defaultRole !== 'Franchisee' && u.role !== 'Franchisee';
+    })
+    .sort((a, b) =>
+      (a.displayName || a.email || '').localeCompare(b.displayName || b.email || '', undefined, {
+        sensitivity: 'base',
+        numeric: true,
+      })
+    );
+
   const role = form.watch('role');
   const isOwnershipTransfer = form.watch('isOwnershipTransfer');
 
@@ -194,9 +210,14 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
         newUserId = transferData.newUserId || transferData.userId;
       } else {
         const fullAddressStr = [values.street, values.suburb, values.state, values.postcode].filter(Boolean).join(', ');
+        const selectedManager = effectiveRole !== 'Franchisee' && values.managerId
+          ? allUsers.find((u) => u.uid === values.managerId)
+          : undefined;
         const createdId = await signUpAndCreateProfile({
           ...values,
           role: effectiveRole,
+          managerId: selectedManager ? selectedManager.uid : undefined,
+          managerName: selectedManager ? (selectedManager.displayName || selectedManager.email || '') : undefined,
           requires2FA: values.twoFactorOption !== 'disabled',
           twoFactorMethod: values.twoFactorOption === 'totp'
             ? 'totp'
@@ -603,6 +624,33 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
               </>
             )}
              {role !== 'Franchisee' && (
+               <>
+               <FormField control={form.control} name="managerId" render={({ field }) => (
+                 <FormItem>
+                   <FormLabel className="text-xs font-semibold">Manager (Optional)</FormLabel>
+                   <FormControl>
+                     <SearchableSelect
+                       value={field.value || ''}
+                       onValueChange={field.onChange}
+                       options={availableManagers.map((m) => ({
+                         value: m.uid,
+                         label: m.displayName || m.email,
+                         sublabel: m.defaultRole || m.role || m.email,
+                       }))}
+                       placeholder="Select a Manager (optional)..."
+                       searchPlaceholder="Search users by name or role..."
+                       emptyMessage="No matching users found"
+                       clearable={true}
+                       sortAlphabetically={true}
+                       className="w-full"
+                     />
+                   </FormControl>
+                   <FormDescription className="text-[11px]">
+                     Link a manager to this user. Applies to all non-franchisee users.
+                   </FormDescription>
+                   <FormMessage />
+                 </FormItem>
+               )}/>
                <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 bg-slate-50/50 dark:bg-slate-900/40 space-y-3.5">
                  <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
                    <Phone className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
@@ -659,6 +707,7 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                    )}/>
                  </div>
                </div>
+               </>
              )}
             <FormField control={form.control} name="sendWelcomeEmail" render={({ field }) => (
                 <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-lg border border-slate-200 dark:border-slate-800 p-4 bg-white dark:bg-slate-950 shadow-2xs">

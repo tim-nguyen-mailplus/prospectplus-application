@@ -7,6 +7,8 @@ import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem, SelectGr
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { firestore, storage } from '@/lib/firebase';
 import { collection, getDocs, addDoc, doc, setDoc, deleteDoc, updateDoc } from 'firebase/firestore';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
@@ -84,6 +86,7 @@ interface Campaign {
 import { useAuth } from '@/hooks/use-auth';
 
 export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: () => void }) {
+  const exportAccess = useExportAccess('marketing_scans', 'Marketing Campaigns');
   const { userProfile, user } = useAuth();
   const isFranchisee = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
 
@@ -1196,6 +1199,11 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
 
   const exportPoolToCSV = () => {
     if (recipientsList.length === 0) return;
+    const grant = exportAccess.getApprovedGrant('Campaign Pool CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Campaign Pool CSV', `${recipientsList.length} recipients`);
+      return;
+    }
     
     // Build CSV headers and content
     const headers = ['Email', 'Name', 'Company', 'Prospect+ ID', 'Sales Rep Assigned', 'Dialer Assigned', 'Franchisee', 'Status'];
@@ -3522,6 +3530,7 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
           }}
         />
       )}
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

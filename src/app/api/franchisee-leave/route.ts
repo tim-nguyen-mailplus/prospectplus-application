@@ -291,24 +291,71 @@ async function resolveAuthenticatedUser(
   }
 
   const data = userDoc.data() || {};
-  const userProfile: UserProfile = {
+  const callerProfile: UserProfile = {
     uid: userDoc.id,
     email: data.email || '',
     ...data,
   } as UserProfile;
 
-  const isSuperAdmin = Boolean(
+  const callerIsSuperAdmin = Boolean(
     SUPER_ADMIN_UIDS.includes(uid) ||
       (data as any).superAdmin ||
       (data as any).isSuperAdmin ||
-      String(userProfile.activeRole || userProfile.role || '').toLowerCase() === 'superadmin'
+      String(callerProfile.activeRole || callerProfile.role || '').toLowerCase() === 'superadmin'
   );
 
-  return { userProfile, isSuperAdmin, isTokenAuth: false };
+  // Support Admin/SuperAdmin impersonation ("Login as Franchisee" / "View as User")
+  const impersonateUid = (
+    req.headers.get('x-impersonate-uid') ||
+    searchParams.get('impersonateUid') ||
+    ''
+  ).trim();
+
+  if (impersonateUid && impersonateUid !== uid) {
+    const callerRoleLower = String(
+      callerProfile.activeRole || callerProfile.defaultRole || callerProfile.role || ''
+    )
+      .toLowerCase()
+      .trim();
+    const callerAssigned = (callerProfile.assignedRoles || []).map((r) =>
+      String(r).toLowerCase().trim()
+    );
+    const canImpersonate =
+      callerIsSuperAdmin ||
+      ['admin', 'superadmin', 'super admin', 'super user'].some(
+        (r) => callerRoleLower === r || callerAssigned.includes(r)
+      );
+
+    if (canImpersonate) {
+      const targetDoc = await db.collection('users').doc(impersonateUid).get();
+      if (targetDoc.exists) {
+        const targetData = targetDoc.data() || {};
+        const targetProfile: UserProfile = {
+          uid: targetDoc.id,
+          email: targetData.email || '',
+          ...targetData,
+        } as UserProfile;
+
+        const targetIsSuperAdmin = Boolean(
+          SUPER_ADMIN_UIDS.includes(targetDoc.id) ||
+            (targetData as any).superAdmin ||
+            (targetData as any).isSuperAdmin ||
+            String(targetProfile.activeRole || targetProfile.role || '').toLowerCase() === 'superadmin'
+        );
+
+        return {
+          userProfile: targetProfile,
+          isSuperAdmin: targetIsSuperAdmin,
+          isTokenAuth: false,
+        };
+      }
+    }
+  }
+
+  return { userProfile: callerProfile, isSuperAdmin: callerIsSuperAdmin, isTokenAuth: false };
 }
 
 function isInternalStaffOrAdmin(userProfile: UserProfile, isSuperAdmin: boolean): boolean {
-  if (isSuperAdmin) return true;
   const roleLower = String(
     userProfile.activeRole || userProfile.defaultRole || userProfile.role || ''
   )
@@ -318,6 +365,8 @@ function isInternalStaffOrAdmin(userProfile: UserProfile, isSuperAdmin: boolean)
   if (roleLower === 'franchisee') {
     return false;
   }
+
+  if (isSuperAdmin) return true;
 
   const allowedInternalRoles = [
     'admin',
@@ -734,7 +783,17 @@ export async function GET(req: NextRequest) {
         if (requestedPeriodKey && requestedPeriodKey !== 'ALL' && rec.periodKey !== requestedPeriodKey) {
           return false;
         }
-        if (isInternal) return true;
+        if (isInternal) {
+          if (effectiveFranId && effectiveFranId !== 'ALL') {
+            const matchesId = String(rec.franchiseeId) === String(effectiveFranId);
+            const matchesName =
+              effectiveFranName &&
+              rec.franchiseeName &&
+              rec.franchiseeName.toLowerCase() === effectiveFranName.toLowerCase();
+            return Boolean(matchesId || matchesName);
+          }
+          return true;
+        }
         if (isTokenAuth) {
           if (effectiveFranId && String(rec.franchiseeId) === String(effectiveFranId)) return true;
           if (effectiveFranName && rec.franchiseeName && rec.franchiseeName.toLowerCase() === effectiveFranName.toLowerCase()) return true;

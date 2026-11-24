@@ -98,6 +98,11 @@ import { Loader2 } from 'lucide-react';
 import { FullScreenLoader } from '@/components/ui/loader';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import {
+  ExportRestrictedBanner,
+  ExportRequestDialog,
+} from '@/components/shared/export-request-dialog';
 import type {
   CustomerBreakdownRow,
   FinancialReportPayload,
@@ -258,6 +263,7 @@ function renderGenericSortHead<F extends string>(
 export default function FinancialReportingClient() {
   const { toast } = useToast();
   const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth();
+  const exportAccess = useExportAccess('finance_invoicing_debt', 'Financial Management Report');
 
   const isFinanceStaff = useMemo(
     () => canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid),
@@ -770,6 +776,14 @@ export default function FinancialReportingClient() {
   // CSV Export
   const handleExportCsv = useCallback(() => {
     if (!data) return;
+    const grant = exportAccess.getApprovedGrant('Summary CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(
+        'Summary CSV',
+        `Period: ${formatMonthLabel(data.selectedMonth || 'all')}`
+      );
+      return;
+    }
 
     const rows: string[] = [];
     rows.push(`MailPlus Financial Management Report - Period: ${formatMonthLabel(data.selectedMonth)}`);
@@ -989,11 +1003,22 @@ export default function FinancialReportingClient() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  }, [data]);
+    if (grant) {
+      void exportAccess.consumeGrant(grant.id);
+    }
+  }, [data, exportAccess]);
 
   // Standalone Customer Ledger CSV Export
   const handleExportCustomerLedgerCsv = useCallback(() => {
     if (!data?.byCustomer || data.byCustomer.length === 0) return;
+    const grant = exportAccess.getApprovedGrant('Customer Ledger CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(
+        'Customer Ledger CSV',
+        `Period: ${formatMonthLabel(data.selectedMonth || 'all')}`
+      );
+      return;
+    }
 
     const rows: string[] = [];
     rows.push(`MailPlus Customer Accounts Ledger - Period: ${formatMonthLabel(data.selectedMonth || 'all')}`);
@@ -1041,7 +1066,10 @@ export default function FinancialReportingClient() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  }, [data]);
+    if (grant) {
+      void exportAccess.consumeGrant(grant.id);
+    }
+  }, [data, exportAccess]);
 
   const buildAppliedFilterParams = useCallback(() => {
     const periodMode = appliedFilters.periodMode;
@@ -1284,24 +1312,42 @@ export default function FinancialReportingClient() {
   }, [allVisibleInvoicesExpanded, paginatedInvoices]);
 
   const handleExportInvoicesCsv = useCallback(() => {
-    const params = buildAppliedFilterParams();
-    params.set('export', 'invoices');
-    params.set('sortField', invoiceSortField);
-    params.set('sortAsc', invoiceSortAsc ? '1' : '0');
-    params.set('entryType', ledgerEntryType);
-    if (invoiceSearch.trim()) params.set('search', invoiceSearch.trim());
-    window.location.href = `/api/financial-reporting/invoices?${params.toString()}`;
-  }, [buildAppliedFilterParams, invoiceSortField, invoiceSortAsc, invoiceSearch, ledgerEntryType]);
+    exportAccess.runProtectedExport(
+      'P&L Ledger CSV',
+      `Period: ${formatMonthLabel(data?.selectedMonth || 'all')}`,
+      (approvedRequestId) => {
+        const params = buildAppliedFilterParams();
+        if (user?.uid && !params.has('uid')) params.set('uid', user.uid);
+        if (approvedRequestId) params.set('exportRequestId', approvedRequestId);
+        params.set('export', 'invoices');
+        params.set('sortField', invoiceSortField);
+        params.set('sortAsc', invoiceSortAsc ? '1' : '0');
+        params.set('entryType', ledgerEntryType);
+        if (invoiceSearch.trim()) params.set('search', invoiceSearch.trim());
+        window.location.href = `/api/financial-reporting/invoices?${params.toString()}`;
+      },
+      { serverConsumesGrant: true }
+    );
+  }, [exportAccess, data?.selectedMonth, buildAppliedFilterParams, user?.uid, invoiceSortField, invoiceSortAsc, invoiceSearch, ledgerEntryType]);
 
   const handleExportInvoiceLineItemsCsv = useCallback(() => {
-    const params = buildAppliedFilterParams();
-    params.set('export', 'lineItems');
-    params.set('sortField', invoiceSortField);
-    params.set('sortAsc', invoiceSortAsc ? '1' : '0');
-    params.set('entryType', ledgerEntryType);
-    if (invoiceSearch.trim()) params.set('search', invoiceSearch.trim());
-    window.location.href = `/api/financial-reporting/invoices?${params.toString()}`;
-  }, [buildAppliedFilterParams, invoiceSortField, invoiceSortAsc, invoiceSearch, ledgerEntryType]);
+    exportAccess.runProtectedExport(
+      'Line Items CSV',
+      `Period: ${formatMonthLabel(data?.selectedMonth || 'all')}`,
+      (approvedRequestId) => {
+        const params = buildAppliedFilterParams();
+        if (user?.uid && !params.has('uid')) params.set('uid', user.uid);
+        if (approvedRequestId) params.set('exportRequestId', approvedRequestId);
+        params.set('export', 'lineItems');
+        params.set('sortField', invoiceSortField);
+        params.set('sortAsc', invoiceSortAsc ? '1' : '0');
+        params.set('entryType', ledgerEntryType);
+        if (invoiceSearch.trim()) params.set('search', invoiceSearch.trim());
+        window.location.href = `/api/financial-reporting/invoices?${params.toString()}`;
+      },
+      { serverConsumesGrant: true }
+    );
+  }, [exportAccess, data?.selectedMonth, buildAppliedFilterParams, user?.uid, invoiceSortField, invoiceSortAsc, invoiceSearch, ledgerEntryType]);
 
   // Executive Print View
   const handlePrint = useCallback(() => {
@@ -1594,6 +1640,14 @@ export default function FinancialReportingClient() {
     const states = data?.dailyRevenueSummary?.stateWorkingDays || [];
     const custs = data?.dailyRevenueSummary?.customerDailyAverages || [];
     if (states.length === 0 && custs.length === 0) return;
+    const grant = exportAccess.getApprovedGrant('Daily Averages CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(
+        'Daily Averages CSV',
+        `Period: ${formatMonthLabel(data?.selectedMonth || 'all')}`
+      );
+      return;
+    }
 
     const rows: string[] = [];
     rows.push(`MailPlus Daily Average Revenue Report - Period: ${formatMonthLabel(data?.selectedMonth || 'all')}`);
@@ -1660,7 +1714,10 @@ export default function FinancialReportingClient() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  }, [data?.dailyRevenueSummary, data?.selectedMonth, appliedFilters.selectedCustomers, appliedFilters.selectedCustomerNames, appliedFilters.selectedStates, appliedFilters.selectedFranchisees]);
+    if (grant) {
+      void exportAccess.consumeGrant(grant.id);
+    }
+  }, [data?.dailyRevenueSummary, data?.selectedMonth, appliedFilters.selectedCustomers, appliedFilters.selectedCustomerNames, appliedFilters.selectedStates, appliedFilters.selectedFranchisees, exportAccess]);
 
   // Filtered & Sorted Customer Daily Average Revenue
   const filteredCustomerDailyAverages = useMemo(() => {
@@ -1929,7 +1986,9 @@ export default function FinancialReportingClient() {
               className="bg-white text-slate-700 hover:bg-slate-50 border-slate-200 text-xs h-9 font-medium"
             >
               <Download className="w-3.5 h-3.5 mr-1.5 text-slate-500" />
-              Export CSV
+              {exportAccess.canExport || exportAccess.getApprovedGrant('Summary CSV')
+                ? 'Export CSV'
+                : 'Request CSV Export'}
             </Button>
 
             <Button
@@ -1962,6 +2021,7 @@ export default function FinancialReportingClient() {
 
         {/* Filter Bar Controls */}
         <div className="p-5 sm:p-6 bg-slate-50/40 space-y-5 no-print">
+          <ExportRestrictedBanner {...exportAccess.bannerProps} />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
               <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-600 mr-1">
@@ -3909,7 +3969,9 @@ export default function FinancialReportingClient() {
                     className="h-9 text-xs bg-white text-slate-700 hover:bg-slate-50 border-slate-200 font-semibold shadow-xs"
                   >
                     <Download className="w-3.5 h-3.5 mr-1.5 text-slate-500" />
-                    Export Daily Averages (CSV)
+                    {exportAccess.canExport || exportAccess.getApprovedGrant('Daily Averages CSV')
+                      ? 'Export Daily Averages (CSV)'
+                      : 'Request Daily Averages Export'}
                   </Button>
                 </div>
               </div>
@@ -5004,7 +5066,9 @@ export default function FinancialReportingClient() {
                       className="h-8 text-xs bg-white text-slate-700 hover:bg-slate-50 border-slate-200"
                     >
                       <Download className="w-3.5 h-3.5 mr-1" />
-                      Export Ledger
+                      {exportAccess.canExport || exportAccess.getApprovedGrant('Customer Ledger CSV')
+                        ? 'Export Ledger'
+                        : 'Request Ledger Export'}
                     </Button>
 
                     {/* Search */}
@@ -5567,7 +5631,9 @@ export default function FinancialReportingClient() {
                       className="h-8 text-xs bg-white text-slate-700 hover:bg-slate-50 border-slate-200"
                     >
                       <Download className="w-3.5 h-3.5 mr-1" />
-                      Export P&amp;L Ledger
+                      {exportAccess.canExport || exportAccess.getApprovedGrant('P&L Ledger CSV')
+                        ? 'Export P&L Ledger'
+                        : 'Request P&L Ledger Export'}
                     </Button>
 
                     <Button
@@ -5579,7 +5645,9 @@ export default function FinancialReportingClient() {
                       className="h-8 text-xs bg-[#095c7b]/5 text-[#095c7b] hover:bg-[#095c7b]/15 border-[#095c7b]/25 font-medium"
                     >
                       <Download className="w-3.5 h-3.5 mr-1" />
-                      Export Line Items
+                      {exportAccess.canExport || exportAccess.getApprovedGrant('Line Items CSV')
+                        ? 'Export Line Items'
+                        : 'Request Line Items Export'}
                     </Button>
 
                     <div className="relative w-full sm:w-56">
@@ -7438,6 +7506,8 @@ export default function FinancialReportingClient() {
           )}
         </DialogContent>
       </Dialog>
+
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

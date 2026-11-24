@@ -3,6 +3,8 @@
 import { useEffect, useState, useMemo } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { useAuth } from "@/hooks/use-auth";
+import { useExportAccess } from "@/hooks/use-export-access";
+import { ExportRestrictedBanner, ExportRequestDialog } from "@/components/shared/export-request-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { FullScreenLoader } from "@/components/ui/loader";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -39,6 +41,7 @@ import { firestore as db } from "@/lib/firebase";
 
 export default function TicketReportingPage() {
   const { userProfile, loading } = useAuth();
+  const exportAccess = useExportAccess("tickets", "Ticket Reporting");
   const { canView } = usePermissions();
   const [tickets, setTickets] = useState<any[]>([]);
   const [loadingTickets, setLoadingTickets] = useState(true);
@@ -236,6 +239,11 @@ export default function TicketReportingPage() {
 
   const handleExportCsv = () => {
     if (filteredTickets.length === 0) return;
+    const grant = exportAccess.getApprovedGrant("Ticket Reporting CSV");
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest("Ticket Reporting CSV", `${filteredTickets.length} tickets`);
+      return;
+    }
     const headers = ["Ticket No", "Barcode / ID", "Status", "SLA State", "Source", "Original Recipient", "Corrected Recipient", "Corrected Address"];
     const escapeCsv = (val: any) => `"${String(val ?? "").replace(/"/g, '""')}"`;
     const rows = filteredTickets.map((t) => [
@@ -742,6 +750,7 @@ export default function TicketReportingPage() {
           </div>
         </CardContent>
       </Card>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

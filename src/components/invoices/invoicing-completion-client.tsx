@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { PageHeader } from '@/components/ui/page-header';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
@@ -113,6 +115,7 @@ const EMPTY_SUMMARY: CompletionSummaryKPIs = {
 export function InvoicingCompletionClient() {
   const { user } = useAuth();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('finance_invoicing_debt', 'Monthly Invoicing Completion');
 
   const defaultMonth = useMemo(() => getCurrentBillingMonth(), []);
   const monthOptions = useMemo(() => buildRecentMonthOptions(14), []);
@@ -218,19 +221,25 @@ export function InvoicingCompletionClient() {
       });
       return;
     }
-    const csv = buildCompletionCsv(filteredRows);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute(
-      'download',
-      `franchisee-invoicing-completion-${appliedFilters.billingMonth}.csv`
+    exportAccess.runProtectedExport(
+      'Invoicing Completion CSV',
+      `Month: ${appliedFilters.billingMonth}, Status: ${appliedFilters.status}`,
+      () => {
+        const csv = buildCompletionCsv(filteredRows);
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.setAttribute(
+          'download',
+          `franchisee-invoicing-completion-${appliedFilters.billingMonth}.csv`
+        );
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      }
     );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
   };
 
   const selectedMonthLabel =
@@ -254,7 +263,9 @@ export function InvoicingCompletionClient() {
                 className="bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
               >
                 <Download className="mr-1.5 h-3.5 w-3.5" />
-                Export CSV
+                {exportAccess.canExport || exportAccess.getApprovedGrant('Invoicing Completion CSV')
+                  ? 'Export CSV'
+                  : 'Request Export'}
               </Button>
               <Button
                 asChild
@@ -640,6 +651,7 @@ export function InvoicingCompletionClient() {
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
       />
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

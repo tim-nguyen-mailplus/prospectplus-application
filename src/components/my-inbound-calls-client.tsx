@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import {
   Card,
   CardContent,
@@ -131,6 +133,7 @@ interface CallerPhoneGroup {
 export default function MyInboundCallsClient() {
   const { toast } = useToast();
   const { user, userProfile, loading: authLoading } = useAuth();
+  const exportAccess = useExportAccess('sales_leads_reporting', 'My Inbound Calls');
 
   const handleDialCaller = async (phoneNumber: string, matchedLead?: MatchedLeadInfo | null) => {
     if (!phoneNumber) return;
@@ -590,6 +593,11 @@ export default function MyInboundCallsClient() {
   const exportToCSV = () => {
     if (!filteredCalls || filteredCalls.length === 0) {
       toast({ title: 'No Data', description: 'No calls to export' });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant('My Inbound Calls CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('My Inbound Calls CSV', `${filteredCalls.length} calls`);
       return;
     }
 
@@ -1700,6 +1708,7 @@ export default function MyInboundCallsClient() {
           }}
           onResolved={handleCallResolved}
         />
+        <ExportRequestDialog {...exportAccess.dialogProps} />
       </div>
     </TooltipProvider>
   );

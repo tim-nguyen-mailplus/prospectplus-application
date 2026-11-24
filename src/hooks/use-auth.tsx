@@ -8,6 +8,7 @@ import {
     useContext,
     ReactNode,
     useCallback,
+    useMemo,
     useRef,
 } from 'react';
 import {
@@ -824,6 +825,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 disabled: false,
                 linkedSalesRep: userData.linkedSalesRep || null,
                 linkedBDR: userData.linkedBDR || null,
+                managerId: userData.role === 'Franchisee' ? null : (userData.managerId || null),
+                managerName: userData.role === 'Franchisee' ? null : (userData.managerName || null),
                 franchisee: userData.franchisee || null,
                 franchiseeId: franchiseeIdVal,
                 franchiseeInternalId: franchiseeIdVal,
@@ -1157,12 +1160,69 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         };
     }, [user, userProfile]);
 
+    // Automatically attach x-impersonate-uid header to same-origin /api/ requests while impersonating
+    useEffect(() => {
+        if (typeof window === 'undefined' || !impersonatedProfile?.uid) return;
+
+        const targetUid = impersonatedProfile.uid;
+        const originalFetch = window.fetch.bind(window);
+
+        window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+            try {
+                const rawUrl =
+                    typeof input === 'string'
+                        ? input
+                        : input instanceof URL
+                            ? input.toString()
+                            : input.url;
+
+                const parsed = new URL(rawUrl, window.location.origin);
+                const isSameOriginApi =
+                    parsed.origin === window.location.origin &&
+                    parsed.pathname.startsWith('/api/') &&
+                    !parsed.pathname.startsWith('/api/admin/impersonate');
+
+                if (isSameOriginApi) {
+                    const headers = new Headers(
+                        init?.headers || (input instanceof Request ? input.headers : undefined)
+                    );
+                    if (!headers.has('x-impersonate-uid')) {
+                        headers.set('x-impersonate-uid', targetUid);
+                    }
+                    return originalFetch(input, { ...init, headers });
+                }
+            } catch {
+                // Fall through to original fetch
+            }
+            return originalFetch(input, init);
+        };
+
+        return () => {
+            window.fetch = originalFetch;
+        };
+    }, [impersonatedProfile?.uid]);
+
     const effectiveUserProfile = impersonatedProfile || userProfile;
     const isImpersonating = Boolean(impersonatedProfile);
     const isRealAdmin = isProfileAdminOrSuperAdmin(effectiveUserProfile);
 
+    // When impersonating, expose a Proxy over the Firebase User so client-side checks on user.uid / email / displayName
+    // reflect the impersonated user while Firebase methods (e.g. getIdToken) continue to work on the underlying User.
+    const effectiveUser = useMemo(() => {
+        if (!user || !impersonatedProfile) return user;
+        return new Proxy(user, {
+            get(target, prop, receiver) {
+                if (prop === 'uid') return impersonatedProfile.uid;
+                if (prop === 'email') return impersonatedProfile.email || target.email;
+                if (prop === 'displayName') return impersonatedProfile.displayName || impersonatedProfile.name || target.displayName;
+                const value = Reflect.get(target, prop, target);
+                return typeof value === 'function' ? value.bind(target) : value;
+            },
+        });
+    }, [user, impersonatedProfile]);
+
     const value = {
-        user,
+        user: effectiveUser,
         userProfile: effectiveUserProfile,
         realAdminProfile: userProfile,
         isImpersonating,

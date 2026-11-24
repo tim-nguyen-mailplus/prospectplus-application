@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { collection, query, where, getDocs } from 'firebase/firestore';
 import { PageHeader } from '@/components/ui/page-header';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { firestore } from '@/lib/firebase';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -93,6 +95,7 @@ const getRoleBadgeStyle = (role: string) => {
 
 export default function LoginActivityReport() {
   const { toast } = useToast();
+  const exportAccess = useExportAccess('admin_users_login_report', 'Login Activity Report');
   
   const {
     draftFilters,
@@ -333,6 +336,11 @@ export default function LoginActivityReport() {
   const exportToCsv = () => {
     if (filteredRecords.length === 0) {
       toast({ title: 'No Data', description: 'The logins list is empty.' });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant('Login Report CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Login Report CSV', `${filteredRecords.length} records`);
       return;
     }
     const headers = [
@@ -693,6 +701,7 @@ export default function LoginActivityReport() {
           )}
         </CardContent>
       </Card>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

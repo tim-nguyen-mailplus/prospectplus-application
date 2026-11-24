@@ -1841,6 +1841,153 @@ export function canAccessDataManagementTool(
   return Boolean(userProfile || isSuperAdmin);
 }
 
+export type ExportDomain =
+  | 'finance_invoicing_debt'
+  | 'sales_leads_reporting'
+  | 'marketing_scans'
+  | 'tickets'
+  | 'franchisee_operations_directory'
+  | 'admin_users_login_report'
+  | 'run_schedules'
+  | 'tasks'
+  | 'account_management_customer_success';
+
+const SUPERADMIN_ROLE_TOKENS = [
+  'superadmin',
+  'super admin',
+  'super_admin',
+  'super user',
+];
+
+const ADMIN_ROLE_TOKENS = ['admin'];
+
+export const EXPORT_DOMAIN_ALLOWED_ROLES: Record<ExportDomain, string[]> = {
+  finance_invoicing_debt: [
+    ...ADMIN_ROLE_TOKENS,
+    ...SUPERADMIN_ROLE_TOKENS,
+    'marketing manager',
+    'sales manager',
+    'franchisee',
+    'finance manager',
+    'finanace manager',
+  ],
+  sales_leads_reporting: [
+    ...ADMIN_ROLE_TOKENS,
+    ...SUPERADMIN_ROLE_TOKENS,
+    'sales manager',
+    'finance manager',
+    'finanace manager',
+    'marketing manager',
+  ],
+  marketing_scans: [
+    ...ADMIN_ROLE_TOKENS,
+    ...SUPERADMIN_ROLE_TOKENS,
+    'marketing manager',
+  ],
+  tickets: [
+    ...ADMIN_ROLE_TOKENS,
+    ...SUPERADMIN_ROLE_TOKENS,
+    'marketing manager',
+    'customer service',
+  ],
+  franchisee_operations_directory: [
+    ...ADMIN_ROLE_TOKENS,
+    ...SUPERADMIN_ROLE_TOKENS,
+    'marketing manager',
+    'operations',
+  ],
+  admin_users_login_report: [...SUPERADMIN_ROLE_TOKENS],
+  run_schedules: [
+    ...SUPERADMIN_ROLE_TOKENS,
+    ...ADMIN_ROLE_TOKENS,
+    'operations',
+  ],
+  tasks: [...SUPERADMIN_ROLE_TOKENS, ...ADMIN_ROLE_TOKENS],
+  account_management_customer_success: [
+    ...ADMIN_ROLE_TOKENS,
+    ...SUPERADMIN_ROLE_TOKENS,
+    'marketing manager',
+    'sales manager',
+  ],
+};
+
+export const EXPORT_DOMAIN_LABELS: Record<ExportDomain, string> = {
+  finance_invoicing_debt:
+    'Admins, SuperAdmins, Marketing Managers, Sales Managers, Franchisees, and Finance Managers',
+  sales_leads_reporting:
+    'Admins, SuperAdmins, Sales Managers, Finance Managers, and Marketing Managers',
+  marketing_scans: 'Admins, SuperAdmins, and Marketing Managers',
+  tickets: 'Admins, SuperAdmins, Marketing Managers, and Customer Service',
+  franchisee_operations_directory:
+    'Admins, SuperAdmins, Marketing Managers, and Operations',
+  admin_users_login_report: 'SuperAdmins only',
+  run_schedules: 'SuperAdmins, Admins, and Operations',
+  tasks: 'SuperAdmins and Admins',
+  account_management_customer_success:
+    'Admins, SuperAdmins, Marketing Managers, and Sales Managers',
+};
+
+/**
+ * Checks whether a user is authorized to directly export data for the given domain.
+ * Respects `activeRole || defaultRole || role` first when present so role-switching
+ * behaves accurately, then falls back to SuperAdmin status and `assignedRoles`.
+ */
+export function canExportForDomain(
+  domain: ExportDomain,
+  userProfile?: UserProfile | Partial<UserProfile> | null,
+  isSuperAdmin: boolean = false,
+  fallbackUid?: string | null
+): boolean {
+  if (!userProfile && !isSuperAdmin) return false;
+
+  const allowedRoles = EXPORT_DOMAIN_ALLOWED_ROLES[domain];
+  const uid = String(userProfile?.uid || fallbackUid || '').trim();
+  const isExplicitSuperAdmin =
+    isSuperAdmin ||
+    Boolean((userProfile as any)?.superAdmin) ||
+    Boolean((userProfile as any)?.isSuperAdmin) ||
+    Boolean(uid && SUPER_ADMIN_UIDS.includes(uid));
+
+  const activeRoleLower = String(
+    userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
+  )
+    .toLowerCase()
+    .trim();
+
+  // If the user has an active/default role set, enforce it strictly
+  if (activeRoleLower) {
+    if (allowedRoles.includes(activeRoleLower)) {
+      return true;
+    }
+    if (
+      domain === 'finance_invoicing_debt' &&
+      (activeRoleLower === 'franchisee' ||
+        activeRoleLower.includes('franchisee') ||
+        (isFranchiseeRole(userProfile) &&
+          !NON_ACCOUNTING_SWITCHED_ROLES.includes(activeRoleLower)))
+    ) {
+      return true;
+    }
+    // If switched to a non-allowed role (even if superadmin), enforce the active role
+    return false;
+  }
+
+  if (isExplicitSuperAdmin) {
+    return true;
+  }
+
+  if (domain === 'finance_invoicing_debt' && isFranchiseeRole(userProfile)) {
+    return true;
+  }
+
+  const assignedRoles = Array.isArray(userProfile?.assignedRoles)
+    ? userProfile.assignedRoles.map((r) => String(r).toLowerCase().trim())
+    : [];
+
+  return assignedRoles.some((r) => allowedRoles.includes(r));
+}
+
+
 
 
 

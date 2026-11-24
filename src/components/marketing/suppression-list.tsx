@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, doc, setDoc, deleteDoc, query, orderBy, where, addDoc } from 'firebase/firestore';
 import { Loader2, Search, Trash2, Plus, ShieldAlert, FileSpreadsheet, ExternalLink, Check } from 'lucide-react';
@@ -24,6 +26,7 @@ interface SuppressedEmail {
 }
 
 export function SuppressionList() {
+  const exportAccess = useExportAccess('marketing_scans', 'Marketing Suppressions');
   const [suppressedList, setSuppressedList] = useState<SuppressedEmail[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -209,6 +212,11 @@ export function SuppressionList() {
 
   const exportToCSV = () => {
     if (suppressedList.length === 0) return;
+    const grant = exportAccess.getApprovedGrant('Suppression List CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Suppression List CSV', `${filteredList.length} records`);
+      return;
+    }
 
     const headers = ['Email Address', 'Contact Name', 'Company Name', 'Lead ID', 'Unsubscribed At', 'Source Campaign'];
     const rows = filteredList.map(item => [
@@ -422,6 +430,7 @@ export function SuppressionList() {
           )}
         </CardContent>
       </Card>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

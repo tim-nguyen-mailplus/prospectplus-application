@@ -691,6 +691,8 @@ export interface UserProfile {
   mobileVerifiedAt?: string
   linkedSalesRep?: string
   linkedBDR?: string
+  managerId?: string
+  managerName?: string
   franchisee?: string
   franchiseeId?: string
   franchiseeInternalId?: string
@@ -2320,4 +2322,34 @@ export interface TelephonySettings {
   updatedAt?: string;
   updatedBy?: string;
 }
+
+export type ExportRequestStatus = 'pending' | 'approved' | 'rejected' | 'consumed' | 'expired';
+
+export interface ExportRequest {
+  id: string;
+  requesterUid: string;
+  requesterName: string;
+  requesterEmail: string;
+  requesterRole: string;
+  managerId: string;
+  managerName: string;
+  managerEmail: string;
+  domain: string;
+  pageName: string;
+  pagePath: string;
+  exportType: string;
+  filtersSummary?: string;
+  notes?: string;
+  status: ExportRequestStatus;
+  approvalToken?: string;
+  createdAt: string;
+  updatedAt?: string;
+  approvedAt?: string;
+  expiresAt?: string;
+  usedAt?: string;
+  actionedByUid?: string;
+  actionedByName?: string;
+  rejectionReason?: string;
+}
+
 

@@ -3,6 +3,8 @@
 import { useEffect, useState, useMemo } from "react";
 import { PageHeader } from "@/components/ui/page-header";
 import { useAuth } from "@/hooks/use-auth";
+import { useExportAccess } from "@/hooks/use-export-access";
+import { ExportRestrictedBanner, ExportRequestDialog } from "@/components/shared/export-request-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useRouter } from "next/navigation";
 import { FullScreenLoader } from "@/components/ui/loader";
@@ -16,6 +18,7 @@ import { useStagedFilters } from "@/hooks/use-staged-filters";
 
 export default function ArchivedTicketsListPage() {
   const { userProfile, loading } = useAuth();
+  const exportAccess = useExportAccess("tickets", "Archived Tickets");
   const { canView } = usePermissions();
   const router = useRouter();
 
@@ -285,6 +288,11 @@ export default function ArchivedTicketsListPage() {
 
   // CSV Export handler
   const handleExportCSV = () => {
+    const grant = exportAccess.getApprovedGrant("Archived Tickets CSV");
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest("Archived Tickets CSV", `${filteredTickets.length} tickets`);
+      return;
+    }
     const headers = [
       "Ticket ID",
       "Barcode",
@@ -564,6 +572,7 @@ export default function ArchivedTicketsListPage() {
       <div className="mt-4 text-xs text-[#5E706A] font-medium">
         Showing {filteredTickets.length} of {tickets.length} archived tickets · Use date range filter to narrow results.
       </div>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

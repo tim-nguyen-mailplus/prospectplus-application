@@ -4,6 +4,8 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { useToast } from '@/hooks/use-toast';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
@@ -119,10 +121,11 @@ type ViewMode = 'table' | 'timeline';
 type TriageFilter = 'ALL' | 'GAPS' | 'COVERED' | 'WORKING_NORMAL' | 'NOT_INFORMED' | 'UNACTIONED';
 
 export default function FranchiseeLeaveCoverageClient() {
-  const { user, userProfile, isSuperAdmin, loading: authLoading } = useAuth();
+  const { user, userProfile, isSuperAdmin, isImpersonating, loading: authLoading } = useAuth();
   const searchParams = useSearchParams();
   const router = useRouter();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('franchisee_operations_directory', 'Leave Coverage');
 
   // Core Data States
   const [entries, setEntries] = useState<FranchiseeLeaveEntry[]>([]);
@@ -171,15 +174,26 @@ export default function FranchiseeLeaveCoverageClient() {
   const [isDeleting, setIsDeleting] = useState(false);
 
   // Permissions calculation
-  const isAdminOrSuperAdmin = useMemo(() => {
-    if (isSuperAdmin) return true;
-    if (isInternalStaff) return true;
-    if (!userProfile) return false;
-    const roleLower = String(
+  const effectiveRoleLower = useMemo(() => {
+    return String(
       userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
     )
       .toLowerCase()
       .trim();
+  }, [userProfile]);
+
+  const isFranchiseeRole = useMemo(() => {
+    if (effectiveRoleLower === 'franchisee') return true;
+    if (isImpersonating) return false;
+    if (isSuperAdmin || isInternalStaff) return false;
+    return false;
+  }, [effectiveRoleLower, isImpersonating, isSuperAdmin, isInternalStaff]);
+
+  const isAdminOrSuperAdmin = useMemo(() => {
+    if (isFranchiseeRole) return false;
+    if (isSuperAdmin) return true;
+    if (isInternalStaff) return true;
+    if (!userProfile) return false;
     const assigned = (userProfile?.assignedRoles || []).map((r) =>
       String(r).toLowerCase().trim()
     );
@@ -195,22 +209,35 @@ export default function FranchiseeLeaveCoverageClient() {
       'finance',
       'debt management',
     ];
-    return adminRoles.some((r) => roleLower === r || assigned.includes(r));
-  }, [isSuperAdmin, isInternalStaff, userProfile]);
-
-  const isFranchiseeRole = useMemo(() => {
-    if (isSuperAdmin || isInternalStaff) return false;
-    const roleLower = String(
-      userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || ''
-    )
-      .toLowerCase()
-      .trim();
-    return roleLower === 'franchisee';
-  }, [isSuperAdmin, isInternalStaff, userProfile]);
+    return adminRoles.some((r) => effectiveRoleLower === r || assigned.includes(r));
+  }, [isFranchiseeRole, isSuperAdmin, isInternalStaff, userProfile, effectiveRoleLower]);
 
   // Franchisee identity resolution for role-based data isolation
+  const activeFranchiseeId = useMemo(() => {
+    const linked = Array.isArray(userProfile?.linkedFranchisees) ? userProfile.linkedFranchisees : [];
+    return String(
+      (userProfile as any)?.activeFranchiseeId ||
+      userProfile?.franchiseeId ||
+      userProfile?.franchiseeInternalId ||
+      linked[0]?.franchiseeId ||
+      ''
+    ).trim();
+  }, [userProfile]);
+
+  const activeFranchiseeName = useMemo(() => {
+    const linked = Array.isArray(userProfile?.linkedFranchisees) ? userProfile.linkedFranchisees : [];
+    const matched = linked.find((f: any) => String(f.franchiseeId) === activeFranchiseeId);
+    return String(
+      matched?.franchiseeName ||
+      userProfile?.franchisee ||
+      (userProfile as any)?.franchiseeName ||
+      ''
+    ).trim();
+  }, [userProfile, activeFranchiseeId]);
+
   const userFranchiseeNames = useMemo(() => {
     const names = new Set<string>();
+    if (activeFranchiseeName) names.add(activeFranchiseeName.toLowerCase());
     if (userProfile?.franchisee) names.add(userProfile.franchisee.trim().toLowerCase());
     if (Array.isArray(userProfile?.linkedFranchisees)) {
       userProfile.linkedFranchisees.forEach((f: any) => {
@@ -219,10 +246,11 @@ export default function FranchiseeLeaveCoverageClient() {
       });
     }
     return names;
-  }, [userProfile]);
+  }, [userProfile, activeFranchiseeName]);
 
   const userFranchiseeIds = useMemo(() => {
     const ids = new Set<string>();
+    if (activeFranchiseeId) ids.add(activeFranchiseeId.toLowerCase());
     if (userProfile?.franchiseeId) ids.add(String(userProfile.franchiseeId).trim().toLowerCase());
     if (userProfile?.franchiseeInternalId) ids.add(String(userProfile.franchiseeInternalId).trim().toLowerCase());
     if (Array.isArray(userProfile?.linkedFranchisees)) {
@@ -232,7 +260,7 @@ export default function FranchiseeLeaveCoverageClient() {
       });
     }
     return ids;
-  }, [userProfile]);
+  }, [userProfile, activeFranchiseeId]);
 
   const isTerritoryLinkedToUser = useCallback(
     (franchiseeId?: string, franchiseeName?: string) => {
@@ -240,11 +268,24 @@ export default function FranchiseeLeaveCoverageClient() {
       if (!isFranchiseeRole) return true;
       if (franchiseeId && userFranchiseeIds.has(String(franchiseeId).trim().toLowerCase())) return true;
       if (franchiseeName && userFranchiseeNames.has(String(franchiseeName).trim().toLowerCase())) return true;
-      if (userFranchiseeIds.size === 0 && userFranchiseeNames.size === 0) return true;
       return false;
     },
     [isFranchiseeRole, userFranchiseeIds, userFranchiseeNames]
   );
+
+  const buildAuthHeaders = useCallback(async () => {
+    const idToken = user ? await user.getIdToken() : '';
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (idToken) {
+      headers['Authorization'] = `Bearer ${idToken}`;
+    }
+    if (isImpersonating && userProfile?.uid) {
+      headers['x-impersonate-uid'] = userProfile.uid;
+    }
+    return headers;
+  }, [user, isImpersonating, userProfile?.uid]);
 
   // Load Leave Data from API
   const loadCoverageData = useCallback(
@@ -253,18 +294,16 @@ export default function FranchiseeLeaveCoverageClient() {
       else setLoading(true);
 
       try {
-        const idToken = user ? await user.getIdToken() : '';
-        const headers: Record<string, string> = {
-          'Content-Type': 'application/json',
-        };
-        if (idToken) {
-          headers['Authorization'] = `Bearer ${idToken}`;
-        }
+        const headers = await buildAuthHeaders();
 
-        const queryParam = isFranchiseeRole
-          ? (userProfile?.franchiseeId ? `franchiseeId=${encodeURIComponent(userProfile.franchiseeId)}` : '')
-          : 'franchiseeId=ALL';
-        const url = `/api/franchisee-leave${queryParam ? `?${queryParam}` : ''}`;
+        const params = new URLSearchParams();
+        if (isFranchiseeRole) {
+          if (activeFranchiseeId) params.set('franchiseeId', activeFranchiseeId);
+          if (activeFranchiseeName) params.set('franchiseeName', activeFranchiseeName);
+        } else {
+          params.set('franchiseeId', 'ALL');
+        }
+        const url = `/api/franchisee-leave${params.toString() ? `?${params.toString()}` : ''}`;
 
         const res = await fetch(url, {
           method: 'GET',
@@ -289,7 +328,7 @@ export default function FranchiseeLeaveCoverageClient() {
           setNoLeaveRecords(safeNoLeave);
           if (Array.isArray(data.cycles)) setCycles(data.cycles);
           if (data.activeCycle) setActiveCycle(data.activeCycle);
-          setIsInternalStaff(Boolean(data.isInternalStaff));
+          setIsInternalStaff(isFranchiseeRole ? false : Boolean(data.isInternalStaff));
         } else {
           toast({
             title: 'Failed to load coverage data',
@@ -309,7 +348,7 @@ export default function FranchiseeLeaveCoverageClient() {
         setRefreshing(false);
       }
     },
-    [user, isFranchiseeRole, userProfile, isTerritoryLinkedToUser, toast]
+    [buildAuthHeaders, isFranchiseeRole, activeFranchiseeId, activeFranchiseeName, isTerritoryLinkedToUser, toast]
   );
 
   useEffect(() => {
@@ -504,6 +543,11 @@ export default function FranchiseeLeaveCoverageClient() {
   }, [unactionedFranchisees, appliedFilters.searchQuery, appliedFilters.stateFilter, getTerritoryState]);
 
   const handleExportUnactionedCsv = useCallback(() => {
+    const grant = exportAccess.getApprovedGrant('Unactioned Leave Coverage CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Unactioned Leave Coverage CSV', `${filteredUnactionedFranchisees.length} franchisees`);
+      return;
+    }
     const headers = ['Territory', 'State', 'Franchisee ID', 'Main Contact', 'Email', 'Mobile', 'Cycle'];
     const escapeCell = (val: string) => `"${String(val || '').replace(/"/g, '""')}"`;
     const rows = filteredUnactionedFranchisees.map((f) => [
@@ -589,13 +633,10 @@ export default function FranchiseeLeaveCoverageClient() {
   const handleQuickMarkInformed = async (entry: FranchiseeLeaveEntry) => {
     setMarkingInformedId(entry.id);
     try {
-      const idToken = user ? await user.getIdToken() : '';
+      const headers = await buildAuthHeaders();
       const res = await fetch('/api/franchisee-leave', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
-        },
+        headers,
         body: JSON.stringify({
           action: 'mark_customers_informed',
           entryId: entry.id,
@@ -639,10 +680,10 @@ export default function FranchiseeLeaveCoverageClient() {
     }
     setCancellingId(entry.id);
     try {
-      const idToken = user ? await user.getIdToken() : '';
+      const headers = await buildAuthHeaders();
       const res = await fetch(`/api/franchisee-leave?id=${encodeURIComponent(entry.id)}`, {
         method: 'DELETE',
-        headers: idToken ? { Authorization: `Bearer ${idToken}` } : {},
+        headers,
       });
       const data = await res.json();
       if (res.ok && data.success) {
@@ -678,12 +719,12 @@ export default function FranchiseeLeaveCoverageClient() {
     if (!deletingEntry) return;
     setIsDeleting(true);
     try {
-      const idToken = user ? await user.getIdToken() : '';
+      const headers = await buildAuthHeaders();
       const res = await fetch(
         `/api/franchisee-leave?id=${encodeURIComponent(deletingEntry.id)}&permanent=true`,
         {
           method: 'DELETE',
-          headers: idToken ? { Authorization: `Bearer ${idToken}` } : {},
+          headers,
         }
       );
       const data = await res.json();
@@ -723,6 +764,11 @@ export default function FranchiseeLeaveCoverageClient() {
         title: 'No records to export',
         description: 'Current filters returned zero leave records.',
       });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant('Leave Coverage Run-Sheet CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Leave Coverage Run-Sheet CSV', `${filteredEntries.length} records`);
       return;
     }
 
@@ -956,7 +1002,7 @@ export default function FranchiseeLeaveCoverageClient() {
             </div>
             <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
               {isFranchiseeRole
-                ? `${userProfile?.franchisee || 'My Territory'} Leave & Coverage Tracker`
+                ? `${activeFranchiseeName || userProfile?.franchisee || 'My Territory'} Leave & Coverage Tracker`
                 : 'Leave & Coverage Tracker'}
             </h1>
             <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl">
@@ -2662,6 +2708,7 @@ export default function FranchiseeLeaveCoverageClient() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+        <ExportRequestDialog {...exportAccess.dialogProps} />
       </div>
     </TooltipProvider>
   );

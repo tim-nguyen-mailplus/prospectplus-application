@@ -4,6 +4,8 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import type { Lead, VisitNote, UserProfile, Address } from '@/lib/types';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
@@ -32,6 +34,7 @@ type SortableKeys = 'dateLeadEntered' | 'leadId' | 'entityId' | 'companyName' | 
 type LeadWithVisitNote = Lead & { visitNote?: VisitNote };
 
 export default function CheckinsClientPage() {
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Check-Ins');
   const [allLeads, setAllLeads] = useState<Lead[]>([]);
   const [allVisitNotes, setAllVisitNotes] = useState<VisitNote[]>([]);
   const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
@@ -270,6 +273,11 @@ export default function CheckinsClientPage() {
         toast({ title: 'No Data', description: 'There is no data to export with the current filters.'});
         return;
     }
+    const grant = exportAccess.getApprovedGrant('Check-Ins CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Check-Ins CSV', `${sortedLeads.length} check-ins`);
+      return;
+    }
 
     const headers = ['Date Created', 'Internal ID', 'Customer ID', 'Company', 'Address', 'Status', 'Franchisee', 'Field Sales Rep', 'Visit Outcome'];
     const rows = sortedLeads.map(lead => [
@@ -432,6 +440,7 @@ export default function CheckinsClientPage() {
                 </Table>
             </CardContent>
         </Card>
+        <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

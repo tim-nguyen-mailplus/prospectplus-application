@@ -11,6 +11,8 @@ import type { Lead, UserProfile } from '@/lib/types'
 import { ArrowLeft, Download, ListFilter, Users, Edit, Trash2, Plus } from 'lucide-react'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/hooks/use-auth'
+import { useExportAccess } from '@/hooks/use-export-access'
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -28,6 +30,7 @@ import { ApplyFiltersButton } from '@/components/ui/apply-filters-button'
 
 
 export default function MarketingListsClient() {
+  const exportAccess = useExportAccess('marketing_scans', 'Marketing Lists')
   const [loading, setLoading] = useState(true)
   const [allLeads, setAllLeads] = useState<Lead[]>([])
   const [selectedList, setSelectedList] = useState<string | null>(null)
@@ -315,6 +318,11 @@ export default function MarketingListsClient() {
   }, [allLeads, addingLead, searchQuery])
 
   const handleExport = async (listName: string, baseLeads: Lead[]) => {
+    const grant = exportAccess.getApprovedGrant(`Marketing List CSV (${listName})`);
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(`Marketing List CSV (${listName})`, `${baseLeads.length} leads`);
+      return;
+    }
     toast({ title: 'Exporting', description: 'Fetching lead details...' })
     try {
       const leads = await getLeadsFromFirebase({ 
@@ -802,6 +810,7 @@ export default function MarketingListsClient() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   )
 }

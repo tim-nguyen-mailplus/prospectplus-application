@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -107,6 +109,7 @@ interface ReportSummary {
 
 export function LpoReportingClient() {
   const { toast } = useToast();
+  const exportAccess = useExportAccess('sales_leads_reporting', 'LPO Reporting');
   const [data, setData] = useState<{
     summary: ReportSummary;
     lpoLeadsReport: LpoReportItem[];
@@ -279,6 +282,11 @@ export function LpoReportingClient() {
   // Export CSV Handler
   const handleExportCSV = () => {
     if (!data) return;
+    const grant = exportAccess.getApprovedGrant('LPO Reporting CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('LPO Reporting CSV', 'LPO Plus Reporting');
+      return;
+    }
 
     const headers = [
       'LPO Lead Name',
@@ -967,6 +975,7 @@ export function LpoReportingClient() {
           )}
         </TabsContent>
       </Tabs>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

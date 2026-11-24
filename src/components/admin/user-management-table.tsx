@@ -4,10 +4,13 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { UserProfile, AdminApprovalRequest, Franchisee, UserRole } from '@/lib/types';
 import { useToast } from '@/hooks/use-toast';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { Badge } from '../ui/badge';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Button } from '@/components/ui/button';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
+import { SearchableSelect } from '@/components/ui/searchable-select';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import {
@@ -79,6 +82,7 @@ export function UserManagementTable({
   quickFilter = null,
   franchisee2FAEnabled: propFranchisee2FAEnabled,
 }: UserManagementTableProps = {}) {
+  const exportAccess = useExportAccess('admin_users_login_report', 'User Management');
   const [internalFranchisee2FAEnabled, setInternalFranchisee2FAEnabled] = useState<boolean>(false);
   const effectiveFranchisee2FAEnabled = typeof propFranchisee2FAEnabled === 'boolean'
     ? propFranchisee2FAEnabled
@@ -121,6 +125,7 @@ export function UserManagementTable({
   const [newDefaultRole, setNewDefaultRole] = useState<UserRole | ''>('');
   const [newLinkedSalesRep, setNewLinkedSalesRep] = useState('');
   const [newLinkedBDR, setNewLinkedBDR] = useState('');
+  const [newManagerId, setNewManagerId] = useState('');
   const [newFranchisee, setNewFranchisee] = useState('');
   const [newFranchiseeId, setNewFranchiseeId] = useState('');
   const [newFranchiseeRole, setNewFranchiseeRole] = useState<'owner' | 'investor'>('owner');
@@ -404,6 +409,7 @@ export function UserManagementTable({
 
       setNewLinkedSalesRep(userToEdit.linkedSalesRep || '');
       setNewLinkedBDR(userToEdit.linkedBDR || '');
+      setNewManagerId(isFranchiseeUser ? '' : (userToEdit.managerId || ''));
       setNewFranchisee(userToEdit.franchisee || linkedFran?.franchiseeName || '');
       setNewFranchiseeId(userToEdit.franchiseeId || userToEdit.franchiseeInternalId || linkedFran?.franchiseeId || '');
       setNewPhoneNumber(userToEdit.phoneNumber || '');
@@ -992,6 +998,16 @@ export function UserManagementTable({
         dialpadPhoneNumber: effectiveAssignedRoles.includes('Franchisee') ? '' : newDialpadPhoneNumber,
         dialpadUserId: effectiveAssignedRoles.includes('Franchisee') ? '' : newDialpadUserId,
         preferredTelephonyProvider: effectiveAssignedRoles.includes('Franchisee') ? 'default' : newPreferredTelephonyProvider,
+        ...(() => {
+          if (effectiveAssignedRoles.includes('Franchisee')) {
+            return { managerId: '', managerName: '' };
+          }
+          const selectedManager = newManagerId ? users.find((u) => u.uid === newManagerId) : undefined;
+          return {
+            managerId: selectedManager ? selectedManager.uid : '',
+            managerName: selectedManager ? (selectedManager.displayName || selectedManager.email || '') : '',
+          };
+        })(),
       };
       const isUnlinkingFranchisee = newFranchiseeId === 'none' ||
         (!effectiveAssignedRoles.includes('Franchisee') && !!(userToEdit.franchiseeId || userToEdit.franchisee || userToEdit.linkedFranchiseeIds?.length));
@@ -1416,6 +1432,12 @@ export function UserManagementTable({
       });
       return;
     }
+    const exportType = `User Management CSV (${scopeLabel})`;
+    const grant = exportAccess.getApprovedGrant(exportType);
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(exportType, `${usersToExport.length} users`);
+      return;
+    }
 
     const escapeCsvCell = (value: unknown): string => {
       const str = String(value ?? '');
@@ -1447,6 +1469,7 @@ export function UserManagementTable({
       'AirCall Phone',
       'Linked Sales Rep',
       'Linked BDR',
+      'Manager',
     ];
 
     const rows = usersToExport.map((u) => {
@@ -1510,6 +1533,7 @@ export function UserManagementTable({
         u.aircallPhoneNumber || '',
         u.linkedSalesRep || '',
         u.linkedBDR || '',
+        u.managerName || '',
       ].map(escapeCsvCell).join(',');
     });
 
@@ -1537,6 +1561,17 @@ export function UserManagementTable({
   const activeBDRs = useMemo(() => {
     return users.filter(u => u.assignedRoles?.includes('user') && !u.disabled);
   }, [users]);
+
+  const availableManagers = useMemo(() => {
+    return users
+      .filter((u) => !u.disabled && !isFranchiseeUser(u) && u.uid !== userToEdit?.uid)
+      .sort((a, b) =>
+        (a.displayName || a.email || '').localeCompare(b.displayName || b.email || '', undefined, {
+          sensitivity: 'base',
+          numeric: true,
+        })
+      );
+  }, [users, isFranchiseeUser, userToEdit?.uid]);
 
   const requestSort = (key: keyof UserProfile) => {
     let direction: 'ascending' | 'descending' = 'ascending';
@@ -2360,6 +2395,11 @@ export function UserManagementTable({
                             {(user.mobileNumber || user.phoneNumber) && (
                               <span className="text-[11px] text-muted-foreground font-mono truncate">
                                 {user.mobileNumber || user.phoneNumber}
+                              </span>
+                            )}
+                            {!isFranchiseeUser(user) && user.managerName && (
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[190px]" title={`Manager: ${user.managerName}`}>
+                                Mgr: {user.managerName}
                               </span>
                             )}
                           </div>
@@ -3199,6 +3239,30 @@ export function UserManagementTable({
                     </SelectContent>
                   </Select>
                 </div>
+                <div className="space-y-2">
+                  <Label htmlFor="linked-manager-select" className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                    Manager
+                  </Label>
+                  <SearchableSelect
+                    id="linked-manager-select"
+                    value={newManagerId}
+                    onValueChange={(val) => setNewManagerId(val)}
+                    options={availableManagers.map((m) => ({
+                      value: m.uid,
+                      label: m.displayName || m.email,
+                      sublabel: m.defaultRole || m.role || m.email,
+                    }))}
+                    placeholder="Select a Manager (optional)..."
+                    searchPlaceholder="Search users by name or role..."
+                    emptyMessage="No matching users found"
+                    clearable={true}
+                    sortAlphabetically={true}
+                    className="w-full"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Link a manager to this user. Applies to all non-franchisee users.
+                  </p>
+                </div>
               </>
             )}
             {userToEdit && (userToEdit.franchiseeId || userToEdit.franchisee || (userToEdit.linkedFranchiseeIds && userToEdit.linkedFranchiseeIds.length > 0)) && (
@@ -3784,6 +3848,7 @@ export function UserManagementTable({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </>
   );
 }

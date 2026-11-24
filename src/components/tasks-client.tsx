@@ -1,5 +1,8 @@
 "use client";
 
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
+
 import {
   Card,
   CardContent,
@@ -77,6 +80,7 @@ interface TasksClientPageProps {
 }
 
 export default function TasksClientPage({ initialTasks, initialUser }: TasksClientPageProps) {
+  const exportAccess = useExportAccess('tasks', 'Tasks');
   const [tasks, setTasks] = useState<UserTask[]>(initialTasks);
   const [loading, setLoading] = useState(false);
   const [editingTask, setEditingTask] = useState<UserTask | null>(null);
@@ -264,6 +268,11 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
   const exportToCSV = () => {
     if (filteredTasks.length === 0) {
       toast({ title: 'No Data', description: 'No tasks to export for the selected filter.' });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant('Tasks CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Tasks CSV', `${filteredTasks.length} tasks`);
       return;
     }
 
@@ -748,6 +757,7 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
         onOpenChange={setIsEditTaskOpen}
         onTaskUpdated={handleTaskUpdatedInPage}
       />
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

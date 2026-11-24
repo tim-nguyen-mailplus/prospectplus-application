@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { format, startOfMonth, subDays, subMonths, endOfMonth } from 'date-fns';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -87,6 +89,7 @@ function downloadCsv(filename: string, headers: string[], rows: Array<Array<stri
 
 export default function DebtReportingClient() {
   const { user, userProfile } = useAuth();
+  const exportAccess = useExportAccess('finance_invoicing_debt', 'Debt Reporting');
 
   const initialDates = useMemo(() => getPresetDates('30d'), []);
   const [datePreset, setDatePreset] = useState<DatePreset>('30d');
@@ -212,6 +215,12 @@ export default function DebtReportingClient() {
 
   const handleExportCsv = () => {
     if (!report) return;
+    const exportType = activeTab === 'invoices' ? 'Debt Post-Call Paid Invoices CSV' : 'Debt Collector Performance CSV';
+    const grant = exportAccess.getApprovedGrant(exportType);
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(exportType, `${appliedFilters.startDate} to ${appliedFilters.endDate}`);
+      return;
+    }
     if (activeTab === 'invoices') {
       downloadCsv(
         `debt-post-call-paid-invoices-${appliedFilters.startDate}-to-${appliedFilters.endDate}.csv`,
@@ -274,6 +283,9 @@ export default function DebtReportingClient() {
         c.recoverySharePercent,
       ])
     );
+    if (grant) {
+      void exportAccess.consumeGrant(grant.id);
+    }
   };
 
   const kpis = report?.kpis;
@@ -337,7 +349,9 @@ export default function DebtReportingClient() {
             onClick={handleExportCsv}
           >
             <Download className="h-3.5 w-3.5 mr-1.5" />
-            Export CSV
+            {exportAccess.canExport || exportAccess.getApprovedGrant(activeTab === 'invoices' ? 'Debt Post-Call Paid Invoices CSV' : 'Debt Collector Performance CSV')
+              ? 'Export CSV'
+              : 'Request Export'}
           </Button>
 
           <Button
@@ -824,6 +838,7 @@ export default function DebtReportingClient() {
           </Card>
         </>
       ) : null}
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

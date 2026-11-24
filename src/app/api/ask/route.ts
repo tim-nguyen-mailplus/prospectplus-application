@@ -13,6 +13,7 @@ import {
 } from '@/lib/ask/query-spec';
 import { canAccessAskProspectPlus } from '@/lib/lead-permissions';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
+import { resolveImpersonatedUid } from '@/lib/api-auth';
 
 export const dynamic = 'force-dynamic';
 
@@ -401,7 +402,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized: Invalid ID Token' }, { status: 401 });
     }
 
-    const uid = decodedToken.uid;
+    const uid = await resolveImpersonatedUid(request, decodedToken.uid);
 
     // 2. Fetch User Profile, Personal Training Config & Global Shared Team Training Config
     const [userDoc, trainingDoc, globalTrainingDoc] = await Promise.all([

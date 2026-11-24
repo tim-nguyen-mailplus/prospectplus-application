@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { Operator } from '@/lib/types';
 import { sendOperatorInactivatedEmail } from '@/lib/operator-notification-email';
+import { resolveImpersonatedUid } from '@/lib/api-auth';
 
 export const dynamic = 'force-dynamic';
 const db = getFirestore(adminApp);
@@ -33,7 +34,7 @@ async function authenticateRequest(req: Request): Promise<{ user?: Authenticated
 
   try {
     const decoded = await adminApp.auth().verifyIdToken(token);
-    const uid = decoded.uid;
+    const uid = await resolveImpersonatedUid(req, decoded.uid);
     const userDoc = await db.collection('users').doc(uid).get();
     const userData = userDoc.exists ? userDoc.data() : null;
 

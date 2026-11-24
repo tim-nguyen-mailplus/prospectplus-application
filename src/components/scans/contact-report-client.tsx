@@ -16,6 +16,8 @@ import { getQuickDateRange } from '@/lib/utils'
 import Link from 'next/link'
 import { LogNoteDialog } from '@/components/log-note-dialog'
 import { useAuth } from '@/hooks/use-auth'
+import { useExportAccess } from '@/hooks/use-export-access'
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog'
 import {
   isFranchiseeRole,
   getActiveFranchiseeForUser,
@@ -56,6 +58,7 @@ const getFormattedDateDDMMYYYY = (date: Date | null) => {
 
 export function ContactReportClient() {
   const { userProfile } = useAuth()
+  const exportAccess = useExportAccess('marketing_scans', 'Top Users Contact Report')
   const isFranchisee = isFranchiseeRole(userProfile)
   const activeFranchisee = useMemo(() => getActiveFranchiseeForUser(userProfile), [userProfile])
   const [loading, setLoading] = useState(true)
@@ -201,6 +204,11 @@ export function ContactReportClient() {
   }, [scopedTopUsers, isFranchisee, appliedFilters, franchiseeLookup])
 
   const handleExportCSV = () => {
+    const grant = exportAccess.getApprovedGrant('Top Users Contact Report CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Top Users Contact Report CSV', `${filteredStats.length} records`);
+      return;
+    }
     const headers = [
       'Rank', 'Customer Name', 'Prospect+ ID', 'Customer NS ID', 'Franchise', 'Total Barcodes',
       'Last Contacted Date', 'Last Contacted By', 'Last Contact Notes'
@@ -488,6 +496,7 @@ export function ContactReportClient() {
           }}
         />
       )}
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   )
 }

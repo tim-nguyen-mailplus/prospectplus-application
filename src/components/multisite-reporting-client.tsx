@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { usePermissions } from '@/hooks/use-permissions';
 import { usePerformance } from '@/hooks/use-performance';
 import { collection, query, where, getDocs, doc, getDoc } from 'firebase/firestore';
@@ -111,6 +113,7 @@ const isSystemAuditNote = (noteText?: string): boolean => {
 export function MultiSiteReportingClient() {
   const { canView } = usePermissions();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Multisite Reporting');
   const { setPageName, setIsCustom } = usePerformance();
 
   const [isLoading, setIsLoading] = useState(true);
@@ -1099,6 +1102,11 @@ export function MultiSiteReportingClient() {
   };
 
   const handleExportCSV = () => {
+    const grant = exportAccess.getApprovedGrant('Multisite Reporting CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Multisite Reporting CSV', 'Multisite Summary');
+      return;
+    }
     try {
       const csvRows = [
         [
@@ -1213,6 +1221,11 @@ export function MultiSiteReportingClient() {
   };
 
   const handleExportModalCSV = (title: string, modalLeads: Lead[]) => {
+    const grant = exportAccess.getApprovedGrant(`Multisite ${title} CSV`);
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest(`Multisite ${title} CSV`, `${modalLeads.length} leads`);
+      return;
+    }
     try {
       const csvRows = [
         [
@@ -2389,6 +2402,7 @@ export function MultiSiteReportingClient() {
           </div>
         </DialogContent>
       </Dialog>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

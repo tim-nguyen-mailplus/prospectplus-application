@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { PageHeader } from '@/components/ui/page-header';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { 
   Plus, 
   Search, 
@@ -117,6 +119,7 @@ interface FranchiseeInfo {
 export function ServiceLineItemsManager() {
   const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('finance_invoicing_debt', 'Services Catalog');
   const canEdit = canManageInvoicingCatalog(userProfile, isSuperAdmin, user?.uid);
 
   // State for services & franchisees
@@ -610,6 +613,11 @@ export function ServiceLineItemsManager() {
 
   // Export Services to CSV
   const handleExportCSV = () => {
+    const grant = exportAccess.getApprovedGrant('Services Catalog CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Services Catalog CSV', `${services.length} services`);
+      return;
+    }
     const headers = [
       'Internal ID',
       'Code',
@@ -1921,6 +1929,7 @@ export function ServiceLineItemsManager() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

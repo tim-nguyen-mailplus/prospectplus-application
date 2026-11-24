@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
+import { useExportAccess } from '@/hooks/use-export-access'
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog'
 import Link from 'next/link'
 import {
   Table,
@@ -160,6 +162,7 @@ function isLeadActiveLpo(lead: any): boolean {
 
 export function MasterAllLeadsClient() {
   const { userProfile, isSuperAdmin, loading: authLoading } = useAuth()
+  const exportAccess = useExportAccess('sales_leads_reporting', 'All Leads (Master)')
   const isFranchisee = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
   const { toast } = useToast()
   const router = useRouter()
@@ -629,6 +632,11 @@ export function MasterAllLeadsClient() {
 
   // Execute CSV Export and Mark Exported
   const handleExecuteExport = async () => {
+    const grant = exportAccess.getApprovedGrant('All Leads (Master) CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('All Leads (Master) CSV', `${selectedLeads.length} selected leads`);
+      return;
+    }
     if (!externalCompany.trim()) {
       toast({ variant: 'destructive', title: 'Company Name Required', description: 'Please enter the external company or partner name.' })
       return
@@ -1598,6 +1606,7 @@ export function MasterAllLeadsClient() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   )
 }

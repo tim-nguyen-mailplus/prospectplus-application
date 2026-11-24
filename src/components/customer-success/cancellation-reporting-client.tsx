@@ -4,6 +4,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
 import { PageHeader } from '@/components/ui/page-header';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { AccessDenied } from '@/components/access-denied';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, updateDoc, doc, getDoc } from 'firebase/firestore';
@@ -694,6 +696,7 @@ export default function CancellationReportingClient() {
   const { userProfile } = useAuth();
   const { canView } = usePermissions();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('account_management_customer_success', 'Cancellation Reporting');
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -2011,6 +2014,11 @@ export default function CancellationReportingClient() {
   // CSV Export with complete requested fields
   const exportToCSV = async () => {
     if (filteredRequests.length === 0) return;
+    const grant = exportAccess.getApprovedGrant('Cancellation Reporting CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Cancellation Reporting CSV', `${filteredRequests.length} requests`);
+      return;
+    }
 
     // Safety pass: ensure any remaining unassigned requests in the export have their franchisee resolved
     const unassignedInExport = filteredRequests.filter(r => !r.franchisee || r.franchisee === 'Unassigned');
@@ -4344,6 +4352,7 @@ export default function CancellationReportingClient() {
           </Card>
         </TabsContent>
       </Tabs>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

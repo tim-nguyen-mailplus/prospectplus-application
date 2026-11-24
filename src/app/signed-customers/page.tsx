@@ -1,6 +1,8 @@
 'use client'
 
 import { PageHeader } from '@/components/ui/page-header';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import {
   Card,
   CardContent,
@@ -86,6 +88,7 @@ const center = {
 };
 
 export default function SignedCustomersPage() {
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Signed Customers');
   const [allMapData, setAllMapData] = useState<MapLead[]>([]);
   const [allCompaniesRaw, setAllCompaniesRaw] = useState<Lead[]>([]);
   const [allFranchisees, setAllFranchisees] = useState<Franchisee[]>([]);
@@ -760,6 +763,11 @@ export default function SignedCustomersPage() {
       toast({ variant: 'destructive', title: 'No Data', description: 'There are no prospects to export.' });
       return;
     }
+    const grant = exportAccess.getApprovedGrant('Nearby Prospects CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Nearby Prospects CSV', `${prospects.length} prospects`);
+      return;
+    }
 
     const headers = ['Name', 'Address', 'Classification', 'Description', 'Website', 'Phone'];
     const rows = prospects.map(p => {
@@ -787,6 +795,11 @@ export default function SignedCustomersPage() {
     const handleExportCompanies = () => {
     if (sortedCompanies.length === 0) {
       toast({ variant: 'destructive', title: 'No Data', description: 'There are no signed customers to export.' });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant('Signed Customers CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Signed Customers CSV', `${sortedCompanies.length} companies`);
       return;
     }
 
@@ -820,6 +833,11 @@ export default function SignedCustomersPage() {
   const handleExportAllCompanies = () => {
     if (allCompaniesRaw.length === 0) {
       toast({ variant: 'destructive', title: 'No Data', description: 'There are no companies to export.' });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant('All Companies CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('All Companies CSV', `${allCompaniesRaw.length} companies`);
       return;
     }
 
@@ -1826,6 +1844,7 @@ export default function SignedCustomersPage() {
           map={map}
           onLocationsUpdated={fetchData}
         />
+        <ExportRequestDialog {...exportAccess.dialogProps} />
     </>
   )
 }

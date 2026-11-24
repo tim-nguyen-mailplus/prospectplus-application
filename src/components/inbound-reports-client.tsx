@@ -3,6 +3,8 @@
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { usePerformance } from '@/hooks/use-performance';
 import { usePermissions } from '@/hooks/use-permissions';
 import type { Lead, Activity, LeadStatus, UserProfile, Appointment, DiscoveryData, ReviewCategory, VisitNote } from '@/lib/types';
@@ -375,6 +377,7 @@ export default function InboundReportsClientPage({
     visibleSections,
 }: InboundReportsClientPageProps) {
     const { userProfile, loading: authLoading } = useAuth();
+    const exportAccess = useExportAccess('sales_leads_reporting', 'Inbound Reporting');
     const { toast } = useToast();
     const { canView, loadingPermissions } = usePermissions();
     const isSuperAdmin = userProfile?.email?.endsWith('@mailplus.com.au') || (userProfile?.activeRole as string) === 'superadmin';
@@ -2585,6 +2588,11 @@ export default function InboundReportsClientPage({
     const handleExportData = (data: any[], filename: string) => {
         if (data.length === 0) {
             toast({ title: 'No Data', description: 'The dataset is empty.' });
+            return;
+        }
+        const grant = exportAccess.getApprovedGrant(filename);
+        if (!exportAccess.canExport && !grant) {
+            exportAccess.openExportRequest(filename, `${data.length} rows`);
             return;
         }
         const headers = Object.keys(data[0]);
@@ -6233,6 +6241,7 @@ export default function InboundReportsClientPage({
                     </ScrollArea>
                 </DialogContent>
             </Dialog>
+            <ExportRequestDialog {...exportAccess.dialogProps} />
         </div>
     );
 }

@@ -4,6 +4,8 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 import { PageHeader } from '@/components/ui/page-header';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { LeadCampaign, getLeadCampaigns } from '@/services/lead-campaigns';
 import { firestore } from '@/lib/firebase';
 import { collection, query, getDocs, orderBy, where, collectionGroup } from 'firebase/firestore';
@@ -71,6 +73,7 @@ const COLORS = ['#095c7b', '#00C49F', '#FFBB28', '#FF8042', '#8884d8', '#82ca9d'
 export default function CustomerSuccessReportingClient() {
   const { userProfile } = useAuth();
   const { toast } = useToast();
+  const exportAccess = useExportAccess('account_management_customer_success', 'Customer Success Reporting');
 
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
@@ -394,6 +397,11 @@ export default function CustomerSuccessReportingClient() {
 
   // Export CSV
   const handleExportCsv = () => {
+    const grant = exportAccess.getApprovedGrant('CS Reporting CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('CS Reporting CSV', `${filteredCalls.length} calls`);
+      return;
+    }
     const csvRows = [
       ['Date', 'Lead Name', 'Prospect+ ID', 'Company', 'CS Representative', 'Outcome Logged', 'Notes', 'Current Sales Status'],
       ...filteredCalls.map(c => [
@@ -792,6 +800,7 @@ export default function CustomerSuccessReportingClient() {
           </div>
         </CardContent>
       </Card>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

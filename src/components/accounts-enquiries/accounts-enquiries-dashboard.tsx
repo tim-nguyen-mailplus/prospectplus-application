@@ -10,6 +10,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { useToast } from '@/hooks/use-toast';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { useAuth } from '@/hooks/use-auth';
 import { canManageAccountsEnquiryTypes } from '@/lib/lead-permissions';
 import {
@@ -51,6 +53,7 @@ import {
 export function AccountsEnquiriesDashboard() {
   const { toast } = useToast();
   const { userProfile, isSuperAdmin } = useAuth();
+  const exportAccess = useExportAccess('finance_invoicing_debt', 'Accounts Enquiries');
   const [enquiries, setEnquiries] = useState<AccountsEnquiry[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -348,6 +351,11 @@ export function AccountsEnquiriesDashboard() {
   const canExport = canManageTypes;
 
   const handleExportCsv = () => {
+    const grant = exportAccess.getApprovedGrant('Accounts Enquiries CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Accounts Enquiries CSV', `Queue: ${queueScope}`);
+      return;
+    }
     const rows = [
       [
         'Company',
@@ -463,12 +471,12 @@ export function AccountsEnquiriesDashboard() {
         description="Track customer invoice questions, franchisee follow-ups, and Customer Success handoffs in one place."
         actions={
           <>
-            {canExport && (
-              <Button variant="outline" size="sm" onClick={handleExportCsv} className="bg-white">
-                <Download className="h-4 w-4 mr-1.5" />
-                Export CSV
-              </Button>
-            )}
+            <Button variant="outline" size="sm" onClick={handleExportCsv} className="bg-white">
+              <Download className="h-4 w-4 mr-1.5" />
+              {exportAccess.canExport || exportAccess.getApprovedGrant('Accounts Enquiries CSV')
+                ? 'Export CSV'
+                : 'Request Export'}
+            </Button>
             {canManageTypes && (
               <Button variant="outline" size="sm" onClick={() => setManageTypesOpen(true)} className="bg-white">
                 Manage Enquiry Types
@@ -1042,6 +1050,7 @@ export function AccountsEnquiriesDashboard() {
           onUpdated={(types) => setTypeConfigs(types)}
         />
       )}
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

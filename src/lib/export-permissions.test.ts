@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { canExportForDomain, type ExportDomain } from './lead-permissions';
+import type { UserProfile, UserRole } from './types';
+
+function makeUser(role: UserRole, extra?: Partial<UserProfile>): UserProfile {
+  return {
+    uid: 'user-1',
+    email: 'user@mailplus.com.au',
+    activeRole: role,
+    defaultRole: role,
+    assignedRoles: [role],
+    ...extra,
+  };
+}
+
+// 1. finance_invoicing_debt
+// Allowed: admin, superadmin, Marketing Manager, Sales Manager, Franchisee, Finance Manager
+assert.equal(canExportForDomain('finance_invoicing_debt', makeUser('admin')), true);
+assert.equal(canExportForDomain('finance_invoicing_debt', makeUser('super user')), true);
+assert.equal(canExportForDomain('finance_invoicing_debt', makeUser('Marketing Manager')), true);
+assert.equal(canExportForDomain('finance_invoicing_debt', makeUser('Sales Manager')), true);
+assert.equal(canExportForDomain('finance_invoicing_debt', makeUser('Franchisee')), true);
+assert.equal(canExportForDomain('finance_invoicing_debt', makeUser('Finance Manager')), true);
+assert.equal(canExportForDomain('finance_invoicing_debt', makeUser('Finanace Manager')), true);
+// Denied: Finance, Debt Management, Operations, Account Manager, Customer Service, Marketing Specialist
+assert.equal(canExportForDomain('finance_invoicing_debt', makeUser('Finance')), false);
+assert.equal(canExportForDomain('finance_invoicing_debt', makeUser('Debt Management')), false);
+assert.equal(canExportForDomain('finance_invoicing_debt', makeUser('Operations')), false);
+assert.equal(canExportForDomain('finance_invoicing_debt', makeUser('Account Manager')), false);
+assert.equal(canExportForDomain('finance_invoicing_debt', makeUser('Customer Service')), false);
+assert.equal(canExportForDomain('finance_invoicing_debt', makeUser('Marketing Specialist')), false);
+
+// 2. sales_leads_reporting
+// Allowed: admin, superadmin, Sales Manager, Finance Manager, Marketing Manager
+assert.equal(canExportForDomain('sales_leads_reporting', makeUser('admin')), true);
+assert.equal(canExportForDomain('sales_leads_reporting', makeUser('super user')), true);
+assert.equal(canExportForDomain('sales_leads_reporting', makeUser('Sales Manager')), true);
+assert.equal(canExportForDomain('sales_leads_reporting', makeUser('Finance Manager')), true);
+assert.equal(canExportForDomain('sales_leads_reporting', makeUser('Marketing Manager')), true);
+// Denied: Franchisee, Account Manager, Dialer, Field Sales, Operations
+assert.equal(canExportForDomain('sales_leads_reporting', makeUser('Franchisee')), false);
+assert.equal(canExportForDomain('sales_leads_reporting', makeUser('Account Manager')), false);
+assert.equal(canExportForDomain('sales_leads_reporting', makeUser('Dialer')), false);
+assert.equal(canExportForDomain('sales_leads_reporting', makeUser('Field Sales')), false);
+assert.equal(canExportForDomain('sales_leads_reporting', makeUser('Operations')), false);
+
+// 3. marketing_scans
+// Allowed: admin, superadmin, Marketing Manager
+assert.equal(canExportForDomain('marketing_scans', makeUser('admin')), true);
+assert.equal(canExportForDomain('marketing_scans', makeUser('super user')), true);
+assert.equal(canExportForDomain('marketing_scans', makeUser('Marketing Manager')), true);
+// Denied: Marketing Specialist, Sales Manager, Finance Manager, Franchisee
+assert.equal(canExportForDomain('marketing_scans', makeUser('Marketing Specialist')), false);
+assert.equal(canExportForDomain('marketing_scans', makeUser('Sales Manager')), false);
+assert.equal(canExportForDomain('marketing_scans', makeUser('Finance Manager')), false);
+assert.equal(canExportForDomain('marketing_scans', makeUser('Franchisee')), false);
+
+// 4. tickets
+// Allowed: admin, superadmin, Marketing Manager, Customer Service
+assert.equal(canExportForDomain('tickets', makeUser('admin')), true);
+assert.equal(canExportForDomain('tickets', makeUser('super user')), true);
+assert.equal(canExportForDomain('tickets', makeUser('Marketing Manager')), true);
+assert.equal(canExportForDomain('tickets', makeUser('Customer Service')), true);
+// Denied: Customer Success, Operations, Finance Manager, Franchisee
+assert.equal(canExportForDomain('tickets', makeUser('Customer Success')), false);
+assert.equal(canExportForDomain('tickets', makeUser('Operations')), false);
+assert.equal(canExportForDomain('tickets', makeUser('Finance Manager')), false);
+assert.equal(canExportForDomain('tickets', makeUser('Franchisee')), false);
+
+// 5. franchisee_operations_directory
+// Allowed: admin, superadmin, Marketing Manager, Operations
+assert.equal(canExportForDomain('franchisee_operations_directory', makeUser('admin')), true);
+assert.equal(canExportForDomain('franchisee_operations_directory', makeUser('super user')), true);
+assert.equal(canExportForDomain('franchisee_operations_directory', makeUser('Marketing Manager')), true);
+assert.equal(canExportForDomain('franchisee_operations_directory', makeUser('Operations')), true);
+// Denied: Sales Manager, Finance Manager, Franchisee, Customer Service
+assert.equal(canExportForDomain('franchisee_operations_directory', makeUser('Sales Manager')), false);
+assert.equal(canExportForDomain('franchisee_operations_directory', makeUser('Finance Manager')), false);
+assert.equal(canExportForDomain('franchisee_operations_directory', makeUser('Franchisee')), false);
+assert.equal(canExportForDomain('franchisee_operations_directory', makeUser('Customer Service')), false);
+
+// 6. admin_users_login_report
+// Allowed: superadmin ONLY (admin is denied!)
+assert.equal(canExportForDomain('admin_users_login_report', makeUser('super user')), true);
+assert.equal(canExportForDomain('admin_users_login_report', makeUser('admin')), false);
+assert.equal(canExportForDomain('admin_users_login_report', makeUser('Marketing Manager')), false);
+assert.equal(canExportForDomain('admin_users_login_report', makeUser('Operations')), false);
+
+// 7. run_schedules
+// Allowed: superadmin, admin, Operations
+assert.equal(canExportForDomain('run_schedules', makeUser('super user')), true);
+assert.equal(canExportForDomain('run_schedules', makeUser('admin')), true);
+assert.equal(canExportForDomain('run_schedules', makeUser('Operations')), true);
+// Denied: Franchisee, Marketing Manager, Sales Manager
+assert.equal(canExportForDomain('run_schedules', makeUser('Franchisee')), false);
+assert.equal(canExportForDomain('run_schedules', makeUser('Marketing Manager')), false);
+assert.equal(canExportForDomain('run_schedules', makeUser('Sales Manager')), false);
+
+// 8. tasks
+// Allowed: superadmin, admin
+assert.equal(canExportForDomain('tasks', makeUser('super user')), true);
+assert.equal(canExportForDomain('tasks', makeUser('admin')), true);
+// Denied: Operations, Marketing Manager, Sales Manager, Account Manager
+assert.equal(canExportForDomain('tasks', makeUser('Operations')), false);
+assert.equal(canExportForDomain('tasks', makeUser('Marketing Manager')), false);
+assert.equal(canExportForDomain('tasks', makeUser('Sales Manager')), false);
+assert.equal(canExportForDomain('tasks', makeUser('Account Manager')), false);
+
+// 9. account_management_customer_success
+// Allowed: admin, superadmin, Marketing Manager, Sales Manager
+assert.equal(canExportForDomain('account_management_customer_success', makeUser('admin')), true);
+assert.equal(canExportForDomain('account_management_customer_success', makeUser('super user')), true);
+assert.equal(canExportForDomain('account_management_customer_success', makeUser('Marketing Manager')), true);
+assert.equal(canExportForDomain('account_management_customer_success', makeUser('Sales Manager')), true);
+// Denied: Account Manager, Customer Success, Customer Service, Finance Manager, Franchisee
+assert.equal(canExportForDomain('account_management_customer_success', makeUser('Account Manager')), false);
+assert.equal(canExportForDomain('account_management_customer_success', makeUser('Customer Success')), false);
+assert.equal(canExportForDomain('account_management_customer_success', makeUser('Customer Service')), false);
+assert.equal(canExportForDomain('account_management_customer_success', makeUser('Finance Manager')), false);
+assert.equal(canExportForDomain('account_management_customer_success', makeUser('Franchisee')), false);
+
+// Role switching enforcement: even if isSuperAdmin=true, switching activeRole to a restricted role is respected
+const switchedSuperAdmin = makeUser('Finance');
+assert.equal(canExportForDomain('finance_invoicing_debt', switchedSuperAdmin, true), false);
+
+// Null user without superadmin is always denied
+const allDomains: ExportDomain[] = [
+  'finance_invoicing_debt',
+  'sales_leads_reporting',
+  'marketing_scans',
+  'tickets',
+  'franchisee_operations_directory',
+  'admin_users_login_report',
+  'run_schedules',
+  'tasks',
+  'account_management_customer_success',
+];
+for (const d of allDomains) {
+  assert.equal(canExportForDomain(d, null, false), false);
+}
+
+console.log('✅ All export permission domain matrix tests passed!');

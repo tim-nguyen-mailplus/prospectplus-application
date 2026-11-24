@@ -4,6 +4,8 @@ import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
 import { useAuth } from "@/hooks/use-auth";
+import { useExportAccess } from "@/hooks/use-export-access";
+import { ExportRestrictedBanner, ExportRequestDialog } from "@/components/shared/export-request-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useRouter } from "next/navigation";
 import {
@@ -75,6 +77,7 @@ type SortOrder = "asc" | "desc";
 
 export default function BarcodeTicketExtractPage() {
   const { user, userProfile, loading: authLoading } = useAuth();
+  const exportAccess = useExportAccess("tickets", "Ticket Extract");
   const { canView, loadingPermissions } = usePermissions();
   const router = useRouter();
 
@@ -323,6 +326,11 @@ export default function BarcodeTicketExtractPage() {
       toast.error("No tickets available to export");
       return;
     }
+    const grant = exportAccess.getApprovedGrant("Ticket Extract CSV");
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest("Ticket Extract CSV", `${listToExport.length} tickets (${scope})`);
+      return;
+    }
 
     try {
       const csvData = convertExtractedTicketsToCsv(listToExport);
@@ -360,6 +368,11 @@ export default function BarcodeTicketExtractPage() {
 
     if (listToExport.length === 0) {
       toast.error("No tickets available to export");
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant("Ticket Extract JSON");
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest("Ticket Extract JSON", `${listToExport.length} tickets (${scope})`);
       return;
     }
 
@@ -2146,6 +2159,7 @@ export default function BarcodeTicketExtractPage() {
             )}
           </SheetContent>
         </Sheet>
+        <ExportRequestDialog {...exportAccess.dialogProps} />
       </div>
     </TooltipProvider>
   );

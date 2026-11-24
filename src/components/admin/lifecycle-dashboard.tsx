@@ -4,6 +4,8 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { PageHeader } from '@/components/ui/page-header';
 import { useAuth } from '@/hooks/use-auth';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import { collection, query, getDocs, doc, collectionGroup } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import { Lead, Activity, UserProfile, LeadStatus, BucketHistory, Franchisee } from '@/lib/types';
@@ -133,6 +135,7 @@ const checkLmTrialStopped = (lead: Lead, details?: { activities: Activity[], buc
 
 export default function LifecycleDashboard() {
   const { userProfile } = useAuth();
+  const exportAccess = useExportAccess('sales_leads_reporting', 'Lifecycle Dashboard');
   const isFranchisee = userProfile?.activeRole === 'Franchisee' || userProfile?.activeRole?.toLowerCase() === 'franchisee' || userProfile?.role?.toLowerCase() === 'franchisee';
   const { toast } = useToast();
   
@@ -659,6 +662,11 @@ export default function LifecycleDashboard() {
   const exportToCsv = () => {
     if (sortedLifecycleLeads.length === 0) {
       toast({ title: 'No Data', description: 'Lifecycle lead list is empty.' });
+      return;
+    }
+    const grant = exportAccess.getApprovedGrant('Lifecycle Dashboard CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Lifecycle Dashboard CSV', `${sortedLifecycleLeads.length} leads`);
       return;
     }
     const headers = ['Company Name', 'Prospect+ ID', 'Franchisee', 'Status', 'Assignee', 'Active Journeys', 'Date Entered'];
@@ -1416,6 +1424,7 @@ export default function LifecycleDashboard() {
           </div>
         </DialogContent>
       </Dialog>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }

@@ -8,6 +8,8 @@ import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { useToast } from '@/hooks/use-toast';
+import { useExportAccess } from '@/hooks/use-export-access';
+import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
 import {
   AccountsEnquiryTypeConfig,
   WeeklyEnquiryReportMetrics,
@@ -46,6 +48,7 @@ function toDateInputValue(d: Date): string {
 
 export function WeeklyReportPanel() {
   const { toast } = useToast();
+  const exportAccess = useExportAccess('finance_invoicing_debt', 'Accounts Enquiries Weekly Report');
   const [metrics, setMetrics] = useState<WeeklyEnquiryReportMetrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -167,6 +170,11 @@ export function WeeklyReportPanel() {
 
   const handleExportCsv = () => {
     if (!metrics) return;
+    const grant = exportAccess.getApprovedGrant('Accounts Enquiries Weekly CSV');
+    if (!exportAccess.canExport && !grant) {
+      exportAccess.openExportRequest('Accounts Enquiries Weekly CSV', `Range: ${startDate} to ${endDate}`);
+      return;
+    }
     const fmtCsvDate = (iso?: string) => (iso ? iso.slice(0, 10) : '');
     const rows = [
       [
@@ -526,7 +534,9 @@ export function WeeklyReportPanel() {
               className="cursor-pointer"
             >
               <Download className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-              Export Excel CSV
+              {exportAccess.canExport || exportAccess.getApprovedGrant('Accounts Enquiries Weekly CSV')
+                ? 'Export Excel CSV'
+                : 'Request Export'}
             </Button>
             <Button
               size="sm"
@@ -1047,6 +1057,7 @@ export function WeeklyReportPanel() {
           )}
         </CardContent>
       </Card>
+      <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
 }
