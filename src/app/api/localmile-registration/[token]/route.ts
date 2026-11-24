@@ -175,16 +175,25 @@ export async function POST(
         throw new Error(nsContactRes.message || 'Failed to sync contact to NetSuite.');
       }
 
-      // Query contacts to find the one created by the webhook callback
-      let contactSnap = await leadRef.collection('contacts').where('email', '==', email).limit(1).get();
-      
-      if (contactSnap.empty) {
+      // Find the contact created using returned contactId (or fallback to email query)
+      let contactDoc = nsContactRes.contactId
+        ? await leadRef.collection('contacts').doc(nsContactRes.contactId).get()
+        : null;
+
+      let contactSnap = !contactDoc?.exists
+        ? await leadRef.collection('contacts').where('email', '==', email).limit(1).get()
+        : null;
+
+      if (!contactDoc?.exists && contactSnap?.empty) {
         // Wait 1.5 seconds for webhook callback to process and retry
         await new Promise(resolve => setTimeout(resolve, 1500));
         contactSnap = await leadRef.collection('contacts').where('email', '==', email).limit(1).get();
       }
 
-      if (!contactSnap.empty) {
+      if (contactDoc?.exists) {
+        finalContactId = contactDoc.id;
+        finalContact = { id: finalContactId, ...contactDoc.data() };
+      } else if (contactSnap && !contactSnap.empty) {
         finalContactId = contactSnap.docs[0].id;
         finalContact = { id: finalContactId, ...contactSnap.docs[0].data() };
       } else {

@@ -9,7 +9,7 @@ import { getSydneyISOString, getInvoiceLineItems } from '@/lib/utils';
 import type { Lead, LeadStatus, Address, TaggedAddress, Contact, Activity, EmailRecord, Note, Transcript, TranscriptAnalysis, UserProfile, Task, DiscoveryData, Appointment, AppointmentStatus, Review, ReviewCategory, Invoice, SavedRoute, StorableRoute, ServiceSelection, CheckinQuestion, VisitNote, Upsell, DailyDeployment, FieldSalesSchedule, MapLead, CompanyInsight, LeadTerritoryAudit } from '@/lib/types';
 import { collection, addDoc, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, query, where, limit, collectionGroup, orderBy, writeBatch, startAfter, documentId, Query, FieldPath, increment, deleteField, arrayUnion, arrayRemove, onSnapshot, serverTimestamp } from 'firebase/firestore';
 import { prospectWebsiteTool as aiProspectWebsiteTool } from '@/ai/flows/prospect-website-tool';
-import { sendNewLeadToNetSuite, sendCompanyCustomerUpdateToNetSuite } from './netsuite';
+import { sendNewLeadToNetSuite, sendCompanyCustomerUpdateToNetSuite, sendContactToNetSuite } from './netsuite';
 import { rekeyLeadToNetSuite } from './rekey-lead';
 import { calculateCheckinScore } from '@/lib/checkin-scoring';
 import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
@@ -2075,6 +2075,22 @@ async function getAllAppointments(startDate?: string, endDate?: string): Promise
 
 async function addContactToLead(leadId: string, contact: Omit<Contact, 'id'>, collectionName: 'leads' | 'companies' = 'leads'): Promise<string> {
     try {
+        if (contact.email?.trim()) {
+            try {
+                const nsRes = await sendContactToNetSuite({
+                    leadId,
+                    contact,
+                    collectionName,
+                });
+                if (nsRes.success && nsRes.contactId) {
+                    await logActivity(leadId, { type: 'Update', notes: `New contact added: ${contact.name}${contact.isPrimary ? ' (Primary Contact)' : ''}` }, collectionName);
+                    return nsRes.contactId;
+                }
+            } catch (nsErr) {
+                console.warn(`[addContactToLead] NetSuite contact creation failed for ${collectionName}/${leadId}, falling back to local Firestore:`, nsErr);
+            }
+        }
+
         if (contact.isPrimary) {
             const contactsRef = collection(firestore, collectionName, leadId, 'contacts');
             const q = query(contactsRef, where('isPrimary', '==', true));
@@ -2747,6 +2763,34 @@ async function logTranscriptActivity(leadId: string, transcriptData: { content: 
 }
 
 async function updateContactInLead(leadId: string, contactId: string, contactData: Partial<Omit<Contact, 'id'>>, collectionName: 'leads' | 'companies' = 'leads'): Promise<void> {
+    const contactRef = doc(firestore, collectionName, leadId, 'contacts', contactId);
+    let mergedContact: Partial<Contact> = { ...contactData, id: contactId };
+
+    try {
+        const existingSnap = await getDoc(contactRef);
+        if (existingSnap.exists()) {
+            mergedContact = { ...existingSnap.data(), ...contactData, id: contactId };
+        }
+    } catch {
+        // Proceed with provided contactData if read fails
+    }
+
+    if (mergedContact.email?.trim()) {
+        try {
+            const nsRes = await sendContactToNetSuite({
+                leadId,
+                collectionName,
+                contact: mergedContact,
+            });
+            if (nsRes.success) {
+                await logActivity(leadId, { type: 'Update', notes: `Contact updated: ${mergedContact.name || ''}` }, collectionName);
+                return;
+            }
+        } catch (nsErr) {
+            console.warn(`[updateContactInLead] NetSuite contact update failed for ${collectionName}/${leadId}/${contactId}, falling back to local Firestore:`, nsErr);
+        }
+    }
+
     if (contactData.isPrimary) {
         const contactsRef = collection(firestore, collectionName, leadId, 'contacts');
         const q = query(contactsRef, where('isPrimary', '==', true));
@@ -2759,7 +2803,7 @@ async function updateContactInLead(leadId: string, contactId: string, contactDat
         });
         await batch.commit();
     }
-    await updateDoc(doc(firestore, collectionName, leadId, 'contacts', contactId), prepareForFirestore({ ...contactData, syncedWithNetSuite: false }));
+    await updateDoc(contactRef, prepareForFirestore({ ...contactData, syncedWithNetSuite: false }));
     await logActivity(leadId, { type: 'Update', notes: `Contact updated: ${contactData.name || ''}` }, collectionName);
 }
 

@@ -63,7 +63,7 @@ import {
   PowerOff,
 } from 'lucide-react'
 import { RtaShipMateStatusDialog } from '@/components/rta-shipmate-status-dialog'
-import { canManageRtaCustomerStatus } from '@/lib/lead-permissions'
+import { canManageRtaCustomerStatus, isFranchiseeRole } from '@/lib/lead-permissions'
 import { OrganiseOnboardingDialog } from '@/components/customer-success/organise-onboarding-dialog'
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
 import { getOnboardingRequestByLeadId } from '@/services/onboarding-service'
@@ -2475,8 +2475,8 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     status={localMileStatus}
                     loading={loadingLocalMileStatus}
                     onRefresh={fetchLocalMileStatus}
-                    onReactivateClick={() => setIsReactivateLocalMileOpen(true)}
-                    onTransferClick={() => setIsTransferLocalMileOpen(true)}
+                    onReactivateClick={isFranchiseeRole(userProfile) ? undefined : () => setIsReactivateLocalMileOpen(true)}
+                    onTransferClick={isFranchiseeRole(userProfile) ? undefined : () => setIsTransferLocalMileOpen(true)}
                   />
                   {userProfile?.activeRole?.toLowerCase() !== 'user' && (() => {
                     const canDirectlyManageRta = canManageRtaCustomerStatus(userProfile, isSuperAdmin);
@@ -2510,7 +2510,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                   })()}
                   {hasLocalMileAccount && (
                     <>
-                      {localMileStatus?.canReactivate && (
+                      {localMileStatus?.canReactivate && !isFranchiseeRole(userProfile) && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -3407,7 +3407,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                         </div>
                         {contact.email && (
                           <div className="flex items-center gap-1 shrink-0">
-                            {contact.shipmateStatus !== 'Activated' && (
+                            {contact.shipmateStatus !== 'Activated' && !isFranchiseeRole(userProfile) && (
                               <Button
                                 variant="outline"
                                 size="sm"

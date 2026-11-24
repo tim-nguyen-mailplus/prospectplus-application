@@ -268,6 +268,7 @@ export async function sendDiscoveryDataToNetSuite(payload: NetSuiteDiscoveryPayl
 interface NetSuiteContactPayload {
     leadId: string;
     contact: Partial<Contact>;
+    collectionName?: 'leads' | 'companies';
 }
 
 /**
@@ -275,8 +276,10 @@ interface NetSuiteContactPayload {
  * @param payload The contact data to send.
  * @returns A promise that resolves with the result of the API call.
  */
-export async function sendContactToNetSuite(payload: NetSuiteContactPayload): Promise<{ success: boolean, message: string }> {
-    const { leadId, contact } = payload;
+export async function sendContactToNetSuite(
+    payload: NetSuiteContactPayload
+): Promise<{ success: boolean; message: string; contactId?: string; customerId?: string }> {
+    const { leadId, contact, collectionName } = payload;
 
     if (!leadId || !contact) {
         const errorMsg = 'Invalid payload: leadId and contact are required.';
@@ -291,40 +294,36 @@ export async function sendContactToNetSuite(payload: NetSuiteContactPayload): Pr
     const firstName = (contact.firstName || nameParts[0] || '').trim();
     const lastName = (contact.lastName || nameParts.slice(1).join(' ') || '').trim();
 
-    const params = new URLSearchParams({
-        script: "2162",
-        deploy: "1",
-        compid: "1048144",
-        "ns-at": "AAEJ7tMQiABijVECkP4VMN5S4EQRn4vSKQ0EnMiG99-nTlSJ1ck",
-        leadID: leadId,
-        firstname: firstName,
-        lastname: lastName,
-        firstName: firstName,
-        lastName: lastName,
-        first_name: firstName,
-        last_name: lastName,
-        name: name,
-        fullname: name,
-        email: contact.email || '',
-        phone: contact.phone || '',
-        title: contact.title || '',
-        primary: contact.isPrimary ? 'yes' : 'no',
-        isprimary: contact.isPrimary ? 'yes' : 'no',
-        accounts_payable: contact.isAccountsPayable ? 'yes' : 'no',
-        isaccountspayable: contact.isAccountsPayable ? 'yes' : 'no',
-        localmile: contact.accessToLocalMile || 'no',
-        localmile_access: contact.accessToLocalMile || 'no',
-        access_to_localmile: contact.accessToLocalMile || 'no',
-        shipmate: contact.accessToShipMate || 'no',
-        shipmate_access: contact.accessToShipMate || 'no',
-        access_to_shipmate: contact.accessToShipMate || 'no',
-    });
+    const isCreate = !contact.id;
+    const contactRole = contact.isPrimary
+        ? '-10'
+        : contact.isAccountsPayable
+            ? '1'
+            : '';
 
-    if (contact.id) {
-        params.append('contactid', contact.id);
-    }
+    const requestData = isCreate
+        ? {
+            company: leadId,
+            firstname: firstName,
+            lastname: lastName,
+            email: (contact.email || '').trim(),
+            phone: (contact.phone || '').trim(),
+            contactrole: contactRole,
+            title: (contact.title || '').trim(),
+        }
+        : {
+            contactId: contact.id,
+            company: leadId,
+            firstname: firstName,
+            lastname: lastName,
+            email: (contact.email || '').trim(),
+            phone: (contact.phone || '').trim(),
+            contactrole: contactRole,
+            title: (contact.title || '').trim(),
+        };
 
-    const url = `${baseUrl}?${params.toString()}`;
+    const operation = isCreate ? 'createCustomerContact' : 'updateCustomerContact';
+    const url = `${baseUrl}?script=2672&deploy=1&compid=1048144&ns-at=AAEJ7tMQOZXYC6hnoY0E1O9_8yMjK8hIU9WFl4bilpE1Bhbs3a8&operation=${operation}&requestData=${encodeURIComponent(JSON.stringify(requestData))}`;
 
     console.log(`[NetSuite Contact Service] Sending contact data for lead ${leadId} to NetSuite...`);
     console.log(`[NetSuite Contact Service] Final Request URL being called: ${url}`);
@@ -347,7 +346,101 @@ export async function sendContactToNetSuite(payload: NetSuiteContactPayload): Pr
 
         const responseBody = await response.text();
         console.log(`[NetSuite Contact Service] Successfully sent contact data for lead ${leadId}. Response: ${responseBody}`);
-        return { success: true, message: responseBody };
+        let parsed: any = null;
+        try {
+            parsed = JSON.parse(responseBody);
+        } catch {
+            // Non-JSON response with 200 OK
+        }
+
+        if (parsed?.success === false || parsed?.error || parsed?.err) {
+            const errMsg = parsed.message || parsed.error || parsed.err || responseBody;
+            return {
+                success: false,
+                message: typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg),
+            };
+        }
+
+        if (!isCreate && parsed && parsed.contactUpdated === false) {
+            const errMsg = parsed.message || parsed.error || responseBody;
+            return {
+                success: false,
+                message: typeof errMsg === 'string' ? errMsg : JSON.stringify(errMsg),
+            };
+        }
+
+        const returnedContactId = parsed?.contactId != null ? String(parsed.contactId).trim() : (contact.id || '');
+        const returnedCustomerId = parsed?.customerId != null ? String(parsed.customerId).trim() : undefined;
+
+        const shouldPersistToFirestore = isCreate
+            ? Boolean(parsed?.contactCreated && returnedContactId)
+            : Boolean(parsed?.contactUpdated === true && returnedContactId);
+
+        if (shouldPersistToFirestore) {
+            try {
+                const db = getFirestore(adminApp);
+                let targetCollection: 'leads' | 'companies' = collectionName || 'leads';
+                if (!collectionName) {
+                    const leadSnap = await db.collection('leads').doc(leadId).get();
+                    if (!leadSnap.exists) {
+                        const companySnap = await db.collection('companies').doc(leadId).get();
+                        if (companySnap.exists) {
+                            targetCollection = 'companies';
+                        }
+                    }
+                }
+
+                const parentRef = db.collection(targetCollection).doc(leadId);
+                const contactsRef = parentRef.collection('contacts');
+
+                if (contact.isPrimary) {
+                    const existingPrimarySnap = await contactsRef.where('isPrimary', '==', true).get();
+                    if (!existingPrimarySnap.empty) {
+                        const batch = db.batch();
+                        existingPrimarySnap.docs.forEach((docSnap) => {
+                            if (docSnap.id !== returnedContactId) {
+                                batch.update(docSnap.ref, { isPrimary: false });
+                            }
+                        });
+                        await batch.commit();
+                    }
+                }
+
+                const contactDocRef = contactsRef.doc(returnedContactId);
+                const existingDoc = isCreate ? await contactDocRef.get() : null;
+
+                const { id: _ignoredId, ...contactWithoutId } = contact;
+                const firestoreContactData = Object.fromEntries(
+                    Object.entries({
+                        ...contactWithoutId,
+                        firstName,
+                        lastName,
+                        name: name || `${firstName} ${lastName}`.trim(),
+                        syncedWithNetSuite: true,
+                    }).filter(([, value]) => value !== undefined)
+                );
+
+                await contactDocRef.set(firestoreContactData, { merge: true });
+
+                if (isCreate && existingDoc && !existingDoc.exists) {
+                    const parentDoc = await parentRef.get();
+                    if (parentDoc.exists) {
+                        await parentRef.update({
+                            contactCount: (parentDoc.data()?.contactCount || 0) + 1,
+                        });
+                    }
+                }
+            } catch (fsErr) {
+                console.error(`[NetSuite Contact Service] Failed to save contact ${returnedContactId} to Firestore:`, fsErr);
+            }
+        }
+
+        return {
+            success: true,
+            message: responseBody,
+            ...(returnedContactId ? { contactId: returnedContactId } : {}),
+            ...(returnedCustomerId ? { customerId: returnedCustomerId } : {}),
+        };
     } catch (error: any) {
         if (error.name === 'AbortError') {
             console.error(`[NetSuite Contact Service] Request for contact on lead ${leadId} timed out.`);

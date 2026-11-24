@@ -124,7 +124,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   btnLeadEditProfile: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
-    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
   ],
   btnCompleteReSign: [
@@ -135,7 +135,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   ],
   btnLeadSaleDeals: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Dashback', 'Field Sales',
-    'Field Sales Admin', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Field Sales Admin', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
   ],
   btnLeadQuoteAndSignup: [
@@ -161,25 +161,25 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   btnOrganiseOnboarding: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
-    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
   ],
   btnLogAccountsEnquiry: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
-    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
   ],
   btnRequestServiceChange: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
-    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
   ],
   btnRequestCancellation: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
-    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
   ],
   btnCancelCustomerDirectly: [
@@ -192,7 +192,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   btnLogNote: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
-    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
   ],
   btnScheduleAppointment: [
@@ -202,37 +202,37 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   btnGrantLocalMile: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
-    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
   ],
   btnReactivateLocalMile: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
-    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
   ],
   btnStopFreeTrial: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
-    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
   ],
   btnDeactivateLocalMile: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
-    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
   ],
   btnTransferLocalMile: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
-    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
   ],
   btnGrantShipMate: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
-    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
   ],
   btnChangeBucket: [
@@ -258,7 +258,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   btnChangeFranchisee: [
     'admin', 'superadmin', 'Marketing Specialist', 'Sales Manager', 'Account Manager', 'Account Managers',
     'Customer Service', 'Customer Success', 'Dashback', 'Data Admin', 'Debt Management', 'Field Sales',
-    'Field Sales Admin', 'Finanace Manager', 'Finance', 'Finance Manager', 'Franchisee', 'Lead Gen',
+    'Field Sales Admin', 'Finanace Manager', 'Finance', 'Finance Manager', 'Lead Gen',
     'Lead Gen Admin', 'Marketing Manager', 'Operations', 'Operations Manager', 'Outbound Admin', 'super user'
   ],
   btnManageInvoicingRules: [
@@ -267,13 +267,11 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   btnManageRtaStatus: [
     'admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'
   ],
-  btnEmailAleyna: [
-    'Franchisee'
-  ],
+  btnEmailAleyna: [],
   btnPushToLpoPlus: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
-    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
   ],
   btnSyncLpoNetSuite: [
@@ -291,7 +289,7 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
   btnCallAircall: [
     'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
     'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
-    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
   ],
   btnSendSms: [
@@ -301,6 +299,26 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
     'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
   ],
 };
+
+const FRANCHISEE_RESTRICTED_BUTTONS = new Set([
+  'btnLeadSaleDeals',
+  'btnGrantLocalMile',
+  'btnGrantShipMate',
+  'btnReactivateLocalMile',
+  'btnDeactivateLocalMile',
+  'btnStopFreeTrial',
+  'btnTransferLocalMile',
+  'btnChangeFranchisee',
+  'btnPushToLpoPlus',
+  'btnRequestCancellation',
+  'btnRequestServiceChange',
+  'btnOrganiseOnboarding',
+  'btnLogAccountsEnquiry',
+  'btnLeadEditProfile',
+  'btnLogNote',
+  'btnCallAircall',
+  'btnEmailAleyna',
+]);
 
 export const PermissionsProvider = ({ children }: { children: React.ReactNode }) => {
   const { userProfile } = useAuth();
@@ -322,6 +340,8 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
             features: DEFAULT_ROLE_ACCESS,
             debtManagementRoleSeeded: true,
             marketingSpecialistRoleSeeded: true,
+            franchiseeRestrictedDealsPortalSeeded: true,
+            franchiseeRestrictedProfileActionsSeeded: true,
           });
         } else {
           const data = snapshot.data() || {};
@@ -361,6 +381,17 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
             }
             needsUpdate = true;
           }
+          // One-time seed: remove Franchisee from restricted profile, LocalMile, and Sale Deals actions
+          if (!data.franchiseeRestrictedDealsPortalSeeded || !data.franchiseeRestrictedProfileActionsSeeded) {
+            for (const restrictedKey of FRANCHISEE_RESTRICTED_BUTTONS) {
+              if (Array.isArray(currentFeatures[restrictedKey])) {
+                currentFeatures[restrictedKey] = currentFeatures[restrictedKey].filter(
+                  (r: any) => String(r).toLowerCase().trim() !== 'franchisee'
+                );
+              }
+            }
+            needsUpdate = true;
+          }
           if (needsUpdate) {
             await setDoc(
               matrixDocRef,
@@ -368,6 +399,8 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
                 features: currentFeatures,
                 debtManagementRoleSeeded: true,
                 marketingSpecialistRoleSeeded: true,
+                franchiseeRestrictedDealsPortalSeeded: true,
+                franchiseeRestrictedProfileActionsSeeded: true,
               },
               { merge: true }
             );
@@ -466,6 +499,10 @@ export const PermissionsProvider = ({ children }: { children: React.ReactNode })
     // Admin / Superadmin always has access
     const userRoleNormalized = userProfile.activeRole.toLowerCase().replace(/_/g, ' ').trim();
     if (userRoleNormalized === 'admin' || userRoleNormalized === 'superadmin') return true;
+
+    if (userRoleNormalized === 'franchisee' && FRANCHISEE_RESTRICTED_BUTTONS.has(feature)) {
+      return false;
+    }
 
     const hasExplicitMatrix = Object.prototype.hasOwnProperty.call(roleAccessMatrix, feature);
     if (hasExplicitMatrix) {

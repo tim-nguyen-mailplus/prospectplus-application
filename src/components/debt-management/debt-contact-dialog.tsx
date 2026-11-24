@@ -132,11 +132,13 @@ export function DebtContactDialog({
         throw new Error(data.message || 'Failed to save contact details.');
       }
 
-      // Best-effort NetSuite sync when email is present for new contacts
-      if (!isEditing && email.trim()) {
+      // Best-effort NetSuite sync when email is present for new or updated contacts
+      if (email.trim()) {
         sendContactToNetSuite({
           leadId: companyId,
+          collectionName: 'companies',
           contact: {
+            ...(isEditing && initialContact?.id ? { id: initialContact.id } : {}),
             firstName: cleanFirst,
             lastName: cleanLast || '-',
             name: fullName,

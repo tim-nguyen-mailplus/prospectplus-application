@@ -3,7 +3,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { adminDb } from '@/services/firebase-server';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { sendCSRequestNotificationEmail } from '@/lib/cancellation-email';
-import { sendCompanyCustomerUpdateToNetSuite } from '@/services/netsuite';
+import { sendCompanyCustomerUpdateToNetSuite, sendContactToNetSuite } from '@/services/netsuite';
 import { recordCustomerFuelSurchargeChange } from '@/lib/fuel-surcharge-history-server';
 import { getFranchiseeInfoForLead } from '@/lib/cancellation-franchisee-email';
 import { evaluateInvoiceUnpaid } from '@/lib/debt-management-server';
@@ -539,24 +539,60 @@ export async function addCustomerContactForEnquiry(input: {
   const nowIso = new Date().toISOString();
 
   const parentRef = adminDb.collection(resolved.targetCollection).doc(resolved.leadId);
-  const contactDocRef = await parentRef.collection('contacts').add({
-    name: trimmedName,
-    firstName,
-    lastName,
-    title: trimmedTitle,
-    email: trimmedEmail,
-    phone: trimmedPhone,
-    isPrimary: false,
-    syncedWithNetSuite: false,
-    createdAt: nowIso,
-    createdBy: input.actor || 'accounts@mailplus.com.au',
-  });
+  let createdContactId: string | undefined;
 
-  await parentRef
-    .update({
-      contactCount: FieldValue.increment(1),
-    })
-    .catch(() => {});
+  if (trimmedEmail) {
+    try {
+      const nsRes = await sendContactToNetSuite({
+        leadId: resolved.leadId,
+        collectionName: resolved.targetCollection,
+        contact: {
+          name: trimmedName,
+          firstName,
+          lastName,
+          title: trimmedTitle,
+          email: trimmedEmail,
+          phone: trimmedPhone,
+          isPrimary: false,
+        },
+      });
+      if (nsRes.success && nsRes.contactId) {
+        createdContactId = nsRes.contactId;
+        await parentRef.collection('contacts').doc(createdContactId).set(
+          {
+            syncedWithNetSuite: true,
+            createdAt: nowIso,
+            createdBy: input.actor || 'accounts@mailplus.com.au',
+          },
+          { merge: true }
+        );
+      }
+    } catch (nsErr) {
+      console.warn('[addCustomerContactForEnquiry] NetSuite contact creation failed, falling back to local Firestore:', nsErr);
+    }
+  }
+
+  if (!createdContactId) {
+    const contactDocRef = await parentRef.collection('contacts').add({
+      name: trimmedName,
+      firstName,
+      lastName,
+      title: trimmedTitle,
+      email: trimmedEmail,
+      phone: trimmedPhone,
+      isPrimary: false,
+      syncedWithNetSuite: false,
+      createdAt: nowIso,
+      createdBy: input.actor || 'accounts@mailplus.com.au',
+    });
+    createdContactId = contactDocRef.id;
+
+    await parentRef
+      .update({
+        contactCount: FieldValue.increment(1),
+      })
+      .catch(() => {});
+  }
 
   await parentRef
     .collection('activity')
@@ -569,7 +605,7 @@ export async function addCustomerContactForEnquiry(input: {
     .catch(() => {});
 
   return {
-    id: contactDocRef.id,
+    id: createdContactId,
     name: trimmedName,
     email: trimmedEmail,
     ...(trimmedPhone ? { phone: trimmedPhone } : {}),

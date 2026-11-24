@@ -6618,7 +6618,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               Reactivate in LocalMile
             </Button>
           )}
-          {!isCancelledInLocalMile && canBtn('btnGrantLocalMile') && (
+          {!isCancelledInLocalMile && canBtn('btnGrantLocalMile') && !isFranchiseeRole(userProfile) && (
             <Button
               variant="outline"
               onClick={() => {
@@ -6635,7 +6635,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       );
     }
 
-    if (!canBtn('btnLeadSaleDeals') && !canBtn('btnSendMultisiteEmail')) return null;
+    if ((!canBtn('btnLeadSaleDeals') || isFranchiseeRole(userProfile)) && !canBtn('btnSendMultisiteEmail')) return null;
 
     const isLeadWonOrSigned = lead.status === 'Won' || lead.customerStatus === 'Won' || (lead.status as string) === 'Signed' || (lead.customerStatus as string) === 'Signed';
     const isQuoteAccepted = isScfAcceptedForLead(lead);
@@ -6756,7 +6756,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       </DropdownMenuItem>
     ) : null;
 
-    const grantLocalMileItem = !isCancelledInLocalMile ? (
+    const grantLocalMileItem = !isCancelledInLocalMile && canBtn('btnGrantLocalMile') && !isFranchiseeRole(userProfile) ? (
       <DropdownMenuItem
         key="grant-localmile"
         onSelect={(e) => {
@@ -6893,7 +6893,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             )}
           </>
         )}
-        {canBtn('btnLeadSaleDeals') && hasSalesItems && (isNumericLeadId || canBtn('btnSendMultisiteEmail')) && (
+        {canBtn('btnLeadSaleDeals') && !isFranchiseeRole(userProfile) && hasSalesItems && (isNumericLeadId || canBtn('btnSendMultisiteEmail')) && (
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -10107,7 +10107,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
                                     {/* ShipMate Actions */}
                                     {contact.shipmateStatus !== 'Activated' ? (
-                                      canBtn('btnGrantShipMate') ? (
+                                      canBtn('btnGrantShipMate') && !isFranchiseeRole(userProfile) ? (
                                         <Button
                                           variant="outline"
                                           size="sm"
@@ -10148,7 +10148,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
                                     {/* LocalMile Action */}
                                     {(!contact.localMilePlusAuthLink || !contact.securityCode) && !isCancelledInLocalMile ? (
-                                      !isFranchiseeRole(userProfile) ? (
+                                      canBtn('btnGrantLocalMile') && !isFranchiseeRole(userProfile) ? (
                                         <Button
                                           variant="outline"
                                           size="sm"

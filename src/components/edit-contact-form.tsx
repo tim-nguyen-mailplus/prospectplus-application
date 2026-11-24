@@ -19,6 +19,7 @@ import { sendContactToNetSuite } from "@/services/netsuite"
 import { logActivity } from "@/services/firebase"
 import type { Contact } from "@/lib/types"
 import { useAuth } from "@/hooks/use-auth"
+import { isFranchiseeRole } from "@/lib/lead-permissions"
 
 const isValidRealEmail = (val: string | undefined | null) => {
     if (!val) return true;
@@ -61,7 +62,8 @@ interface EditContactFormProps {
 
 export function EditContactForm({ leadId, contact, onContactUpdated, onClose, collectionName = 'leads' }: EditContactFormProps) {
   const { toast } = useToast()
-  const { user } = useAuth()
+  const { user, userProfile } = useAuth()
+  const isFranchisee = isFranchiseeRole(userProfile)
 
   const nameParts = (contact.name || '').trim().split(' ');
   const defaultFirstName = contact.firstName || nameParts[0] || '';
@@ -125,6 +127,7 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
 
       const response = await sendContactToNetSuite({
         leadId,
+        collectionName,
         contact: {
           id: contact.id,
           firstName,
@@ -277,42 +280,46 @@ export function EditContactForm({ leadId, contact, onContactUpdated, onClose, co
               </FormItem>
             )}
           />
-          <FormField
-            control={form.control}
-            name="accessToLocalMile"
-            render={({ field }) => (
-              <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-3 bg-emerald-50/40 border-emerald-200">
-                <FormControl>
-                  <Checkbox
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </FormControl>
-                <div className="space-y-1 leading-none">
-                  <FormLabel className="cursor-pointer font-semibold text-xs sm:text-sm text-emerald-950">LocalMile Access</FormLabel>
-                  <p className="text-[11px] text-emerald-700">Parcel Pickup portal login</p>
-                </div>
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="accessToShipMate"
-            render={({ field }) => (
-              <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-3 bg-blue-50/40 border-blue-200">
-                <FormControl>
-                  <Checkbox
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </FormControl>
-                <div className="space-y-1 leading-none">
-                  <FormLabel className="cursor-pointer font-semibold text-xs sm:text-sm text-blue-950">ShipMate Access</FormLabel>
-                  <p className="text-[11px] text-blue-700">Courier Shipping portal login</p>
-                </div>
-              </FormItem>
-            )}
-          />
+          {!isFranchisee && (
+            <>
+              <FormField
+                control={form.control}
+                name="accessToLocalMile"
+                render={({ field }) => (
+                  <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-3 bg-emerald-50/40 border-emerald-200">
+                    <FormControl>
+                      <Checkbox
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
+                    <div className="space-y-1 leading-none">
+                      <FormLabel className="cursor-pointer font-semibold text-xs sm:text-sm text-emerald-950">LocalMile Access</FormLabel>
+                      <p className="text-[11px] text-emerald-700">Parcel Pickup portal login</p>
+                    </div>
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="accessToShipMate"
+                render={({ field }) => (
+                  <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-3 bg-blue-50/40 border-blue-200">
+                    <FormControl>
+                      <Checkbox
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
+                    <div className="space-y-1 leading-none">
+                      <FormLabel className="cursor-pointer font-semibold text-xs sm:text-sm text-blue-950">ShipMate Access</FormLabel>
+                      <p className="text-[11px] text-blue-700">Courier Shipping portal login</p>
+                    </div>
+                  </FormItem>
+                )}
+              />
+            </>
+          )}
         </div>
         <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>

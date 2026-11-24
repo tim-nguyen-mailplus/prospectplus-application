@@ -20,6 +20,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
+import { isFranchiseeRole } from '@/lib/lead-permissions';
 import { FullScreenLoader, Loader } from '@/components/ui/loader';
 import { collection, getDocs } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
@@ -628,7 +629,7 @@ function SelectServicesContent() {
 
                                     {mode === 'signup' && (
                                         <div className="space-y-6">
-                                            {!isLpoNetworkBucket && (
+                                            {!isLpoNetworkBucket && !isFranchiseeRole(userProfile) && (
                                                 <div className="space-y-4 rounded-md border p-4">
                                                     <FormField control={form.control} name="shipmateAccess" render={({ field }) => (
                                                         <FormItem className="flex flex-row items-start space-x-3 space-y-0">
@@ -645,7 +646,7 @@ function SelectServicesContent() {
                                                     )}
                                                 </div>
                                             )}
-                                            {!isLpoNetworkBucket && (
+                                            {!isLpoNetworkBucket && !isFranchiseeRole(userProfile) && (
                                                 <div className="space-y-4 rounded-md border p-4">
                                                      <FormField control={form.control} name="localmileAccess" render={({ field }) => (
                                                         <FormItem className="flex flex-row items-start space-x-3 space-y-0">

@@ -17,6 +17,8 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { useToast } from "@/hooks/use-toast"
 import { sendContactToNetSuite } from "@/services/netsuite"
 import type { Contact } from "@/lib/types"
+import { useAuth } from "@/hooks/use-auth"
+import { isFranchiseeRole } from "@/lib/lead-permissions"
 
 const isValidRealEmail = (val: string | undefined | null) => {
     if (!val) return true;
@@ -57,6 +59,8 @@ interface AddContactFormProps {
 
 export function AddContactForm({ leadId, onContactAdded, collectionName = 'leads' }: AddContactFormProps) {
   const { toast } = useToast()
+  const { userProfile } = useAuth()
+  const isFranchisee = isFranchiseeRole(userProfile)
 
   const form = useForm<z.infer<typeof formSchema>>({
     resolver: zodResolver(formSchema),
@@ -93,7 +97,8 @@ export function AddContactForm({ leadId, onContactAdded, collectionName = 'leads
       }
       const response = await sendContactToNetSuite({
         leadId,
-        contact: contactData as Contact
+        contact: contactData as Contact,
+        collectionName,
       });
 
       if (!response.success) {
@@ -104,7 +109,11 @@ export function AddContactForm({ leadId, onContactAdded, collectionName = 'leads
         title: "Success",
         description: "Contact created via NetSuite successfully.",
       })
-      onContactAdded({ ...contactData, id: 'netsuite-temp-' + Date.now() });
+      onContactAdded({
+        ...contactData,
+        id: response.contactId || 'netsuite-temp-' + Date.now(),
+        syncedWithNetSuite: true,
+      });
       form.reset()
 
     } catch (error: any) {
@@ -222,42 +231,46 @@ export function AddContactForm({ leadId, onContactAdded, collectionName = 'leads
               </FormItem>
             )}
           />
-          <FormField
-            control={form.control}
-            name="accessToLocalMile"
-            render={({ field }) => (
-              <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-3 bg-emerald-50/40 border-emerald-200">
-                <FormControl>
-                  <Checkbox
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </FormControl>
-                <div className="space-y-1 leading-none">
-                  <FormLabel className="cursor-pointer font-semibold text-xs sm:text-sm text-emerald-950">LocalMile Access</FormLabel>
-                  <p className="text-[11px] text-emerald-700">Parcel Pickup portal login</p>
-                </div>
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="accessToShipMate"
-            render={({ field }) => (
-              <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-3 bg-blue-50/40 border-blue-200">
-                <FormControl>
-                  <Checkbox
-                    checked={field.value}
-                    onCheckedChange={field.onChange}
-                  />
-                </FormControl>
-                <div className="space-y-1 leading-none">
-                  <FormLabel className="cursor-pointer font-semibold text-xs sm:text-sm text-blue-950">ShipMate Access</FormLabel>
-                  <p className="text-[11px] text-blue-700">Courier Shipping portal login</p>
-                </div>
-              </FormItem>
-            )}
-          />
+          {!isFranchisee && (
+            <>
+              <FormField
+                control={form.control}
+                name="accessToLocalMile"
+                render={({ field }) => (
+                  <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-3 bg-emerald-50/40 border-emerald-200">
+                    <FormControl>
+                      <Checkbox
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
+                    <div className="space-y-1 leading-none">
+                      <FormLabel className="cursor-pointer font-semibold text-xs sm:text-sm text-emerald-950">LocalMile Access</FormLabel>
+                      <p className="text-[11px] text-emerald-700">Parcel Pickup portal login</p>
+                    </div>
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="accessToShipMate"
+                render={({ field }) => (
+                  <FormItem className="flex flex-row items-start space-x-3 space-y-0 rounded-md border p-3 bg-blue-50/40 border-blue-200">
+                    <FormControl>
+                      <Checkbox
+                        checked={field.value}
+                        onCheckedChange={field.onChange}
+                      />
+                    </FormControl>
+                    <div className="space-y-1 leading-none">
+                      <FormLabel className="cursor-pointer font-semibold text-xs sm:text-sm text-blue-950">ShipMate Access</FormLabel>
+                      <p className="text-[11px] text-blue-700">Courier Shipping portal login</p>
+                    </div>
+                  </FormItem>
+                )}
+              />
+            </>
+          )}
         </div>
         <div className="flex justify-end gap-2">
             <Button type="submit" disabled={form.formState.isSubmitting}>
