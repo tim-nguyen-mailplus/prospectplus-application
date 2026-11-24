@@ -72,7 +72,7 @@ export function TemplateBuilder() {
     const role = userProfile.activeRole || '';
     const userRoleLower = role.toLowerCase().replace(/_/g, ' ').trim();
     const isOwner = Boolean(template.createdBy && template.createdBy === user.uid);
-    const isFullAdmin = ['admin', 'superadmin', 'super user', 'marketing manager'].includes(userRoleLower) || user.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
+    const isFullAdmin = ['admin', 'superadmin', 'super user', 'marketing manager', 'marketing specialist'].includes(userRoleLower) || user.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
 
     // Admins and template owner can always edit
     if (isFullAdmin || isOwner) return true;
@@ -973,8 +973,8 @@ export function TemplateBuilder() {
                                   key={t.id}
                                   onClick={() => handleSelectTemplate(t)}
                                   className={`p-3.5 cursor-pointer transition-all flex items-start justify-between gap-2 ${isSelected
-                                      ? 'bg-[#095c7b]/5 border-l-4 border-l-[#095c7b]'
-                                      : 'hover:bg-slate-50/80 border-l-4 border-l-transparent'
+                                    ? 'bg-[#095c7b]/5 border-l-4 border-l-[#095c7b]'
+                                    : 'hover:bg-slate-50/80 border-l-4 border-l-transparent'
                                     }`}
                                 >
                                   <div className="flex flex-col gap-0.5 min-w-0 flex-1">
@@ -1093,8 +1093,8 @@ export function TemplateBuilder() {
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${selectedTemplate?.id
-                  ? 'bg-[#095c7b]/10 text-[#095c7b]'
-                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
+                ? 'bg-[#095c7b]/10 text-[#095c7b]'
+                : 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
                 }`}>
                 {selectedTemplate?.id ? 'Editing Saved Template' : 'New Template Draft'}
               </span>
@@ -1240,7 +1240,7 @@ export function TemplateBuilder() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="everyone">Anyone with access</SelectItem>
-                    <SelectItem value="restricted">Creator &amp; Admins only</SelectItem>
+                    <SelectItem value="restricted">Creator, Admins &amp; Marketing Specialist only</SelectItem>
                     <SelectItem value="custom">Specific Roles...</SelectItem>
                   </SelectContent>
                 </Select>
@@ -1255,6 +1255,7 @@ export function TemplateBuilder() {
                     <DropdownMenuContent align="end" className="w-56 p-2">
                       <div className="space-y-2">
                         {[
+                          { label: 'Marketing Specialist', value: 'Marketing Specialist' },
                           { label: 'Sales Managers', value: 'Sales Manager' },
                           { label: 'Account Managers', value: 'Account Manager' },
                           { label: 'Customer Service', value: 'Customer Service' },
@@ -1659,8 +1660,8 @@ export function TemplateBuilder() {
                       setCustomBtnUrl(preset.url);
                     }}
                     className={`text-left p-2.5 rounded-lg border text-xs transition-all cursor-pointer ${customBtnText === preset.name
-                        ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-2xs ring-1 ring-[#095c7b]/20'
-                        : 'border-slate-200 hover:bg-slate-50'
+                      ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-2xs ring-1 ring-[#095c7b]/20'
+                      : 'border-slate-200 hover:bg-slate-50'
                       }`}
                   >
                     <div className="font-semibold text-slate-800 truncate">{preset.name}</div>

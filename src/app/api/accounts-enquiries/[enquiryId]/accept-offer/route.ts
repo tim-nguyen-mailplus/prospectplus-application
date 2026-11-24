@@ -13,12 +13,14 @@ export async function POST(
 
     const enquiry = await acceptEnquiryOffer(enquiryId, {
       actor: body.actor || 'accounts@mailplus.com.au',
+      fromEmail: body.fromEmail,
       method: body.method || 'email_yes',
       notes: body.notes,
       offeredRate:
         body.offeredRate !== undefined ? Number(body.offeredRate) : undefined,
       respondedAt: body.respondedAt,
       sendConfirmationToCustomer: body.sendConfirmationToCustomer !== false,
+      customerEmailOptions: body.customerEmailOptions,
     });
 
     return NextResponse.json({ success: true, enquiry });

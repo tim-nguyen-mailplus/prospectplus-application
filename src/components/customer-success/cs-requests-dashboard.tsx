@@ -358,6 +358,7 @@ export default function CSRequestsDashboard() {
   const [trueCancellationDate, setTrueCancellationDate] = useState('');
   const [processMode, setProcessMode] = useState<'save' | 'cancel'>('save');
   const [cancelNotes, setCancelNotes] = useState('');
+  const [newFuelSurchargeRate, setNewFuelSurchargeRate] = useState<string>('');
 
   // Offline Acceptance & SCF Upload States for Retention (when electronic SCF is not sent)
   const [retentionAcceptanceMode, setRetentionAcceptanceMode] = useState<'offline_upload' | 'electronic_scf'>('offline_upload');
@@ -948,6 +949,7 @@ export default function CSRequestsDashboard() {
     setCancelReason(req.cancellationReason || 'Other');
     setTrueCancellationDate(req.cancellationDate?.substring(0, 10) || new Date().toISOString().substring(0, 10));
     setCancelNotes(req.notes || '');
+    setNewFuelSurchargeRate('');
     setProcessMode('save');
 
     // Offline Acceptance & SCF defaults
@@ -1543,6 +1545,22 @@ export default function CSRequestsDashboard() {
       const processedAt = cancelSavedDate ? new Date(`${cancelSavedDate}T12:00:00`).toISOString() : new Date().toISOString();
 
       if (processMode === 'save') {
+        const trimmedFuelRate = newFuelSurchargeRate.trim();
+        let parsedFuelSurchargeRate: number | undefined;
+        if (trimmedFuelRate !== '') {
+          const numericRate = Number(trimmedFuelRate);
+          if (isNaN(numericRate) || numericRate < 0) {
+            toast({
+              variant: 'destructive',
+              title: 'Invalid Fuel Surcharge Rate',
+              description: 'Please enter a valid non-negative percentage for the new fuel surcharge rate.',
+            });
+            setSubmitting(false);
+            return;
+          }
+          parsedFuelSurchargeRate = numericRate;
+        }
+
         if (['Change Frequency & Update Price', 'Keep Frequency & Update Price', 'Remove Specific Service Item'].includes(cancelSaveStrategy)) {
           if (retentionAcceptanceMode === 'electronic_scf') {
             // If strategy involves service/rate changes and electronic SCF is requested, route user to Resell quote process
@@ -1637,6 +1655,7 @@ export default function CSRequestsDashboard() {
 
         const combinedNotes = [
           cancelNotes ? `Notes: ${cancelNotes}` : '',
+          parsedFuelSurchargeRate !== undefined ? `[Agreed Fuel Surcharge Rate]: ${parsedFuelSurchargeRate}% (IT notified to update P+ profile)` : '',
           retentionExcerptNotes ? `[Customer Acceptance Excerpt]: ${retentionExcerptNotes}` : '',
           retentionAcceptanceMode === 'offline_upload' 
             ? `[Verification]: Verified via ${retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed Manual SCF'} from ${retentionSignerName}${retentionSignerEmail ? ` (${retentionSignerEmail})` : ''} on ${retentionAcceptedDate || effectiveSavedDate}.` 
@@ -1655,6 +1674,7 @@ export default function CSRequestsDashboard() {
           effectiveDate: retentionEffectiveDate || effectiveSavedDate,
           acceptanceMethod: retentionAcceptanceMode === 'offline_upload' ? retentionAcceptanceType : 'electronic_scf',
           updatedServices: editServices,
+          ...(parsedFuelSurchargeRate !== undefined ? { newFuelSurchargeRate: parsedFuelSurchargeRate } : {}),
           notes: combinedNotes,
           attachments: updatedProofAttachments,
           processedBy: userDisplayName,
@@ -1673,6 +1693,7 @@ export default function CSRequestsDashboard() {
           effectiveDate: retentionEffectiveDate || effectiveSavedDate,
           acceptanceMethod: retentionAcceptanceMode === 'offline_upload' ? retentionAcceptanceType : 'electronic_scf',
           updatedServices: editServices,
+          ...(parsedFuelSurchargeRate !== undefined ? { newFuelSurchargeRate: parsedFuelSurchargeRate } : {}),
           notes: combinedNotes,
           attachments: updatedProofAttachments,
           processedBy: userDisplayName,
@@ -1709,6 +1730,8 @@ export default function CSRequestsDashboard() {
         }
 
         const activityNote = `Customer Saved from Cancellation (Strategy: ${cancelSaveStrategy}). Type: ${selectedCancellationType}${processCommission ? ' | Commission: Yes (Tracked)' : ''}.${
+          parsedFuelSurchargeRate !== undefined ? ` New Fuel Surcharge Rate: ${parsedFuelSurchargeRate}% (MailPlus IT notified).` : ''
+        }${
           retentionAcceptanceMode === 'offline_upload'
             ? ` Acceptance verified via ${retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed Manual SCF'} from ${retentionSignerName}${retentionSignerEmail ? ` (${retentionSignerEmail})` : ''} on ${retentionAcceptedDate || effectiveSavedDate}.${acceptanceFile ? ` Document: ${acceptanceFile.name}.` : ''}`
             : ''
@@ -1780,9 +1803,42 @@ export default function CSRequestsDashboard() {
             .catch(emailErr => console.error("[CS Requests] Error sending franchisee save email:", emailErr));
         }
 
+        // Notify MailPlus IT if a new fuel surcharge rate was agreed upon
+        if (parsedFuelSurchargeRate !== undefined) {
+          fetch('/api/notifications/email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: 'cs_fuel_surcharge_update_it',
+              payload: {
+                leadId: selectedRequest.leadId,
+                companyName: selectedRequest.companyName,
+                newFuelSurchargeRate: parsedFuelSurchargeRate,
+                effectiveDate: retentionEffectiveDate || effectiveSavedDate,
+                saveStrategy: cancelSaveStrategy,
+                confirmedByName: userDisplayName,
+                confirmedByEmail: userProfile?.email || '',
+                notes: cancelNotes || retentionExcerptNotes || undefined,
+              }
+            })
+          })
+            .then(res => res.json())
+            .then(data => {
+              if (data && !data.success) {
+                console.warn('[CS Requests] IT Fuel Surcharge email failed:', data.reason || data.error);
+                toast({
+                  title: 'IT Notification Warning',
+                  description: `Customer saved, but IT fuel surcharge email failed: ${data.reason || 'Unknown error'}`,
+                  variant: 'destructive',
+                });
+              }
+            })
+            .catch(itEmailErr => console.error('[CS Requests] Error sending IT fuel surcharge email:', itEmailErr));
+        }
+
         toast({
           title: 'Customer Saved',
-          description: `${selectedRequest.companyName} marked as Saved!${sendNotificationEmail && sanitizedTo ? ` Notification sent to ${sanitizedTo}.` : ''}`,
+          description: `${selectedRequest.companyName} marked as Saved!${sendNotificationEmail && sanitizedTo ? ` Notification sent to ${sanitizedTo}.` : ''}${parsedFuelSurchargeRate !== undefined ? ` IT notified of ${parsedFuelSurchargeRate}% fuel surcharge.` : ''}`,
         });
       } else {
         // Resolve Theme, Why, and Reason details
@@ -3642,6 +3698,35 @@ export default function CSRequestsDashboard() {
                                 checked={processCommission}
                                 onCheckedChange={setProcessCommission}
                               />
+                            </div>
+                          </div>
+
+                          {/* Agreed New Fuel Surcharge Rate (%) */}
+                          <div className="p-3 rounded-xl border border-sky-200 bg-sky-50/60 space-y-1.5">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div className="space-y-0.5">
+                                <Label htmlFor="new-fuel-surcharge-rate" className="text-xs font-bold text-slate-800 block">
+                                  New Fuel Surcharge Rate (%) <span className="text-slate-500 font-normal">(Optional)</span>
+                                </Label>
+                                <p className="text-[11px] text-slate-600 leading-snug">
+                                  If saved with a new service fuel surcharge rate, enter it here. Saving will email <span className="font-semibold text-[#095c7b]">mailplusit@mailplus.com.au</span> (CC&apos;ing you) to update the company profile in P+.
+                                </p>
+                              </div>
+                              <div className="relative w-full sm:w-36 shrink-0">
+                                <Input
+                                  id="new-fuel-surcharge-rate"
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  placeholder="e.g. 12.5"
+                                  value={newFuelSurchargeRate}
+                                  onChange={(e) => setNewFuelSurchargeRate(e.target.value)}
+                                  className="h-9 pr-7 text-xs font-semibold bg-white text-right"
+                                />
+                                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500 pointer-events-none">
+                                  %
+                                </span>
+                              </div>
                             </div>
                           </div>
 

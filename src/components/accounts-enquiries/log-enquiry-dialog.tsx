@@ -3130,7 +3130,7 @@ export function LogEnquiryDialog({
                       onClick={() => handleProceedToEmailStep('send_email')}
                     >
                       <Send aria-hidden="true" className="h-3.5 w-3.5" />
-                      Log &amp; Send Explanation
+                      Log &amp; Choose Email
                     </Button>
                   </>
                 )}

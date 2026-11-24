@@ -374,3 +374,104 @@ export function buildFranchiseeChaseEmailHtml(params: {
 
   return wrapInMailPlusEmailShell(body);
 }
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function buildCustomEnquiryEmailHtml(params: {
+  bodyText: string;
+  senderName?: string;
+}): string {
+  const paragraphs = params.bodyText
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map(
+      (p) =>
+        `<p style="margin: 0 0 14px; font-size: 15px; line-height: 1.6; color: #1e293b;">${escapeHtml(
+          p
+        ).replace(/\n/g, '<br />')}</p>`
+    )
+    .join('');
+
+  const body = `
+    ${paragraphs || '<p style="margin: 0 0 14px;">Thank you for contacting MailPlus Accounts.</p>'}
+    ${
+      params.senderName
+        ? `<p style="margin: 18px 0 0; font-size: 15px; line-height: 1.6; color: #1e293b;">Kind regards,<br /><strong>${escapeHtml(params.senderName)}</strong></p>`
+        : ''
+    }
+  `;
+
+  return wrapInMailPlusEmailShell(body);
+}
+
+export function buildItTeamRateUpdateEmailHtml(params: {
+  enquiry: AccountsEnquiry;
+  newRate: number;
+  confirmedBy: string;
+  companyProfileUrl?: string;
+}): string {
+  const { enquiry, newRate, confirmedBy, companyProfileUrl } = params;
+  const safeCompany = escapeHtml(enquiry.companyName);
+  const safeFranchisee = escapeHtml(enquiry.franchisee || 'Unassigned');
+  const safeConfirmedBy = escapeHtml(confirmedBy);
+  const nsBadge = enquiry.netsuiteId ? ` (NS: ${escapeHtml(enquiry.netsuiteId)})` : '';
+
+  const buttonHtml = companyProfileUrl
+    ? `
+      <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin: 22px 0 8px;">
+        <tr>
+          <td align="center" bgcolor="#095c7b" style="border-radius: 8px; background-color: #095c7b;">
+            <a href="${escapeHtml(companyProfileUrl)}" target="_blank" style="display: inline-block; padding: 12px 22px; font-family: 'Inter', system-ui, -apple-system, sans-serif; font-size: 14px; font-weight: 600; color: #ffffff; text-decoration: none; border-radius: 8px;">
+              Open Company Profile in P+
+            </a>
+          </td>
+        </tr>
+      </table>
+    `
+    : '';
+
+  const body = `
+    <h2 style="margin: 0 0 14px; font-size: 19px; font-weight: 700; color: #095c7b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+      Action Required: Update Fuel Surcharge Rate in P+ &mdash; ${safeCompany}
+    </h2>
+    <p style="margin: 0 0 14px; font-size: 15px; line-height: 1.6; color: #1e293b;">
+      Hi IT Team,
+    </p>
+    <p style="margin: 0 0 14px; font-size: 15px; line-height: 1.6; color: #1e293b;">
+      A new fuel surcharge rate of <strong>${newRate}%</strong> has been confirmed for <strong>${safeCompany}</strong>. Please update the new rate on the company profile in ProspectPlus (P+).
+    </p>
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse: collapse; margin: 16px 0; font-size: 13px;">
+      <tr style="background-color: #f8fafc;">
+        <td style="padding: 10px 12px; border: 1px solid #e2e8f0; font-weight: 700; width: 160px; color: #334155;">Customer</td>
+        <td style="padding: 10px 12px; border: 1px solid #e2e8f0; color: #0f172a;">${safeCompany}${nsBadge}</td>
+      </tr>
+      <tr>
+        <td style="padding: 10px 12px; border: 1px solid #e2e8f0; font-weight: 700; color: #334155;">Franchisee</td>
+        <td style="padding: 10px 12px; border: 1px solid #e2e8f0; color: #0f172a;">${safeFranchisee}</td>
+      </tr>
+      <tr style="background-color: #f8fafc;">
+        <td style="padding: 10px 12px; border: 1px solid #e2e8f0; font-weight: 700; color: #334155;">Previous Rate</td>
+        <td style="padding: 10px 12px; border: 1px solid #e2e8f0; color: #0f172a;">${enquiry.currentFuelSurchargeRate}%</td>
+      </tr>
+      <tr>
+        <td style="padding: 10px 12px; border: 1px solid #e2e8f0; font-weight: 700; color: #334155;">New Confirmed Rate</td>
+        <td style="padding: 10px 12px; border: 1px solid #e2e8f0; color: #15803d; font-weight: 700;">${newRate}%</td>
+      </tr>
+      <tr style="background-color: #f8fafc;">
+        <td style="padding: 10px 12px; border: 1px solid #e2e8f0; font-weight: 700; color: #334155;">Confirmed By</td>
+        <td style="padding: 10px 12px; border: 1px solid #e2e8f0; color: #0f172a;">${safeConfirmedBy}</td>
+      </tr>
+    </table>
+    ${buttonHtml}
+  `;
+
+  return wrapInMailPlusEmailShell(body);
+}

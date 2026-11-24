@@ -1,6 +1,7 @@
 'use client'
 
 import React from 'react'
+import { usePermissions } from '@/hooks/use-permissions'
 import { CopyButton } from '@/components/ui/copy-button'
 import { DialerInsightsDialog, DialerInsightsData } from '@/components/dialer-insights-dialog'
 import { ReassignCallDialog, type ReassignCallTarget } from '@/components/reassign-call-dialog'
@@ -351,6 +352,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const router = useRouter();
   const { toast } = useToast();
   const { user, userProfile, isSuperAdmin } = useAuth();
+  const { canView } = usePermissions();
+  const canBtn = (btnId: string) => canView(btnId);
   const [currentFuelSurchargeRate, setCurrentFuelSurchargeRate] = useState<number | null>(null);
   useEffect(() => {
     let cancelled = false;
@@ -2411,7 +2414,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [showAllBranches, setShowAllBranches] = useState(false);
   const [branchSearchQuery, setBranchSearchQuery] = useState('');
   const [branchStateFilter, setBranchStateFilter] = useState<string>('ALL');
-  const hasInvoiceRolePermission = canCreateInvoiceFromCompanyProfile(userProfile, isSuperAdmin);
+  const hasInvoiceRolePermission = canBtn('btnCreateCustomerInvoice') || canCreateInvoiceFromCompanyProfile(userProfile, isSuperAdmin);
   const canCreateInvoice = hasInvoiceRolePermission && isSignedOrWonCompany(lead);
 
   const sortedInvoices = useMemo(() => {
@@ -6187,10 +6190,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
             {callable && value && !isEmpty && (
               <div className="inline-flex items-center gap-0.5">
-                <Button id="step-aircall-link" variant="ghost" size="icon" className="h-6 w-6 rounded-md text-[#095c7b] hover:text-[#095c7b] hover:bg-[#095c7b]/10" onClick={() => handleInitiateCall(leadId, value)} title="Call">
-                  <PhoneCall className="h-3 w-3" />
-                </Button>
-                {!isUserRole && !isFranchiseeRole(userProfile) && (
+                {canBtn('btnCallAircall') && (
+                  <Button id="step-aircall-link" variant="ghost" size="icon" className="h-6 w-6 rounded-md text-[#095c7b] hover:text-[#095c7b] hover:bg-[#095c7b]/10" onClick={() => handleInitiateCall(leadId, value)} title="Call">
+                    <PhoneCall className="h-3 w-3" />
+                  </Button>
+                )}
+                {canBtn('btnSendSms') && (
                   <Button variant="ghost" size="icon" className="h-6 w-6 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100" onClick={() => handleInitiateSms(value, lead.companyName || 'Lead')} title="Send SMS">
                     <MessageSquare className="h-3 w-3" />
                   </Button>
@@ -6301,11 +6306,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   };
 
   const isAdmin = userProfile?.activeRole === 'admin' || (userProfile?.activeRole as string)?.toLowerCase() === 'admin' || userProfile?.role === 'admin' || (userProfile?.activeRole as string)?.toLowerCase() === 'superadmin' || (userProfile?.role as string)?.toLowerCase() === 'superadmin' || isSuperAdmin;
-  const canReprocessNetSuite1900 = isAdmin || isSuperAdmin;
+  const canReprocessNetSuite1900 = canBtn('btnReprocessNetSuite1900');
   const isFinance = Boolean(
     userProfile?.activeRole && ['finance', 'debt management', 'finance manager', 'finanace manager'].includes(userProfile.activeRole.toLowerCase())
   );
-  const canManageInvoicingRules = canManageCompanyInvoicingRules(userProfile, isSuperAdmin);
+  const canManageInvoicingRules = canBtn('btnManageInvoicingRules');
   const isAdminUser = isAdmin || isMarketingSpecialistRole(userProfile) || (userProfile?.activeRole as string) === 'super user' || (userProfile?.activeRole as string) === 'Admin' || userProfile?.assignedRoles?.some((r: string) => ['admin', 'super user', 'account manager admin', 'superadmin'].includes(r.toLowerCase()));
   const isSalesManager = userProfile?.activeRole === 'Sales Manager' || (userProfile?.activeRole as string)?.toLowerCase() === 'sales manager';
   const isLeadGenAdmin = userProfile?.activeRole === 'Lead Gen Admin' || (userProfile?.activeRole as string)?.toLowerCase() === 'lead gen admin';
@@ -6558,7 +6563,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       const isQuoteAcceptedCompany = (lead.status as string) === 'Quote Accepted' || (lead.customerStatus as string) === 'Quote Accepted';
       return (
         <div className="flex flex-wrap items-center gap-2">
-          {canUseMultisiteEmail && !isFranchiseeRole(userProfile) && (
+          {canBtn('btnSendMultisiteEmail') && (
             <Button
               variant="default"
               onClick={() => setIsMultisiteEmailDialogOpen(true)}
@@ -6568,7 +6573,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               Send Email
             </Button>
           )}
-          {isQuoteAcceptedCompany && !isFranchiseeRole(userProfile) && (
+          {isQuoteAcceptedCompany && canBtn('btnCompleteReSign') && (
             <Button
               variant="default"
               onClick={handleCompleteReSignAsSigned}
@@ -6583,7 +6588,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               Complete Re-sign (Mark as Signed)
             </Button>
           )}
-          {localMileStatus?.canReactivate && (
+          {localMileStatus?.canReactivate && canBtn('btnReactivateLocalMile') && (
             <Button
               variant="outline"
               onClick={() => setIsReactivateLocalMileOpen(true)}
@@ -6593,7 +6598,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               Reactivate in LocalMile
             </Button>
           )}
-          {!isCancelledInLocalMile && (
+          {!isCancelledInLocalMile && canBtn('btnGrantLocalMile') && (
             <Button
               variant="outline"
               onClick={() => {
@@ -6610,14 +6615,14 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       );
     }
 
-    if (!showSales && !canUseMultisiteEmail) return null;
+    if (!canBtn('btnLeadSaleDeals') && !canBtn('btnSendMultisiteEmail')) return null;
 
     const isLeadWonOrSigned = lead.status === 'Won' || lead.customerStatus === 'Won' || (lead.status as string) === 'Signed' || (lead.customerStatus as string) === 'Signed';
     const isQuoteAccepted = isScfAcceptedForLead(lead);
 
     const isFranchisee = isFranchiseeRole(userProfile);
 
-    const sendMultisiteEmailItem = (!isFranchisee && canUseMultisiteEmail) ? (
+    const sendMultisiteEmailItem = canBtn('btnSendMultisiteEmail') ? (
       <DropdownMenuItem
         key="multisite-send-email"
         onSelect={(e) => {
@@ -6630,10 +6635,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       </DropdownMenuItem>
     ) : null;
 
-    const signupItem = isFranchisee ? null : (
+    const signupItem = !canBtn('btnLeadQuoteAndSignup') ? null : (
       <DropdownMenuItem
         key="signup"
-        disabled={userProfile?.activeRole === 'user'}
         onSelect={(e) => {
           e.preventDefault();
           if (!isQuoteAccepted) {
@@ -6647,10 +6651,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       </DropdownMenuItem>
     );
 
-    const quoteItem = isFranchisee ? null : (
+    const quoteItem = !canBtn('btnLeadQuoteAndSignup') ? null : (
       <DropdownMenuItem
         key="quote"
-        disabled={userProfile?.activeRole === 'user'}
         onSelect={(e) => {
           e.preventDefault();
           requireLeadType(() => checkPrimary(async () => {
@@ -6775,18 +6778,18 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             : [quoteItem, signupItem, sendMultisiteEmailItem, freeTrialItem, stopLocalMileItem, stopShipMateItem].filter(Boolean);
 
     const hasSalesItems = salesItems.length > 0;
-    const canShowLpoPlus = userProfile?.activeRole !== 'user' && !isLeadWonOrSigned && !isLpoNetworkBucket;
+    const canShowLpoPlus = !isLeadWonOrSigned && !isLpoNetworkBucket && canBtn('btnPushToLpoPlus');
 
     const isNumericLeadId = /^\d+$/.test(lead.id);
     const isLeadSyncedWithNetSuite = isNumericLeadId || Boolean(lead.syncedWithNetSuite || (lead as any).netsuiteId || (lead as any).internalid);
-    const canAccessNetSuiteSync = isAdmin || isSuperAdmin || isAdminUser || isOperationsRole;
+    const canAccessNetSuiteSync = canBtn('btnSyncLpoNetSuite');
     const showNetSuiteSyncBtn = isLpoLeadProcess && canAccessNetSuiteSync && !isNumericLeadId && !isLeadSyncedWithNetSuite;
 
     if (!hasSalesItems && !showNetSuiteSyncBtn && !canShowLpoPlus) return null;
 
     return (
       <div className="flex flex-wrap items-center gap-2">
-        {isLeadWonOrSigned && canUseMultisiteEmail && !isFranchiseeRole(userProfile) && (
+        {isLeadWonOrSigned && canBtn('btnSendMultisiteEmail') && (
           <Button
             variant="default"
             onClick={() => setIsMultisiteEmailDialogOpen(true)}
@@ -6870,7 +6873,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             )}
           </>
         )}
-        {(isSaleDealsVisible(userProfile) || canUseMultisiteEmail) && hasSalesItems && (isNumericLeadId || canUseMultisiteEmail) && (
+        {canBtn('btnLeadSaleDeals') && hasSalesItems && (isNumericLeadId || canBtn('btnSendMultisiteEmail')) && (
           <TooltipProvider>
             <Tooltip>
               <TooltipTrigger asChild>
@@ -7214,7 +7217,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                 <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5 text-slate-500", isRefreshing && "animate-spin")} />
                 Refresh
               </Button>
-              {!isCompanyProfile && !isMultiSiteBucket(lead) && lead.bucket !== 'lpo_network' && !isFranchiseeRole(userProfile) && (
+              {!isCompanyProfile && !isMultiSiteBucket(lead) && lead.bucket !== 'lpo_network' && canBtn('btnLeadMerge') && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -7466,7 +7469,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       />
                     )}
                     {userProfile?.activeRole?.toLowerCase() !== 'user' && (isCompanyProfile || isRtaDeactivated || lead.status === 'Won' || lead.customerStatus === 'Won' || (lead.status as string) === 'Signed' || (lead.customerStatus as string) === 'Signed') && (() => {
-                      const canDirectlyManageRta = canManageRtaCustomerStatus(userProfile, isSuperAdmin);
+                      const canDirectlyManageRta = canBtn('btnManageRtaStatus');
                       return isRtaDeactivated ? (
                         <>
                           <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-300 font-semibold text-xs px-2.5 py-0.5">
@@ -8029,10 +8032,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         })()}
                       </span>
                     </div>
-                    <Button id="step-edit-profile-btn" variant="outline" size="sm" className="h-8 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsEditLeadDialogOpen(true)}>
-                      <Edit className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
-                      Edit Details
-                    </Button>
+                    {canBtn('btnLeadEditProfile') && (
+                      <Button id="step-edit-profile-btn" variant="outline" size="sm" className="h-8 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsEditLeadDialogOpen(true)}>
+                        <Edit className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
+                        Edit Details
+                      </Button>
+                    )}
                   </CardHeader>
                   <CardContent className="p-5 space-y-5">
                     {/* 1. Core Profile & Identifiers (Customer ID, ABN, Industry, Website) */}
@@ -8577,8 +8582,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           icon={Store}
                           label="Franchisee Name"
                           value={franchiseeDetails?.name || (lead.franchisee && isNaN(Number(lead.franchisee)) ? lead.franchisee : null) || '- Unassigned -'}
-                          actionIcon={canChangeFranchisee(lead, userProfile, isSuperAdmin) ? Search : undefined}
-                          onActionClick={canChangeFranchisee(lead, userProfile, isSuperAdmin) ? handleFranchiseeLookup : undefined}
+                          actionIcon={canBtn('btnChangeFranchisee') ? Search : undefined}
+                          onActionClick={canBtn('btnChangeFranchisee') ? handleFranchiseeLookup : undefined}
                           isActionLoading={isLookingUpFranchisee}
                           actionClassName="text-amber-600 hover:text-amber-700 hover:bg-amber-50"
                         />
@@ -8679,9 +8684,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       Locations &amp; Territory Coverage
                     </CardTitle>
                     <div className="flex items-center gap-2">
-                      {(!isCompanyProfile || canEditSignedCustomerAddress(userProfile, isSuperAdmin)) && (
+                      {(!isCompanyProfile || canBtn('btnEditSignedAddress')) && (
                         <>
-                          {(isSignedCustomer(lead) ? canEditSignedCustomerAddress(userProfile, isSuperAdmin) : !isFranchiseeRole(userProfile)) ? (
+                          {(isSignedCustomer(lead) ? canBtn('btnEditSignedAddress') : !isFranchiseeRole(userProfile)) ? (
                             <Button variant="outline" size="sm" className="h-7 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsAddressDialogOpen(true)}>
                               <Edit className="mr-1.5 h-3 w-3 text-[#095c7b]" />
                               Edit Site
@@ -8692,7 +8697,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               Request Site Edit
                             </Button>
                           )}
-                          {(!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin)) && (
+                          {(!isSignedCustomer(lead) || canBtn('btnEditSignedAddress')) && (
                             <Button variant="outline" size="sm" className="h-7 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsPostalAddressDialogOpen(true)}>
                               <Inbox className="mr-1.5 h-3 w-3 text-[#095c7b]" />
                               {lead.postalAddress?.street ? 'Edit Postal' : 'Add Postal'}
@@ -10017,7 +10022,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
                                     {/* ShipMate Actions */}
                                     {contact.shipmateStatus !== 'Activated' ? (
-                                      !isFranchiseeRole(userProfile) ? (
+                                      canBtn('btnGrantShipMate') ? (
                                         <Button
                                           variant="outline"
                                           size="sm"
@@ -13160,45 +13165,37 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           Complete Re-sign (Mark as Signed)
                         </Button>
                       )}
-                      {!isLpoNetworkBucket && (() => {
-                        const roleLower = (userProfile?.activeRole || userProfile?.role || '').toLowerCase().trim();
-                        const assignedRolesLower = (userProfile?.assignedRoles || []).map(r => String(r).toLowerCase().trim());
-                        const isCustomerSuccess = roleLower === 'customer success' || roleLower === 'customer_success' || assignedRolesLower.includes('customer success');
-                        const isCustomerServiceOrUser = !isCustomerSuccess && ['user', 'customer service', 'customer_service'].includes(roleLower);
-                        const canNotifyAm = isCustomerSuccess || ['user', 'customer service', 'customer_service'].includes(roleLower);
-
-                        return (
-                          <>
-                            {!isCustomerServiceOrUser && !isFranchiseeRole(userProfile) && (
-                              <Button
-                                className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs h-9 text-xs"
-                                variant="default"
-                                onClick={() => { requireLeadType(() => checkPrimary(async () => { await ensureFranchiseeIdField(); setServiceSelectionMode('Resell'); setIsServiceSelectionOpen(true); })); }}
-                              >
-                                <Briefcase className="mr-2 h-3.5 w-3.5" />Resell / Send New Quote
-                              </Button>
-                            )}
-                            {canUseMultisiteEmail && !isFranchiseeRole(userProfile) && (
-                              <Button
-                                className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs h-9 text-xs"
-                                variant="default"
-                                onClick={() => setIsMultisiteEmailDialogOpen(true)}
-                              >
-                                <Mail className="mr-2 h-3.5 w-3.5" />Send Email
-                              </Button>
-                            )}
-                            {canNotifyAm && (
-                              <Button
-                                className="w-full justify-start bg-white hover:bg-emerald-50/60 font-medium text-emerald-700 border-emerald-200 h-9 text-xs"
-                                variant="outline"
-                                onClick={() => setIsNotifyUpsellDialogOpen(true)}
-                              >
-                                <TrendingUp className="mr-2 h-3.5 w-3.5" />Notify AM for Upsell / Resell
-                              </Button>
-                            )}
-                          </>
-                        );
-                      })()}
+                      {!isLpoNetworkBucket && (
+                        <>
+                          {canBtn('btnResellSendQuote') && (
+                            <Button
+                              className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs h-9 text-xs"
+                              variant="default"
+                              onClick={() => { requireLeadType(() => checkPrimary(async () => { await ensureFranchiseeIdField(); setServiceSelectionMode('Resell'); setIsServiceSelectionOpen(true); })); }}
+                            >
+                              <Briefcase className="mr-2 h-3.5 w-3.5" />Resell / Send New Quote
+                            </Button>
+                          )}
+                          {canBtn('btnSendMultisiteEmail') && (
+                            <Button
+                              className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#084c66] shadow-xs h-9 text-xs"
+                              variant="default"
+                              onClick={() => setIsMultisiteEmailDialogOpen(true)}
+                            >
+                              <Mail className="mr-2 h-3.5 w-3.5" />Send Email
+                            </Button>
+                          )}
+                          {canBtn('btnNotifyAmUpsell') && (
+                            <Button
+                              className="w-full justify-start bg-white hover:bg-emerald-50/60 font-medium text-emerald-700 border-emerald-200 h-9 text-xs"
+                              variant="outline"
+                              onClick={() => setIsNotifyUpsellDialogOpen(true)}
+                            >
+                              <TrendingUp className="mr-2 h-3.5 w-3.5" />Notify AM for Upsell / Resell
+                            </Button>
+                          )}
+                        </>
+                      )}
                       {canCreateInvoice && (
                         <Button
                           className="w-full justify-start font-semibold bg-[#095c7b] text-white hover:bg-[#07475f] shadow-xs h-9 text-xs"
@@ -13213,10 +13210,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block px-1">
                         Account Enquiries &amp; Requests
                       </span>
-                      <Button className="w-full justify-start font-medium bg-white hover:bg-emerald-50/60 text-emerald-700 border-emerald-200 h-9 text-xs" variant="outline" onClick={() => setIsOnboardingDialogOpen(true)}>
-                        <CalendarCheck className="mr-2 h-3.5 w-3.5 text-emerald-600" />Organise Onboarding Request
-                      </Button>
-                      {isCompanyProfile && lead.status !== 'Lost Customer' && (
+                      {canBtn('btnOrganiseOnboarding') && (
+                        <Button className="w-full justify-start font-medium bg-white hover:bg-emerald-50/60 text-emerald-700 border-emerald-200 h-9 text-xs" variant="outline" onClick={() => setIsOnboardingDialogOpen(true)}>
+                          <CalendarCheck className="mr-2 h-3.5 w-3.5 text-emerald-600" />Organise Onboarding Request
+                        </Button>
+                      )}
+                      {isCompanyProfile && lead.status !== 'Lost Customer' && canBtn('btnLogAccountsEnquiry') && (
                         <Button
                           className="w-full justify-start font-semibold bg-sky-50/70 hover:bg-sky-100/80 text-[#095c7b] border-[#095c7b]/30 h-9 text-xs transition-colors"
                           variant="outline"
@@ -13240,7 +13239,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             Pending
                           </Badge>
                         </Button>
-                      ) : (
+                      ) : canBtn('btnRequestServiceChange') ? (
                         <Button
                           className="w-full justify-start font-medium bg-white hover:bg-slate-50 text-slate-700 border-slate-200 h-9 text-xs"
                           variant="outline"
@@ -13248,7 +13247,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         >
                           <Wrench className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />Request Service Change
                         </Button>
-                      )}
+                      ) : null}
                       {pendingCancellationRequest && (
                         <Button
                           className="w-full justify-between font-semibold bg-rose-50 hover:bg-rose-100 text-rose-900 border-rose-300 hover:border-rose-400 shadow-2xs transition-all h-9 text-xs"
@@ -13274,7 +13273,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block px-1">
                     Activity &amp; Notes
                   </span>
-                  {(!isCompanyProfile && !isSignedCustomer(lead) && (showCall || showProcessLead) && lead.bucket !== 'lpo_network' && !isLpoLeadProcess) && (
+                  {(!isCompanyProfile && !isSignedCustomer(lead) && lead.bucket !== 'lpo_network' && !isLpoLeadProcess && canBtn('btnLogOutcomeCall')) && (
                     <TooltipProvider>
                       <Tooltip>
                         <TooltipTrigger asChild>
@@ -13299,13 +13298,13 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       </Tooltip>
                     </TooltipProvider>
                   )}
-                  {((!isCompanyProfile && showNote) || isCompanyProfile) && (
+                  {canBtn('btnLogNote') && (
                     <Button id="step-log-note-btn" className="w-full justify-start bg-white hover:bg-slate-50 text-slate-700 border-slate-200 h-9 text-xs font-medium" variant="outline" onClick={() => setIsLogNoteOpen(true)}>
                       <ClipboardEdit className="mr-2 h-3.5 w-3.5 text-slate-500" />Log a Note
                     </Button>
                   )}
                 </div>
-                {isFranchiseeRole(userProfile) && (
+                {canBtn('btnEmailAleyna') && (
                   <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
                     <Button
                       className="w-full justify-start bg-white hover:bg-sky-50/60 text-[#095c7b] border-slate-200 h-9 text-xs font-semibold"
@@ -13354,8 +13353,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     lead.status === 'LocalMile Trial Stopped' ||
                     lead.customerStatus === 'LocalMile Trial Stopped'
                   );
-                  const canManage = userProfile?.activeRole?.toLowerCase() !== 'user';
-                  const hasSecondaryControls = (isLocalMileRelevant && canManage) || isCompanyProfile || isSignedCustomer(lead) || canReprocessNetSuite1900;
+                  const hasSecondaryControls = isLocalMileRelevant || isCompanyProfile || isSignedCustomer(lead) || canReprocessNetSuite1900;
 
                   if (!hasSecondaryControls) return null;
 
@@ -13380,26 +13378,28 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             <RefreshCw className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />Reprocess Quote / Signup (API 1900)
                           </Button>
                         )}
-                        {(isCompanyProfile || isSignedCustomer(lead)) && !isFranchiseeRole(userProfile) && (
+                        {(isCompanyProfile || isSignedCustomer(lead)) && canBtn('btnResendSignupConfirmation') && (
                           <Button className="w-full justify-start font-medium bg-white hover:bg-slate-50 text-slate-700 border-slate-200 h-8 text-xs" variant="outline" onClick={() => { setResendScfId(undefined); setIsServiceSelectionOpen(true); setServiceSelectionMode('Confirm Signup'); }}>
                             <Mail className="mr-2 h-3.5 w-3.5 text-slate-500" />Resend Signup Confirmation
                           </Button>
                         )}
 
-                        {isLocalMileRelevant && canManage && (
+                        {isLocalMileRelevant && (canBtn('btnTransferLocalMile') || canBtn('btnStopFreeTrial') || canBtn('btnDeactivateLocalMile')) && (
                           <div className="space-y-1.5">
                             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block px-1">
                               LocalMile Controls
                             </span>
-                            <Button
-                              className="w-full justify-start bg-white hover:bg-slate-50 text-slate-700 border-slate-200 font-medium h-8 text-xs"
-                              variant="outline"
-                              onClick={() => setIsTransferLocalMileOpen(true)}
-                            >
-                              <ArrowRightLeft className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />
-                              Transfer from Prior Account
-                            </Button>
-                            {!isLocalMileTrialStopped && (
+                            {canBtn('btnTransferLocalMile') && (
+                              <Button
+                                className="w-full justify-start bg-white hover:bg-slate-50 text-slate-700 border-slate-200 font-medium h-8 text-xs"
+                                variant="outline"
+                                onClick={() => setIsTransferLocalMileOpen(true)}
+                              >
+                                <ArrowRightLeft className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />
+                                Transfer from Prior Account
+                              </Button>
+                            )}
+                            {!isLocalMileTrialStopped && canBtn('btnStopFreeTrial') && (
                               <Button
                                 className="w-full justify-start bg-white hover:bg-amber-50 text-amber-800 border-amber-200 font-medium h-8 text-xs"
                                 variant="outline"
@@ -13409,7 +13409,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                 Stop Free Trial
                               </Button>
                             )}
-                            {!isCancelledInLocalMile && (
+                            {!isCancelledInLocalMile && canBtn('btnDeactivateLocalMile') && (
                               <Button
                                 className="w-full justify-start bg-white hover:bg-rose-50 text-rose-700 border-rose-200 font-medium h-8 text-xs"
                                 variant="outline"
@@ -13426,7 +13426,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
                             {lead.status !== 'Lost Customer' ? (
                               <>
-                                {!isLpoNetworkBucket && (
+                                {!isLpoNetworkBucket && canBtn('btnRequestCancellation') && (
                                   <Button
                                     className="w-full justify-start bg-white hover:bg-amber-50 text-amber-800 border-amber-200 font-medium h-8 text-xs"
                                     variant="outline"
@@ -13439,7 +13439,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                     Request Cancellation
                                   </Button>
                                 )}
-                                {isAdmin && (
+                                {canBtn('btnCancelCustomerDirectly') && (
                                   <Button
                                     className="w-full justify-start bg-white hover:bg-destructive/10 text-destructive border-destructive/20 font-medium h-8 text-xs"
                                     variant="outline"
@@ -13509,7 +13509,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     </span>
                   </div>
 
-                  {!isCompanyProfile && showSchedule && (
+                  {!isCompanyProfile && canBtn('btnScheduleAppointment') && (
                     <Button className="w-full bg-[#095c7b] hover:bg-[#084c66] text-white font-semibold shadow-xs h-9 text-xs" onClick={() => setIsScheduleAppointmentOpen(true)}>
                       <CalendarIcon className="mr-2 h-3.5 w-3.5" />Schedule Appointment
                     </Button>
@@ -13677,7 +13677,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   </CollapsibleTrigger>
                   <CollapsibleContent>
                     <CardContent className="pt-3.5 pb-4 px-4 space-y-3">
-                      {canChangeBucket(userProfile, isSuperAdmin) && (
+                      {canBtn('btnChangeBucket') && (
                         <div className="space-y-1.5">
                           <span className="text-[11px] font-semibold text-slate-500">Change Bucket</span>
                           <Select value={lead.bucket || (lead.fieldSales ? 'field_sales' : 'outbound')} onValueChange={handleBucketChange}>
@@ -13706,7 +13706,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           <span className="text-xs font-semibold text-slate-700">
                             Account Manager: <strong className="text-slate-900">{lead.accountManagerAssigned || 'Unassigned'}</strong>
                           </span>
-                          {canReassignLead(userProfile, isSuperAdmin) ? (
+                          {canBtn('btnReassignLead') ? (
                             <Select value={lead.accountManagerAssigned || undefined} onValueChange={handleAccountManagerChange}>
                               <SelectTrigger className="w-full h-8 text-xs bg-white border-slate-200 shadow-2xs">
                                 <SelectValue placeholder="Assign AM" />
@@ -13721,7 +13721,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               </SelectContent>
                             </Select>
                           ) : (
-                            isAccountManagerUser(userProfile) && (
+                            canBtn('btnRequestLeadAssignment') && (
                               <Button variant="outline" size="sm" className="w-full h-8 text-xs bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 hover:bg-[#095c7b]/20 font-medium" onClick={() => setIsRequestAssignmentOpen(true)}>
                                 Request Lead Assignment
                               </Button>
@@ -13776,14 +13776,15 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                   </CollapsibleTrigger>
                   <CollapsibleContent>
                     <CardContent className="pt-3.5 pb-4 px-4 space-y-3">
-                      <Button
-                        className="w-full justify-start bg-white hover:bg-slate-50 border-slate-200 text-slate-700 font-medium h-8 text-xs"
-                        variant="outline"
-                        disabled={userProfile?.activeRole === 'user'}
-                        onClick={() => requireLeadType(() => setIsMarketingListDialogOpen(true))}
-                      >
-                        <ListFilter className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />Add to Marketing List
-                      </Button>
+                      {canBtn('btnAddToMarketingList') && (
+                        <Button
+                          className="w-full justify-start bg-white hover:bg-slate-50 border-slate-200 text-slate-700 font-medium h-8 text-xs"
+                          variant="outline"
+                          onClick={() => requireLeadType(() => setIsMarketingListDialogOpen(true))}
+                        >
+                          <ListFilter className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />Add to Marketing List
+                        </Button>
+                      )}
                       <div className="pt-1">
                         <LeadNurtureCard
                           leadId={lead.id}
@@ -14071,7 +14072,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         companyName={lead.companyName}
         nsId={lead.id}
         triggeredBy={userProfile?.displayName || userProfile?.name || userProfile?.email || 'Staff User'}
-        requestOnly={!canManageRtaCustomerStatus(userProfile, isSuperAdmin)}
+        requestOnly={!canBtn('btnManageRtaStatus')}
         requesterInfo={{
           uid: user?.uid || userProfile?.uid,
           name: userProfile?.displayName || userProfile?.name || user?.displayName || userProfile?.email || 'Staff User',

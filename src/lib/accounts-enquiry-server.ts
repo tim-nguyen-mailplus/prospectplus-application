@@ -44,7 +44,9 @@ import {
   isOpenEnquiry,
 } from './accounts-enquiry-helper';
 import {
+  buildCustomEnquiryEmailHtml,
   buildFranchiseeChaseEmailHtml,
+  buildItTeamRateUpdateEmailHtml,
   buildOffer228EmailHtml,
   buildOfferAcceptedConfirmationEmailHtml,
   buildStaffRateUpdatedEmailHtml,
@@ -55,8 +57,166 @@ import {
 const COLLECTION = 'accounts_enquiries';
 const TYPES_COLLECTION = 'accounts_enquiry_types';
 const ACCOUNTS_STAFF_EMAIL = 'accounts@mailplus.com.au';
+const IT_TEAM_EMAIL = 'mailplusit@mailplus.com.au';
 const SARAH_EMAIL = 'sarah.hart@mailplus.com.au';
 const ALEX_EMAIL = 'alexandra.bathman@mailplus.com.au';
+
+function resolveSenderFromEmail(fromEmail?: string, actor?: string): string {
+  const candidates = [fromEmail, actor];
+  for (const candidate of candidates) {
+    const trimmed = candidate?.trim();
+    if (!trimmed) continue;
+    const angleMatch = trimmed.match(/<([^>]+)>/);
+    const emailPart = (angleMatch ? angleMatch[1] : trimmed).trim().toLowerCase();
+    if (emailPart.endsWith('@mailplus.com.au') && emailPart.includes('@')) {
+      return trimmed;
+    }
+  }
+  return ACCOUNTS_STAFF_EMAIL;
+}
+
+interface CustomerResolutionEmailOptions {
+  template?: string;
+  marketingTemplateId?: string;
+  to?: string;
+  cc?: string;
+  subject?: string;
+  customMessage?: string;
+  attachments?: Array<{ name: string; url: string }>;
+}
+
+async function sendEnquiryCustomerResolutionEmail(params: {
+  enquiry: AccountsEnquiry;
+  to: string;
+  actor: string;
+  fromEmail?: string;
+  rateForEmail: number;
+  nowIso: string;
+  defaultTemplate?: string;
+  defaultSubject?: string;
+  options?: CustomerResolutionEmailOptions;
+}): Promise<AccountsEnquiryEmailLog> {
+  const { enquiry, to, actor, fromEmail, rateForEmail, nowIso, options } = params;
+  const customerTemplate =
+    options?.template || params.defaultTemplate || 'offer_accepted_confirmation';
+  const isCustom = customerTemplate === 'custom' && !options?.marketingTemplateId;
+  const isBuiltinCustomerTpl =
+    BUILTIN_ENQUIRY_TEMPLATES.has(customerTemplate) && !options?.marketingTemplateId;
+  const customerMarketingTplId =
+    options?.marketingTemplateId ||
+    (!isBuiltinCustomerTpl && !isCustom ? customerTemplate : undefined);
+
+  const emailParams = {
+    companyName: enquiry.companyName,
+    contactName: enquiry.contactName,
+    currentRate: enquiry.currentFuelSurchargeRate,
+    offeredRate: rateForEmail,
+    invoiceNumber: enquiry.invoiceNumber,
+    customMessage: options?.customMessage?.trim(),
+    senderName: actor,
+  };
+
+  let html = '';
+  let compiledTplName = '';
+  let compiledTplSubject = '';
+
+  if (customerMarketingTplId) {
+    const compiled = await compileMarketingTemplateForEnquiry(
+      customerMarketingTplId,
+      {
+        ...emailParams,
+        contactEmail: enquiry.contactEmail,
+        franchisee: enquiry.franchisee,
+        accountManagerName: enquiry.accountManager,
+        accountManagerEmail: enquiry.accountManagerEmail,
+        leadId: enquiry.leadId,
+      }
+    );
+    html = compiled.html;
+    compiledTplName = compiled.name;
+    compiledTplSubject = compiled.subject;
+  } else if (isCustom) {
+    html = buildCustomEnquiryEmailHtml({
+      bodyText: options?.customMessage?.trim() || '',
+      senderName: actor,
+    });
+  } else if (customerTemplate === 'standard_explanation') {
+    html = buildStandardExplanationEmailHtml(emailParams);
+  } else if (customerTemplate === 'offer_22_8') {
+    html = buildOffer228EmailHtml(emailParams);
+  } else {
+    html = buildOfferAcceptedConfirmationEmailHtml(emailParams);
+  }
+
+  const rawCustomSubject = options?.subject?.trim();
+  const compiledCustomSubject = rawCustomSubject
+    ? compileEnquiryEmailContent({
+        subject: rawCustomSubject,
+        companyName: enquiry.companyName,
+        contactName: enquiry.contactName,
+        contactEmail: enquiry.contactEmail,
+        franchisee: enquiry.franchisee,
+        currentRate: enquiry.currentFuelSurchargeRate,
+        offeredRate: rateForEmail,
+        invoiceNumber: enquiry.invoiceNumber,
+        customMessage: options?.customMessage?.trim(),
+        senderName: actor,
+        accountManagerName: enquiry.accountManager,
+        accountManagerEmail: enquiry.accountManagerEmail,
+        leadId: enquiry.leadId,
+      }).subject
+    : '';
+
+  const subject =
+    compiledCustomSubject ||
+    compiledTplSubject ||
+    params.defaultSubject ||
+    getDefaultEmailSubject(
+      (isBuiltinCustomerTpl ? customerTemplate : 'offer_accepted_confirmation') as
+        | 'standard_explanation'
+        | 'offer_22_8'
+        | 'offer_accepted_confirmation',
+      enquiry.companyName,
+      rateForEmail
+    );
+
+  const sendRes = await sendPhysicalEmail({
+    to,
+    cc: options?.cc?.trim() || undefined,
+    subject,
+    html,
+    leadId: enquiry.leadId,
+    customFrom: resolveSenderFromEmail(fromEmail, actor),
+    attachments: options?.attachments,
+    campaignId: 'fuel_surcharge_templates',
+    campaignName: 'Fuel Surcharge Templates',
+    trackingCategory: 'accounts_enquiry',
+  });
+
+  if (!sendRes.success) {
+    throw new Error(sendRes.error || 'Failed to send customer email');
+  }
+
+  return {
+    id: `${Date.now()}-confirm`,
+    template: customerTemplate,
+    ...(customerMarketingTplId ? { marketingTemplateId: customerMarketingTplId } : {}),
+    templateLabel:
+      compiledTplName ||
+      (isCustom
+        ? 'Custom Email'
+        : customerTemplate === 'standard_explanation'
+          ? 'Standard Explanation'
+          : customerTemplate === 'offer_22_8'
+            ? `Reduced Rate Offer (${rateForEmail}%)`
+            : 'Offer Accepted Confirmation'),
+    campaignName: 'Fuel Surcharge Templates',
+    to,
+    subject,
+    sentAt: nowIso,
+    sentBy: actor,
+  };
+}
 
 function createTimelineEntry(
   action: string,
@@ -879,6 +1039,7 @@ export async function sendEnquiryTemplateEmail(
     declineButtonLabel?: string;
     attachments?: Array<{ name: string; url: string }>;
     actor: string;
+    fromEmail?: string;
   }
 ): Promise<AccountsEnquiry> {
   const enquiry = await getAccountsEnquiryById(enquiryId);
@@ -996,7 +1157,7 @@ export async function sendEnquiryTemplateEmail(
     subject,
     html,
     leadId: enquiry.leadId,
-    customFrom: ACCOUNTS_STAFF_EMAIL,
+    customFrom: resolveSenderFromEmail(input.fromEmail, input.actor),
     attachments: input.attachments,
     campaignId: 'fuel_surcharge_templates',
     campaignName: 'Fuel Surcharge Templates',
@@ -1079,19 +1240,13 @@ export async function acceptEnquiryOffer(
   enquiryId: string,
   input: {
     actor: string;
+    fromEmail?: string;
     method?: 'email_yes' | 'phone' | 'franchisee_honoured';
     notes?: string;
     offeredRate?: number;
     respondedAt?: string;
     sendConfirmationToCustomer?: boolean;
-    customerEmailOptions?: {
-      template?: string;
-      marketingTemplateId?: string;
-      to?: string;
-      cc?: string;
-      subject?: string;
-      customMessage?: string;
-    };
+    customerEmailOptions?: CustomerResolutionEmailOptions;
   }
 ): Promise<AccountsEnquiry> {
   const enquiry = await getAccountsEnquiryById(enquiryId);
@@ -1176,88 +1331,17 @@ export async function acceptEnquiryOffer(
   // 2. Send confirmation email to customer if email exists & requested
   const customerTo = input.customerEmailOptions?.to?.trim() || enquiry.contactEmail;
   if (input.sendConfirmationToCustomer !== false && customerTo) {
-    const customerTemplate =
-      input.customerEmailOptions?.template || 'offer_accepted_confirmation';
-    const isBuiltinCustomerTpl =
-      BUILTIN_ENQUIRY_TEMPLATES.has(customerTemplate) &&
-      !input.customerEmailOptions?.marketingTemplateId;
-    const customerMarketingTplId =
-      input.customerEmailOptions?.marketingTemplateId ||
-      (!isBuiltinCustomerTpl ? customerTemplate : undefined);
-
-    const emailParams = {
-      companyName: enquiry.companyName,
-      contactName: enquiry.contactName,
-      currentRate: enquiry.currentFuelSurchargeRate,
-      offeredRate: targetRate,
-      invoiceNumber: enquiry.invoiceNumber,
-      customMessage: input.customerEmailOptions?.customMessage?.trim(),
-      senderName: input.actor,
-    };
-
-    let confirmHtml = '';
-    let compiledTplName = '';
-    let compiledTplSubject = '';
-
-    if (customerMarketingTplId) {
-      const compiled = await compileMarketingTemplateForEnquiry(
-        customerMarketingTplId,
-        {
-          ...emailParams,
-          franchisee: enquiry.franchisee,
-        }
-      );
-      confirmHtml = compiled.html;
-      compiledTplName = compiled.name;
-      compiledTplSubject = compiled.subject;
-    } else if (customerTemplate === 'standard_explanation') {
-      confirmHtml = buildStandardExplanationEmailHtml(emailParams);
-    } else if (customerTemplate === 'offer_22_8') {
-      confirmHtml = buildOffer228EmailHtml(emailParams);
-    } else {
-      confirmHtml = buildOfferAcceptedConfirmationEmailHtml(emailParams);
-    }
-
-    const confirmSubject =
-      input.customerEmailOptions?.subject?.trim() ||
-      compiledTplSubject ||
-      getDefaultEmailSubject(
-        (isBuiltinCustomerTpl ? customerTemplate : 'offer_accepted_confirmation') as
-          | 'standard_explanation'
-          | 'offer_22_8'
-          | 'offer_accepted_confirmation',
-        enquiry.companyName,
-        targetRate
-      );
-
-    await sendPhysicalEmail({
+    const emailLog = await sendEnquiryCustomerResolutionEmail({
+      enquiry,
       to: customerTo,
-      cc: input.customerEmailOptions?.cc?.trim() || undefined,
-      subject: confirmSubject,
-      html: confirmHtml,
-      leadId: enquiry.leadId,
-      customFrom: ACCOUNTS_STAFF_EMAIL,
-      campaignId: 'fuel_surcharge_templates',
-      campaignName: 'Fuel Surcharge Templates',
-      trackingCategory: 'accounts_enquiry',
+      actor: input.actor,
+      fromEmail: input.fromEmail,
+      rateForEmail: targetRate,
+      nowIso,
+      defaultTemplate: 'offer_accepted_confirmation',
+      options: input.customerEmailOptions,
     });
-    newEmailLogs.push({
-      id: `${Date.now()}-confirm`,
-      template: customerTemplate,
-      ...(customerMarketingTplId ? { marketingTemplateId: customerMarketingTplId } : {}),
-      templateLabel:
-        compiledTplName ||
-        (customerTemplate === 'standard_explanation'
-          ? 'Standard Explanation'
-          : customerTemplate === 'offer_22_8'
-            ? `Reduced Rate Offer (${targetRate}%)`
-            : 'Offer Accepted Confirmation'),
-      campaignName: 'Fuel Surcharge Templates',
-      to: customerTo,
-      subject: confirmSubject,
-      sentAt: nowIso,
-      sentBy: input.actor,
-    });
+    newEmailLogs.push(emailLog);
   }
 
   // 3. Notify relevant staff (Accounts + Account Manager + Sarah if escalated)
@@ -1291,6 +1375,47 @@ export async function acceptEnquiryOffer(
     templateLabel: 'Staff Rate Updated Notification',
     to: staffTo,
     subject: staffSubject,
+    sentAt: nowIso,
+    sentBy: input.actor,
+  });
+
+  // 4. Notify IT Team (mailplusit@mailplus.com.au) CC'ing the confirming user to update rate in P+ company profile
+  const appBaseUrl =
+    process.env.NEXT_PUBLIC_APP_URL ||
+    process.env.NEXT_PUBLIC_BASE_URL ||
+    'https://prospectplus.mailplus.com.au';
+  const companyProfileUrl = enquiry.leadId
+    ? `${appBaseUrl.replace(/\/$/, '')}/companies/${enquiry.leadId}`
+    : undefined;
+  const senderFrom = resolveSenderFromEmail(input.fromEmail, input.actor);
+  const angleMatch = senderFrom.match(/<([^>]+)>/);
+  const confirmingUserEmail = (angleMatch ? angleMatch[1] : senderFrom).trim();
+  const itCc =
+    confirmingUserEmail && confirmingUserEmail.toLowerCase() !== IT_TEAM_EMAIL
+      ? confirmingUserEmail
+      : undefined;
+  const itSubject = `P+ Company Profile Fuel Surcharge Update (${targetRate}%): ${enquiry.companyName}`;
+
+  await sendPhysicalEmail({
+    to: IT_TEAM_EMAIL,
+    cc: itCc,
+    subject: itSubject,
+    html: buildItTeamRateUpdateEmailHtml({
+      enquiry: updatedEnquiryForEmail,
+      newRate: targetRate,
+      confirmedBy: input.actor,
+      companyProfileUrl,
+    }),
+    leadId: enquiry.leadId,
+    customFrom: senderFrom,
+    skipTracking: true,
+  });
+  newEmailLogs.push({
+    id: `${Date.now()}-it-team`,
+    template: 'it_team_rate_update',
+    templateLabel: 'IT Team Rate Update Notification',
+    to: IT_TEAM_EMAIL,
+    subject: itSubject,
     sentAt: nowIso,
     sentBy: input.actor,
   });
@@ -1912,6 +2037,8 @@ export async function updateAccountsEnquiryStatus(
     status: AccountsEnquiryStatus;
     notes?: string;
     actor: string;
+    fromEmail?: string;
+    customerEmailOptions?: CustomerResolutionEmailOptions;
   }
 ): Promise<AccountsEnquiry> {
   const enquiry = await getAccountsEnquiryById(enquiryId);
@@ -1925,6 +2052,36 @@ export async function updateAccountsEnquiryStatus(
   const meta = getStatusMetadata(input.status, enquiry.sarahFollowUpAttempts.length);
   const isFinal = FINAL_CLOSED_STATUSES.includes(input.status);
 
+  const emailLogsToAdd: AccountsEnquiryEmailLog[] = [];
+  const timelineEntries: AccountsEnquiryTimelineEntry[] = [
+    createTimelineEntry(`Status updated to ${meta.label}`, input.actor, input.notes),
+  ];
+
+  const customerTo = input.customerEmailOptions?.to?.trim();
+  if (customerTo) {
+    const emailLog = await sendEnquiryCustomerResolutionEmail({
+      enquiry,
+      to: customerTo,
+      actor: input.actor,
+      fromEmail: input.fromEmail,
+      rateForEmail: enquiry.currentFuelSurchargeRate ?? DEFAULT_CURRENT_FUEL_SURCHARGE_RATE,
+      nowIso,
+      defaultTemplate: 'standard_explanation',
+      defaultSubject: `MailPlus Accounts Enquiry Update — ${enquiry.companyName}`,
+      options: input.customerEmailOptions,
+    });
+    emailLogsToAdd.push(emailLog);
+    timelineEntries.push(
+      createTimelineEntry(
+        `Sent "${emailLog.templateLabel}" email to ${customerTo}`,
+        input.actor,
+        input.customerEmailOptions?.cc?.trim()
+          ? `CC: ${input.customerEmailOptions.cc.trim()} | Subject: ${emailLog.subject}`
+          : `Subject: ${emailLog.subject}`
+      )
+    );
+  }
+
   const updates: Partial<AccountsEnquiry> = {
     status: input.status,
     owner: meta.owner,
@@ -1935,6 +2092,9 @@ export async function updateAccountsEnquiryStatus(
       ? { finalSurchargeRate: enquiry.currentFuelSurchargeRate }
       : {}),
     ...(input.status === 'closed_no_change' ? { isParallelOwnership: false } : {}),
+    ...(emailLogsToAdd.length > 0
+      ? { emailsSent: [...(enquiry.emailsSent || []), ...emailLogsToAdd] }
+      : {}),
     previousState: {
       status: enquiry.status,
       owner: enquiry.owner,
@@ -1952,10 +2112,7 @@ export async function updateAccountsEnquiryStatus(
     },
     ...(isFinal ? { resolvedAt: nowIso, closedAt: nowIso, closedBy: input.actor } : {}),
     updatedAt: nowIso,
-    timeline: [
-      ...enquiry.timeline,
-      createTimelineEntry(`Status updated to ${meta.label}`, input.actor, input.notes),
-    ],
+    timeline: [...enquiry.timeline, ...timelineEntries],
   };
 
   await adminDb.collection(COLLECTION).doc(enquiryId).update(updates);

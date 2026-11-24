@@ -6,6 +6,7 @@ import { LeadProfile } from '@/components/lead-profile'
 import { AccessDenied } from '@/components/access-denied'
 import { canFranchiseeAccessLead } from '@/lib/lead-permissions'
 import { useAuth } from '@/hooks/use-auth'
+import { usePermissions } from '@/hooks/use-permissions'
 import { FullScreenLoader } from '@/components/ui/loader'
 import type { Lead } from '@/lib/types'
 import React, { useEffect, useState } from 'react'
@@ -14,9 +15,12 @@ export default function LeadProfilePage() {
   const params = useParams();
   const router = useRouter();
   const { userProfile, loading: authLoading } = useAuth();
+  const { canView, loadingPermissions } = usePermissions();
   const [lead, setLead] = useState<Lead | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+
+  const hasAccess = canView('leadProfile');
 
   useEffect(() => {
     const { id } = params;
@@ -55,8 +59,12 @@ export default function LeadProfilePage() {
     fetchLead();
   }, [params]);
 
-  if (authLoading || loading) {
+  if (authLoading || loadingPermissions || loading) {
     return <FullScreenLoader message="Loading lead details..." />;
+  }
+
+  if (!hasAccess) {
+    return <AccessDenied customPageName="Lead Profile" />;
   }
 
   if (error || !lead) {

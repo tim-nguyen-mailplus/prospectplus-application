@@ -26,6 +26,8 @@ import {
 } from '@/components/ui/dialog';
 
 import { useAuth } from '@/hooks/use-auth';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import { FullScreenLoader } from '@/components/ui/loader';
 
 interface SmsTemplate {
@@ -36,6 +38,7 @@ interface SmsTemplate {
   updatedAt: string;
   createdBy?: string;
   createdByRole?: string;
+  allowedEditRoles?: string[];
 }
 
 export function SmsTemplateBuilder() {
@@ -46,6 +49,13 @@ export function SmsTemplateBuilder() {
   const [saving, setSaving] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<SmsTemplate | null>(null);
 
+  const roleNorm = (userProfile?.activeRole || '').toLowerCase().replace(/_/g, ' ').trim();
+  const isCsOrSuccessRole = roleNorm === 'customer service' || roleNorm === 'customer success';
+
+  // Permissions states
+  const [allowedEditRoles, setAllowedEditRoles] = useState<string[]>([]);
+  const [permissionType, setPermissionType] = useState<'everyone' | 'restricted' | 'custom'>('everyone');
+
   const canEditTemplate = (template: SmsTemplate | null) => {
     if (!userProfile || !user) return false;
     if (!template || !template.id) return true; // New templates are editable
@@ -53,17 +63,35 @@ export function SmsTemplateBuilder() {
     const role = userProfile.activeRole || '';
     const userRoleLower = role.toLowerCase().replace(/_/g, ' ').trim();
     const isOwner = Boolean(template.createdBy && template.createdBy === user.uid);
-    const isFullAdmin = ['admin', 'superadmin', 'super user', 'marketing manager'].includes(userRoleLower) || user.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
-    if (isFullAdmin) return true;
+    const isFullAdmin = ['admin', 'superadmin', 'super user', 'marketing manager', 'marketing specialist'].includes(userRoleLower) || user.uid === 'ncyhwLtOG1W7TZ43PkYCcObeCAf2';
 
-    if (['account managers', 'account manager', 'customer service', 'customer success'].includes(userRoleLower)) {
+    // Admins and template owner can always edit
+    if (isFullAdmin || isOwner) return true;
+
+    // Customer Service and Customer Success can ONLY edit templates they personally created
+    if (userRoleLower === 'customer service' || userRoleLower === 'customer success') {
       return isOwner;
     }
 
-    if (userRoleLower === 'sales manager') {
-      if (isOwner) return true;
-      const createdByAm = ['Account Managers', 'Account Manager', 'account managers'].includes(template.createdByRole || '');
-      return createdByAm;
+    // Check custom permissions first if they exist
+    if (template.allowedEditRoles && Array.isArray(template.allowedEditRoles)) {
+      if (template.allowedEditRoles.includes('everyone')) {
+        return true;
+      }
+
+      const hasRolePermission = template.allowedEditRoles.some(r => {
+        const rLower = r.toLowerCase().replace(/_/g, ' ').trim();
+        if (rLower === 'account manager' && userRoleLower.includes('account manager')) return true;
+        return rLower === userRoleLower;
+      });
+
+      if (hasRolePermission) return true;
+    } else {
+      // Legacy fallback: restricted to creator & admins
+      if (userRoleLower === 'sales manager') {
+        const createdByAm = ['Account Managers', 'Account Manager', 'account managers'].includes(template.createdByRole || '');
+        return createdByAm;
+      }
     }
 
     return false;
@@ -190,12 +218,29 @@ export function SmsTemplateBuilder() {
     setSelectedTemplate(template);
     setName(template.name);
     setBody(template.body);
+
+    const roles = template.allowedEditRoles || [];
+    setAllowedEditRoles(roles);
+    if (roles.includes('everyone')) {
+      setPermissionType('everyone');
+    } else if (roles.length > 0) {
+      setPermissionType('custom');
+    } else {
+      setPermissionType('restricted');
+    }
   };
 
   const handleNewTemplate = () => {
     setSelectedTemplate(null);
     setName('');
     setBody(`Hi {{Contact.FirstName}}, this is {{SalesRep.Name}} from {{Company.Name}}...`);
+    if (isCsOrSuccessRole) {
+      setAllowedEditRoles([]);
+      setPermissionType('restricted');
+    } else {
+      setAllowedEditRoles(['everyone']);
+      setPermissionType('everyone');
+    }
   };
 
   const insertContent = (textContent: string) => {
@@ -237,10 +282,18 @@ export function SmsTemplateBuilder() {
     setSaving(true);
     const now = new Date().toISOString();
     try {
+      let rolesToSave: string[] = [];
+      if (permissionType === 'everyone') {
+        rolesToSave = ['everyone'];
+      } else if (permissionType === 'custom') {
+        rolesToSave = allowedEditRoles.filter(r => r !== 'everyone');
+      }
+
       const data: any = {
         name,
         body,
-        updatedAt: now
+        updatedAt: now,
+        allowedEditRoles: rolesToSave
       };
 
       if (selectedTemplate?.id) {
@@ -302,7 +355,7 @@ export function SmsTemplateBuilder() {
 
   const handleDuplicate = async (template: SmsTemplate, e: React.MouseEvent) => {
     e.stopPropagation();
-    
+
     setSaving(true);
     const now = new Date().toISOString();
     try {
@@ -311,7 +364,8 @@ export function SmsTemplateBuilder() {
         body: template.body,
         updatedAt: now,
         createdBy: user?.uid || '',
-        createdByRole: userProfile?.activeRole || ''
+        createdByRole: userProfile?.activeRole || '',
+        allowedEditRoles: isCsOrSuccessRole ? [] : (template.allowedEditRoles || [])
       };
 
       await addDoc(collection(firestore, 'marketing_sms_templates'), {
@@ -387,7 +441,7 @@ export function SmsTemplateBuilder() {
         <div className="p-3 border-b border-slate-100 bg-slate-50/60 space-y-2 shrink-0">
           <div className="relative">
             <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400 pointer-events-none" aria-hidden="true" />
-            <Input 
+            <Input
               placeholder="Search SMS templates..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -435,7 +489,7 @@ export function SmsTemplateBuilder() {
           ) : (
             (() => {
               const groupedData: { campaignId: string; campaignName: string; templates: SmsTemplate[] }[] = [];
-              
+
               campaigns.forEach(camp => {
                 const campaignTemplates = filteredTemplates.filter(t => camp.smsTemplateIds?.includes(t.id));
                 if (campaignTemplates.length > 0) {
@@ -446,7 +500,7 @@ export function SmsTemplateBuilder() {
                   });
                 }
               });
-              
+
               const linkedTemplateIds = new Set(campaigns.flatMap(c => c.smsTemplateIds || []));
               const unlinkedTemplates = filteredTemplates.filter(t => !linkedTemplateIds.has(t.id));
               if (unlinkedTemplates.length > 0) {
@@ -470,7 +524,7 @@ export function SmsTemplateBuilder() {
                     const isCollapsed = collapsedGroups[group.campaignId] !== false;
                     return (
                       <div key={group.campaignId} className="flex flex-col">
-                        <div 
+                        <div
                           role="button"
                           tabIndex={0}
                           aria-expanded={!isCollapsed}
@@ -505,11 +559,10 @@ export function SmsTemplateBuilder() {
                                 <div
                                   key={t.id}
                                   onClick={() => handleSelectTemplate(t)}
-                                  className={`p-3.5 cursor-pointer transition-all flex items-start justify-between gap-2 ${
-                                    isSelected
+                                  className={`p-3.5 cursor-pointer transition-all flex items-start justify-between gap-2 ${isSelected
                                       ? 'bg-[#095c7b]/5 border-l-4 border-l-[#095c7b]'
                                       : 'hover:bg-slate-50/80 border-l-4 border-l-transparent'
-                                  }`}
+                                    }`}
                                 >
                                   <div className="flex flex-col gap-0.5 min-w-0 flex-1">
                                     <span className={`text-xs break-words whitespace-normal leading-snug ${isSelected ? 'font-bold text-[#095c7b]' : 'font-semibold text-slate-800'}`}>
@@ -566,11 +619,10 @@ export function SmsTemplateBuilder() {
         <CardHeader className="border-b border-slate-100 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0 bg-white">
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                selectedTemplate?.id
+              <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${selectedTemplate?.id
                   ? 'bg-[#095c7b]/10 text-[#095c7b]'
                   : 'bg-emerald-50 text-emerald-700 border border-emerald-200/60'
-              }`}>
+                }`}>
                 {selectedTemplate?.id ? 'Editing SMS Template' : 'New SMS Draft'}
               </span>
               {!isEditable && (
@@ -606,7 +658,7 @@ export function SmsTemplateBuilder() {
 
         <div className="flex-1 flex flex-col overflow-hidden bg-slate-50/70">
           {/* Metadata Section */}
-          <div className="p-4 border-b border-slate-200/80 bg-white shrink-0 grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
+          <div className="p-4 border-b border-slate-200/80 bg-white shrink-0 grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
             <div className="space-y-1.5">
               <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">Template Name</label>
               <Input
@@ -617,8 +669,83 @@ export function SmsTemplateBuilder() {
                 disabled={!isEditable}
               />
             </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-semibold text-slate-600 uppercase tracking-wider">Who Can Edit</label>
+              <div className="flex gap-2">
+                <Select
+                  value={permissionType}
+                  onValueChange={(val: 'everyone' | 'restricted' | 'custom') => {
+                    setPermissionType(val);
+                    if (val === 'everyone') {
+                      setAllowedEditRoles(['everyone']);
+                    } else if (val === 'restricted') {
+                      setAllowedEditRoles([]);
+                    }
+                  }}
+                  disabled={!isEditable}
+                >
+                  <SelectTrigger className="bg-slate-50/70 focus-visible:bg-white border-slate-200/90 transition-colors h-9 text-xs cursor-pointer">
+                    <SelectValue placeholder="Permissions" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="everyone">Anyone with access</SelectItem>
+                    <SelectItem value="restricted">Creator, Admins &amp; Marketing Specialist only</SelectItem>
+                    <SelectItem value="custom">Specific Roles...</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                {permissionType === 'custom' && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" size="sm" className="h-9 px-3 shrink-0 text-xs cursor-pointer" disabled={!isEditable}>
+                        Roles ({allowedEditRoles.length}) <ChevronDown className="ml-1 h-3 w-3" aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56 p-2">
+                      <div className="space-y-2">
+                        {[
+                          { label: 'Marketing Specialist', value: 'Marketing Specialist' },
+                          { label: 'Sales Managers', value: 'Sales Manager' },
+                          { label: 'Account Managers', value: 'Account Manager' },
+                          { label: 'Customer Service', value: 'Customer Service' },
+                          { label: 'Customer Success', value: 'Customer Success' }
+                        ].map((roleOption) => {
+                          const isChecked = allowedEditRoles.includes(roleOption.value);
+                          return (
+                            <div key={roleOption.value} className="flex items-center space-x-2 p-1 hover:bg-slate-50 rounded cursor-pointer" onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              if (isChecked) {
+                                setAllowedEditRoles(allowedEditRoles.filter(r => r !== roleOption.value));
+                              } else {
+                                setAllowedEditRoles([...allowedEditRoles, roleOption.value]);
+                              }
+                            }}>
+                              <Checkbox
+                                checked={isChecked}
+                                onCheckedChange={(checked) => {
+                                  if (checked) {
+                                    setAllowedEditRoles([...allowedEditRoles, roleOption.value]);
+                                  } else {
+                                    setAllowedEditRoles(allowedEditRoles.filter(r => r !== roleOption.value));
+                                  }
+                                }}
+                                disabled={!isEditable}
+                              />
+                              <Label className="text-xs font-medium cursor-pointer">{roleOption.label}</Label>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </div>
+            </div>
+
             <div className="flex items-center justify-between md:justify-end gap-3 text-xs">
-              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200/80 px-3 py-1.5 rounded-lg">
+              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200/80 px-3 py-1.5 rounded-lg h-9">
                 <Smartphone className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
                 <span className="font-semibold text-slate-700">{body.length} chars</span>
                 <span className="text-slate-300">|</span>
@@ -634,7 +761,7 @@ export function SmsTemplateBuilder() {
             <div className="flex items-center gap-2 text-xs font-medium text-slate-600">
               <span>Personalize your SMS copy with dynamic CRM merge tags</span>
             </div>
-            
+
             <div className="flex gap-2 flex-wrap">
               {/* Placeholders */}
               <DropdownMenu>

@@ -57,6 +57,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -64,6 +65,7 @@ import {
   Loader2,
   Mail,
   Phone,
+  Plus,
   Send,
   ShieldAlert,
   UserCheck,
@@ -98,8 +100,8 @@ interface EnquiryDetailDrawerProps {
   onDeleted?: (deletedId: string) => void;
 }
 
-type ActionTab = 'resolve' | 'email' | 'escalate';
-type ResolutionMode = 'current_rate' | 'offered_rate' | 'custom_rate' | 'close_no_change';
+type ActionTab = 'email' | 'escalate' | 'resolve';
+type ResolutionMode = 'current_rate' | 'offered_rate' | 'close_no_change';
 type ResolutionMethod = 'phone' | 'email_yes' | 'franchisee_honoured';
 
 export function EnquiryDetailPanel({
@@ -121,13 +123,9 @@ export function EnquiryDetailPanel({
   const [deleting, setDeleting] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
-  const customRateInputRef = React.useRef<HTMLInputElement>(null);
-
   // Tab & resolution state
-  const [activeTab, setActiveTab] = useState<ActionTab>('resolve');
+  const [activeTab, setActiveTab] = useState<ActionTab>('email');
   const [resolutionMode, setResolutionMode] = useState<ResolutionMode>('current_rate');
-  const [newRateInput, setNewRateInput] = useState('22.8');
-  const [newRateTouched, setNewRateTouched] = useState(false);
   const [resolutionMethod, setResolutionMethod] = useState<ResolutionMethod>('phone');
   const [sendConfirmEmail, setSendConfirmEmail] = useState(true);
   const [responseDate, setResponseDate] = useState(() =>
@@ -163,6 +161,20 @@ export function EnquiryDetailPanel({
   const [selectedCampaignTemplateId, setSelectedCampaignTemplateId] = useState('');
   const [emailSubject, setEmailSubject] = useState('');
   const [isEmailSubjectEdited, setIsEmailSubjectEdited] = useState(false);
+
+  // Close & Resolve optional email composer state
+  const [resolveEmailMode, setResolveEmailMode] = useState<'template' | 'custom'>('template');
+  const [resolveSelectedTemplateId, setResolveSelectedTemplateId] = useState('');
+  const [resolveToRecipients, setResolveToRecipients] = useState<string[]>([]);
+  const [resolveCcRecipients, setResolveCcRecipients] = useState<string[]>([]);
+  const [resolveNewToEmail, setResolveNewToEmail] = useState('');
+  const [resolveNewCcEmail, setResolveNewCcEmail] = useState('');
+  const [resolveEmailInputError, setResolveEmailInputError] = useState<{ to?: string; cc?: string }>({});
+  const [resolveEmailSubject, setResolveEmailSubject] = useState('');
+  const [resolveEmailSubjectEdited, setResolveEmailSubjectEdited] = useState(false);
+  const [resolveCustomBody, setResolveCustomBody] = useState('');
+  const [resolveShowPreview, setResolveShowPreview] = useState(true);
+  const [resolveEmailAttachments, setResolveEmailAttachments] = useState<EmailAttachmentItem[]>([]);
 
   // Follow-up & escalation state
   const [followUpMethod, setFollowUpMethod] = useState<'phone' | 'email'>('phone');
@@ -394,8 +406,6 @@ export function EnquiryDetailPanel({
     setEmailTo(enquiry.contactEmail || '');
     setEmailTouched(false);
     setOfferedRateInput(rateStr);
-    setNewRateInput(rateStr);
-    setNewRateTouched(false);
     setIsEmailSubjectEdited(false);
     setResolveNotes('');
     setCsFollowUpNotes('');
@@ -403,15 +413,36 @@ export function EnquiryDetailPanel({
     setEscalateNotes('');
     setAdminOverrideNotes('');
     setResponseDate(new Date().toISOString().slice(0, 10));
-    setSendConfirmEmail(Boolean(enquiry.contactEmail));
+    setSendConfirmEmail(enquiry.status === 'offer_sent' && Boolean(enquiry.contactEmail));
     setResolutionMethod(enquiry.channel === 'email' ? 'email_yes' : 'phone');
     setResolutionMode(enquiry.status === 'offer_sent' ? 'offered_rate' : 'current_rate');
+
+    setResolveEmailMode('template');
+    setResolveSelectedTemplateId('');
+    setResolveToRecipients(
+      enquiry.contactEmail?.trim() ? [enquiry.contactEmail.trim()] : []
+    );
+    setResolveCcRecipients([]);
+    setResolveNewToEmail('');
+    setResolveNewCcEmail('');
+    setResolveEmailInputError({});
+    setResolveEmailSubject('');
+    setResolveEmailSubjectEdited(false);
+    setResolveCustomBody('');
+    setResolveShowPreview(true);
+    setResolveEmailAttachments([]);
 
     const isStageFollowup =
       enquiry.status === 'sarah_followup' ||
       enquiry.status === 'franchisee_followup' ||
       enquiry.status === 'sarah_cancellation_risk';
-    setActiveTab(isStageFollowup ? 'escalate' : 'resolve');
+    setActiveTab(
+      isStageFollowup
+        ? 'escalate'
+        : enquiry.status === 'offer_sent'
+          ? 'resolve'
+          : 'email'
+    );
   }, [enquiry]);
 
   const compileTemplateStrings = React.useCallback(
@@ -495,21 +526,44 @@ export function EnquiryDetailPanel({
     compileTemplateStrings,
   ]);
 
-  const parsedNewRate = useMemo(() => {
-    if (newRateInput.trim() === '') return NaN;
-    return Number(newRateInput);
-  }, [newRateInput]);
+  const selectedResolveTemplate = useMemo(
+    () => campaignTemplates.find((t) => t.id === resolveSelectedTemplateId) || null,
+    [campaignTemplates, resolveSelectedTemplateId]
+  );
 
-  const newRateError = useMemo(() => {
-    if (resolutionMode !== 'custom_rate') return null;
-    if (newRateInput.trim() === '' || Number.isNaN(parsedNewRate)) {
-      return 'Enter a valid percentage rate between 0 and 100.';
+  const compiledResolveEmailPreview = useMemo(() => {
+    if (!selectedResolveTemplate) {
+      return { subject: resolveEmailSubject, html: '' };
     }
-    if (parsedNewRate < 0 || parsedNewRate > 100) {
-      return 'Rate must be between 0% and 100%.';
+    const compiled = compileTemplateStrings(
+      resolveEmailSubject || selectedResolveTemplate.subject || '',
+      selectedResolveTemplate.body || ''
+    );
+    return {
+      subject: compiled.subject || 'No subject',
+      html: wrapEnquiryEmailHtmlForPreview(compiled.html),
+    };
+  }, [selectedResolveTemplate, resolveEmailSubject, compileTemplateStrings]);
+
+  useEffect(() => {
+    if (resolveEmailSubjectEdited) return;
+    if (resolveEmailMode === 'template' && resolveSelectedTemplateId) {
+      const tpl = campaignTemplates.find((t) => t.id === resolveSelectedTemplateId);
+      if (tpl) {
+        setResolveEmailSubject(compileTemplateStrings(tpl.subject || '', '').subject);
+      }
+    } else if (resolveEmailMode === 'custom' && !resolveEmailSubject && enquiry?.companyName) {
+      setResolveEmailSubject(`MailPlus Accounts Enquiry Update — ${enquiry.companyName}`);
     }
-    return null;
-  }, [resolutionMode, newRateInput, parsedNewRate]);
+  }, [
+    resolveEmailMode,
+    resolveSelectedTemplateId,
+    campaignTemplates,
+    resolveEmailSubjectEdited,
+    resolveEmailSubject,
+    enquiry?.companyName,
+    compileTemplateStrings,
+  ]);
 
   const emailError = useMemo(() => {
     const trimmed = emailTo.trim();
@@ -528,8 +582,7 @@ export function EnquiryDetailPanel({
     enquiry.offeredFuelSurchargeRate ?? DEFAULT_OFFERED_FUEL_SURCHARGE_RATE
   );
   const monthlySpend = Number(enquiry.monthlySpend || 0);
-  const effectiveNewRate =
-    resolutionMode === 'offered_rate' ? offeredRate : parsedNewRate;
+  const effectiveNewRate = offeredRate;
   const estimatedConcession =
     !Number.isNaN(effectiveNewRate) && effectiveNewRate >= 0
       ? estimateMonthlyConcessionDollars(monthlySpend, currentRate, effectiveNewRate)
@@ -554,6 +607,16 @@ export function EnquiryDetailPanel({
 
   const actor =
     userProfile?.displayName || user?.email || 'accounts@mailplus.com.au';
+  const senderDisplayName =
+    userProfile?.displayName ||
+    `${userProfile?.firstName || ''} ${userProfile?.lastName || ''}`.trim() ||
+    user?.displayName ||
+    '';
+  const loggedInFromEmail = user?.email?.trim()
+    ? senderDisplayName
+      ? `${senderDisplayName} <${user.email.trim()}>`
+      : user.email.trim()
+    : undefined;
   const meta = getStatusMetadata(
     enquiry.status,
     enquiry.sarahFollowUpAttempts.length
@@ -569,7 +632,11 @@ export function EnquiryDetailPanel({
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...body, actor }),
+        body: JSON.stringify({
+          ...body,
+          actor,
+          ...(loggedInFromEmail ? { fromEmail: loggedInFromEmail } : {}),
+        }),
       });
       const rawText = await res.text();
       let data: any = null;
@@ -599,7 +666,8 @@ export function EnquiryDetailPanel({
   const patchStatus = async (
     status: AccountsEnquiry['status'],
     label: string,
-    notesOverride?: string
+    notesOverride?: string,
+    customerEmailOptions?: Record<string, any>
   ) => {
     setBusy(true);
     try {
@@ -610,6 +678,8 @@ export function EnquiryDetailPanel({
           status,
           notes: notesOverride ?? adminOverrideNotes,
           actor,
+          ...(loggedInFromEmail ? { fromEmail: loggedInFromEmail } : {}),
+          ...(customerEmailOptions ? { customerEmailOptions } : {}),
         }),
       });
       const data = await res.json();
@@ -629,14 +699,113 @@ export function EnquiryDetailPanel({
     }
   };
 
+  const isValidEmailAddress = (val: string) =>
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim());
+
+  const addResolveEmailToTarget = (raw: string, target: 'to' | 'cc') => {
+    const email = raw.trim().replace(/,+$/, '');
+    if (!email) return;
+    if (!isValidEmailAddress(email)) {
+      setResolveEmailInputError((prev) => ({
+        ...prev,
+        [target]: 'Enter a valid email address.',
+      }));
+      return;
+    }
+    const lower = email.toLowerCase();
+    if (target === 'to') {
+      if (!resolveToRecipients.some((e) => e.toLowerCase() === lower)) {
+        setResolveToRecipients((prev) => [...prev, email]);
+      }
+      setResolveNewToEmail('');
+    } else {
+      if (!resolveCcRecipients.some((e) => e.toLowerCase() === lower)) {
+        setResolveCcRecipients((prev) => [...prev, email]);
+      }
+      setResolveNewCcEmail('');
+    }
+    setResolveEmailInputError((prev) => ({ ...prev, [target]: undefined }));
+  };
+
+  const toggleResolveContactInTo = (email: string) => {
+    const lower = email.toLowerCase();
+    setResolveToRecipients((prev) =>
+      prev.some((e) => e.toLowerCase() === lower)
+        ? prev.filter((e) => e.toLowerCase() !== lower)
+        : [...prev, email]
+    );
+    setResolveEmailInputError((prev) => ({ ...prev, to: undefined }));
+  };
+
+  const addResolveContactToCc = (email: string) => {
+    const lower = email.toLowerCase();
+    if (!resolveCcRecipients.some((e) => e.toLowerCase() === lower)) {
+      setResolveCcRecipients((prev) => [...prev, email]);
+    }
+  };
+
+  const resolveEmailValidationError = useMemo(() => {
+    if (!sendConfirmEmail) return null;
+    if (resolveToRecipients.length === 0) {
+      return 'Add at least one recipient email in "To".';
+    }
+    if (resolveEmailMode === 'template' && !resolveSelectedTemplateId) {
+      return 'Select an email template or switch to Write Custom Email.';
+    }
+    if (resolveEmailMode === 'custom') {
+      if (!resolveEmailSubject.trim()) return 'Enter an email subject.';
+      if (!resolveCustomBody.trim()) return 'Enter a message for the custom email.';
+    }
+    return null;
+  }, [
+    sendConfirmEmail,
+    resolveToRecipients.length,
+    resolveEmailMode,
+    resolveSelectedTemplateId,
+    resolveEmailSubject,
+    resolveCustomBody,
+  ]);
+
   const handleResolveSubmit = () => {
+    if (sendConfirmEmail && resolveEmailValidationError) {
+      toast({
+        title: 'Check email details',
+        description: resolveEmailValidationError,
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    const customerEmailOptions = sendConfirmEmail
+      ? {
+          to: resolveToRecipients.join(', '),
+          cc:
+            resolveCcRecipients.length > 0
+              ? resolveCcRecipients.join(', ')
+              : undefined,
+          subject: resolveEmailSubject.trim() || undefined,
+          template:
+            resolveEmailMode === 'template'
+              ? resolveSelectedTemplateId
+              : 'custom',
+          ...(resolveEmailMode === 'template'
+            ? { marketingTemplateId: resolveSelectedTemplateId }
+            : { customMessage: resolveCustomBody.trim() }),
+          attachments:
+            resolveEmailAttachments.length > 0
+              ? resolveEmailAttachments.map(({ name, url }) => ({ name, url }))
+              : undefined,
+        }
+      : undefined;
+
     if (resolutionMode === 'close_no_change') {
       setResolveNotesTouched(true);
       if (!resolveNotes.trim()) return;
       patchStatus(
         'closed_no_change',
         'Closed (No Change)',
-        resolveNotes.trim()
+        resolveNotes.trim(),
+        customerEmailOptions
       );
       return;
     }
@@ -646,18 +815,13 @@ export function EnquiryDetailPanel({
       patchStatus(
         'resolved_full_rate',
         `Resolved at ${currentRate}%`,
-        resolveNotes.trim() || defaultNote
+        resolveNotes.trim() || defaultNote,
+        customerEmailOptions
       );
       return;
     }
 
-    if (resolutionMode === 'custom_rate') {
-      setNewRateTouched(true);
-      if (newRateError) return;
-    }
-
-    const rateToApply =
-      resolutionMode === 'offered_rate' ? offeredRate : parsedNewRate;
+    const rateToApply = offeredRate;
 
     callEndpoint(
       `/api/accounts-enquiries/${enquiry.id}/accept-offer`,
@@ -665,12 +829,11 @@ export function EnquiryDetailPanel({
         method: resolutionMethod,
         notes:
           resolveNotes.trim() ||
-          `Resolved at ${resolutionMode === 'custom_rate' ? 'custom' : 'offered'
-          } fuel surcharge rate (${rateToApply}%)`,
+          `Resolved at offered fuel surcharge rate (${rateToApply}%)`,
         respondedAt: buildRespondedAtIso(responseDate),
         offeredRate: rateToApply,
-        sendConfirmationToCustomer:
-          sendConfirmEmail && Boolean(enquiry.contactEmail),
+        sendConfirmationToCustomer: sendConfirmEmail,
+        ...(customerEmailOptions ? { customerEmailOptions } : {}),
       },
       `Resolved at ${rateToApply}% & rate synced`
     );
@@ -1020,24 +1183,24 @@ export function EnquiryDetailPanel({
                       enquiryTypes: draftEnquiryTypes,
                       ...(draftFirstContactDate
                         ? {
-                            firstCustomerContactAt: new Date(
-                              `${draftFirstContactDate}T09:00:00.000Z`
-                            ).toISOString(),
-                          }
+                          firstCustomerContactAt: new Date(
+                            `${draftFirstContactDate}T09:00:00.000Z`
+                          ).toISOString(),
+                        }
                         : {}),
                       ...(draftFirstReplyDate
                         ? {
-                            firstAccountsReplyAt: new Date(
-                              `${draftFirstReplyDate}T09:00:00.000Z`
-                            ).toISOString(),
-                          }
+                          firstAccountsReplyAt: new Date(
+                            `${draftFirstReplyDate}T09:00:00.000Z`
+                          ).toISOString(),
+                        }
                         : {}),
                       ...(draftDateInvoicePaid
                         ? {
-                            dateInvoicePaid: new Date(
-                              `${draftDateInvoicePaid}T09:00:00.000Z`
-                            ).toISOString(),
-                          }
+                          dateInvoicePaid: new Date(
+                            `${draftDateInvoicePaid}T09:00:00.000Z`
+                          ).toISOString(),
+                        }
                         : {}),
                       ...(draftFinalSurchargeRate !== ''
                         ? { finalSurchargeRate: Number(draftFinalSurchargeRate) }
@@ -1417,25 +1580,36 @@ export function EnquiryDetailPanel({
           >
             <TabsList className="grid w-full grid-cols-3 h-auto p-1 rounded-xl bg-slate-100 border border-slate-200/80 gap-1">
               <TabsTrigger
-                value="resolve"
-                className="rounded-lg py-2 px-2.5 text-xs sm:text-sm font-medium text-slate-700 transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs inline-flex items-center justify-center gap-1.5"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Close &amp; Resolve</span>
-              </TabsTrigger>
-              <TabsTrigger
                 value="email"
-                className="rounded-lg py-2 px-2.5 text-xs sm:text-sm font-medium text-slate-700 transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs inline-flex items-center justify-center gap-1.5"
+                className="min-h-[38px] rounded-lg py-2 px-2.5 text-xs sm:text-sm font-medium text-slate-700 transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-1 inline-flex items-center justify-center gap-1.5"
               >
                 <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>Email Customer</span>
               </TabsTrigger>
               <TabsTrigger
                 value="escalate"
-                className="rounded-lg py-2 px-2.5 text-xs sm:text-sm font-medium text-slate-700 transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs inline-flex items-center justify-center gap-1.5"
+                title="Escalate to Customer Success or assign for Franchisee follow-up"
+                className="min-h-[38px] rounded-lg py-2 px-2.5 text-xs sm:text-sm font-medium text-slate-700 transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-1 inline-flex items-center justify-center gap-1.5"
               >
                 <Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>Franchisee &amp; CS</span>
+                <span>Escalate / Follow-up</span>
+                {(enquiry.status === 'sarah_followup' ||
+                  enquiry.status === 'franchisee_followup' ||
+                  enquiry.status === 'sarah_cancellation_risk' ||
+                  enquiry.financeFranchiseeTrack?.enabled) && (
+                    <span
+                      aria-hidden="true"
+                      className={`h-1.5 w-1.5 rounded-full shrink-0 ${activeTab === 'escalate' ? 'bg-white' : 'bg-amber-500'
+                        }`}
+                    />
+                  )}
+              </TabsTrigger>
+              <TabsTrigger
+                value="resolve"
+                className="min-h-[38px] rounded-lg py-2 px-2.5 text-xs sm:text-sm font-medium text-slate-700 transition-all data-[state=active]:bg-[#095c7b] data-[state=active]:text-white data-[state=active]:shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-1 inline-flex items-center justify-center gap-1.5"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Close &amp; Resolve</span>
               </TabsTrigger>
             </TabsList>
 
@@ -1456,7 +1630,7 @@ export function EnquiryDetailPanel({
                 <div
                   role="radiogroup"
                   aria-label="Resolution rate option"
-                  className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                  className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
                 >
                   <button
                     type="button"
@@ -1503,32 +1677,6 @@ export function EnquiryDetailPanel({
                   <button
                     type="button"
                     role="radio"
-                    aria-checked={resolutionMode === 'custom_rate'}
-                    onClick={() => {
-                      setResolutionMode('custom_rate');
-                      setTimeout(() => customRateInputRef.current?.focus(), 0);
-                    }}
-                    className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${resolutionMode === 'custom_rate'
-                      ? 'border-[#095c7b] bg-[#095c7b]/5'
-                      : 'border-slate-200 hover:border-slate-300 bg-white'
-                      }`}
-                  >
-                    <div className="text-xs font-semibold text-slate-900">
-                      Custom Rate
-                    </div>
-                    <div className="text-base font-bold text-[#095c7b] tabular-nums mt-0.5">
-                      {resolutionMode === 'custom_rate' && !newRateError
-                        ? `${parsedNewRate}%`
-                        : 'Enter %'}
-                    </div>
-                    <p className="text-[11px] text-slate-600 mt-1">
-                      Any agreed rate
-                    </p>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="radio"
                     aria-checked={resolutionMode === 'close_no_change'}
                     onClick={() => setResolutionMode('close_no_change')}
                     className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${resolutionMode === 'close_no_change'
@@ -1564,71 +1712,7 @@ export function EnquiryDetailPanel({
                 ) : (
                   <div className="space-y-3.5 pt-1">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {resolutionMode === 'custom_rate' && (
-                        <div>
-                          <Label
-                            htmlFor="resolve-new-rate"
-                            className="text-xs font-medium text-slate-700"
-                          >
-                            Custom Fuel Surcharge Rate (%)
-                          </Label>
-                          <Input
-                            ref={customRateInputRef}
-                            id="resolve-new-rate"
-                            type="number"
-                            step="0.1"
-                            min="0"
-                            max="100"
-                            placeholder="e.g. 25.0"
-                            value={newRateInput}
-                            onChange={(e) => setNewRateInput(e.target.value)}
-                            onBlur={() => setNewRateTouched(true)}
-                            aria-invalid={Boolean(newRateTouched && newRateError)}
-                            aria-describedby={
-                              newRateTouched && newRateError
-                                ? 'resolve-new-rate-error'
-                                : undefined
-                            }
-                            className="mt-1 h-9 text-sm tabular-nums"
-                          />
-                          {newRateTouched && newRateError && (
-                            <p
-                              id="resolve-new-rate-error"
-                              className="mt-1 text-xs text-rose-600"
-                            >
-                              {newRateError}
-                            </p>
-                          )}
-                          <div className="flex flex-wrap gap-1.5 mt-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setNewRateInput(String(offeredRate));
-                                setNewRateTouched(true);
-                              }}
-                              className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 tabular-nums"
-                            >
-                              {offeredRate}%
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setNewRateInput('0');
-                                setNewRateTouched(true);
-                              }}
-                              className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100 tabular-nums"
-                            >
-                              0% (Waive)
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      <div
-                        className={
-                          resolutionMode === 'offered_rate' ? 'sm:col-span-2' : ''
-                        }
-                      >
+                      <div className="sm:col-span-2">
                         <Label
                           htmlFor="resolve-response-date"
                           className="text-xs font-medium text-slate-700"
@@ -1646,26 +1730,24 @@ export function EnquiryDetailPanel({
                     </div>
 
                     {/* Impact preview */}
-                    {!(resolutionMode === 'custom_rate' && newRateError) && (
-                      <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1.5 font-medium text-slate-800 tabular-nums">
-                          <span>{currentRate}%</span>
-                          <ArrowRight
-                            className="h-3.5 w-3.5 text-slate-500"
-                            aria-hidden="true"
-                          />
-                          <span className="font-bold text-emerald-700">
-                            {effectiveNewRate}%
-                          </span>
+                    <div className="rounded-lg border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-medium text-slate-800 tabular-nums">
+                        <span>{currentRate}%</span>
+                        <ArrowRight
+                          className="h-3.5 w-3.5 text-slate-500"
+                          aria-hidden="true"
+                        />
+                        <span className="font-bold text-emerald-700">
+                          {effectiveNewRate}%
                         </span>
-                        <span className="text-slate-700 tabular-nums">
-                          Est. monthly concession:{' '}
-                          <strong className="text-slate-900">
-                            ${estimatedConcession.toFixed(2)}/mo
-                          </strong>
-                        </span>
-                      </div>
-                    )}
+                      </span>
+                      <span className="text-slate-700 tabular-nums">
+                        Est. monthly concession:{' '}
+                        <strong className="text-slate-900">
+                          ${estimatedConcession.toFixed(2)}/mo
+                        </strong>
+                      </span>
+                    </div>
 
                     {/* Resolution Channel */}
                     <div>
@@ -1699,31 +1781,385 @@ export function EnquiryDetailPanel({
                         ))}
                       </div>
                     </div>
-
-                    {/* Confirmation email switch */}
-                    <div className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5">
-                      <div className="pr-3">
-                        <Label
-                          htmlFor="send-confirm-switch"
-                          className="text-xs font-medium text-slate-900 cursor-pointer"
-                        >
-                          Email rate confirmation to customer
-                        </Label>
-                        <p className="text-[11px] text-slate-600">
-                          {enquiry.contactEmail
-                            ? `Sends confirmation to ${enquiry.contactEmail}`
-                            : 'No customer email on file'}
-                        </p>
-                      </div>
-                      <Switch
-                        id="send-confirm-switch"
-                        checked={sendConfirmEmail && Boolean(enquiry.contactEmail)}
-                        disabled={!enquiry.contactEmail}
-                        onCheckedChange={setSendConfirmEmail}
-                      />
-                    </div>
                   </div>
                 )}
+
+                {/* Optional Email to Customer (Available for all resolution buttons) */}
+                <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="pr-2">
+                      <Label
+                        htmlFor="send-confirm-switch"
+                        className="text-xs font-semibold text-slate-900 cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Mail className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                        {resolutionMode === 'offered_rate'
+                          ? 'Email rate confirmation to customer (Optional)'
+                          : 'Send email to customer (Optional)'}
+                      </Label>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        {user?.email
+                          ? `Sends from your account (${user.email})`
+                          : 'Choose a template or write a custom email to send on resolve.'}
+                      </p>
+                    </div>
+                    <Switch
+                      id="send-confirm-switch"
+                      checked={sendConfirmEmail}
+                      onCheckedChange={setSendConfirmEmail}
+                    />
+                  </div>
+
+                  {sendConfirmEmail && (
+                    <div className="pt-3 border-t border-slate-200 space-y-3 bg-white rounded-lg p-3 border">
+                      {/* Template vs Custom mode toggle */}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div
+                          role="radiogroup"
+                          aria-label="Email format"
+                          className="inline-flex rounded-lg bg-slate-100 p-0.5 border border-slate-200"
+                        >
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={resolveEmailMode === 'template'}
+                            onClick={() => setResolveEmailMode('template')}
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                              resolveEmailMode === 'template'
+                                ? 'bg-[#095c7b] text-white shadow-2xs'
+                                : 'text-slate-700 hover:text-slate-900'
+                            }`}
+                          >
+                            Select Template
+                          </button>
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={resolveEmailMode === 'custom'}
+                            onClick={() => setResolveEmailMode('custom')}
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
+                              resolveEmailMode === 'custom'
+                                ? 'bg-[#095c7b] text-white shadow-2xs'
+                                : 'text-slate-700 hover:text-slate-900'
+                            }`}
+                          >
+                            Write Custom Email
+                          </button>
+                        </div>
+
+                        {resolveEmailMode === 'template' && resolveSelectedTemplateId && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setResolveShowPreview((v) => !v)}
+                            className="h-7 px-2 text-xs text-[#095c7b]"
+                          >
+                            {resolveShowPreview ? 'Hide Preview' : 'Show Preview'}
+                          </Button>
+                        )}
+                      </div>
+
+                      {/* Company Contacts & Profile Emails */}
+                      {companyContacts.filter((c) => Boolean(c.email)).length > 0 && (
+                        <div className="space-y-1.5">
+                          <Label className="text-[11px] font-medium text-slate-600">
+                            Company &amp; Contact Emails (click to add to To, or +CC)
+                          </Label>
+                          <div className="flex flex-wrap gap-1.5">
+                            {companyContacts
+                              .filter((c) => Boolean(c.email))
+                              .map((c) => {
+                                const inTo = resolveToRecipients.some(
+                                  (e) => e.toLowerCase() === c.email.toLowerCase()
+                                );
+                                const inCc = resolveCcRecipients.some(
+                                  (e) => e.toLowerCase() === c.email.toLowerCase()
+                                );
+                                return (
+                                  <div
+                                    key={c.email}
+                                    className={`inline-flex items-center rounded-lg border text-[11px] overflow-hidden ${
+                                      inTo
+                                        ? 'border-[#095c7b] bg-[#095c7b]/5 text-[#095c7b]'
+                                        : 'border-slate-200 bg-slate-50 text-slate-700'
+                                    }`}
+                                  >
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleResolveContactInTo(c.email)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 hover:bg-slate-100/80 cursor-pointer"
+                                    >
+                                      <span
+                                        className={`inline-flex h-3.5 w-3.5 items-center justify-center rounded border text-[9px] ${
+                                          inTo
+                                            ? 'bg-[#095c7b] border-[#095c7b] text-white'
+                                            : 'border-slate-300 bg-white'
+                                        }`}
+                                      >
+                                        {inTo && <Check className="h-2.5 w-2.5" aria-hidden="true" />}
+                                      </span>
+                                      <span className="font-medium">
+                                        {c.name ? `${c.name} · ` : ''}
+                                        {c.email}
+                                      </span>
+                                    </button>
+                                    {!inTo && !inCc && (
+                                      <button
+                                        type="button"
+                                        onClick={() => addResolveContactToCc(c.email)}
+                                        className="px-1.5 py-1 border-l border-slate-200 font-medium text-slate-500 hover:text-[#095c7b] hover:bg-white cursor-pointer"
+                                        title={`Add ${c.email} to CC`}
+                                      >
+                                        +CC
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* To Recipients */}
+                      <div className="space-y-1">
+                        <Label htmlFor="resolve-add-to-email" className="text-xs font-medium text-slate-700">
+                          To Recipients <span className="text-rose-600">*</span>
+                        </Label>
+                        {resolveToRecipients.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {resolveToRecipients.map((email) => (
+                              <span
+                                key={email}
+                                className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-xs font-medium text-slate-800"
+                              >
+                                {email}
+                                <button
+                                  type="button"
+                                  aria-label={`Remove ${email} from To`}
+                                  onClick={() =>
+                                    setResolveToRecipients((prev) => prev.filter((e) => e !== email))
+                                  }
+                                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        <div className="flex gap-1.5">
+                          <Input
+                            id="resolve-add-to-email"
+                            type="email"
+                            value={resolveNewToEmail}
+                            onChange={(e) => {
+                              setResolveNewToEmail(e.target.value);
+                              if (resolveEmailInputError.to) {
+                                setResolveEmailInputError((prev) => ({ ...prev, to: undefined }));
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ',') {
+                                e.preventDefault();
+                                addResolveEmailToTarget(resolveNewToEmail, 'to');
+                              }
+                            }}
+                            placeholder="Add recipient email and press Enter..."
+                            className="h-8 text-xs"
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 px-2.5 text-xs"
+                            onClick={() => addResolveEmailToTarget(resolveNewToEmail, 'to')}
+                          >
+                            <Plus className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                            Add
+                          </Button>
+                        </div>
+                        {resolveEmailInputError.to && (
+                          <p className="text-xs text-rose-600">{resolveEmailInputError.to}</p>
+                        )}
+                      </div>
+
+                      {/* CC Recipients */}
+                      <div className="space-y-1">
+                        <Label htmlFor="resolve-add-cc-email" className="text-xs font-medium text-slate-700">
+                          CC Recipients <span className="text-slate-400 font-normal">(Optional)</span>
+                        </Label>
+                        {resolveCcRecipients.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {resolveCcRecipients.map((email) => (
+                              <span
+                                key={email}
+                                className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-xs font-medium text-slate-700"
+                              >
+                                {email}
+                                <button
+                                  type="button"
+                                  aria-label={`Remove ${email} from CC`}
+                                  onClick={() =>
+                                    setResolveCcRecipients((prev) => prev.filter((e) => e !== email))
+                                  }
+                                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        <div className="flex gap-1.5">
+                          <Input
+                            id="resolve-add-cc-email"
+                            type="email"
+                            value={resolveNewCcEmail}
+                            onChange={(e) => {
+                              setResolveNewCcEmail(e.target.value);
+                              if (resolveEmailInputError.cc) {
+                                setResolveEmailInputError((prev) => ({ ...prev, cc: undefined }));
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ',') {
+                                e.preventDefault();
+                                addResolveEmailToTarget(resolveNewCcEmail, 'cc');
+                              }
+                            }}
+                            placeholder="Add CC email and press Enter..."
+                            className="h-8 text-xs"
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="h-8 px-2.5 text-xs"
+                            onClick={() => addResolveEmailToTarget(resolveNewCcEmail, 'cc')}
+                          >
+                            <Plus className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                            Add
+                          </Button>
+                        </div>
+                        {resolveEmailInputError.cc && (
+                          <p className="text-xs text-rose-600">{resolveEmailInputError.cc}</p>
+                        )}
+                      </div>
+
+                      {/* Template Selector (when in Template mode) */}
+                      {resolveEmailMode === 'template' && (
+                        <div className="space-y-1">
+                          <Label className="text-xs font-medium text-slate-700">
+                            Email Template (Fuel Surcharge Templates)
+                          </Label>
+                          {loadingTemplates ? (
+                            <div className="h-8 rounded-md border border-slate-200 px-3 flex items-center gap-2 text-xs text-slate-600">
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                              Loading templates...
+                            </div>
+                          ) : campaignTemplates.length === 0 ? (
+                            <div className="rounded-md border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+                              No templates found in Fuel Surcharge Templates. Switch to{' '}
+                              <strong>Write Custom Email</strong> above.
+                            </div>
+                          ) : (
+                            <SearchableSelect
+                              value={resolveSelectedTemplateId}
+                              onValueChange={(val) => {
+                                setResolveSelectedTemplateId(val);
+                                setResolveEmailSubjectEdited(false);
+                                setResolveShowPreview(true);
+                              }}
+                              options={campaignTemplates.map((t) => ({
+                                value: t.id,
+                                label: t.name,
+                                sublabel: t.subject
+                                  ? compileTemplateStrings(t.subject, '').subject
+                                  : 'No subject',
+                              }))}
+                              placeholder="Select an email template..."
+                            />
+                          )}
+                        </div>
+                      )}
+
+                      {/* Email Subject */}
+                      <div className="space-y-1">
+                        <Label htmlFor="resolve-email-subject" className="text-xs font-medium text-slate-700">
+                          Email Subject
+                        </Label>
+                        <Input
+                          id="resolve-email-subject"
+                          value={resolveEmailSubject}
+                          onChange={(e) => {
+                            setResolveEmailSubject(e.target.value);
+                            setResolveEmailSubjectEdited(true);
+                          }}
+                          placeholder="Email subject line..."
+                          className="h-8 text-xs"
+                        />
+                      </div>
+
+                      {/* Template Preview */}
+                      {resolveEmailMode === 'template' &&
+                        resolveShowPreview &&
+                        resolveSelectedTemplateId && (
+                          <div className="rounded-lg border border-slate-200 bg-white overflow-hidden">
+                            <div className="bg-slate-50 border-b border-slate-200 px-3 py-1.5 text-xs flex items-center justify-between gap-2">
+                              <div className="min-w-0 truncate">
+                                <span className="font-semibold text-slate-500 uppercase tracking-wider text-[10px] mr-1.5">
+                                  Preview:
+                                </span>
+                                <span className="font-medium text-slate-800">
+                                  {compiledResolveEmailPreview.subject}
+                                </span>
+                              </div>
+                              <span className="shrink-0 text-[10px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5">
+                                Live Preview
+                              </span>
+                            </div>
+                            <iframe
+                              title="Resolve Email Template Preview"
+                              srcDoc={compiledResolveEmailPreview.html}
+                              sandbox="allow-same-origin"
+                              className="w-full h-[260px] border-0 bg-white"
+                            />
+                          </div>
+                        )}
+
+                      {/* Custom Email Body */}
+                      {resolveEmailMode === 'custom' && (
+                        <div className="space-y-1">
+                          <Label htmlFor="resolve-custom-body" className="text-xs font-medium text-slate-700">
+                            Email Message <span className="text-rose-600">*</span>
+                          </Label>
+                          <Textarea
+                            id="resolve-custom-body"
+                            value={resolveCustomBody}
+                            onChange={(e) => setResolveCustomBody(e.target.value)}
+                            placeholder="Write your message to the customer..."
+                            rows={4}
+                            className="text-xs"
+                          />
+                        </div>
+                      )}
+
+                      {/* Attachments */}
+                      <EmailAttachmentsInput
+                        attachments={resolveEmailAttachments}
+                        onChange={setResolveEmailAttachments}
+                        disabled={busy}
+                      />
+
+                      {resolveEmailValidationError && (
+                        <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5">
+                          {resolveEmailValidationError}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
 
                 <div>
                   <Label
@@ -1768,8 +2204,8 @@ export function EnquiryDetailPanel({
                   type="button"
                   disabled={
                     busy ||
-                    (resolutionMode === 'custom_rate' && Boolean(newRateError)) ||
-                    (resolutionMode === 'close_no_change' && !resolveNotes.trim())
+                    (resolutionMode === 'close_no_change' && !resolveNotes.trim()) ||
+                    Boolean(resolveEmailValidationError)
                   }
                   onClick={handleResolveSubmit}
                   className={`w-full text-white ${resolutionMode === 'close_no_change'
@@ -1791,10 +2227,7 @@ export function EnquiryDetailPanel({
                     ? 'Close Enquiry (No Change)'
                     : resolutionMode === 'current_rate'
                       ? `Resolve at ${currentRate}% (Current Rate)`
-                      : resolutionMode === 'offered_rate'
-                        ? `Apply ${offeredRate}% & Resolve`
-                        : `Apply ${newRateError ? '...' : `${parsedNewRate}%`
-                        } Custom Rate & Resolve`}
+                      : `Apply ${offeredRate}% & Resolve`}
                 </Button>
               </div>
             </TabsContent>
@@ -2065,9 +2498,9 @@ export function EnquiryDetailPanel({
                           attachments:
                             customerEmailAttachments.length > 0
                               ? customerEmailAttachments.map(({ name, url }) => ({
-                                  name,
-                                  url,
-                                }))
+                                name,
+                                url,
+                              }))
                               : undefined,
                         },
                         `Sent "${tpl?.name || 'Template'}"`
@@ -2532,9 +2965,9 @@ export function EnquiryDetailPanel({
                               attachments:
                                 franchiseeEmailAttachments.length > 0
                                   ? franchiseeEmailAttachments.map(({ name, url }) => ({
-                                      name,
-                                      url,
-                                    }))
+                                    name,
+                                    url,
+                                  }))
                                   : undefined,
                             },
                             `Chase email sent to ${franchiseeToEmail.trim()}`

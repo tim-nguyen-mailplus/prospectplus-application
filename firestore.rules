@@ -180,8 +180,8 @@ service cloud.firestore {
       allow read, create: if isAuthenticated();
       allow update, delete: if isAuthenticated() && (
         request.auth.uid == 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'Marketing Manager', 'super user', 'superadmin', 'Dashback'] ||
-        ('activeRole' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeRole in ['admin', 'Marketing Manager', 'super user', 'superadmin', 'Dashback']) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'Marketing Manager', 'Marketing Specialist', 'super user', 'superadmin', 'Dashback'] ||
+        ('activeRole' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeRole in ['admin', 'Marketing Manager', 'Marketing Specialist', 'super user', 'superadmin', 'Dashback']) ||
         ('createdBy' in resource.data && resource.data.createdBy == request.auth.uid) ||
         ((get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Sales Manager' ||
           ('activeRole' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeRole == 'Sales Manager')) && 
@@ -193,8 +193,8 @@ service cloud.firestore {
       allow read, create: if isAuthenticated();
       allow update, delete: if isAuthenticated() && (
         request.auth.uid == 'ncyhwLtOG1W7TZ43PkYCcObeCAf2' ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'Marketing Manager', 'super user', 'superadmin', 'Dashback'] ||
-        ('activeRole' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeRole in ['admin', 'Marketing Manager', 'super user', 'superadmin', 'Dashback']) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'Marketing Manager', 'Marketing Specialist', 'super user', 'superadmin', 'Dashback'] ||
+        ('activeRole' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeRole in ['admin', 'Marketing Manager', 'Marketing Specialist', 'super user', 'superadmin', 'Dashback']) ||
         ('createdBy' in resource.data && resource.data.createdBy == request.auth.uid) ||
         ((get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'Sales Manager' ||
           ('activeRole' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activeRole == 'Sales Manager')) && 

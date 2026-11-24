@@ -30,6 +30,7 @@ export async function POST(
       declineButtonLabel: body.declineButtonLabel,
       attachments: Array.isArray(body.attachments) ? body.attachments : undefined,
       actor: body.actor || 'accounts@mailplus.com.au',
+      fromEmail: body.fromEmail,
     });
 
     return NextResponse.json({ success: true, enquiry });

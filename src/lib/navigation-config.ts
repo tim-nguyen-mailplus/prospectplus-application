@@ -223,6 +223,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   // Sales & CRM
   { id: 'newLead', label: 'New Lead', category: 'Sales & CRM', route: '/leads/new' },
   { id: 'outboundLeads', label: 'Outbound Leads', category: 'Sales & CRM', route: '/leads' },
+  { id: 'leadProfile', label: 'Lead Profile', category: 'Sales & CRM', route: '/leads/[id]' },
   { id: 'inboundLeads', label: 'Inbound Leads', category: 'Sales & CRM', route: '/inbound-leads' },
   { id: 'importLeads', label: 'Import Leads (Superadmin)', category: 'Sales & CRM', route: '/admin/marketing/import-leads' },
   { id: 'franchiseeVerification', label: 'Franchisee Lead Review', category: 'Sales & CRM', route: '/franchisee-lead-verification' },
@@ -232,6 +233,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   { id: 'accountManagerOverview', label: 'AM Overview', category: 'Sales & CRM', route: '/account-manager/overview', parentFeatureId: 'accountManagerPipeline' },
   { id: 'accountManagerPipeline', label: 'AM Pipeline', category: 'Sales & CRM', route: '/account-manager/pipeline' },
   { id: 'signedCustomers', label: 'Signed Customers', category: 'Sales & CRM', route: '/signed-customers' },
+  { id: 'companyProfile', label: 'Company Profile', category: 'Sales & CRM', route: '/companies/[id]' },
   { id: 'lostCustomers', label: 'Lost Customers', category: 'Sales & CRM', route: '/lost-customers', parentFeatureId: 'signedCustomers' },
 
   // Customer Success
@@ -503,6 +505,8 @@ const ROUTE_FEATURE_PREFIXES: Array<{ prefix: string; featureId: string; exact?:
   { prefix: '/leads/archive', featureId: 'archivedLeads' },
   { prefix: '/leads/map', featureId: 'routesCoverage' },
   { prefix: '/leads', featureId: 'outboundLeads', exact: true },
+  { prefix: '/leads/', featureId: 'leadProfile' },
+  { prefix: '/companies/', featureId: 'companyProfile' },
   { prefix: '/inbound-leads', featureId: 'inboundLeads' },
   { prefix: '/admin/marketing/import-leads', featureId: 'importLeads' },
   { prefix: '/franchisee-lead-verification', featureId: 'franchiseeVerification' },
@@ -630,3 +634,297 @@ export function resolveMenuItemVisibility(
 
   return 'default';
 }
+
+export interface ButtonFeatureDefinition {
+  id: string;
+  label: string;
+  category: string;
+  page: 'Lead Profile' | 'Company Profile' | 'Lead & Company Profile';
+  description: string;
+}
+
+export const APP_BUTTONS: ButtonFeatureDefinition[] = [
+  // Header & Top Bar
+  {
+    id: 'btnLeadMerge',
+    label: 'Merge Lead',
+    category: 'Header & Top Bar',
+    page: 'Lead Profile',
+    description: 'Merge duplicate lead records into another lead or company',
+  },
+  {
+    id: 'btnLeadEditProfile',
+    label: 'Edit Profile',
+    category: 'Header & Top Bar',
+    page: 'Lead & Company Profile',
+    description: 'Open the Edit Lead / Company Profile dialog',
+  },
+  {
+    id: 'btnCompleteReSign',
+    label: 'Complete Re-sign (Mark as Signed)',
+    category: 'Header & Top Bar',
+    page: 'Company Profile',
+    description: 'Mark a Quote Accepted company re-sign back to Signed',
+  },
+
+  // Sales & Deals
+  {
+    id: 'btnLeadSaleDeals',
+    label: 'Sale Deals Menu',
+    category: 'Sales & Deals',
+    page: 'Lead Profile',
+    description: 'Access the Sale Deals dropdown (Quote, Signup, Free Trials, Stop Trial)',
+  },
+  {
+    id: 'btnLeadQuoteAndSignup',
+    label: 'Quote & Signup',
+    category: 'Sales & Deals',
+    page: 'Lead Profile',
+    description: 'Send Quote or initiate Signup inside Sale Deals',
+  },
+  {
+    id: 'btnSendMultisiteEmail',
+    label: 'Send Email (MultiSite)',
+    category: 'Sales & Deals',
+    page: 'Lead & Company Profile',
+    description: 'Send MultiSite email from the header or Quick Actions',
+  },
+  {
+    id: 'btnResellSendQuote',
+    label: 'Resell / Send New Quote',
+    category: 'Sales & Deals',
+    page: 'Company Profile',
+    description: 'Send a new Resell quote to a signed customer',
+  },
+  {
+    id: 'btnNotifyAmUpsell',
+    label: 'Notify AM for Upsell / Resell',
+    category: 'Sales & Deals',
+    page: 'Company Profile',
+    description: 'Notify the assigned Account Manager of an upsell or resell opportunity',
+  },
+
+  // Quick Actions — Billing & Requests
+  {
+    id: 'btnCreateCustomerInvoice',
+    label: 'Create Customer Invoice',
+    category: 'Quick Actions — Billing & Requests',
+    page: 'Company Profile',
+    description: 'Create a customer invoice from the Company Profile or Invoices tab',
+  },
+  {
+    id: 'btnOrganiseOnboarding',
+    label: 'Organise Onboarding Request',
+    category: 'Quick Actions — Billing & Requests',
+    page: 'Company Profile',
+    description: 'Submit an onboarding request for a signed customer',
+  },
+  {
+    id: 'btnLogAccountsEnquiry',
+    label: 'Log Accounts Enquiry',
+    category: 'Quick Actions — Billing & Requests',
+    page: 'Company Profile',
+    description: 'Log an accounts/billing enquiry from the Company Profile',
+  },
+  {
+    id: 'btnRequestServiceChange',
+    label: 'Request Service Change',
+    category: 'Quick Actions — Billing & Requests',
+    page: 'Company Profile',
+    description: 'Open or manage a customer service change request',
+  },
+  {
+    id: 'btnRequestCancellation',
+    label: 'Request Cancellation',
+    category: 'Quick Actions — Billing & Requests',
+    page: 'Company Profile',
+    description: 'Submit a customer cancellation request',
+  },
+  {
+    id: 'btnCancelCustomerDirectly',
+    label: 'Cancel Customer Directly',
+    category: 'Quick Actions — Billing & Requests',
+    page: 'Company Profile',
+    description: 'Immediately cancel a signed customer without approval workflow',
+  },
+
+  // Quick Actions — Activity & Notes
+  {
+    id: 'btnLogOutcomeCall',
+    label: 'Log Outcome / Call',
+    category: 'Quick Actions — Activity & Notes',
+    page: 'Lead Profile',
+    description: 'Log a call or outbound lead outcome',
+  },
+  {
+    id: 'btnLogNote',
+    label: 'Log a Note',
+    category: 'Quick Actions — Activity & Notes',
+    page: 'Lead & Company Profile',
+    description: 'Add a note to the lead or company timeline',
+  },
+  {
+    id: 'btnScheduleAppointment',
+    label: 'Schedule Appointment',
+    category: 'Quick Actions — Activity & Notes',
+    page: 'Lead Profile',
+    description: 'Schedule an Account Manager appointment for the lead',
+  },
+
+  // LocalMile & ShipMate
+  {
+    id: 'btnGrantLocalMile',
+    label: 'Grant LocalMile Access',
+    category: 'LocalMile & ShipMate',
+    page: 'Lead & Company Profile',
+    description: 'Grant LocalMile portal access or start a LocalMile trial',
+  },
+  {
+    id: 'btnReactivateLocalMile',
+    label: 'Reactivate in LocalMile',
+    category: 'LocalMile & ShipMate',
+    page: 'Lead & Company Profile',
+    description: 'Reactivate a cancelled LocalMile customer account',
+  },
+  {
+    id: 'btnStopFreeTrial',
+    label: 'Stop Free Trial (LocalMile / ShipMate)',
+    category: 'LocalMile & ShipMate',
+    page: 'Lead & Company Profile',
+    description: 'Stop an active LocalMile or ShipMate free trial',
+  },
+  {
+    id: 'btnDeactivateLocalMile',
+    label: 'Deactivate LocalMile',
+    category: 'LocalMile & ShipMate',
+    page: 'Lead & Company Profile',
+    description: 'Deactivate LocalMile access for a customer',
+  },
+  {
+    id: 'btnTransferLocalMile',
+    label: 'Transfer from Prior Account (LocalMile)',
+    category: 'LocalMile & ShipMate',
+    page: 'Lead & Company Profile',
+    description: 'Transfer LocalMile account data from a prior account',
+  },
+  {
+    id: 'btnGrantShipMate',
+    label: 'Grant ShipMate Access / Trial',
+    category: 'LocalMile & ShipMate',
+    page: 'Lead & Company Profile',
+    description: 'Start a ShipMate trial or grant ShipMate contact access',
+  },
+
+  // Bucket & Ownership
+  {
+    id: 'btnChangeBucket',
+    label: 'Change Bucket',
+    category: 'Bucket & Ownership',
+    page: 'Lead & Company Profile',
+    description: 'Move a lead or company between pipeline buckets',
+  },
+  {
+    id: 'btnReassignLead',
+    label: 'Reassign Account Manager',
+    category: 'Bucket & Ownership',
+    page: 'Lead & Company Profile',
+    description: 'Assign or reassign the Account Manager on a lead or company',
+  },
+  {
+    id: 'btnRequestLeadAssignment',
+    label: 'Request Lead Assignment',
+    category: 'Bucket & Ownership',
+    page: 'Lead Profile',
+    description: 'Request Sales Management to assign a lead to the user',
+  },
+  {
+    id: 'btnAddToMarketingList',
+    label: 'Add to Marketing List',
+    category: 'Bucket & Ownership',
+    page: 'Lead & Company Profile',
+    description: 'Add the lead or company to a marketing list',
+  },
+
+  // Profile, Address & Franchisee
+  {
+    id: 'btnEditSignedAddress',
+    label: 'Edit Signed Customer Address',
+    category: 'Profile, Address & Franchisee',
+    page: 'Company Profile',
+    description: 'Edit physical, postal, or billing addresses on a signed customer',
+  },
+  {
+    id: 'btnChangeFranchisee',
+    label: 'Change Franchisee',
+    category: 'Profile, Address & Franchisee',
+    page: 'Lead & Company Profile',
+    description: 'Change the assigned franchisee (strictly admin-only for signed customers)',
+  },
+  {
+    id: 'btnManageInvoicingRules',
+    label: 'Manage Company Invoicing Rules',
+    category: 'Profile, Address & Franchisee',
+    page: 'Company Profile',
+    description: 'Edit fuel surcharge and company-level invoicing rules',
+  },
+  {
+    id: 'btnManageRtaStatus',
+    label: 'Manage RTA Customer Status',
+    category: 'Profile, Address & Franchisee',
+    page: 'Company Profile',
+    description: 'Directly activate or deactivate RTA customer status',
+  },
+  {
+    id: 'btnEmailAleyna',
+    label: 'Email Aleyna (Edit Site / Delete Lead)',
+    category: 'Profile, Address & Franchisee',
+    page: 'Lead & Company Profile',
+    description: 'Franchisee action buttons to email Aleyna for site edits or lead deletion',
+  },
+
+  // Admin, LPO & NetSuite
+  {
+    id: 'btnPushToLpoPlus',
+    label: 'Push to LPO.Plus',
+    category: 'Admin, LPO & NetSuite',
+    page: 'Lead Profile',
+    description: 'Push or toggle lead as an LPO.Plus opportunity',
+  },
+  {
+    id: 'btnSyncLpoNetSuite',
+    label: 'Sync NetSuite (LPO Hierarchy)',
+    category: 'Admin, LPO & NetSuite',
+    page: 'Lead Profile',
+    description: 'Sync LPO parent/child lead hierarchy to NetSuite',
+  },
+  {
+    id: 'btnReprocessNetSuite1900',
+    label: 'Reprocess Quote / Signup (API 1900)',
+    category: 'Admin, LPO & NetSuite',
+    page: 'Lead & Company Profile',
+    description: 'Reprocess NetSuite API 1900 quote or signup payload',
+  },
+  {
+    id: 'btnResendSignupConfirmation',
+    label: 'Resend Signup Confirmation',
+    category: 'Admin, LPO & NetSuite',
+    page: 'Company Profile',
+    description: 'Resend the signup confirmation email for a signed customer',
+  },
+
+  // Communications
+  {
+    id: 'btnCallAircall',
+    label: 'Initiate Call (Aircall / Dialpad)',
+    category: 'Communications',
+    page: 'Lead & Company Profile',
+    description: 'Click-to-call button next to phone numbers',
+  },
+  {
+    id: 'btnSendSms',
+    label: 'Send SMS',
+    category: 'Communications',
+    page: 'Lead & Company Profile',
+    description: 'Send SMS button next to phone numbers',
+  },
+];

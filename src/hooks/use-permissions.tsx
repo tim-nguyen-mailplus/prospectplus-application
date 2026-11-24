@@ -102,6 +102,204 @@ export const DEFAULT_ROLE_ACCESS: Record<string, string[]> = {
     'Outbound Admin', 'Lead Gen', 'Lead Gen Admin', 'Field Sales', 'Field Sales Admin', 'Dashback',
     'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager', 'user', 'Dialer', 'dialers'
   ],
+  leadProfile: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user', 'Dialer', 'dialers'
+  ],
+  companyProfile: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
+  ],
+  // Profile Button & Action Permissions
+  btnLeadMerge: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist', 'Operations',
+    'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
+  ],
+  btnLeadEditProfile: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
+  ],
+  btnCompleteReSign: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist', 'Operations',
+    'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
+  ],
+  btnLeadSaleDeals: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Dashback', 'Field Sales',
+    'Field Sales Admin', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
+  ],
+  btnLeadQuoteAndSignup: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Dashback', 'Field Sales',
+    'Field Sales Admin', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
+  ],
+  btnSendMultisiteEmail: [
+    'admin', 'superadmin', 'super user', 'Sales Manager', 'Account Manager', 'Account Managers'
+  ],
+  btnResellSendQuote: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Success', 'Dashback',
+    'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
+  ],
+  btnNotifyAmUpsell: [
+    'admin', 'superadmin', 'Customer Success', 'Customer Service', 'user'
+  ],
+  btnCreateCustomerInvoice: [
+    'admin', 'superadmin', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'
+  ],
+  btnOrganiseOnboarding: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
+  ],
+  btnLogAccountsEnquiry: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
+  ],
+  btnRequestServiceChange: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
+  ],
+  btnRequestCancellation: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
+  ],
+  btnCancelCustomerDirectly: [
+    'admin', 'superadmin'
+  ],
+  btnLogOutcomeCall: [
+    'admin', 'superadmin', 'Sales Manager', 'Lead Gen Admin', 'Field Sales', 'Dashback', 'Field Sales Admin',
+    'user', 'Lead Gen', 'Account Manager', 'Account Managers', 'Customer Service', 'Operations', 'Operations Manager'
+  ],
+  btnLogNote: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
+  ],
+  btnScheduleAppointment: [
+    'admin', 'superadmin', 'Sales Manager', 'Lead Gen Admin', 'user', 'Lead Gen', 'Account Manager',
+    'Account Managers', 'Customer Service', 'Operations', 'Operations Manager'
+  ],
+  btnGrantLocalMile: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
+  ],
+  btnReactivateLocalMile: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
+  ],
+  btnStopFreeTrial: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
+  ],
+  btnDeactivateLocalMile: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
+  ],
+  btnTransferLocalMile: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
+  ],
+  btnGrantShipMate: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
+  ],
+  btnChangeBucket: [
+    'admin', 'superadmin', 'Sales Manager', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Account Manager', 'Account Managers'
+  ],
+  btnReassignLead: [
+    'admin', 'superadmin', 'Sales Manager', 'Outbound Admin', 'Lead Gen Admin', 'Marketing Manager',
+    'Marketing Specialist', 'Account Manager', 'Account Managers'
+  ],
+  btnRequestLeadAssignment: [
+    'admin', 'superadmin', 'Account Manager', 'Account Managers'
+  ],
+  btnAddToMarketingList: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
+  ],
+  btnEditSignedAddress: [
+    'admin', 'superadmin', 'Marketing Specialist'
+  ],
+  btnChangeFranchisee: [
+    'admin', 'superadmin', 'Marketing Specialist', 'Sales Manager', 'Account Manager', 'Account Managers',
+    'Customer Service', 'Customer Success', 'Dashback', 'Data Admin', 'Debt Management', 'Field Sales',
+    'Field Sales Admin', 'Finanace Manager', 'Finance', 'Finance Manager', 'Franchisee', 'Lead Gen',
+    'Lead Gen Admin', 'Marketing Manager', 'Operations', 'Operations Manager', 'Outbound Admin', 'super user'
+  ],
+  btnManageInvoicingRules: [
+    'admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'
+  ],
+  btnManageRtaStatus: [
+    'admin', 'superadmin', 'super user', 'Finance', 'Debt Management', 'Finance Manager', 'Finanace Manager'
+  ],
+  btnEmailAleyna: [
+    'Franchisee'
+  ],
+  btnPushToLpoPlus: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
+  ],
+  btnSyncLpoNetSuite: [
+    'admin', 'superadmin', 'super user', 'Marketing Specialist', 'Operations', 'Operations Manager'
+  ],
+  btnReprocessNetSuite1900: [
+    'admin', 'superadmin'
+  ],
+  btnResendSignupConfirmation: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
+  ],
+  btnCallAircall: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Franchisee', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager', 'user'
+  ],
+  btnSendSms: [
+    'admin', 'superadmin', 'super user', 'Account Manager', 'Account Managers', 'Customer Service', 'Customer Success',
+    'Dashback', 'Data Admin', 'Debt Management', 'Field Sales', 'Field Sales Admin', 'Finanace Manager', 'Finance',
+    'Finance Manager', 'Lead Gen', 'Lead Gen Admin', 'Marketing Manager', 'Marketing Specialist',
+    'Operations', 'Operations Manager', 'Outbound Admin', 'Sales Manager'
+  ],
 };
 
 export const PermissionsProvider = ({ children }: { children: React.ReactNode }) => {

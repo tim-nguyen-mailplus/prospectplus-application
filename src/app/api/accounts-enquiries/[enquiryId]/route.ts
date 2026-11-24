@@ -55,6 +55,8 @@ export async function PATCH(
         status: body.status,
         notes: body.notes,
         actor,
+        fromEmail: body.fromEmail,
+        customerEmailOptions: body.customerEmailOptions,
       });
       return NextResponse.json({ success: true, enquiry });
     }
