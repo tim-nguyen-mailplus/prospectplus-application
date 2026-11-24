@@ -366,7 +366,10 @@ export function UserManagementTable({
 
   useEffect(() => {
     if (userToEdit) {
-      const assigned = userToEdit.assignedRoles || (userToEdit.role ? [userToEdit.role] : []);
+      const rawAssigned = userToEdit.assignedRoles || (userToEdit.role ? [userToEdit.role] : []);
+      const normalizeRole = (r: UserRole): UserRole =>
+        (r as string) === 'Finanace Manager' ? 'Finance Manager' : r;
+      const assigned = Array.from(new Set(rawAssigned.map(normalizeRole)));
       const isFranchiseeUser = assigned.includes('Franchisee') || userToEdit.role === 'Franchisee' || userToEdit.defaultRole === 'Franchisee';
 
       if (isFranchiseeUser) {
@@ -374,7 +377,7 @@ export function UserManagementTable({
         setNewDefaultRole('Franchisee');
       } else {
         setNewAssignedRoles(assigned);
-        const initialDefault = userToEdit.defaultRole || userToEdit.role || 'user';
+        const initialDefault = normalizeRole(userToEdit.defaultRole || userToEdit.role || 'user');
         setNewDefaultRole(
           assigned.length > 0 && !assigned.includes(initialDefault)
             ? assigned[0]
@@ -3185,7 +3188,7 @@ export function UserManagementTable({
                     options={[
                       'user', 'Outbound Admin', 'admin', 'Field Sales', 'Field Sales Admin', 'Lead Gen', 'Lead Gen Admin',
                       'Franchisee', 'Dashback', 'Sales Manager', 'Account Managers', 'Account Manager', 'Marketing Manager', 'Marketing Specialist',
-                      'Customer Success', 'Customer Service', 'Operations', 'Finance', 'Debt Management', 'Finanace Manager', 'Finance Manager', 'Data Admin',
+                      'Customer Success', 'Customer Service', 'Operations', 'Finance', 'Debt Management', 'Finance Manager', 'Data Admin',
                     ]
                       .filter((role) => {
                         const isScopedActor =

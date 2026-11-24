@@ -64,7 +64,6 @@ const AVAILABLE_ROLES = [
   'Debt Management',
   'Field Sales',
   'Field Sales Admin',
-  'Finanace Manager',
   'Finance',
   'Finance Manager',
   'Franchisee',
