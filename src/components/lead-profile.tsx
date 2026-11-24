@@ -5762,7 +5762,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         accountManagerName: lead.accountManagerAssigned
       });
       if (result.success) {
-        toast({ title: 'Success', description: 'LocalMile access granted and synced with NetSuite.' });
+        toast({
+          title: 'Success',
+          description: result.skippedNetSuite
+            ? 'LocalMile access granted.'
+            : 'LocalMile access granted and synced with NetSuite.',
+        });
 
         if (contact.id && result.localMilePlusAuthLink && result.securityCode) {
           await updateContactInLead(lead.id, contact.id, {

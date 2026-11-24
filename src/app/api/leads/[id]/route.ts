@@ -3,6 +3,11 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
 import { deactivateMailPlusCustomerOnServer } from '@/services/mailplus-customer-deactivation-server';
+import {
+  guardAgainstLocalMilePendingOverwrite,
+  isLocalMilePendingStatus,
+  isProtectedFromLocalMilePending,
+} from '@/lib/netsuite-status-guard';
 
 const db = getFirestore(adminApp);
 const API_KEY = process.env.PROSPECTPLUS_API_KEY;
@@ -96,8 +101,16 @@ export async function PATCH(
     }
 
     // Evaluate LocalMile bucket and Customer Success assignment rules
-    const targetStatus = body.customerStatus || body.status || body.netsuiteLeadStatus;
-    const isLocalMilePending = targetStatus === 'LocalMile Pending' || targetStatus === 'Customer - LocalMile Pending' || body.localMileTermsAccepted === true;
+    const compSnap = await db.collection('companies').doc(leadId).get();
+    const companyExists = compSnap.exists;
+    const isProtectedStatus = isProtectedFromLocalMilePending(existingData, companyExists);
+    const guardResult = guardAgainstLocalMilePendingOverwrite(updateData, existingData, companyExists);
+
+    const targetStatus = updateData.customerStatus || updateData.status || updateData.netsuiteLeadStatus;
+    const isLocalMilePending =
+      !guardResult.prevented &&
+      !isProtectedStatus &&
+      (isLocalMilePendingStatus(targetStatus) || body.localMileTermsAccepted === true);
     const isLocalMileOpportunity = targetStatus === 'LocalMile Opportunity';
     const currentBucket = existingData.bucket || (existingData.fieldSales ? 'field_sales' : 'outbound');
 
@@ -105,8 +118,11 @@ export async function PATCH(
       updateData.bucket = 'account_manager';
       if (!existingData.dateLocalmileAccepted) updateData.dateLocalmileAccepted = new Date().toISOString();
       if (!existingData.localMileAcceptedAt) updateData.localMileAcceptedAt = new Date().toISOString();
-    } else if (isLocalMileOpportunity && currentBucket !== 'outbound') {
+    } else if (isLocalMileOpportunity && currentBucket !== 'outbound' && !isProtectedStatus) {
       updateData.bucket = 'account_manager';
+    } else if (guardResult.prevented || (isProtectedStatus && body.localMileTermsAccepted === true)) {
+      if (!existingData.dateLocalmileAccepted) updateData.dateLocalmileAccepted = new Date().toISOString();
+      if (!existingData.localMileAcceptedAt) updateData.localMileAcceptedAt = new Date().toISOString();
     }
 
     const effectiveBucket = updateData.bucket || currentBucket;
@@ -210,7 +226,7 @@ export async function PATCH(
     await activityRef.add({
       type: 'Update',
       date: new Date().toISOString(),
-      notes: `Lead updated via NetSuite API.${body.netsuiteLeadStatus ? ` NetSuite Status: ${body.netsuiteLeadStatus}` : ''}`,
+      notes: `Lead updated via NetSuite API.${body.netsuiteLeadStatus ? ` NetSuite Status: ${body.netsuiteLeadStatus}` : ''}${guardResult.prevented ? ` (Preserved existing status '${guardResult.preservedStatus}' instead of overwriting to LocalMile Pending)` : ''}`,
       author: 'NetSuite API'
     });
 

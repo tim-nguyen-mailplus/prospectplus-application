@@ -4,6 +4,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { validateExternalApiKey } from '@/lib/external-api-auth';
 import { findAllLeadsByIdOrInternalId, findLeadByIdOrInternalId } from '@/lib/lead-lookup';
 import { generateSearchKeywords } from '@/lib/search/search-utils';
+import { guardAgainstLocalMilePendingOverwrite } from '@/lib/netsuite-status-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -113,12 +114,17 @@ async function handleUpdate(
         const docRef = db.collection(collectionName).doc(leadId);
         const updatePayload: Record<string, any> = {
           ...baseUpdatePayload,
-          searchKeywords: generateSearchKeywords({
-            ...lead,
-            ...baseUpdatePayload,
-            id: leadId
-          })
         };
+        const guardResult = guardAgainstLocalMilePendingOverwrite(
+          updatePayload,
+          lead,
+          collectionName === 'companies'
+        );
+        updatePayload.searchKeywords = generateSearchKeywords({
+          ...lead,
+          ...updatePayload,
+          id: leadId
+        });
 
         await docRef.update(updatePayload);
 
@@ -126,7 +132,7 @@ async function handleUpdate(
         await docRef.collection('activity').add({
           type: 'Update',
           date: new Date().toISOString(),
-          notes: `Company details updated via External API.${body.status ? ` Status: ${body.status}.` : ''}`,
+          notes: `Company details updated via External API.${updatePayload.status ? ` Status: ${updatePayload.status}.` : ''}${guardResult.prevented ? ` (Preserved existing status '${guardResult.preservedStatus}' instead of overwriting to LocalMile Pending)` : ''}`,
           author: 'External API'
         });
       })

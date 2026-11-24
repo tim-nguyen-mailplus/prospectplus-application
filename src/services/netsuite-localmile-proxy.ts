@@ -2,11 +2,13 @@
 
 'use server';
 
+import * as crypto from 'crypto';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { logEmailServer, getLeadServer, getFranchiseeEmailServer } from '@/services/firebase-server';
 import { sendSms } from '@/services/sms-service';
 import { getPmpoServiceForLead } from '@/lib/localmile-utils';
-import { checkLocalMileCompanyExists, getLocalMilePlusDb } from '@/lib/localmile-db';
+import { checkLocalMileCompanyExists, getLocalMileAdminAuth, getLocalMilePlusDb } from '@/lib/localmile-db';
+import { isRecordAlreadySigned } from '@/lib/netsuite-status-guard';
 import { ServiceSelection } from '@/lib/types';
 
 /**
@@ -28,6 +30,7 @@ interface InitiateLocalMileTrialPayload {
 
 export interface NetSuiteResponse {
 	success: boolean;
+	skippedNetSuite?: boolean;
 	leadID?: string;
 	message: string;
 	result?: string;
@@ -212,6 +215,124 @@ async function resolveAccountManagerDetails(
 }
 
 
+async function provisionSignedLocalMileAccessWithoutNetSuite(
+	payload: InitiateLocalMileTrialPayload,
+	existingRecord: Record<string, any>
+): Promise<NetSuiteResponse> {
+	const { leadId, rate, contactFirstName, contactLastName, contactEmail, contactPhone } = payload;
+	const localMileDb = getLocalMilePlusDb();
+	const localMileAuth = getLocalMileAdminAuth();
+
+	// 1. Ensure company document exists in localmile-plus
+	const compRef = localMileDb.collection('companies').doc(String(leadId));
+	const compSnap = await compRef.get();
+	if (!compSnap.exists) {
+		await compRef.set({
+			name: existingRecord.companyName || 'MailPlus Customer',
+			customer_id: String(leadId),
+			status: 'Active',
+			createdAt: new Date(),
+			updatedAt: new Date(),
+		}, { merge: true });
+	}
+
+	let securityCode: string | undefined;
+	let localMilePlusAuthLink: string | undefined;
+
+	// 2. Provision/ensure user & verification token if contactEmail is provided
+	if (contactEmail) {
+		const trimmedEmail = contactEmail.trim().toLowerCase();
+		const displayName = `${contactFirstName || ''} ${contactLastName || ''}`.trim() || existingRecord.companyName || 'Valued Customer';
+		let uid = '';
+
+		try {
+			const existingUser = await localMileAuth.getUserByEmail(trimmedEmail);
+			uid = existingUser.uid;
+			if (existingUser.disabled) {
+				await localMileAuth.updateUser(uid, { disabled: false });
+			}
+		} catch {
+			const createdUser = await localMileAuth.createUser({
+				email: trimmedEmail,
+				displayName,
+				emailVerified: false,
+			});
+			uid = createdUser.uid;
+		}
+
+		await localMileDb.collection('users').doc(uid).set({
+			uid,
+			email: trimmedEmail,
+			firstName: contactFirstName || displayName.split(' ')[0] || 'Valued',
+			lastName: contactLastName || displayName.split(' ').slice(1).join(' ') || '',
+			companyId: String(leadId),
+			customer_id: String(leadId),
+			role: 'customer',
+			status: 'Pending',
+			updatedAt: new Date(),
+		}, { merge: true });
+
+		securityCode = crypto.randomInt(1000, 10000).toString();
+		const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+		await localMileDb.collection('verification_tokens').doc(uid).set({
+			uid,
+			code: securityCode,
+			expiresAt,
+		}, { merge: true });
+
+		localMilePlusAuthLink = `https://localmile.plus/activate/${uid}`;
+
+		// Send activation email & SMS asynchronously
+		(async () => {
+			try {
+				const { outboundCallerName, aircallNumber } = await resolveAccountManagerDetails(
+					payload.accountManagerName,
+					payload.userName,
+					payload.userEmail,
+					payload.leadId
+				);
+				const html = generateLocalMileEmailHtml(
+					contactFirstName || 'Valued Customer',
+					securityCode!,
+					localMilePlusAuthLink!,
+					outboundCallerName,
+					aircallNumber
+				);
+				await sendPhysicalEmail({
+					to: trimmedEmail,
+					subject: "You're in — activate your LocalMile account",
+					html,
+					customFrom: 'localmile@mailplus.com.au',
+				});
+				await logEmailServer(payload.leadId, {
+					subject: "You're in — activate your LocalMile account",
+					bodyHtml: html,
+					sentAt: new Date().toISOString(),
+					sender: 'localmile@mailplus.com.au',
+					recipient: trimmedEmail,
+					status: 'delivered',
+				});
+				if (contactPhone) {
+					const smsText = `MailPlus: your LocalMile activation code is ${securityCode}. Set your password at ${localMilePlusAuthLink} — details also in your email. Help: 1300 65 65 95`;
+					await sendSms(contactPhone, smsText);
+				}
+			} catch (notifyErr) {
+				console.error('[LocalMile Proxy] Failed to send signed-customer LocalMile activation notification:', notifyErr);
+			}
+		})();
+	}
+
+	return {
+		success: true,
+		skippedNetSuite: true,
+		leadID: String(leadId),
+		message: 'LocalMile access granted for signed customer (NetSuite API skipped).',
+		securityCode,
+		localMilePlusAuthLink,
+		...(rate !== undefined ? { localmilePMPORate: rate } : {}),
+	};
+}
+
 export async function initiateLocalMileTrial(payload: InitiateLocalMileTrialPayload): Promise<NetSuiteResponse> {
 	const { leadId, serviceType, rate, contactFirstName, contactLastName, contactEmail, contactPhone, userEmail, userName, accountManagerName } = payload;
 
@@ -219,6 +340,24 @@ export async function initiateLocalMileTrial(payload: InitiateLocalMileTrialPayl
 		const errorMsg = 'Invalid payload: leadId is required.';
 		console.error(`[LocalMile Proxy Error] ${errorMsg}`);
 		return { success: false, message: errorMsg };
+	}
+
+	// If customer is already signed in ProspectPlus, do NOT call NetSuite Scriptlet 2645
+	try {
+		const { adminApp } = await import('@/lib/firebase-admin');
+		const { getFirestore } = await import('firebase-admin/firestore');
+		const db = getFirestore(adminApp);
+		const [compSnap, leadSnap] = await Promise.all([
+			db.collection('companies').doc(String(leadId)).get(),
+			db.collection('leads').doc(String(leadId)).get(),
+		]);
+		const existingData = (compSnap.exists ? compSnap.data() : leadSnap.data()) || {};
+		if (isRecordAlreadySigned(existingData, compSnap.exists)) {
+			console.log(`[LocalMile Proxy] Customer ${leadId} is already signed in ProspectPlus. Skipping NetSuite Scriptlet 2645.`);
+			return await provisionSignedLocalMileAccessWithoutNetSuite(payload, existingData);
+		}
+	} catch (checkErr) {
+		console.warn(`[LocalMile Proxy] Could not pre-check signed status for ${leadId}:`, checkErr);
 	}
 
 	const baseUrl = "https://1048144.extforms.netsuite.com/app/site/hosting/scriptlet.nl";

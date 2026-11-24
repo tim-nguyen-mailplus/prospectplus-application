@@ -1257,105 +1257,6 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     }
   };
 
-  const [dispatchingId, setDispatchingId] = useState<string | null>(null);
-
-  const handleDispatchCampaign = async (c: Campaign, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (!c.id) return;
-
-    if (!canManageCampaign(c)) {
-      toast({
-        variant: 'destructive',
-        title: 'Permission Denied',
-        description: 'You can only dispatch campaigns that you have created.'
-      });
-      return;
-    }
-
-    if ((c.campaignType || 'email') === 'email' && (!c.templateId || !c.subjectLine || !c.senderName || !c.replyToEmail)) {
-      toast({
-        variant: 'destructive',
-        title: 'Incomplete Campaign Setup',
-        description: 'Please finish configuring the email template, subject line, and sender details before dispatching.'
-      });
-      handleEditCampaign(c);
-      return;
-    }
-
-    if (c.campaignType === 'sms' && !c.smsMessage?.trim()) {
-      toast({
-        variant: 'destructive',
-        title: 'Incomplete Campaign Setup',
-        description: 'Please enter the SMS message body before dispatching.'
-      });
-      handleEditCampaign(c);
-      return;
-    }
-
-    const confirmMsg = c.status === 'sent'
-      ? `This campaign was already sent previously. Do you want to re-dispatch "${c.name}" now?`
-      : c.status === 'sending'
-        ? `"${c.name}" is currently marked as sending. Do you want to force re-dispatch now?`
-        : `Are you sure you want to dispatch "${c.name}" now?`;
-    if (!confirm(confirmMsg)) return;
-
-    setDispatchingId(c.id);
-    toast({
-      title: 'Dispatch Initiated',
-      description: `Sending "${c.name}"...`
-    });
-
-    try {
-      const endpoint = c.campaignType === 'sms' ? '/api/campaigns/send-sms' : '/api/campaigns/send';
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (user) {
-        const idToken = await user.getIdToken();
-        headers['Authorization'] = `Bearer ${idToken}`;
-      }
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ campaignId: c.id })
-      });
-      const result = await res.json();
-
-      if (result.success) {
-        toast({
-          title: 'Dispatched Successfully',
-          description: `Dispatched to ${result.metrics?.sent ?? 0} recipient(s).`
-        });
-      } else {
-        // Revert stuck sending status in Firestore
-        await updateDoc(doc(firestore, 'marketing_campaigns', c.id), {
-          status: 'failed',
-          lastError: result.message || 'Dispatch failed'
-        }).catch(() => {});
-
-        toast({
-          variant: 'destructive',
-          title: 'Dispatch Failed',
-          description: result.message || 'System was unable to complete dispatch.'
-        });
-      }
-    } catch (err: any) {
-      if (c.id) {
-        await updateDoc(doc(firestore, 'marketing_campaigns', c.id), {
-          status: 'failed',
-          lastError: err.message || 'Dispatch network error'
-        }).catch(() => {});
-      }
-      toast({
-        variant: 'destructive',
-        title: 'Dispatch Error',
-        description: err.message || 'Unexpected error dispatching campaign.'
-      });
-    } finally {
-      setDispatchingId(null);
-      fetchCampaignsAndTemplates();
-    }
-  };
-
   const [processingScheduled, setProcessingScheduled] = useState(false);
 
   const handleRunScheduledQueue = async () => {
@@ -3221,22 +3122,6 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
                         <td className="p-4 text-right">
                           {canManageCampaign(c) ? (
                             <div className="flex items-center justify-end gap-1">
-                              {c.campaignType !== 'container' && (
-                                <Button
-                                  size="icon"
-                                  variant="ghost"
-                                  disabled={dispatchingId === c.id}
-                                  className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 cursor-pointer"
-                                  onClick={(e) => handleDispatchCampaign(c, e)}
-                                  title={c.status === 'sent' ? 'Re-dispatch Campaign' : c.status === 'sending' ? 'Currently marked sending - Click to force re-dispatch' : 'Dispatch Campaign Now'}
-                                >
-                                  {dispatchingId === c.id ? (
-                                    <Loader2 className="h-4 w-4 animate-spin text-blue-600" />
-                                  ) : (
-                                    <Send className="h-4 w-4" />
-                                  )}
-                                </Button>
-                              )}
                               {c.campaignType !== 'container' && c.campaignType !== 'sms' && (c.status === 'sent' || c.status === 'active') && (
                                 <Button
                                   size="icon"
