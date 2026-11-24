@@ -467,14 +467,14 @@ export default function CustomerSuccessReportingClient() {
             Overview &amp; Call Performance
           </TabsTrigger>
           <TabsTrigger value="resells" className="text-xs font-semibold data-[state=active]:bg-[#095c7b] data-[state=active]:text-white">
-            CS Resells &amp; Commission
+            Reinstated Accounts &amp; Commissions
           </TabsTrigger>
         </TabsList>
 
         <TabsContent value="resells" className="mt-0">
           <CsResellsReportTab
             canExport={exportAccess.canExport}
-            onRequestExport={() => exportAccess.openExportRequest('CS Resells CSV', 'CS Resells Report')}
+            onRequestExport={() => exportAccess.openExportRequest('Reinstated Accounts CSV', 'Reinstated Accounts & Commissions Report')}
           />
         </TabsContent>
 

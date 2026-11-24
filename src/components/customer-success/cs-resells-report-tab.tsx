@@ -266,7 +266,7 @@ export function CsResellsReportTab({ canExport, onRequestExport }: CsResellsRepo
       r.processedAt ? format(new Date(r.processedAt), 'yyyy-MM-dd HH:mm') : '',
       `"${(r.companyName || '').replace(/"/g, '""')}"`,
       `"${(r.franchiseeName || '').replace(/"/g, '""')}"`,
-      r.origin === 'direct_resell' ? 'Direct Resell (No CS Request)' : 'From CS Request',
+      r.origin === 'direct_resell' ? 'Reinstated Account (No CS Request)' : 'From CS Request',
       `"${(r.processedBy || '').replace(/"/g, '""')}"`,
       r.previousMRR.toFixed(2),
       r.newMRR.toFixed(2),
@@ -310,7 +310,7 @@ export function CsResellsReportTab({ canExport, onRequestExport }: CsResellsRepo
         <Card className="bg-white border-l-4 border-l-indigo-500 shadow-xs">
           <CardContent className="p-4">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
-              <span>Direct Resells (No CS Req)</span>
+              <span>Reinstated Accounts (No CS Req)</span>
               <Sparkles className="h-4 w-4 text-indigo-600" aria-hidden="true" />
             </div>
             <div className="text-2xl font-bold text-indigo-900 mt-2">{metrics.directCount}</div>
@@ -383,7 +383,7 @@ export function CsResellsReportTab({ canExport, onRequestExport }: CsResellsRepo
                 onValueChange={(val) => updateDraftFilter('origin', val as ResellFilters['origin'])}
                 options={[
                   { value: 'all', label: 'All Origins' },
-                  { value: 'direct_resell', label: 'Direct Resell (No CS Request)' },
+                  { value: 'direct_resell', label: 'Reinstated Accounts (No CS Request)' },
                   { value: 'cs_request', label: 'From CS Request' },
                 ]}
                 placeholder="All Origins"
@@ -486,7 +486,7 @@ export function CsResellsReportTab({ canExport, onRequestExport }: CsResellsRepo
             Customer Success Resells ({filteredRecords.length})
           </CardTitle>
           <CardDescription className="text-xs">
-            Tracks all Resells processed by Customer Success, including Direct Resells initiated without a prior CS Request.
+            Tracks all Resells processed by Customer Success, including Reinstated Accounts initiated without a prior CS Request.
           </CardDescription>
         </CardHeader>
         <CardContent className="p-0">
@@ -530,7 +530,7 @@ export function CsResellsReportTab({ canExport, onRequestExport }: CsResellsRepo
                       <TableCell className="text-xs">
                         {rec.origin === 'direct_resell' ? (
                           <Badge variant="outline" className="bg-indigo-50 text-indigo-800 border-indigo-200 text-[11px] font-semibold">
-                            Direct Resell (No CS Req)
+                            Reinstated Account (No CS Req)
                           </Badge>
                         ) : (
                           <Badge variant="outline" className="bg-sky-50 text-sky-800 border-sky-200 text-[11px] font-semibold">

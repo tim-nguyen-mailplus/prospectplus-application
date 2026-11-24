@@ -7,6 +7,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 import {
   canManageCustomerRunSchedule,
+  isFranchiseeRole,
   isSignedCustomer,
 } from '@/lib/lead-permissions';
 import {
@@ -425,37 +426,39 @@ export function CustomerRunScheduleCard({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-8 text-xs"
-              onClick={handleAutoPopulateFromServices}
-              title="Populate or refresh schedule slots from customer's subscribed services"
-            >
-              <Sparkles className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
-              Sync from Services
-            </Button>
-            {!isEditing ? (
+          {canManage && !isFranchiseeRole(userProfile) && (
+            <div className="flex items-center gap-2">
               <Button
+                variant="outline"
                 size="sm"
-                className="h-8 text-xs bg-[#095c7b] hover:bg-[#074861] text-white"
-                onClick={() => setIsEditing(true)}
+                className="h-8 text-xs"
+                onClick={handleAutoPopulateFromServices}
+                title="Populate or refresh schedule slots from customer's subscribed services"
               >
-                Configure Schedule
+                <Sparkles className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
+                Sync from Services
               </Button>
-            ) : (
-              <Button
-                size="sm"
-                className="h-8 text-xs bg-[#095c7b] hover:bg-[#074861] text-white"
-                onClick={handleSave}
-                disabled={saving}
-              >
-                <Save className="h-3.5 w-3.5 mr-1.5" />
-                {saving ? 'Saving...' : 'Save Schedule'}
-              </Button>
-            )}
-          </div>
+              {!isEditing ? (
+                <Button
+                  size="sm"
+                  className="h-8 text-xs bg-[#095c7b] hover:bg-[#074861] text-white"
+                  onClick={() => setIsEditing(true)}
+                >
+                  Configure Schedule
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  className="h-8 text-xs bg-[#095c7b] hover:bg-[#074861] text-white"
+                  onClick={handleSave}
+                  disabled={saving}
+                >
+                  <Save className="h-3.5 w-3.5 mr-1.5" />
+                  {saving ? 'Saving...' : 'Save Schedule'}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       </CardHeader>
 

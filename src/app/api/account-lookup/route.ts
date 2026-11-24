@@ -1530,6 +1530,8 @@ export async function GET(req: NextRequest) {
           status: data.status || 'Open',
           priority: data.priority || 'Standard',
           companyName: data.customerCompany || data.customerName || 'Unknown Company',
+          franchisee: data.franchisee || data.franchiseeName || '',
+          franchiseeId: data.franchisee_id || data.franchiseeId || data.franchiseeInternalId || '',
           createdAt: data.createdAt ? (data.createdAt.toDate ? data.createdAt.toDate().toISOString() : data.createdAt) : null
         });
       };

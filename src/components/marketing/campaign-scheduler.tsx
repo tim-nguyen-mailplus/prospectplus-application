@@ -321,6 +321,14 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     scanUniqueLeadFields();
   }, []);
 
+  useEffect(() => {
+    if (isOpen || isTestDialogOpen) {
+      refreshTemplates().catch((err) => {
+        console.error('Error refreshing templates:', err);
+      });
+    }
+  }, [isOpen, isTestDialogOpen]);
+
   // Load Leave Register compliance cohort when targeting franchisees
   useEffect(() => {
     if (targetAudience !== 'franchisees' || hasLoadedLeaveCohort || franchiseeDirectory.length === 0 || !user) {
@@ -573,34 +581,42 @@ export function CampaignScheduler({ onCampaignCreated }: { onCampaignCreated?: (
     setTestAttachments(prev => prev.filter((_, idx) => idx !== indexToRemove));
   };
 
+  const refreshTemplates = async (): Promise<Template[]> => {
+    const [templatesSnap, smsTemplatesSnap, journeysSnap] = await Promise.all([
+      getDocs(collection(firestore, 'marketing_templates')),
+      getDocs(collection(firestore, 'marketing_sms_templates')),
+      getDocs(collection(firestore, 'Journeys'))
+    ]);
+
+    const tList = templatesSnap.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data()
+    })) as Template[];
+    setTemplates(tList);
+
+    const smsList = smsTemplatesSnap.docs.map(doc => ({
+      id: doc.id,
+      name: doc.data().name || 'No Name',
+      body: doc.data().body || '',
+    })) as { id: string; name: string; body?: string }[];
+    setAllSmsTemplates(smsList);
+
+    const journeyList = journeysSnap.docs.map(doc => ({
+      id: doc.id,
+      name: doc.data().name || 'No Name',
+    })) as { id: string; name: string }[];
+    setAllJourneys(journeyList);
+
+    return tList;
+  };
+
   const fetchCampaignsAndTemplates = async () => {
     setLoading(true);
     try {
-      const [campaignsSnap, templatesSnap, smsTemplatesSnap, journeysSnap] = await Promise.all([
+      const [campaignsSnap, tList] = await Promise.all([
         getDocs(collection(firestore, 'marketing_campaigns')),
-        getDocs(collection(firestore, 'marketing_templates')),
-        getDocs(collection(firestore, 'marketing_sms_templates')),
-        getDocs(collection(firestore, 'Journeys'))
+        refreshTemplates(),
       ]);
-
-      const tList = templatesSnap.docs.map(doc => ({
-        id: doc.id,
-        ...doc.data()
-      })) as Template[];
-      setTemplates(tList);
-
-      const smsList = smsTemplatesSnap.docs.map(doc => ({
-        id: doc.id,
-        name: doc.data().name || 'No Name',
-        body: doc.data().body || '',
-      })) as { id: string; name: string; body?: string }[];
-      setAllSmsTemplates(smsList);
-
-      const journeyList = journeysSnap.docs.map(doc => ({
-        id: doc.id,
-        name: doc.data().name || 'No Name',
-      })) as { id: string; name: string }[];
-      setAllJourneys(journeyList);
 
       const cList = campaignsSnap.docs.map(doc => {
         const data = doc.data();

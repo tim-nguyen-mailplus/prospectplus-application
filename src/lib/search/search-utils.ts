@@ -311,3 +311,109 @@ export function scoreSearchResult(item: { id: string; type: string; data: any },
 
   return score;
 }
+
+/**
+ * Returns true if the active/effective role on the profile is Franchisee.
+ */
+export function isFranchiseeRole(userProfile: any): boolean {
+  const role = (userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || '')
+    .toString()
+    .trim()
+    .toLowerCase();
+  return role === 'franchisee';
+}
+
+/**
+ * Builds a localStorage key scoped to the effective user, role, and active franchisee
+ * so recent searches never leak across users, roles, or franchisees.
+ */
+export function getScopedRecentSearchKey(
+  baseKey: string,
+  user: { uid?: string | null } | null | undefined,
+  userProfile: any
+): string | null {
+  const uid = (userProfile?.uid || user?.uid || '').toString().trim();
+  if (!uid) return null;
+
+  const role = (userProfile?.activeRole || userProfile?.defaultRole || userProfile?.role || '')
+    .toString()
+    .trim()
+    .toLowerCase();
+
+  if (role === 'franchisee') {
+    const franchiseeScope = (
+      userProfile?.activeFranchiseeId ||
+      userProfile?.franchiseeId ||
+      userProfile?.franchiseeInternalId ||
+      userProfile?.franchisee ||
+      userProfile?.franchiseeName ||
+      ''
+    )
+      .toString()
+      .trim()
+      .toLowerCase();
+    return `${baseKey}:${uid}:franchisee:${franchiseeScope || 'default'}`;
+  }
+
+  return `${baseKey}:${uid}:${role || 'user'}`;
+}
+
+/**
+ * Checks whether a cached search result item belongs to the current franchisee user.
+ */
+export function matchesFranchiseeScope(
+  item: { franchisee?: string; franchiseeId?: string },
+  userProfile: any
+): boolean {
+  if (!isFranchiseeRole(userProfile)) return true;
+  if (!userProfile) return false;
+
+  const franName = (item.franchisee || '').toString().trim().toLowerCase();
+  const franId = (item.franchiseeId || '').toString().trim().toLowerCase();
+
+  // If the item has no franchisee metadata (e.g. Unassigned or legacy ticket), rely on the scoped storage key.
+  if (!franId && (!franName || franName === 'unassigned')) {
+    return true;
+  }
+
+  const userFranchiseeNames = new Set<string>();
+  const userFranchiseeIds = new Set<string>();
+
+  if (userProfile.franchisee) userFranchiseeNames.add(String(userProfile.franchisee).trim().toLowerCase());
+  if (userProfile.franchiseeName) userFranchiseeNames.add(String(userProfile.franchiseeName).trim().toLowerCase());
+  if (userProfile.franchiseeId) userFranchiseeIds.add(String(userProfile.franchiseeId).trim().toLowerCase());
+  if (userProfile.franchiseeInternalId) userFranchiseeIds.add(String(userProfile.franchiseeInternalId).trim().toLowerCase());
+  if (userProfile.activeFranchiseeId) userFranchiseeIds.add(String(userProfile.activeFranchiseeId).trim().toLowerCase());
+
+  if (Array.isArray(userProfile.linkedFranchiseeIds)) {
+    userProfile.linkedFranchiseeIds.forEach((id: any) => {
+      if (id !== undefined && id !== null && String(id).trim()) {
+        userFranchiseeIds.add(String(id).trim().toLowerCase());
+      }
+    });
+  }
+  if (Array.isArray(userProfile.historicalFranchiseeIds)) {
+    userProfile.historicalFranchiseeIds.forEach((id: any) => {
+      if (id !== undefined && id !== null && String(id).trim()) {
+        userFranchiseeIds.add(String(id).trim().toLowerCase());
+      }
+    });
+  }
+  if (Array.isArray(userProfile.linkedFranchisees)) {
+    userProfile.linkedFranchisees.forEach((entry: any) => {
+      if (typeof entry === 'string' && entry.trim()) {
+        userFranchiseeNames.add(entry.trim().toLowerCase());
+      } else if (typeof entry === 'object' && entry !== null) {
+        if (entry.franchiseeName) userFranchiseeNames.add(String(entry.franchiseeName).trim().toLowerCase());
+        if (entry.name) userFranchiseeNames.add(String(entry.name).trim().toLowerCase());
+        if (entry.franchiseeId) userFranchiseeIds.add(String(entry.franchiseeId).trim().toLowerCase());
+        if (entry.franchiseeInternalId) userFranchiseeIds.add(String(entry.franchiseeInternalId).trim().toLowerCase());
+      }
+    });
+  }
+
+  if (franId && (userFranchiseeIds.has(franId) || userFranchiseeNames.has(franId))) return true;
+  if (franName && franName !== 'unassigned' && (userFranchiseeNames.has(franName) || userFranchiseeIds.has(franName))) return true;
+
+  return false;
+}

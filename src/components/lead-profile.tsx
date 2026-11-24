@@ -238,7 +238,8 @@ import { RtaShipMateStatusDialog } from '@/components/rta-shipmate-status-dialog
 import { Power, PowerOff } from 'lucide-react'
 import { EditPostalAddressDialog } from './edit-postal-address-dialog'
 import { EditAddressDialog } from './edit-address-dialog'
-import { EmailAleynaDialog, type AleynaRequestType } from './email-aleyna-dialog'
+import { EmailAleynaDialog, type AleynaRequestType, type LeadEditSection } from './email-aleyna-dialog'
+import { RequestCompanyProfileChangeDialog, type ProfileChangeSection } from './request-company-profile-change-dialog'
 import { SofDialog } from './standing-order-form'
 import { ManualSofUploadDialog } from './manual-sof-upload-dialog'
 import { ManageAdditionalAddressesDialog } from './manage-additional-addresses-dialog'
@@ -372,6 +373,20 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   }, []);
   const pathname = usePathname() || '';
   const isCompanyProfile = pathname.startsWith('/companies/');
+  const isFranchiseeUser = isFranchiseeRole(userProfile);
+  const isFranchiseeCompanyProfileLocked = isFranchiseeUser && (isCompanyProfile || isSignedCustomer(initialLead));
+  const [isRequestProfileChangeOpen, setIsRequestProfileChangeOpen] = useState(false);
+  const [requestProfileChangeSection, setRequestProfileChangeSection] = useState<ProfileChangeSection | undefined>(undefined);
+  const [aleynaEditSections, setAleynaEditSections] = useState<LeadEditSection[] | undefined>(undefined);
+  const openRequestProfileChange = (section?: ProfileChangeSection) => {
+    setRequestProfileChangeSection(section);
+    setIsRequestProfileChangeOpen(true);
+  };
+  const openEmailAleyna = (type: AleynaRequestType, sections?: LeadEditSection[]) => {
+    setAleynaRequestType(type);
+    setAleynaEditSections(sections);
+    setIsEmailAleynaOpen(true);
+  };
   const [lead, setLead] = useState<Lead>(initialLead);
   const [isEditingAbn, setIsEditingAbn] = useState(false);
   const [abnValue, setAbnValue] = useState(initialLead.abn || '');
@@ -7327,34 +7342,44 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
 
                 {/* Primary Classification & Ownership Pills */}
                 <div className="flex flex-wrap items-center gap-2 mt-2.5">
-                  {/* Interactive Lead Type Badge Dropdown */}
-                  <Select
-                    value={lead.leadType || ""}
-                    onValueChange={async (val) => {
-                      try {
-                        await updateLeadDetails(lead.id, lead, { leadType: val });
-                        setLead(prev => ({ ...prev, leadType: val }));
-                        toast({ title: 'Updated', description: 'Lead type saved.' });
-                      } catch (e) {
-                        toast({ variant: 'destructive', title: 'Error', description: 'Failed to update lead type.' });
-                      }
-                    }}
-                  >
-                    <SelectTrigger className={cn(
-                      "h-6 text-xs font-semibold px-2.5 rounded-full border transition-all inline-flex items-center gap-1.5 w-auto focus:ring-0 focus:ring-offset-0",
-                      lead.leadType
-                        ? "bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300"
-                        : "bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 border-amber-400 font-bold"
-                    )}>
+                  {/* Interactive Lead Type Badge Dropdown (Read-only for Franchisees) */}
+                  {isFranchiseeUser ? (
+                    <Badge
+                      variant="outline"
+                      className="h-6 text-xs font-semibold px-2.5 rounded-full bg-slate-100 text-slate-800 border-slate-300 inline-flex items-center gap-1.5"
+                    >
                       <Tag className="w-3 h-3 text-[#095c7b] shrink-0" />
-                      <SelectValue placeholder="Select Lead Type *" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Product">Product</SelectItem>
-                      <SelectItem value="Service">Service</SelectItem>
-                      <SelectItem value="Service & Product">Service &amp; Product</SelectItem>
-                    </SelectContent>
-                  </Select>
+                      <span>{lead.leadType || 'Not Set'}</span>
+                    </Badge>
+                  ) : (
+                    <Select
+                      value={lead.leadType || ""}
+                      onValueChange={async (val) => {
+                        try {
+                          await updateLeadDetails(lead.id, lead, { leadType: val });
+                          setLead(prev => ({ ...prev, leadType: val }));
+                          toast({ title: 'Updated', description: 'Lead type saved.' });
+                        } catch (e) {
+                          toast({ variant: 'destructive', title: 'Error', description: 'Failed to update lead type.' });
+                        }
+                      }}
+                    >
+                      <SelectTrigger className={cn(
+                        "h-6 text-xs font-semibold px-2.5 rounded-full border transition-all inline-flex items-center gap-1.5 w-auto focus:ring-0 focus:ring-offset-0",
+                        lead.leadType
+                          ? "bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border-slate-300"
+                          : "bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 border-amber-400 font-bold"
+                      )}>
+                        <Tag className="w-3 h-3 text-[#095c7b] shrink-0" />
+                        <SelectValue placeholder="Select Lead Type *" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Product">Product</SelectItem>
+                        <SelectItem value="Service">Service</SelectItem>
+                        <SelectItem value="Service & Product">Service &amp; Product</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  )}
 
                   {/* Consolidated Bucket & Owner Badge */}
                   <Badge variant="outline" className="bg-[#095c7b]/5 text-[#095c7b] border-[#095c7b]/20 font-semibold text-xs px-2.5 py-0.5 rounded-full">
@@ -8032,7 +8057,22 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         })()}
                       </span>
                     </div>
-                    {canBtn('btnLeadEditProfile') && (
+                    {isFranchiseeUser ? (
+                      <Button
+                        id="step-request-profile-change-btn"
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs font-semibold bg-white border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/5 shadow-2xs"
+                        onClick={() =>
+                          isFranchiseeCompanyProfileLocked
+                            ? openRequestProfileChange('Company Details')
+                            : openEmailAleyna('edit_lead', ['Lead Details'])
+                        }
+                      >
+                        <Mail className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
+                        {isFranchiseeCompanyProfileLocked ? 'Request Profile Change' : 'Request Lead Edit'}
+                      </Button>
+                    ) : canBtn('btnLeadEditProfile') && (
                       <Button id="step-edit-profile-btn" variant="outline" size="sm" className="h-8 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsEditLeadDialogOpen(true)}>
                         <Edit className="h-3.5 w-3.5 mr-1.5 text-[#095c7b]" />
                         Edit Details
@@ -8088,8 +8128,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           label="ABN"
                           value={lead.abn}
                           copyable
-                          actionIcon={Pencil}
-                          onActionClick={() => {
+                          actionIcon={isFranchiseeUser ? undefined : Pencil}
+                          onActionClick={isFranchiseeUser ? undefined : () => {
                             setAbnValue(lead.abn || '');
                             setIsEditingAbn(true);
                           }}
@@ -8145,8 +8185,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           label="Website"
                           value={lead.websiteUrl}
                           isWebsite
-                          actionIcon={Edit}
-                          onActionClick={() => {
+                          actionIcon={isFranchiseeUser ? undefined : Edit}
+                          onActionClick={isFranchiseeUser ? undefined : () => {
                             setIsEditingWebsite(true);
                             setWebsiteValue(lead.websiteUrl || '');
                           }}
@@ -8228,8 +8268,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               copyable
                               callable
                               leadId={lead.id}
-                              actionIcon={Pencil}
-                              onActionClick={() => {
+                              actionIcon={isFranchiseeUser ? undefined : Pencil}
+                              onActionClick={isFranchiseeUser ? undefined : () => {
                                 setCustomerPhoneValue(lead.customerPhone || '');
                                 setIsEditingCustomerPhone(true);
                               }}
@@ -8285,8 +8325,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               value={lead.customerServiceEmail}
                               copyable
                               emailClickable
-                              actionIcon={Pencil}
-                              onActionClick={() => {
+                              actionIcon={isFranchiseeUser ? undefined : Pencil}
+                              onActionClick={isFranchiseeUser ? undefined : () => {
                                 setServiceEmailValue(lead.customerServiceEmail || '');
                                 setIsEditingServiceEmail(true);
                               }}
@@ -8367,8 +8407,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               copyable
                               callable
                               leadId={lead.id}
-                              actionIcon={Pencil}
-                              onActionClick={() => {
+                              actionIcon={isFranchiseeUser ? undefined : Pencil}
+                              onActionClick={isFranchiseeUser ? undefined : () => {
                                 setAccountsPhoneValue(lead.accountsPhone || '');
                                 setIsEditingAccountsPhone(true);
                               }}
@@ -8424,8 +8464,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               value={lead.customerEmail}
                               copyable
                               emailClickable
-                              actionIcon={Pencil}
-                              onActionClick={() => {
+                              actionIcon={isFranchiseeUser ? undefined : Pencil}
+                              onActionClick={isFranchiseeUser ? undefined : () => {
                                 setAccountsEmailValue(lead.customerEmail || '');
                                 setIsEditingAccountsEmail(true);
                               }}
@@ -8684,7 +8724,21 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       Locations &amp; Territory Coverage
                     </CardTitle>
                     <div className="flex items-center gap-2">
-                      {(!isCompanyProfile || canBtn('btnEditSignedAddress')) && (
+                      {isFranchiseeUser ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs font-semibold bg-white border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/5 shadow-2xs"
+                          onClick={() =>
+                            isFranchiseeCompanyProfileLocked
+                              ? openRequestProfileChange('Site Address')
+                              : openEmailAleyna('edit_lead', ['Site Address'])
+                          }
+                        >
+                          <Mail className="mr-1.5 h-3 w-3 text-[#095c7b]" />
+                          Request Address Change
+                        </Button>
+                      ) : (!isCompanyProfile || canBtn('btnEditSignedAddress')) && (
                         <>
                           {(isSignedCustomer(lead) ? canBtn('btnEditSignedAddress') : !isFranchiseeRole(userProfile)) ? (
                             <Button variant="outline" size="sm" className="h-7 text-xs font-semibold bg-white shadow-2xs" onClick={() => setIsAddressDialogOpen(true)}>
@@ -8737,7 +8791,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
                               <Check className="h-3 w-3" /> Billing Address
                             </span>
-                          ) : (!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin)) ? (
+                          ) : (!isFranchiseeUser && (!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin))) ? (
                             <Button
                               variant="outline"
                               size="sm"
@@ -8806,7 +8860,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/20">
                                 <Check className="h-3 w-3" /> Billing Address
                               </span>
-                            ) : (!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin)) ? (
+                            ) : (!isFranchiseeUser && (!isSignedCustomer(lead) || canEditSignedCustomerAddress(userProfile, isSuperAdmin))) ? (
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -8862,16 +8916,18 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               <span>{lmFormattedStr || 'Blank'}</span>
                             </div>
                           </div>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={isSyncingLocalMileAddress}
-                            className="h-7 text-xs font-semibold border-amber-300 bg-white hover:bg-amber-100 text-amber-900 shrink-0"
-                            onClick={handleSyncAddressWithLocalMile}
-                          >
-                            <RefreshCw className={cn("mr-1.5 h-3 w-3", isSyncingLocalMileAddress && "animate-spin")} />
-                            {isSyncingLocalMileAddress ? 'Syncing...' : 'Sync with LocalMile'}
-                          </Button>
+                          {!isFranchiseeUser && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={isSyncingLocalMileAddress}
+                              className="h-7 text-xs font-semibold border-amber-300 bg-white hover:bg-amber-100 text-amber-900 shrink-0"
+                              onClick={handleSyncAddressWithLocalMile}
+                            >
+                              <RefreshCw className={cn("mr-1.5 h-3 w-3", isSyncingLocalMileAddress && "animate-spin")} />
+                              {isSyncingLocalMileAddress ? 'Syncing...' : 'Sync with LocalMile'}
+                            </Button>
+                          )}
                         </div>
                       );
                     })()}
@@ -8932,16 +8988,18 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               lead={lead}
                               onLeadUpdated={(updatedLead) => setLead(updatedLead)}
                             />
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={isSyncingLocalMileAddress}
-                              className="w-full h-8 text-xs font-semibold rounded-lg bg-white hover:bg-slate-50 border-slate-200 text-slate-700"
-                              onClick={handleSyncAddressWithLocalMile}
-                            >
-                              <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", isSyncingLocalMileAddress && "animate-spin")} />
-                              {isSyncingLocalMileAddress ? 'Syncing with LocalMile...' : 'Sync Address with LocalMile'}
-                            </Button>
+                            {!isFranchiseeUser && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={isSyncingLocalMileAddress}
+                                className="w-full h-8 text-xs font-semibold rounded-lg bg-white hover:bg-slate-50 border-slate-200 text-slate-700"
+                                onClick={handleSyncAddressWithLocalMile}
+                              >
+                                <RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", isSyncingLocalMileAddress && "animate-spin")} />
+                                {isSyncingLocalMileAddress ? 'Syncing with LocalMile...' : 'Sync Address with LocalMile'}
+                              </Button>
+                            )}
                           </div>
                         </div>
 
@@ -9798,9 +9856,25 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           }
                         />
                       )}
-                      <Button variant="outline" size="sm" className="h-8 text-xs font-medium" onClick={() => setIsAddingContact(true)}>
-                        <PlusCircle className="mr-1.5 h-3.5 w-3.5" /> Add Contact
-                      </Button>
+                      {isFranchiseeUser ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-8 text-xs font-semibold bg-white border-[#095c7b]/40 text-[#095c7b] hover:bg-[#095c7b]/5"
+                          onClick={() =>
+                            isFranchiseeCompanyProfileLocked
+                              ? openRequestProfileChange('Edit Contact Details')
+                              : openEmailAleyna('edit_lead', ['Contacts'])
+                          }
+                        >
+                          <Mail className="mr-1.5 h-3.5 w-3.5 text-[#095c7b]" />
+                          Request Contact Edit
+                        </Button>
+                      ) : (
+                        <Button variant="outline" size="sm" className="h-8 text-xs font-medium" onClick={() => setIsAddingContact(true)}>
+                          <PlusCircle className="mr-1.5 h-3.5 w-3.5" /> Add Contact
+                        </Button>
+                      )}
                     </div>
                   </CardHeader>
                   <CardContent className="pt-5">
@@ -9808,10 +9882,14 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       <div className="text-center py-10 border border-dashed border-slate-200 rounded-xl bg-slate-50/50">
                         <Users className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                         <p className="text-sm font-medium text-slate-600">No contacts added yet</p>
-                        <p className="text-xs text-slate-400 mt-0.5 mb-3">Add a primary contact or use AI to discover decision makers.</p>
-                        <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setIsAddingContact(true)}>
-                          <PlusCircle className="mr-1.5 h-3.5 w-3.5" /> Add First Contact
-                        </Button>
+                        {!isFranchiseeUser && (
+                          <>
+                            <p className="text-xs text-slate-400 mt-0.5 mb-3">Add a primary contact or use AI to discover decision makers.</p>
+                            <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setIsAddingContact(true)}>
+                              <PlusCircle className="mr-1.5 h-3.5 w-3.5" /> Add First Contact
+                            </Button>
+                          </>
+                        )}
                       </div>
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-[repeat(auto-fit,minmax(310px,1fr))] gap-4">
@@ -9844,26 +9922,28 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                       <p className="text-xs text-slate-500 truncate mt-0.5">{contact.title || 'Contact'}</p>
                                     </div>
                                   </div>
-                                  <div className="flex items-center gap-1 shrink-0 opacity-100 sm:opacity-70 sm:group-hover:opacity-100 transition-opacity">
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-7 w-7 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-                                      onClick={() => setContactToEdit(contact)}
-                                      title="Edit Contact"
-                                    >
-                                      <Edit className="h-3.5 w-3.5" />
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-7 w-7 rounded-md text-slate-400 hover:text-destructive hover:bg-destructive/10"
-                                      onClick={() => setContactToDelete(contact)}
-                                      title="Delete Contact"
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </Button>
-                                  </div>
+                                  {!isFranchiseeUser && (
+                                    <div className="flex items-center gap-1 shrink-0 opacity-100 sm:opacity-70 sm:group-hover:opacity-100 transition-opacity">
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-7 w-7 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+                                        onClick={() => setContactToEdit(contact)}
+                                        title="Edit Contact"
+                                      >
+                                        <Edit className="h-3.5 w-3.5" />
+                                      </Button>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-7 w-7 rounded-md text-slate-400 hover:text-destructive hover:bg-destructive/10"
+                                        onClick={() => setContactToDelete(contact)}
+                                        title="Delete Contact"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                      </Button>
+                                    </div>
+                                  )}
                                 </div>
 
                                 {/* Access Status Badges */}
@@ -10768,9 +10848,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                     return (
                                       <TableRow key={idx} className={idx % 2 === 0 ? "bg-slate-50/80" : "bg-white"}>
                                         <TableCell className="font-medium min-w-[200px]">
-                                          <div className="flex items-center justify-between gap-1.5">
-                                            <span className="font-semibold text-slate-800">{name}</span>
-                                            {displayType === 'live' && (
+                                              <div className="flex items-center justify-between gap-1.5">
+                                                <span className="font-semibold text-slate-800">{name}</span>
+                                                {displayType === 'live' && !isFranchiseeUser && (
                                               <Popover
                                                 open={editingServiceDescIdx === idx}
                                                 onOpenChange={(open) => {
@@ -10865,7 +10945,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           Special pricing agreements, custom courier rate exceptions, volume tiers, fee waivers, or agreed terms.
                         </CardDescription>
                       </div>
-                      {!isEditingPricingNotes && (
+                      {!isEditingPricingNotes && !isFranchiseeUser && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -13304,12 +13384,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     </Button>
                   )}
                 </div>
-                {canBtn('btnEmailAleyna') && (
+                {!isCompanyProfile && !isSignedCustomer(lead) && canBtn('btnEmailAleyna') && (
                   <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
                     <Button
                       className="w-full justify-start bg-white hover:bg-sky-50/60 text-[#095c7b] border-slate-200 h-9 text-xs font-semibold"
                       variant="outline"
-                      onClick={() => { setAleynaRequestType('general'); setIsEmailAleynaOpen(true); }}
+                      onClick={() => openEmailAleyna(isFranchiseeUser ? 'edit_lead' : 'general')}
                     >
                       <Mail className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />Email Aleyna
                     </Button>
@@ -13317,7 +13397,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       <Button
                         className="w-full justify-start bg-white hover:bg-slate-50 text-slate-700 border-slate-200 h-8 text-[11px] font-medium px-2.5"
                         variant="outline"
-                        onClick={() => { setAleynaRequestType('edit_site'); setIsEmailAleynaOpen(true); }}
+                        onClick={() => openEmailAleyna('edit_site', ['Site Address'])}
                         title="Email Aleyna to request a site address edit"
                       >
                         <MapPin className="mr-1.5 h-3 w-3 text-[#095c7b] shrink-0" />
@@ -13326,13 +13406,25 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                       <Button
                         className="w-full justify-start bg-white hover:bg-rose-50 text-rose-700 border-rose-200 h-8 text-[11px] font-medium px-2.5"
                         variant="outline"
-                        onClick={() => { setAleynaRequestType('delete_lead'); setIsEmailAleynaOpen(true); }}
+                        onClick={() => openEmailAleyna('delete_lead')}
                         title="Email Aleyna to request lead deletion"
                       >
                         <Trash2 className="mr-1.5 h-3 w-3 text-rose-600 shrink-0" />
                         <span className="truncate">Delete Lead Req.</span>
                       </Button>
                     </div>
+                  </div>
+                )}
+                {isFranchiseeCompanyProfileLocked && (
+                  <div className="pt-1.5 border-t border-slate-100">
+                    <Button
+                      className="w-full justify-start bg-white hover:bg-sky-50/60 text-[#095c7b] border-[#095c7b]/30 h-9 text-xs font-semibold"
+                      variant="outline"
+                      onClick={() => openRequestProfileChange('Company Details')}
+                    >
+                      <Mail className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />
+                      Request Profile Update (IT)
+                    </Button>
                   </div>
                 )}
 
@@ -14133,18 +14225,24 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {(isSignedCustomer(lead) ? canEditSignedCustomerAddress(userProfile, isSuperAdmin) : !isFranchiseeRole(userProfile)) ? (
+      {(isSignedCustomer(lead) ? canEditSignedCustomerAddress(userProfile, isSuperAdmin) : !isFranchiseeRole(userProfile)) && (
         <EditAddressDialog lead={lead} isOpen={isAddressDialogOpen} onOpenChange={setIsAddressDialogOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} userProfile={userProfile} isSuperAdmin={isSuperAdmin} />
-      ) : (
-        <EmailAleynaDialog
-          lead={lead}
-          isOpen={isEmailAleynaOpen}
-          onOpenChange={setIsEmailAleynaOpen}
-          initialRequestType={aleynaRequestType}
-          currentAddress={fullAddressStr}
-          isCompanyProfile={isCompanyProfile}
-        />
       )}
+      <EmailAleynaDialog
+        lead={lead}
+        isOpen={isEmailAleynaOpen}
+        onOpenChange={setIsEmailAleynaOpen}
+        initialRequestType={aleynaRequestType}
+        initialEditSections={aleynaEditSections}
+        currentAddress={fullAddressStr}
+        isCompanyProfile={isCompanyProfile}
+      />
+      <RequestCompanyProfileChangeDialog
+        company={lead}
+        isOpen={isRequestProfileChangeOpen}
+        onOpenChange={setIsRequestProfileChangeOpen}
+        initialSection={requestProfileChangeSection}
+      />
       <EditPostalAddressDialog lead={lead} isOpen={isPostalAddressDialogOpen} onOpenChange={setIsPostalAddressDialogOpen} onLeadUpdated={(updates) => setLead(prev => ({ ...prev, ...updates }))} />
       <SofDialog
         lead={lead}

@@ -210,6 +210,273 @@ export async function POST(request: Request) {
       return NextResponse.json({ ...res });
     }
 
+    if (type === 'franchisee_company_profile_change_request') {
+      const {
+        companyId,
+        companyName,
+        prospectPlusId,
+        entityId,
+        franchiseeName,
+        currentAddress,
+        sections,
+        companyDetailsChanges,
+        requestedSiteAddress,
+        editContactChanges,
+        newContact,
+        changeDetails,
+        requesterName,
+        requesterEmail,
+      } = payload || {};
+
+      const hasStructuredContent =
+        Boolean(companyDetailsChanges && String(companyDetailsChanges).trim()) ||
+        Boolean(requestedSiteAddress && String(requestedSiteAddress).trim()) ||
+        Boolean(editContactChanges && String(editContactChanges).trim()) ||
+        Boolean(newContact && newContact.name) ||
+        Boolean(changeDetails && String(changeDetails).trim());
+
+      if (!companyId || !hasStructuredContent) {
+        return NextResponse.json(
+          { success: false, message: 'Company ID and change details are required.' },
+          { status: 400 }
+        );
+      }
+
+      const escapeHtml = (value: unknown): string => {
+        if (value === null || value === undefined) return '';
+        return String(value)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      };
+
+      const to = 'mailplusit@mailplus.com.au';
+      const trimmedRequesterEmail = String(requesterEmail || '').trim();
+      const cc =
+        trimmedRequesterEmail && trimmedRequesterEmail.toLowerCase() !== to
+          ? trimmedRequesterEmail
+          : undefined;
+
+      const companyUrl = `${baseUrl}/companies/${encodeURIComponent(String(companyId))}`;
+      const unsubscribeLink = `${baseUrl}/unsubscribe`;
+      const safeCompanyName = escapeHtml(companyName || 'Company');
+      const safeProspectId = escapeHtml(prospectPlusId || '');
+      const safeEntityId = escapeHtml(entityId || '');
+      const safeFranchisee = escapeHtml(franchiseeName || 'N/A');
+      const safeCurrentAddress = escapeHtml(currentAddress || 'N/A');
+      const safeRequesterName = escapeHtml(requesterName || trimmedRequesterEmail || 'Franchisee');
+      const safeRequesterEmail = escapeHtml(trimmedRequesterEmail || 'N/A');
+      const safeCompanyDetails = companyDetailsChanges ? escapeHtml(String(companyDetailsChanges).trim()).replace(/\n/g, '<br />') : '';
+      const safeRequestedSite = requestedSiteAddress ? escapeHtml(String(requestedSiteAddress).trim()) : '';
+      const safeEditContacts = editContactChanges ? escapeHtml(String(editContactChanges).trim()).replace(/\n/g, '<br />') : '';
+      const safeDetails = changeDetails ? escapeHtml(String(changeDetails).trim()).replace(/\n/g, '<br />') : '';
+      const sectionList = Array.isArray(sections)
+        ? sections.map((s) => escapeHtml(s)).filter(Boolean)
+        : [];
+      const newContactFlags = [
+        newContact?.isPrimary ? 'Primary Contact' : '',
+        newContact?.isAccountsPayable ? 'Accounts Payable' : '',
+      ].filter(Boolean);
+
+      const subject = `Company Profile Update Request: ${companyName || 'Company'} (Submitted by ${requesterName || 'Franchisee'})`;
+
+      const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Company Profile Update Request</title>
+  <style>
+    @media only screen and (max-width: 620px) {
+      .email-container { width: 100% !important; }
+      .email-padding { padding: 20px 16px !important; }
+    }
+  </style>
+</head>
+<body style="margin: 0; padding: 0; width: 100% !important; background-color: #f4f7f8; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+  <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f4f7f8; padding: 20px 0;">
+    <tr>
+      <td align="center">
+        <table class="email-container" align="center" width="600" border="0" cellpadding="0" cellspacing="0" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden;">
+          <tr>
+            <td align="center" style="background-color: #095c7b; padding: 25px 20px; text-align: center;">
+              <img src="https://lh3.googleusercontent.com/d/1hhLMkl8NmyhkhDT9jDg9AYIhbIRsjQQD" alt="MailPlus Logo" width="135" style="display: inline-block; vertical-align: middle; border: 0; outline: none; text-decoration: none; max-height: 42px; width: auto;" />
+            </td>
+          </tr>
+          <tr>
+            <td class="email-padding" style="padding: 32px 28px; color: #1e293b; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+              <p style="margin: 0 0 10px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #095c7b;">
+                Franchisee Request &bull; Company Profile Update
+              </p>
+              <h2 style="margin: 0 0 16px; font-size: 20px; font-weight: 700; color: #0f172a; line-height: 1.3;">
+                Company Profile Update Request
+              </h2>
+              <p style="margin: 0 0 20px; font-size: 14px; color: #334155; line-height: 1.6;">
+                Hi MailPlus IT Team,<br /><br />
+                A franchisee has requested updates to the company profile for <strong>${safeCompanyName}</strong>. Details of the requested changes are below:
+              </p>
+
+              <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 20px;">
+                <tr>
+                  <td style="padding: 16px 18px;">
+                    <table width="100%" border="0" cellpadding="0" cellspacing="0">
+                      <tr>
+                        <td style="padding: 5px 0; font-size: 13px; color: #64748b; width: 160px; vertical-align: top;">Company Name</td>
+                        <td style="padding: 5px 0; font-size: 13px; font-weight: 700; color: #0f172a;">${safeCompanyName}</td>
+                      </tr>
+                      ${safeProspectId ? `
+                      <tr>
+                        <td style="padding: 5px 0; font-size: 13px; color: #64748b; vertical-align: top;">Prospect+ ID</td>
+                        <td style="padding: 5px 0; font-size: 13px; font-weight: 600; color: #0f172a;">${safeProspectId}</td>
+                      </tr>` : ''}
+                      ${safeEntityId ? `
+                      <tr>
+                        <td style="padding: 5px 0; font-size: 13px; color: #64748b; vertical-align: top;">Customer ID</td>
+                        <td style="padding: 5px 0; font-size: 13px; font-weight: 600; color: #0f172a;">${safeEntityId}</td>
+                      </tr>` : ''}
+                      <tr>
+                        <td style="padding: 5px 0; font-size: 13px; color: #64748b; vertical-align: top;">Franchisee</td>
+                        <td style="padding: 5px 0; font-size: 13px; font-weight: 600; color: #0f172a;">${safeFranchisee}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 5px 0; font-size: 13px; color: #64748b; vertical-align: top;">Current Site Address</td>
+                        <td style="padding: 5px 0; font-size: 13px; color: #334155;">${safeCurrentAddress}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding: 5px 0; font-size: 13px; color: #64748b; vertical-align: top;">Requested By</td>
+                        <td style="padding: 5px 0; font-size: 13px; font-weight: 600; color: #0f172a;">${safeRequesterName} (${safeRequesterEmail})</td>
+                      </tr>
+                      ${sectionList.length > 0 ? `
+                      <tr>
+                        <td style="padding: 5px 0; font-size: 13px; color: #64748b; vertical-align: top;">Areas to Update</td>
+                        <td style="padding: 5px 0; font-size: 13px; font-weight: 600; color: #095c7b;">${sectionList.join(', ')}</td>
+                      </tr>` : ''}
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              ${safeCompanyDetails ? `
+              <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border: 1px solid #cbd5e1; border-left: 4px solid #095c7b; border-radius: 6px; margin-bottom: 14px;">
+                <tr>
+                  <td style="padding: 14px 16px;">
+                    <p style="margin: 0 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #095c7b;">
+                      Company Details Changes
+                    </p>
+                    <p style="margin: 0; font-size: 14px; color: #1e293b; line-height: 1.6;">
+                      ${safeCompanyDetails}
+                    </p>
+                  </td>
+                </tr>
+              </table>` : ''}
+
+              ${safeRequestedSite ? `
+              <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #d97706; border-radius: 6px; margin-bottom: 14px;">
+                <tr>
+                  <td style="padding: 14px 16px;">
+                    <p style="margin: 0 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #92400e;">
+                      Requested New Site Address
+                    </p>
+                    <p style="margin: 0; font-size: 14px; font-weight: 600; color: #0f172a; line-height: 1.6;">
+                      ${safeRequestedSite}
+                    </p>
+                  </td>
+                </tr>
+              </table>` : ''}
+
+              ${safeEditContacts ? `
+              <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border: 1px solid #cbd5e1; border-left: 4px solid #095c7b; border-radius: 6px; margin-bottom: 14px;">
+                <tr>
+                  <td style="padding: 14px 16px;">
+                    <p style="margin: 0 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #095c7b;">
+                      Edit Existing Contact Details
+                    </p>
+                    <p style="margin: 0; font-size: 14px; color: #1e293b; line-height: 1.6;">
+                      ${safeEditContacts}
+                    </p>
+                  </td>
+                </tr>
+              </table>` : ''}
+
+              ${newContact?.name ? `
+              <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #ecfdf5; border: 1px solid #a7f3d0; border-left: 4px solid #059669; border-radius: 6px; margin-bottom: 14px;">
+                <tr>
+                  <td style="padding: 14px 16px;">
+                    <p style="margin: 0 0 8px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #065f46;">
+                      Add New Contact
+                    </p>
+                    <p style="margin: 0 0 4px; font-size: 13px; color: #1e293b;"><strong>Name:</strong> ${escapeHtml(newContact.name)}</p>
+                    ${newContact.title ? `<p style="margin: 0 0 4px; font-size: 13px; color: #1e293b;"><strong>Role / Title:</strong> ${escapeHtml(newContact.title)}</p>` : ''}
+                    ${newContact.email ? `<p style="margin: 0 0 4px; font-size: 13px; color: #1e293b;"><strong>Email:</strong> ${escapeHtml(newContact.email)}</p>` : ''}
+                    ${newContact.phone ? `<p style="margin: 0 0 4px; font-size: 13px; color: #1e293b;"><strong>Phone:</strong> ${escapeHtml(newContact.phone)}</p>` : ''}
+                    ${newContactFlags.length > 0 ? `<p style="margin: 0; font-size: 13px; color: #065f46;"><strong>Flags:</strong> ${escapeHtml(newContactFlags.join(', '))}</p>` : ''}
+                  </td>
+                </tr>
+              </table>` : ''}
+
+              ${safeDetails ? `
+              <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border: 1px solid #cbd5e1; border-left: 4px solid #64748b; border-radius: 6px; margin-bottom: 24px;">
+                <tr>
+                  <td style="padding: 14px 16px;">
+                    <p style="margin: 0 0 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: #475569;">
+                      Additional Notes / Other Updates
+                    </p>
+                    <p style="margin: 0; font-size: 14px; color: #1e293b; line-height: 1.6;">
+                      ${safeDetails}
+                    </p>
+                  </td>
+                </tr>
+              </table>` : ''}
+
+              <table border="0" cellpadding="0" cellspacing="0" style="margin: 24px 0 12px;">
+                <tr>
+                  <td align="center" style="border-radius: 6px; background-color: #095c7b;">
+                    <a href="${companyUrl}" target="_blank" style="font-size: 14px; font-family: 'Inter', system-ui, -apple-system, sans-serif; color: #ffffff; text-decoration: none; border-radius: 6px; padding: 12px 24px; display: inline-block; font-weight: 600;">
+                      View Company Profile
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin: 24px 0 6px; font-size: 14px; color: #334155;">Kind regards,</p>
+              <p style="margin: 0; font-size: 14px; color: #0f172a;"><strong style="font-weight: 700;">ProspectPlus System</strong></p>
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="background-color: #f8fafb; padding: 30px 20px; text-align: center; border-top: 1px solid #edf2f7; font-size: 12px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+              <p style="margin: 0 0 6px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                <strong style="font-weight: 700; color: #4a5568;">MailPlus</strong> | Business logistics, made simple.
+              </p>
+              <p style="margin: 0 0 15px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                Powered by MailPlus Australia
+              </p>
+              <p style="margin: 0; font-size: 11px; color: #a0aec0; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                &copy; 2026 MailPlus. All rights reserved. <br />
+                If you no longer wish to receive marketing communications, you can&nbsp;
+                <a href="${unsubscribeLink}" style="color: #095c7b; text-decoration: underline;">Unsubscribe here</a>
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+      const res = await sendPhysicalEmail({
+        to,
+        cc,
+        subject,
+        html,
+        leadId: String(companyId),
+        prospectPlusId: prospectPlusId ? String(prospectPlusId) : undefined,
+      });
+      return NextResponse.json({ ...res });
+    }
+
     if (type === 'upsell_notification') {
       const { companyId, companyName, accountManagerName, accountManagerEmail, requesterName, requesterEmail, upsellNotes } = payload || {};
       if (!accountManagerEmail) {
@@ -702,6 +969,9 @@ export async function POST(request: Request) {
         requestType = 'general',
         currentAddress,
         requestedAddress,
+        editSections,
+        leadDetailsChanges,
+        contactChanges,
         message,
         requesterName,
         requesterEmail,
@@ -709,11 +979,22 @@ export async function POST(request: Request) {
         isCompanyProfile,
       } = payload || body.data || {};
 
+      const escapeHtml = (value: unknown): string => {
+        if (value === null || value === undefined) return '';
+        return String(value)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      };
+
       const leadPath = isCompanyProfile ? `/companies/${leadId}` : `/leads/${leadId}`;
       const leadUrl = providedLeadUrl || `${baseUrl}${leadPath}`;
 
       const requestTypeLabels: Record<string, string> = {
         general: 'General Enquiry / Lead Support',
+        edit_lead: 'Lead Edit Request',
         edit_site: 'Site Address Edit Request',
         delete_lead: 'Lead Deletion Request',
       };
@@ -722,6 +1003,8 @@ export async function POST(request: Request) {
       const subjectPrefix =
         requestType === 'delete_lead'
           ? '[Delete Lead Request]'
+          : requestType === 'edit_lead'
+          ? '[Lead Edit Request]'
           : requestType === 'edit_site'
           ? '[Edit Site Address Request]'
           : '[Lead Enquiry]';
@@ -731,21 +1014,34 @@ export async function POST(request: Request) {
       const badgeBg =
         requestType === 'delete_lead'
           ? '#fef2f2'
-          : requestType === 'edit_site'
+          : requestType === 'edit_site' || requestType === 'edit_lead'
           ? '#fffbeb'
           : '#f0f9ff';
       const badgeColor =
         requestType === 'delete_lead'
           ? '#991b1b'
-          : requestType === 'edit_site'
+          : requestType === 'edit_site' || requestType === 'edit_lead'
           ? '#92400e'
           : '#095c7b';
       const badgeBorder =
         requestType === 'delete_lead'
           ? '#fecaca'
-          : requestType === 'edit_site'
+          : requestType === 'edit_site' || requestType === 'edit_lead'
           ? '#fde68a'
           : '#bae6fd';
+
+      const safeEditSections = Array.isArray(editSections)
+        ? editSections.map((s) => escapeHtml(s)).filter(Boolean)
+        : [];
+      const safeLeadDetailsChanges = leadDetailsChanges ? escapeHtml(leadDetailsChanges) : '';
+      const safeContactChanges = contactChanges ? escapeHtml(contactChanges) : '';
+      const safeRequestedAddress = requestedAddress ? escapeHtml(requestedAddress) : '';
+      const safeCurrentAddress = currentAddress ? escapeHtml(currentAddress) : '';
+      const safeMessage = message ? escapeHtml(message) : '';
+      const safeCompanyName = escapeHtml(companyName || 'Lead');
+      const safeRequesterName = escapeHtml(requesterName || 'Unknown');
+      const safeRequesterEmail = escapeHtml(requesterEmail || '');
+      const safeFranchiseeName = escapeHtml(franchiseeName || '');
 
       const html = `<!DOCTYPE html>
 <html>
@@ -777,7 +1073,7 @@ export async function POST(request: Request) {
                 Hi Aleyna,
               </h2>
               <p style="margin: 0 0 20px; font-size: 15px; color: #2d3748;">
-                <strong>${requesterName || 'A user'}</strong>${requesterEmail ? ` (${requesterEmail})` : ''} has submitted a <strong>${label.toLowerCase()}</strong> for <strong>${companyName || 'a lead'}</strong> in ProspectPlus.
+                <strong>${safeRequesterName}</strong>${safeRequesterEmail ? ` (${safeRequesterEmail})` : ''} has submitted a <strong>${label.toLowerCase()}</strong> for <strong>${safeCompanyName}</strong> in ProspectPlus.
               </p>
 
               <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 24px;">
@@ -787,30 +1083,45 @@ export async function POST(request: Request) {
                 </tr>
                 <tr style="border-bottom: 1px solid #edf2f7;">
                   <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Lead / Company:</td>
-                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c; font-weight: 600;">${companyName || 'Unknown'}</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c; font-weight: 600;">${safeCompanyName}</td>
                 </tr>
                 <tr style="border-bottom: 1px solid #edf2f7;">
                   <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Lead ID:</td>
-                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c; font-family: monospace;">${leadId || 'N/A'}</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c; font-family: monospace;">${escapeHtml(leadId || 'N/A')}</td>
                 </tr>
-                ${franchiseeName ? `
+                ${safeFranchiseeName ? `
                 <tr style="border-bottom: 1px solid #edf2f7;">
                   <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Franchisee:</td>
-                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c;">${franchiseeName}</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c;">${safeFranchiseeName}</td>
                 </tr>` : ''}
-                ${currentAddress ? `
+                ${safeEditSections.length > 0 ? `
+                <tr style="border-bottom: 1px solid #edf2f7;">
+                  <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #095c7b; vertical-align: top;">Areas to Update:</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #095c7b; font-weight: 700;">${safeEditSections.join(', ')}</td>
+                </tr>` : ''}
+                ${safeLeadDetailsChanges ? `
+                <tr style="border-bottom: 1px solid #edf2f7;">
+                  <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #095c7b; vertical-align: top;">Lead Details Changes:</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c; white-space: pre-wrap;">${safeLeadDetailsChanges}</td>
+                </tr>` : ''}
+                ${safeCurrentAddress ? `
                 <tr style="border-bottom: 1px solid #edf2f7;">
                   <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Current Site Address:</td>
-                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c;">${currentAddress}</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c;">${safeCurrentAddress}</td>
                 </tr>` : ''}
-                ${requestType === 'edit_site' && requestedAddress ? `
+                ${(requestType === 'edit_site' || requestType === 'edit_lead') && safeRequestedAddress ? `
                 <tr style="border-bottom: 1px solid #edf2f7;">
                   <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #095c7b; vertical-align: top;">Requested New Address:</td>
-                  <td style="padding: 10px 14px; font-size: 13px; color: #095c7b; font-weight: 700;">${requestedAddress}</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #095c7b; font-weight: 700;">${safeRequestedAddress}</td>
+                </tr>` : ''}
+                ${safeContactChanges ? `
+                <tr style="border-bottom: 1px solid #edf2f7;">
+                  <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #095c7b; vertical-align: top;">Contact Changes:</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c; white-space: pre-wrap;">${safeContactChanges}</td>
                 </tr>` : ''}
                 <tr style="border-bottom: 1px solid #edf2f7;">
                   <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Requested By:</td>
-                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c;">${requesterName || 'Unknown'}${requesterEmail ? ` (${requesterEmail})` : ''}</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c;">${safeRequesterName}${safeRequesterEmail ? ` (${safeRequesterEmail})` : ''}</td>
                 </tr>
                 <tr style="border-bottom: 1px solid #edf2f7;">
                   <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Lead Link:</td>
@@ -819,8 +1130,8 @@ export async function POST(request: Request) {
                   </td>
                 </tr>
                 <tr>
-                  <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Details / Notes:</td>
-                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c; white-space: pre-wrap;">${message || 'No additional notes provided.'}</td>
+                  <td style="padding: 10px 14px; font-weight: bold; font-size: 13px; color: #718096; vertical-align: top;">Additional Notes:</td>
+                  <td style="padding: 10px 14px; font-size: 13px; color: #1a202c; white-space: pre-wrap;">${safeMessage || 'No additional notes provided.'}</td>
                 </tr>
               </table>
 

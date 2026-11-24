@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Search, X, Building2, User, Ticket, Package, History, ArrowRight, CornerDownLeft, Sparkles } from 'lucide-react';
 import { useAuth } from '@/hooks/use-auth';
+import { getScopedRecentSearchKey, matchesFranchiseeScope } from '@/lib/search/search-utils';
 
 interface SearchResultItem {
   id: string;
@@ -13,6 +14,8 @@ interface SearchResultItem {
   badge?: string;
   badgeColor?: string;
   url: string;
+  franchisee?: string;
+  franchiseeId?: string;
 }
 
 function normalizeDisplayStatus(rawStatus: unknown, isCompany: boolean): string {
@@ -97,18 +100,30 @@ export function CommandPalette() {
   const [recentSearches, setRecentSearches] = useState<SearchResultItem[]>([]);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const recentSearchesKey = getScopedRecentSearchKey('prospectplus_recent_searches', user, userProfile);
 
-  // Load recent searches from localStorage
+  // Load recent searches from localStorage scoped to the current user, role, and franchisee
   useEffect(() => {
+    if (!recentSearchesKey) {
+      setRecentSearches([]);
+      return;
+    }
     try {
-      const saved = localStorage.getItem('prospectplus_recent_searches');
+      const saved = localStorage.getItem(recentSearchesKey);
       if (saved) {
-        setRecentSearches(JSON.parse(saved));
+        const parsed: SearchResultItem[] = JSON.parse(saved);
+        const filtered = Array.isArray(parsed)
+          ? parsed.filter((item) => matchesFranchiseeScope(item, userProfile))
+          : [];
+        setRecentSearches(filtered);
+      } else {
+        setRecentSearches([]);
       }
     } catch (e) {
       console.error('Failed to load recent searches:', e);
+      setRecentSearches([]);
     }
-  }, []);
+  }, [recentSearchesKey, userProfile]);
 
   // Keyboard shortcut listener (Cmd+K / Ctrl+K)
   useEffect(() => {
@@ -254,6 +269,8 @@ export function CommandPalette() {
               badge: displayStatus,
               badgeColor: getStatusBadgeClasses(displayStatus),
               url: isCompany ? `/companies/${item.id}` : `/leads/${item.id}`,
+              franchisee: item.franchisee || item.franchiseeName || '',
+              franchiseeId: item.franchisee_id || item.franchiseeId || item.franchiseeInternalId || '',
             });
           });
 
@@ -267,6 +284,8 @@ export function CommandPalette() {
             badge: ticket.status || 'Ticket',
             badgeColor: 'bg-[#e0f2fe] text-[#0369a1]',
             url: `/app-tickets`,
+            franchisee: ticket.franchisee || '',
+            franchiseeId: ticket.franchiseeId || '',
           });
         });
 
@@ -288,13 +307,17 @@ export function CommandPalette() {
 
   // Handle item selection & navigate
   const handleSelect = (item: SearchResultItem) => {
-    // Save to recent searches
-    const updated = [item, ...recentSearches.filter((r) => r.id !== item.id)].slice(0, 5);
+    // Save to recent searches (scoped by user, role, and franchisee)
+    const updated = [item, ...recentSearches.filter((r) => r.id !== item.id)]
+      .filter((r) => matchesFranchiseeScope(r, userProfile))
+      .slice(0, 5);
     setRecentSearches(updated);
-    try {
-      localStorage.setItem('prospectplus_recent_searches', JSON.stringify(updated));
-    } catch (e) {
-      console.error('Failed to save recent search:', e);
+    if (recentSearchesKey) {
+      try {
+        localStorage.setItem(recentSearchesKey, JSON.stringify(updated));
+      } catch (e) {
+        console.error('Failed to save recent search:', e);
+      }
     }
 
     setIsOpen(false);

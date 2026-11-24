@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { useOnboarding } from '@/components/onboarding/onboarding-provider';
 import { useAuth } from '@/hooks/use-auth';
+import { getScopedRecentSearchKey } from '@/lib/search/search-utils';
 import { useTimeOfDayGreeting } from '@/components/overview/overview-primitives';
 import { PageHeader } from '@/components/ui/page-header';
 
@@ -116,33 +117,47 @@ export default function AccountLookupPage() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const recentLookupsKey = getScopedRecentSearchKey('prospectplus_recent_lookups', user, userProfile);
 
   useEffect(() => {
+    if (!recentLookupsKey) {
+      setRecentSearches([]);
+      return;
+    }
     try {
-      const saved = localStorage.getItem('prospectplus_recent_lookups');
+      const saved = localStorage.getItem(recentLookupsKey);
       if (saved) {
-        setRecentSearches(JSON.parse(saved));
+        const parsed = JSON.parse(saved);
+        setRecentSearches(Array.isArray(parsed) ? parsed : []);
+      } else {
+        setRecentSearches([]);
       }
-    } catch (e) {}
-  }, []);
+    } catch (e) {
+      setRecentSearches([]);
+    }
+  }, [recentLookupsKey]);
 
   const addRecentSearch = (term: string) => {
     const trimmed = term.trim();
     if (trimmed.length < 2) return;
     setRecentSearches(prev => {
       const updated = [trimmed, ...prev.filter(t => t.toLowerCase() !== trimmed.toLowerCase())].slice(0, 6);
-      try {
-        localStorage.setItem('prospectplus_recent_lookups', JSON.stringify(updated));
-      } catch (e) {}
+      if (recentLookupsKey) {
+        try {
+          localStorage.setItem(recentLookupsKey, JSON.stringify(updated));
+        } catch (e) {}
+      }
       return updated;
     });
   };
 
   const clearRecentSearches = () => {
     setRecentSearches([]);
-    try {
-      localStorage.removeItem('prospectplus_recent_lookups');
-    } catch (e) {}
+    if (recentLookupsKey) {
+      try {
+        localStorage.removeItem(recentLookupsKey);
+      } catch (e) {}
+    }
   };
 
   // Keyboard shortcut: '/' to focus search input
