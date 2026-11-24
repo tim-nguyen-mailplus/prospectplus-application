@@ -37,7 +37,7 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup, SelectLabel } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { X, Trash2, Inbox, Info, Edit, ChevronDown, ChevronRight, Bell } from 'lucide-react';
+import { X, Trash2, Inbox, Info, Edit, ChevronDown, ChevronRight, Bell, FileText, ExternalLink, ArrowLeft, Percent, Ban } from 'lucide-react';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Input } from '@/components/ui/input';
@@ -172,12 +172,18 @@ export function ServiceSelectionDialog({
   const [isRevisionConfirmed, setIsRevisionConfirmed] = useState(false);
   const [isConfirmReviseQuoteOpen, setIsConfirmReviseQuoteOpen] = useState(false);
   const [pendingValuesForConfirm, setPendingValuesForConfirm] = useState<FormValues | null>(null);
+  const [resellUpdateFuelSurcharge, setResellUpdateFuelSurcharge] = useState(false);
+  const [resellNewFuelSurchargeRate, setResellNewFuelSurchargeRate] = useState('');
+  const [resellDisableAdminFee, setResellDisableAdminFee] = useState(false);
 
   useEffect(() => {
     if (!isOpen) {
       setIsRevisionConfirmed(false);
       setIsConfirmReviseQuoteOpen(false);
       setPendingValuesForConfirm(null);
+      setResellUpdateFuelSurcharge(false);
+      setResellNewFuelSurchargeRate('');
+      setResellDisableAdminFee(false);
     }
   }, [isOpen]);
 
@@ -1497,6 +1503,59 @@ export function ServiceSelectionDialog({
     }
   };
 
+  const dispatchResellItNotificationIfNeeded = async () => {
+    if (!lead || mode !== 'Resell') return;
+    const trimmedRate = resellNewFuelSurchargeRate.trim();
+    const parsedRate = trimmedRate !== '' ? Number(trimmedRate) : NaN;
+    const shouldSendFuel = resellUpdateFuelSurcharge && !Number.isNaN(parsedRate) && parsedRate >= 0;
+    const shouldDisableAdminFee = resellDisableAdminFee;
+
+    if (!shouldSendFuel && !shouldDisableAdminFee) return;
+
+    const requestedByName = userProfile?.displayName || user?.displayName || user?.email || 'MailPlus User';
+    const requestedByEmail = user?.email || userProfile?.email || '';
+
+    try {
+      const res = await fetch('/api/notifications/email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'resell_billing_update_it',
+          payload: {
+            leadId: lead.id,
+            companyName: lead.companyName || 'Customer',
+            updateFuelSurcharge: shouldSendFuel,
+            newFuelSurchargeRate: shouldSendFuel ? parsedRate : null,
+            previousFuelSurchargeRate: (lead as any)?.serviceFuelSurchargeValue ?? null,
+            disableAccountAdminFee: shouldDisableAdminFee,
+            requestedByName,
+            requestedByEmail,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (data?.success) {
+        toast({
+          title: 'IT Team Notified',
+          description: `Billing update request emailed to mailplusit@mailplus.com.au${requestedByEmail ? ` (CC: ${requestedByEmail})` : ''}.`,
+        });
+      } else {
+        toast({
+          variant: 'destructive',
+          title: 'IT Notification Warning',
+          description: data?.reason || 'Resell completed, but the IT billing email could not be sent.',
+        });
+      }
+    } catch (err) {
+      console.error('Failed to send Resell IT billing email:', err);
+      toast({
+        variant: 'destructive',
+        title: 'IT Notification Warning',
+        description: 'Resell completed, but the IT billing email could not be sent.',
+      });
+    }
+  };
+
   const handleSendEmail = async () => {
     if (!lead) return;
     setIsSending(true);
@@ -1547,6 +1606,7 @@ export function ServiceSelectionDialog({
         }
         if (mode === 'Resell') {
           await autoResolvePendingCsAndCancellationRequests(lead, preparedServiceSelections || []);
+          await dispatchResellItNotificationIfNeeded();
         }
         const actionLabel = mode === 'Resell' ? 'Resell' : 'Quote';
         await logActivity(lead.id, {
@@ -1637,6 +1697,7 @@ export function ServiceSelectionDialog({
         }
         if (mode === 'Resell') {
           await autoResolvePendingCsAndCancellationRequests(lead, preparedServiceSelections || []);
+          await dispatchResellItNotificationIfNeeded();
         }
         const actionLabel = mode === 'Resell' ? 'Resell' : 'Quote';
         await logActivity(lead.id, {
@@ -1872,6 +1933,19 @@ export function ServiceSelectionDialog({
     if (selectionType !== 'services' && (mode === 'Quote' || mode === 'Signup' || mode === 'Resell')) {
       if (selectedProducts.length === 0) {
         toast({ variant: 'destructive', title: 'Selection Error', description: 'Please select at least one product.' });
+        return;
+      }
+    }
+
+    if (mode === 'Resell' && resellUpdateFuelSurcharge) {
+      const trimmedRate = resellNewFuelSurchargeRate.trim();
+      const parsedRate = trimmedRate !== '' ? Number(trimmedRate) : NaN;
+      if (trimmedRate === '' || Number.isNaN(parsedRate) || parsedRate < 0 || parsedRate > 100) {
+        toast({
+          variant: 'destructive',
+          title: 'Invalid Fuel Surcharge Rate',
+          description: 'Please enter a valid Fuel Surcharge Rate (%) between 0 and 100, or uncheck Update Fuel Surcharge Rate.',
+        });
         return;
       }
     }
@@ -2421,6 +2495,7 @@ export function ServiceSelectionDialog({
             }
             if (mode === 'Resell') {
               await autoResolvePendingCsAndCancellationRequests(lead, serviceSelections);
+              await dispatchResellItNotificationIfNeeded();
             }
             const actionLabel = mode === 'Resell' ? 'Resell' : 'Quote';
             await logActivity(lead.id, {
@@ -2885,11 +2960,43 @@ export function ServiceSelectionDialog({
         </DialogContent>
       ) : (
         <DialogContent id="step-scf-form" className="max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
-          <DialogHeader className="pb-4 border-b">
-            <DialogTitle>{mode} for {mode === 'Free Trial' ? 'Services' : 'Services & Products'}</DialogTitle>
-            <DialogDescription>
-              Configure the required details for {lead.companyName}.
-            </DialogDescription>
+          <DialogHeader className="pb-4 border-b space-y-3">
+            <div>
+              <DialogTitle>{mode} for {mode === 'Free Trial' ? 'Services' : 'Services & Products'}</DialogTitle>
+              <DialogDescription>
+                Configure the required details for {lead.companyName}.
+              </DialogDescription>
+            </div>
+            {(mode === 'Quote' || mode === 'Resell' || mode === 'Signup') && (
+              <nav aria-label="Workflow progress" className="flex items-center gap-2 pt-1">
+                <div className={cn(
+                  "flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-medium transition-colors",
+                  !showEmailPreview
+                    ? "bg-[#095c7b] text-white shadow-xs"
+                    : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                )}>
+                  {showEmailPreview ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <span className="flex h-4 w-4 items-center justify-center rounded-full bg-white/20 text-[10px] font-bold">1</span>
+                  )}
+                  <span>1. Select Services &amp; Details</span>
+                </div>
+                <div className="h-px flex-1 bg-slate-200 max-w-[36px]" aria-hidden="true" />
+                <div className={cn(
+                  "flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-medium transition-colors",
+                  showEmailPreview
+                    ? "bg-[#095c7b] text-white shadow-xs"
+                    : "bg-slate-100 text-slate-500 border border-slate-200"
+                )}>
+                  <span className={cn(
+                    "flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold",
+                    showEmailPreview ? "bg-white/20 text-white" : "bg-slate-200 text-slate-600"
+                  )}>2</span>
+                  <span>2. Review Documents &amp; Send</span>
+                </div>
+              </nav>
+            )}
           </DialogHeader>
 
           {isSubmitting ? (
@@ -2968,6 +3075,74 @@ export function ServiceSelectionDialog({
           ) : showEmailPreview ? (
             <div className="flex-1 flex flex-col overflow-hidden pt-4">
               <div className="flex-1 overflow-y-auto pr-2 space-y-4 min-h-0">
+                {(mode === 'Quote' || mode === 'Resell' || Boolean(emailPreviewData.scfId)) && (() => {
+                  const scfPreviewUrl = emailPreviewData.scfId && typeof window !== 'undefined'
+                    ? `${window.location.origin}/scf/${emailPreviewData.scfId}`
+                    : '';
+                  const hasStandingOrderForm = !isLpoProcessLead && (
+                    hasAmpoService ||
+                    Boolean(lead?.sofLink || (lead as any)?.standingOrderFormLink)
+                  );
+                  const sofPreviewUrl = hasStandingOrderForm && lead?.id
+                    ? (lead.sofLink || (lead as any).standingOrderFormLink || (typeof window !== 'undefined' ? `${window.location.origin}/sof/${encryptLeadId(lead.id)}` : ''))
+                    : '';
+                  const isSofSigned = Boolean((lead as any)?.sofDetails?.signatureDataUrl);
+
+                  if (!scfPreviewUrl && !sofPreviewUrl) return null;
+
+                  return (
+                    <div className="rounded-xl border border-[#095c7b]/20 bg-gradient-to-br from-sky-50/80 to-white p-4 shadow-xs space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-2.5">
+                          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#095c7b]/10 text-[#095c7b] shrink-0">
+                            <FileText className="h-4 w-4" aria-hidden="true" />
+                          </div>
+                          <div>
+                            <h4 className="text-sm font-semibold text-slate-900 leading-tight">
+                              Review Generated Documents
+                            </h4>
+                            <p className="text-xs text-slate-600 mt-0.5">
+                              Verify the {hasStandingOrderForm ? 'Service Commencement Form (SCF) and Standing Order Form' : 'Service Commencement Form (SCF)'} before sending to the customer.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {scfPreviewUrl && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => window.open(scfPreviewUrl, '_blank', 'noopener,noreferrer')}
+                            className="h-9 bg-white border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b] hover:text-white font-semibold gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-1"
+                          >
+                            <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>View SCF</span>
+                            <ExternalLink className="h-3 w-3 opacity-75 shrink-0" aria-hidden="true" />
+                          </Button>
+                        )}
+                        {sofPreviewUrl && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => window.open(sofPreviewUrl, '_blank', 'noopener,noreferrer')}
+                            className="h-9 bg-white border-emerald-600/30 text-emerald-800 hover:bg-emerald-600 hover:text-white font-semibold gap-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-1"
+                          >
+                            <Inbox className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>View Standing Order Form</span>
+                            {isSofSigned && (
+                              <Badge variant="secondary" className="ml-0.5 bg-emerald-100 text-emerald-800 text-[10px] px-1.5 py-0 h-4 border border-emerald-200">
+                                Signed
+                              </Badge>
+                            )}
+                            <ExternalLink className="h-3 w-3 opacity-75 shrink-0" aria-hidden="true" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
                 {(mode === 'Signup' || mode === 'Quote' || mode === 'Resend SCF' || mode === 'Confirm Signup' || mode === 'Resell') && (
                   <div className="space-y-2">
                     <Label>Email Template</Label>
@@ -3258,15 +3433,44 @@ export function ServiceSelectionDialog({
                   />
                 </div>
               </div>
-              <DialogFooter className="flex-shrink-0 pt-4 border-t mt-4 flex items-center justify-between">
-                <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={isSending}>
-                  Cancel
-                </Button>
+              <DialogFooter className="flex-shrink-0 pt-4 border-t mt-4 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Button type="button" variant="secondary" onClick={handleCompleteWithoutEmail} disabled={isSending}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => onOpenChange(false)}
+                    disabled={isSending}
+                    className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => setShowEmailPreview(false)}
+                    disabled={isSending}
+                    className="text-slate-700 hover:text-slate-900 gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]"
+                  >
+                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    Back to Services
+                  </Button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={handleCompleteWithoutEmail}
+                    disabled={isSending}
+                    className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]"
+                  >
                     Complete without Email
                   </Button>
-                  <Button type="button" onClick={handleSendEmail} disabled={isSending}>
+                  <Button
+                    type="button"
+                    onClick={handleSendEmail}
+                    disabled={isSending}
+                    className="bg-[#095c7b] hover:bg-[#064258] text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-1"
+                  >
                     {isSending ? <Loader /> : 'Send Email'}
                   </Button>
                 </div>
@@ -4390,6 +4594,112 @@ export function ServiceSelectionDialog({
                             <Edit className="mr-2 h-4 w-4" />
                             {(localLead.postalAddress?.street || localLead.postalAddress?.address1) ? 'Edit Postal Address' : 'Add Postal Address'}
                           </Button>
+                        </div>
+                      )}
+
+                      {mode === 'Resell' && (
+                        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4 shadow-xs mt-4">
+                          <div className="flex items-start gap-2.5 border-b border-slate-100 pb-3">
+                            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#095c7b]/10 text-[#095c7b] shrink-0">
+                              <Percent className="h-4 w-4" aria-hidden="true" />
+                            </div>
+                            <div>
+                              <h4 className="text-sm font-semibold text-slate-900">
+                                Resell Commercial &amp; Billing Adjustments
+                              </h4>
+                              <p className="text-xs text-slate-600 mt-0.5">
+                                Optional: request a Fuel Surcharge Rate change or disable the Account Admin Fee. Selecting either will email{' '}
+                                <span className="font-semibold text-[#095c7b]">mailplusit@mailplus.com.au</span> (CC&apos;ing you) to update ProspectPlus.
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="space-y-3">
+                            <div className={cn(
+                              "rounded-lg border p-3 transition-colors",
+                              resellUpdateFuelSurcharge ? "border-[#095c7b]/40 bg-sky-50/50" : "border-slate-200 bg-slate-50/50"
+                            )}>
+                              <div className="flex items-start gap-3">
+                                <Checkbox
+                                  id="resellUpdateFuelSurcharge"
+                                  checked={resellUpdateFuelSurcharge}
+                                  onCheckedChange={(checked) => setResellUpdateFuelSurcharge(!!checked)}
+                                  className="mt-0.5"
+                                />
+                                <div className="flex-1 space-y-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <label
+                                      htmlFor="resellUpdateFuelSurcharge"
+                                      className="text-xs font-semibold text-slate-800 cursor-pointer flex items-center gap-1.5"
+                                    >
+                                      Update Fuel Surcharge Rate
+                                    </label>
+                                    {(lead as any)?.serviceFuelSurchargeValue !== undefined && (lead as any)?.serviceFuelSurchargeValue !== null && String((lead as any).serviceFuelSurchargeValue).trim() !== '' && (
+                                      <Badge variant="outline" className="text-[11px] bg-white text-slate-600 border-slate-200">
+                                        Current: {String((lead as any).serviceFuelSurchargeValue).replace(/%/g, '')}%
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  {resellUpdateFuelSurcharge && (
+                                    <div className="pt-1 space-y-1.5">
+                                      <Label htmlFor="resellNewFuelSurchargeRate" className="text-xs font-medium text-slate-700">
+                                        New Fuel Surcharge Rate (%)
+                                      </Label>
+                                      <div className="relative max-w-[180px]">
+                                        <Input
+                                          id="resellNewFuelSurchargeRate"
+                                          type="number"
+                                          step="0.01"
+                                          min="0"
+                                          max="100"
+                                          placeholder="e.g. 12.5"
+                                          value={resellNewFuelSurchargeRate}
+                                          onChange={(e) => setResellNewFuelSurchargeRate(e.target.value)}
+                                          className="h-9 pr-7 bg-white text-sm focus-visible:ring-[#095c7b]"
+                                        />
+                                        <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-500 pointer-events-none">
+                                          %
+                                        </span>
+                                      </div>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className={cn(
+                              "rounded-lg border p-3 transition-colors",
+                              resellDisableAdminFee ? "border-amber-300 bg-amber-50/50" : "border-slate-200 bg-slate-50/50"
+                            )}>
+                              <div className="flex items-start gap-3">
+                                <Checkbox
+                                  id="resellDisableAdminFee"
+                                  checked={resellDisableAdminFee}
+                                  onCheckedChange={(checked) => setResellDisableAdminFee(!!checked)}
+                                  className="mt-0.5"
+                                />
+                                <div className="flex-1 space-y-1">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <label
+                                      htmlFor="resellDisableAdminFee"
+                                      className="text-xs font-semibold text-slate-800 cursor-pointer flex items-center gap-1.5"
+                                    >
+                                      <Ban className="h-3.5 w-3.5 text-amber-600 shrink-0" aria-hidden="true" />
+                                      Disable Account Admin Fee
+                                    </label>
+                                    {(lead as any)?.accountAdminFeeNotApplicable?.toLowerCase() === 'yes' && (
+                                      <Badge variant="outline" className="text-[11px] bg-amber-50 text-amber-800 border-amber-200">
+                                        Currently Disabled
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <p className="text-[11px] text-slate-500">
+                                    Requests the IT Team to set Account Admin Fee to Not Applicable for this company in ProspectPlus.
+                                  </p>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
                         </div>
                       )}
 

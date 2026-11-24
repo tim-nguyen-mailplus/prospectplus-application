@@ -4,6 +4,7 @@ import { sendCancellationNotificationEmail } from '@/lib/cancellation-email';
 import { sendFranchiseeCancellationOutcomeEmail } from '@/lib/cancellation-franchisee-email';
 import { sendLeadSignupItNotificationEmail } from '@/lib/signup-it-email';
 import { sendCsFuelSurchargeItEmail } from '@/lib/cs-fuel-surcharge-it-email';
+import { sendResellBillingItEmail } from '@/lib/resell-it-email';
 
 export async function POST(request: Request) {
   try {
@@ -23,6 +24,14 @@ export async function POST(request: Request) {
 
     if (type === 'cs_fuel_surcharge_update_it') {
       const res = await sendCsFuelSurchargeItEmail({
+        ...(payload || {}),
+        baseUrl,
+      });
+      return NextResponse.json({ ...res });
+    }
+
+    if (type === 'resell_billing_update_it') {
+      const res = await sendResellBillingItEmail({
         ...(payload || {}),
         baseUrl,
       });
