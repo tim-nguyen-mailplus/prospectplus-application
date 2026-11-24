@@ -347,11 +347,21 @@ export async function acceptScfAction(leadId: string, scfId: string) {
       }
     }
 
-    // Send email to Franchisee & Account Manager
+    // Send email to Franchisee & Account Manager (or Resell Processor for Resell SCFs)
     try {
+      let scfSnap = await adminDb.collection('companies').doc(leadId).collection('scfs').doc(scfId).get();
+      if (!scfSnap.exists) {
+        scfSnap = await adminDb.collection('leads').doc(leadId).collection('scfs').doc(scfId).get();
+      }
+      const scfDataObj = scfSnap.exists ? scfSnap.data() : null;
+      const isResellScf = Boolean(scfDataObj?.isResell || collectionName === 'companies');
+
+      const resellProcessorEmail = scfDataObj?.createdByEmail || '';
+      const resellProcessorName = scfDataObj?.createdByName || '';
+
       const amName = leadData?.accountManagerAssigned || leadData?.salesRepAssigned || '';
       let amEmail = '';
-      if (amName) {
+      if (!isResellScf && amName) {
         const usersSnap = await adminDb.collection('users').get();
         const matchedUser = usersSnap.docs.find(doc => {
           const data = doc.data();
@@ -363,7 +373,7 @@ export async function acceptScfAction(leadId: string, scfId: string) {
         }
       }
       
-      if (!amEmail && amName) {
+      if (!isResellScf && !amEmail && amName) {
         amEmail = `${amName.toLowerCase().trim().replace(/\s+/g, '.')}@mailplus.com.au`;
       }
       
@@ -394,9 +404,15 @@ export async function acceptScfAction(leadId: string, scfId: string) {
         }
       }
 
-      const recipientEmails = Array.from(
-        new Set([franchiseeEmail, senderAmEmail].filter(Boolean))
-      ).join(', ');
+      const recipientEmails = isResellScf
+        ? Array.from(new Set([franchiseeEmail, resellProcessorEmail].filter(Boolean))).join(', ')
+        : Array.from(new Set([franchiseeEmail, senderAmEmail].filter(Boolean))).join(', ');
+
+      const resolvedCustomFrom = isResellScf
+        ? (resellProcessorEmail
+            ? (resellProcessorName ? `${resellProcessorName} <${resellProcessorEmail}>` : resellProcessorEmail)
+            : 'info@mailplus.com.au')
+        : senderAmEmail;
 
       const ccEmail = 'mailplusit@mailplus.com.au, luke.forbes@mailplus.com.au';
 
@@ -420,11 +436,6 @@ export async function acceptScfAction(leadId: string, scfId: string) {
       const formattedAddress = `${street}, ${city} ${state} ${zip}`;
 
       // Services & Scheduled Start Date
-      let scfSnap = await adminDb.collection('companies').doc(leadId).collection('scfs').doc(scfId).get();
-      if (!scfSnap.exists) {
-        scfSnap = await adminDb.collection('leads').doc(leadId).collection('scfs').doc(scfId).get();
-      }
-      const scfDataObj = scfSnap.exists ? scfSnap.data() : null;
       const servicesList: Array<{ name: string; frequency?: string[]; rate?: number }> = scfDataObj?.services || leadData?.services || [];
       
       let rawStartDate = scfDataObj?.startDate || leadData?.startDate || '';
@@ -569,7 +580,7 @@ export async function acceptScfAction(leadId: string, scfId: string) {
       
       await sendPhysicalEmail({
         to: recipientEmails || 'info@mailplus.com.au',
-        customFrom: senderAmEmail,
+        customFrom: resolvedCustomFrom,
         cc: ccEmail,
         subject,
         html: emailHtml,

@@ -37,7 +37,7 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue, SelectGroup, SelectLabel } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
-import { X, Trash2, Inbox, Info, Edit, ChevronDown, ChevronRight, Bell, FileText, ExternalLink, ArrowLeft, Percent, Ban } from 'lucide-react';
+import { X, Trash2, Inbox, Info, Edit, ChevronDown, ChevronRight, Bell, FileText, ExternalLink, ArrowLeft, Percent, Ban, Award } from 'lucide-react';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Input } from '@/components/ui/input';
@@ -69,7 +69,7 @@ import { ScrollArea } from './ui/scroll-area';
 import { AddContactForm } from './add-contact-form';
 import { EditPostalAddressDialog } from './edit-postal-address-dialog';
 import { firestore } from '@/lib/firebase';
-import { collection, getDocs, query, where, doc, updateDoc, getDoc, limit } from 'firebase/firestore';
+import { collection, getDocs, query, where, doc, updateDoc, getDoc, limit, addDoc } from 'firebase/firestore';
 import { generatePricingTable, generateSuburbMapping } from '@/lib/pricing-helpers';
 import { encryptLeadId } from '@/lib/localmile-security';
 import { isContactEmpty } from '@/lib/contact-utils';
@@ -175,6 +175,7 @@ export function ServiceSelectionDialog({
   const [resellUpdateFuelSurcharge, setResellUpdateFuelSurcharge] = useState(false);
   const [resellNewFuelSurchargeRate, setResellNewFuelSurchargeRate] = useState('');
   const [resellDisableAdminFee, setResellDisableAdminFee] = useState(false);
+  const [resellProcessCommission, setResellProcessCommission] = useState(false);
 
   useEffect(() => {
     if (!isOpen) {
@@ -184,6 +185,7 @@ export function ServiceSelectionDialog({
       setResellUpdateFuelSurcharge(false);
       setResellNewFuelSurchargeRate('');
       setResellDisableAdminFee(false);
+      setResellProcessCommission(false);
     }
   }, [isOpen]);
 
@@ -416,16 +418,41 @@ export function ServiceSelectionDialog({
     }
   };
 
+  const computeServicesMrr = (servicesList: any[] = []) => {
+    return servicesList.reduce((sum, s) => {
+      const rate = Number(s?.rate ?? s?.price ?? 0);
+      if (!Number.isFinite(rate) || rate <= 0) return sum;
+      const freq = s?.frequency ?? s?.freq;
+      if (freq === 'Adhoc' || (typeof freq === 'string' && freq.toLowerCase() === 'adhoc')) {
+        return sum + rate;
+      }
+      const daysCount = Array.isArray(freq)
+        ? freq.length
+        : (typeof freq === 'string' ? freq.split(',').map((d: string) => d.trim()).filter(Boolean).length : 0);
+      return sum + Math.round(rate * daysCount * 4.33 * 100) / 100;
+    }, 0);
+  };
+
   const autoResolvePendingCsAndCancellationRequests = async (
     targetLead: Lead,
-    serviceSelectionsToSummarize?: any[]
+    serviceSelectionsToSummarize?: any[],
+    scfIdUsed?: string
   ) => {
     try {
       const userDisplayName = userProfile?.displayName || userProfile?.email || user?.displayName || user?.email || 'System';
+      const userEmail = user?.email || userProfile?.email || '';
+      const userUid = user?.uid || userProfile?.uid || '';
+      const userRole = userProfile?.role || '';
       const processedAt = new Date().toISOString();
       const serviceSummary = serviceSelectionsToSummarize && serviceSelectionsToSummarize.length > 0
         ? serviceSelectionsToSummarize.map(s => `${s.name} (${Array.isArray(s.frequency) ? s.frequency.join(',') : s.frequency})`).join(', ')
         : 'Updated Services';
+
+      const previousMRR = computeServicesMrr(targetLead.services || []);
+      const newMRR = computeServicesMrr(serviceSelectionsToSummarize || []);
+      const mrrDelta = Math.round((newMRR - previousMRR) * 100) / 100;
+      const commissionFlag = isCustomerSuccessOrAdmin ? resellProcessCommission : false;
+      const commNoteSuffix = commissionFlag ? ' | Commission: Yes (Tracked)' : '';
 
       const leadIds = new Set<string>([
         targetLead.id,
@@ -450,8 +477,19 @@ export function ServiceSelectionDialog({
         await updateDoc(docSnap.ref, {
           status: 'Saved',
           saveStrategy: 'Change Frequency & Update Price',
-          notes: (docSnap.data().notes ? `${docSnap.data().notes}\n` : '') + `[Retention Processed]: Customer retained via Resell workflow (${serviceSummary}).`,
+          origin: 'cs_request',
+          isResell: true,
+          scfId: scfIdUsed || null,
+          processCommission: commissionFlag,
+          isEligibleForCommission: commissionFlag,
+          previousMRR,
+          newMRR,
+          mrrDelta,
+          notes: (docSnap.data().notes ? `${docSnap.data().notes}\n` : '') + `[Retention Processed]: Customer retained via Resell workflow (${serviceSummary}).${commNoteSuffix}`,
           processedBy: userDisplayName,
+          processedByEmail: userEmail,
+          processedByUid: userUid,
+          processedByRole: userRole,
           processedAt,
           updatedAt: processedAt
         }).catch(err => console.warn('[ServiceSelectionDialog] Error updating cs_requests doc:', err));
@@ -471,11 +509,58 @@ export function ServiceSelectionDialog({
         await updateDoc(docSnap.ref, {
           status: 'Saved',
           saveStrategy: 'Change Frequency & Update Price',
-          notes: (docSnap.data().notes ? `${docSnap.data().notes}\n` : '') + `[Retention Processed]: Customer retained via Resell workflow (${serviceSummary}).`,
+          origin: 'cs_request',
+          isResell: true,
+          scfId: scfIdUsed || null,
+          processCommission: commissionFlag,
+          isEligibleForCommission: commissionFlag,
+          previousMRR,
+          newMRR,
+          mrrDelta,
+          notes: (docSnap.data().notes ? `${docSnap.data().notes}\n` : '') + `[Retention Processed]: Customer retained via Resell workflow (${serviceSummary}).${commNoteSuffix}`,
           processedBy: userDisplayName,
+          processedByEmail: userEmail,
+          processedByUid: userUid,
+          processedByRole: userRole,
           processedAt,
           updatedAt: processedAt
         }).catch(err => console.warn('[ServiceSelectionDialog] Error updating cancellations doc:', err));
+      }
+
+      // 3. If no pending CS/Cancellation request existed and a CS/Admin user processed the resell,
+      //    create a Direct Resell record in 'cs_requests' so it is captured in CS Resell reporting.
+      if (matchingCsDocs.length === 0 && matchingCancelDocs.length === 0 && (isCustomerSuccessOrAdmin || commissionFlag)) {
+        await addDoc(collection(firestore, 'cs_requests'), {
+          leadId: targetLead.id,
+          prospectPlusId: targetLead.prospectPlusId || null,
+          netsuiteId: (targetLead as any).netsuiteId || (targetLead as any).internalid || null,
+          companyName: targetLead.companyName || 'Customer',
+          franchisee: targetLead.franchisee || null,
+          franchiseeName: targetLead.franchisee || null,
+          requestType: 'Resell',
+          origin: 'direct_resell',
+          isResell: true,
+          status: 'Saved',
+          saveStrategy: 'Direct Resell (No Prior CS Request)',
+          scfId: scfIdUsed || null,
+          processCommission: commissionFlag,
+          isEligibleForCommission: commissionFlag,
+          previousMRR,
+          newMRR,
+          mrrDelta,
+          originalServices: targetLead.services || [],
+          updatedServices: serviceSelectionsToSummarize || [],
+          requestedDate: processedAt,
+          requestedBy: userDisplayName,
+          processedBy: userDisplayName,
+          processedByEmail: userEmail,
+          processedByUid: userUid,
+          processedByRole: userRole,
+          processedAt,
+          createdAt: processedAt,
+          updatedAt: processedAt,
+          notes: `[Direct Resell Processed]: Processed by ${userDisplayName} without a prior CS Request (${serviceSummary}).${commNoteSuffix}`
+        }).catch(err => console.warn('[ServiceSelectionDialog] Error creating direct resell cs_requests doc:', err));
       }
 
       // 3. Clear cancellation & service change flags on lead / company
@@ -740,6 +825,10 @@ export function ServiceSelectionDialog({
   const [currentFuelSurchargeRate, setCurrentFuelSurchargeRate] = useState<number | null>(null);
   const { toast } = useToast();
   const { user, userProfile } = useAuth();
+  const isCustomerSuccessOrAdmin = useMemo(() => {
+    const role = (userProfile?.role || '').toLowerCase().trim();
+    return ['customer success', 'customer_success', 'admin', 'superadmin', 'super user'].includes(role);
+  }, [userProfile?.role]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1605,7 +1694,7 @@ export function ServiceSelectionDialog({
           await processMultiSiteChildLeads('Quote Sent', preparedChildScfPayload, preparedServiceSelections);
         }
         if (mode === 'Resell') {
-          await autoResolvePendingCsAndCancellationRequests(lead, preparedServiceSelections || []);
+          await autoResolvePendingCsAndCancellationRequests(lead, preparedServiceSelections || [], emailPreviewData.scfId);
           await dispatchResellItNotificationIfNeeded();
         }
         const actionLabel = mode === 'Resell' ? 'Resell' : 'Quote';
@@ -1696,7 +1785,7 @@ export function ServiceSelectionDialog({
           await processMultiSiteChildLeads('Quote Sent', preparedChildScfPayload, preparedServiceSelections);
         }
         if (mode === 'Resell') {
-          await autoResolvePendingCsAndCancellationRequests(lead, preparedServiceSelections || []);
+          await autoResolvePendingCsAndCancellationRequests(lead, preparedServiceSelections || [], emailPreviewData.scfId);
           await dispatchResellItNotificationIfNeeded();
         }
         const actionLabel = mode === 'Resell' ? 'Resell' : 'Quote';
@@ -2406,6 +2495,8 @@ export function ServiceSelectionDialog({
             startDate: values.startDate ? values.startDate.toISOString() : new Date().toISOString(),
             accountType: values.accountType === 'Standard' ? 'BAU' : (values.accountType === 'Corporate' || values.accountType === 'Multisite' ? 'Corporate / Multisite' : (values.accountType || 'BAU')),
             status: 'Pending' as const,
+            isResell: mode === 'Resell',
+            processCommission: mode === 'Resell' && isCustomerSuccessOrAdmin ? resellProcessCommission : false,
             createdBy: createdByString,
             createdByName: currentUserName,
             createdByEmail: currentUserEmail,
@@ -2494,7 +2585,7 @@ export function ServiceSelectionDialog({
               await processMultiSiteChildLeads('Quote Sent', scfData, serviceSelections);
             }
             if (mode === 'Resell') {
-              await autoResolvePendingCsAndCancellationRequests(lead, serviceSelections);
+              await autoResolvePendingCsAndCancellationRequests(lead, serviceSelections, activeOrNewScfId);
               await dispatchResellItNotificationIfNeeded();
             }
             const actionLabel = mode === 'Resell' ? 'Resell' : 'Quote';
@@ -2535,13 +2626,22 @@ export function ServiceSelectionDialog({
             if (data.success) {
 
               const amUser = allUsers.find(u => u.displayName?.toLowerCase().trim() === lead.accountManagerAssigned?.toLowerCase().trim());
-              const defaultSenderEmail = amUser?.email || user?.email || '';
+              const defaultSenderEmail = mode === 'Resell'
+                ? (user?.email || userProfile?.email || amUser?.email || '')
+                : (amUser?.email || user?.email || '');
               const lpoCcEmails = await resolveLpoCcEmails(franchiseeEmail);
+              const resolvedCc = mode === 'Resell'
+                ? Array.from(new Set([
+                  'alexandra.bathman@mailplus.com.au',
+                  ...(franchiseeEmail ? [franchiseeEmail] : []),
+                  ...(lpoCcEmails ? lpoCcEmails.split(',').map((e: string) => e.trim()).filter(Boolean) : [])
+                ])).join(', ')
+                : lpoCcEmails;
 
               setSelectedTemplate('custom');
               setEmailPreviewData({
                 to: data.contactEmail,
-                cc: lpoCcEmails,
+                cc: resolvedCc,
                 bcc: '',
                 subject: '',
                 html: '<p>Hi,</p><p><br></p>',
@@ -3268,6 +3368,11 @@ export function ServiceSelectionDialog({
                         Suggestion (Account Manager): <span className="font-semibold text-primary">{accountManagerEmail}</span>
                       </p>
                     )}
+                    {mode === 'Resell' && (
+                      <p className="text-[11px] text-[#095c7b] bg-sky-50/80 border border-sky-200/80 rounded-md px-2.5 py-1.5 mt-1">
+                        Resell correspondence defaults to your email as sender, with Alexandra Bathman and the Franchisee automatically CC&apos;d.
+                      </p>
+                    )}
                   </div>
                 </div>
                 <div className="space-y-2">
@@ -3518,6 +3623,60 @@ export function ServiceSelectionDialog({
                       >
                         <Upload className="h-3.5 w-3.5 mr-1.5" /> Upload Manual SCF
                       </Button>
+                    </div>
+                  )}
+
+                  {mode === 'Resell' && (
+                    <div className="rounded-xl border border-[#095c7b]/20 bg-gradient-to-r from-sky-50/80 via-white to-emerald-50/50 p-3.5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-start gap-2.5">
+                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#095c7b]/10 text-[#095c7b] shrink-0">
+                          <Briefcase className="h-4 w-4" aria-hidden="true" />
+                        </div>
+                        <div>
+                          <div className="text-xs font-bold text-slate-900">
+                            Resell Workflow &bull; {lead?.companyName || 'Customer'}
+                          </div>
+                          <p className="text-[11px] text-slate-600 mt-0.5">
+                            Configure updated services below. Emails will be sent from your account with Alexandra Bathman &amp; the Franchisee CC&apos;d.
+                          </p>
+                        </div>
+                      </div>
+                      {(() => {
+                        const prevMrr = computeServicesMrr(lead?.services || []);
+                        const watchedRates = form.getValues('rates') || {};
+                        const nextMrr = (selectedServices || []).reduce((sum, sName) => {
+                          const rate = Number(watchedRates[sName] || 0);
+                          if (!Number.isFinite(rate) || rate <= 0) return sum;
+                          const freq = form.getValues(`frequencies.${sName}` as any);
+                          if (freq === 'Adhoc') return sum + rate;
+                          const daysCount = Array.isArray(freq) ? freq.length : 0;
+                          return sum + Math.round(rate * daysCount * 4.33 * 100) / 100;
+                        }, 0);
+                        const delta = Math.round((nextMrr - prevMrr) * 100) / 100;
+                        return (
+                          <div className="flex items-center gap-2 shrink-0 bg-white/90 border border-slate-200 rounded-lg px-2.5 py-1.5">
+                            <div className="text-right">
+                              <div className="text-[10px] font-medium text-slate-500">Projected MRR</div>
+                              <div className="text-xs font-bold text-slate-900">
+                                ${prevMrr.toFixed(0)} &rarr; ${nextMrr.toFixed(0)}/mo
+                              </div>
+                            </div>
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                "text-[11px] font-bold",
+                                delta > 0
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : delta < 0
+                                    ? "bg-amber-50 text-amber-800 border-amber-200"
+                                    : "bg-slate-50 text-slate-600 border-slate-200"
+                              )}
+                            >
+                              {delta > 0 ? `+$${delta.toFixed(0)}` : delta < 0 ? `-$${Math.abs(delta).toFixed(0)}` : '$0'}
+                            </Badge>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 
@@ -4699,6 +4858,26 @@ export function ServiceSelectionDialog({
                                 </div>
                               </div>
                             </div>
+
+                            {isCustomerSuccessOrAdmin && (
+                              <div className="flex items-center justify-between p-3 rounded-lg border border-amber-200 bg-amber-50/70">
+                                <div className="space-y-0.5 pr-3">
+                                  <Label htmlFor="resell-commission" className="text-xs font-bold text-amber-900 cursor-pointer flex items-center gap-1.5">
+                                    <Award className="w-3.5 h-3.5 text-amber-700 shrink-0" aria-hidden="true" />
+                                    Process for Commission
+                                  </Label>
+                                  <p className="text-[11px] text-amber-800/90 leading-snug">
+                                    Mark if this resell is commissionable for the Customer Success processor.
+                                  </p>
+                                </div>
+                                <Switch
+                                  id="resell-commission"
+                                  checked={resellProcessCommission}
+                                  onCheckedChange={setResellProcessCommission}
+                                  className="focus-visible:ring-2 focus-visible:ring-[#095c7b]"
+                                />
+                              </div>
+                            )}
                           </div>
                         </div>
                       )}

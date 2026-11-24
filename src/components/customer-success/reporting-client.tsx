@@ -42,6 +42,8 @@ import {
 } from 'lucide-react';
 import { LeadStatusBadge } from '@/components/lead-status-badge';
 import { StatusOutcomeBanner } from '@/components/status-outcome-guide';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { CsResellsReportTab } from '@/components/customer-success/cs-resells-report-tab';
 import type { DateRange } from 'react-day-picker';
 
 interface CsCallRecord {
@@ -435,7 +437,7 @@ export default function CustomerSuccessReportingClient() {
       {/* Header & Controls */}
       <PageHeader
         title="Customer Success Reporting"
-        description="See Customer Success team touchpoints, call outcomes, and rep activity."
+        description="See Customer Success team touchpoints, call outcomes, rep activity, and CS-processed resells."
         actions={
           <>
             <Button
@@ -459,347 +461,368 @@ export default function CustomerSuccessReportingClient() {
         }
       />
 
-      {/* Status Isolation Notice Banner */}
-      <Card className="border-sky-200 bg-sky-50/50 dark:bg-sky-950/20 dark:border-sky-900/50 shadow-sm">
-        <CardContent className="py-3 px-4 flex items-center gap-3">
-          <ShieldCheck className="h-5 w-5 text-sky-600 dark:text-sky-400 shrink-0" />
-          <p className="text-xs text-sky-900 dark:text-sky-300 leading-normal">
-            <strong className="font-semibold">Isolated CS Outcomes:</strong> CS team outcome logs are recorded separately in the CS activity stream. Logging CS outcomes does not modify the lead&apos;s primary sales pipeline status.
-          </p>
-        </CardContent>
-      </Card>
+      <Tabs defaultValue="calls" className="space-y-6">
+        <TabsList className="bg-white/90 border border-slate-200 p-1">
+          <TabsTrigger value="calls" className="text-xs font-semibold data-[state=active]:bg-[#095c7b] data-[state=active]:text-white">
+            Overview &amp; Call Performance
+          </TabsTrigger>
+          <TabsTrigger value="resells" className="text-xs font-semibold data-[state=active]:bg-[#095c7b] data-[state=active]:text-white">
+            CS Resells &amp; Commission
+          </TabsTrigger>
+        </TabsList>
 
-      <StatusOutcomeBanner />
+        <TabsContent value="resells" className="mt-0">
+          <CsResellsReportTab
+            canExport={exportAccess.canExport}
+            onRequestExport={() => exportAccess.openExportRequest('CS Resells CSV', 'CS Resells Report')}
+          />
+        </TabsContent>
 
-      {/* Filter Bar */}
-      <Card className="shadow-sm border">
-        <CardContent className="p-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
-            <div className="relative flex-1 min-w-[200px] max-w-sm">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search lead, company, outcome or rep..."
-                value={draftFilters.searchQuery}
-                onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
-                onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
-                className="pl-9 text-xs"
-              />
-            </div>
+        <TabsContent value="calls" className="space-y-6 mt-0">
 
-            {/* Quick Date Range */}
-            <Select value={draftFilters.quickDateRange} onValueChange={handleQuickDateChange}>
-              <SelectTrigger className="w-[140px] text-xs">
-                <SelectValue placeholder="Date Range" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="today">Today</SelectItem>
-                <SelectItem value="7days">Last 7 Days</SelectItem>
-                <SelectItem value="30days">Last 30 Days</SelectItem>
-                <SelectItem value="month">This Month</SelectItem>
-                <SelectItem value="all">All Time</SelectItem>
-              </SelectContent>
-            </Select>
+          {/* Status Isolation Notice Banner */}
+          <Card className="border-sky-200 bg-sky-50/50 dark:bg-sky-950/20 dark:border-sky-900/50 shadow-sm">
+            <CardContent className="py-3 px-4 flex items-center gap-3">
+              <ShieldCheck className="h-5 w-5 text-sky-600 dark:text-sky-400 shrink-0" />
+              <p className="text-xs text-sky-900 dark:text-sky-300 leading-normal">
+                <strong className="font-semibold">Isolated CS Outcomes:</strong> CS team outcome logs are recorded separately in the CS activity stream. Logging CS outcomes does not modify the lead&apos;s primary sales pipeline status.
+              </p>
+            </CardContent>
+          </Card>
 
-            {/* CS Rep Filter */}
-            <Select value={draftFilters.selectedCsRep} onValueChange={(v) => updateDraftFilter('selectedCsRep', v)}>
-              <SelectTrigger className="w-[180px] text-xs">
-                <SelectValue placeholder="Filter by CS Rep" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All CS Representatives</SelectItem>
-                {csRepsList.map(rep => (
-                  <SelectItem key={rep} value={rep}>{rep}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+          <StatusOutcomeBanner />
 
-            {/* Campaign Filter */}
-            <Select value={draftFilters.selectedCampaign} onValueChange={(v) => updateDraftFilter('selectedCampaign', v)}>
-              <SelectTrigger className="w-[180px] text-xs">
-                <SelectValue placeholder="Filter by Campaign" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Campaigns</SelectItem>
-                {availableCampaigns.map(c => (
-                  <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-
-            <ApplyFiltersButton
-              onApply={() => applyFilters()}
-              hasUnappliedFilters={hasUnappliedFilters}
-              hasActiveFilters={hasActiveFilters}
-              onReset={() => resetFilters()}
-            />
-          </div>
-
-          {/* Active Range Summary */}
-          <div className="text-xs text-muted-foreground flex items-center gap-1.5 font-medium">
-            <CalendarIcon className="h-3.5 w-3.5" />
-            <span>
-              {appliedFilters.dateRange?.from ? format(appliedFilters.dateRange.from, 'MMM d, yyyy') : 'Beginning'} - {appliedFilters.dateRange?.to ? format(appliedFilters.dateRange.to, 'MMM d, yyyy') : 'Present'}
-            </span>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        <Card className="shadow-sm border border-slate-200 dark:border-slate-800">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Total CS Contact Attempts</CardTitle>
-            <PhoneCall className="h-4 w-4 text-[#095c7b]" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{totalAttempts}</div>
-            <p className="text-[11px] text-muted-foreground mt-1">CS outcomes logged in period</p>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-sm border border-slate-200 dark:border-slate-800">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Unique Leads Reached</CardTitle>
-            <Users className="h-4 w-4 text-emerald-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{uniqueLeadsContacted}</div>
-            <p className="text-[11px] text-muted-foreground mt-1">Leads with at least 1 CS call</p>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-sm border border-slate-200 dark:border-slate-800">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Avg Attempts / Lead</CardTitle>
-            <Activity className="h-4 w-4 text-indigo-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{avgAttemptsPerLead}</div>
-            <p className="text-[11px] text-muted-foreground mt-1">Call frequency intensity</p>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-sm border border-slate-200 dark:border-slate-800">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">CS Contact Coverage</CardTitle>
-            <Target className="h-4 w-4 text-sky-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{csContactCoverage}%</div>
-            <p className="text-[11px] text-muted-foreground mt-1">{uniqueLeadsContacted} of {totalCsAssignedLeads} CS leads contacted</p>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-sm border border-slate-200 dark:border-slate-800">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Top CS Outcome</CardTitle>
-            <CheckCircle2 className="h-4 w-4 text-amber-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-lg font-bold text-slate-900 dark:text-slate-100 truncate" title={topOutcome}>{topOutcome}</div>
-            <p className="text-[11px] text-muted-foreground mt-1">Most frequent CS log outcome</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Visual Charts Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Contact Attempt Frequency Distribution Chart */}
-        <Card className="shadow-sm border">
-          <CardHeader>
-            <CardTitle className="text-base font-bold flex items-center gap-2">
-              <BarChart3 className="h-5 w-5 text-[#095c7b]" />
-              <span>Contact Attempt Frequency Depth</span>
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Distribution of CS contact persistence (how many times CS team tried contacting leads).
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="pt-2">
-            <div className="h-[300px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={attemptFrequencyData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.3} />
-                  <XAxis dataKey="category" tick={{ fontSize: 11 }} />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                  <Tooltip
-                    contentStyle={{ backgroundColor: '#0f172a', borderRadius: '8px', color: '#fff', fontSize: '12px' }}
-                    cursor={{ fill: 'rgba(9, 92, 123, 0.08)' }}
+          {/* Filter Bar */}
+          <Card className="shadow-sm border">
+            <CardContent className="p-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[280px]">
+                <div className="relative flex-1 min-w-[200px] max-w-sm">
+                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Search lead, company, outcome or rep..."
+                    value={draftFilters.searchQuery}
+                    onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
+                    onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
+                    className="pl-9 text-xs"
                   />
-                  <Bar dataKey="count" name="Leads Count" fill="#095c7b" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
+                </div>
 
-        {/* CS Outcome Breakdown Chart */}
-        <Card className="shadow-sm border">
-          <CardHeader>
-            <CardTitle className="text-base font-bold flex items-center gap-2">
-              <MessageSquare className="h-5 w-5 text-sky-600" />
-              <span>CS Outcome Distribution</span>
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Breakdown of call outcomes logged specifically by the Customer Success team.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="pt-2">
-            {outcomeDistribution.length > 0 ? (
-              <div className="h-[300px] w-full flex items-center justify-center">
-                <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
-                    <Pie
-                      data={outcomeDistribution}
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={60}
-                      outerRadius={100}
-                      paddingAngle={3}
-                      dataKey="value"
-                      label={({ name, percent }) => `${name} (${(percent * 100).toFixed(0)}%)`}
-                      labelLine={false}
-                    >
-                      {outcomeDistribution.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      contentStyle={{ backgroundColor: '#0f172a', borderRadius: '8px', color: '#fff', fontSize: '12px' }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
+                {/* Quick Date Range */}
+                <Select value={draftFilters.quickDateRange} onValueChange={handleQuickDateChange}>
+                  <SelectTrigger className="w-[140px] text-xs">
+                    <SelectValue placeholder="Date Range" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="today">Today</SelectItem>
+                    <SelectItem value="7days">Last 7 Days</SelectItem>
+                    <SelectItem value="30days">Last 30 Days</SelectItem>
+                    <SelectItem value="month">This Month</SelectItem>
+                    <SelectItem value="all">All Time</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                {/* CS Rep Filter */}
+                <Select value={draftFilters.selectedCsRep} onValueChange={(v) => updateDraftFilter('selectedCsRep', v)}>
+                  <SelectTrigger className="w-[180px] text-xs">
+                    <SelectValue placeholder="Filter by CS Rep" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All CS Representatives</SelectItem>
+                    {csRepsList.map(rep => (
+                      <SelectItem key={rep} value={rep}>{rep}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                {/* Campaign Filter */}
+                <Select value={draftFilters.selectedCampaign} onValueChange={(v) => updateDraftFilter('selectedCampaign', v)}>
+                  <SelectTrigger className="w-[180px] text-xs">
+                    <SelectValue placeholder="Filter by Campaign" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Campaigns</SelectItem>
+                    {availableCampaigns.map(c => (
+                      <SelectItem key={c.id} value={c.name}>{c.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                <ApplyFiltersButton
+                  onApply={() => applyFilters()}
+                  hasUnappliedFilters={hasUnappliedFilters}
+                  hasActiveFilters={hasActiveFilters}
+                  onReset={() => resetFilters()}
+                />
               </div>
-            ) : (
-              <div className="h-[300px] flex items-center justify-center text-muted-foreground text-xs italic">
-                No CS call outcomes recorded for the selected filter.
+
+              {/* Active Range Summary */}
+              <div className="text-xs text-muted-foreground flex items-center gap-1.5 font-medium">
+                <CalendarIcon className="h-3.5 w-3.5" />
+                <span>
+                  {appliedFilters.dateRange?.from ? format(appliedFilters.dateRange.from, 'MMM d, yyyy') : 'Beginning'} - {appliedFilters.dateRange?.to ? format(appliedFilters.dateRange.to, 'MMM d, yyyy') : 'Present'}
+                </span>
               </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+            </CardContent>
+          </Card>
 
-      {/* CS Team Leaderboard */}
-      <Card className="shadow-sm border">
-        <CardHeader>
-          <CardTitle className="text-base font-bold flex items-center gap-2">
-            <Users className="h-5 w-5 text-indigo-600" />
-            <span>CS Team Member Leaderboard</span>
-          </CardTitle>
-          <CardDescription className="text-xs">
-            Performance breakdown per Customer Success representative.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="p-0">
-          <Table>
-            <TableHeader className="bg-muted/40">
-              <TableRow>
-                <TableHead className="text-xs font-bold">CS Representative</TableHead>
-                <TableHead className="text-xs font-bold text-center">Total Contact Attempts</TableHead>
-                <TableHead className="text-xs font-bold text-center">Unique Leads Reached</TableHead>
-                <TableHead className="text-xs font-bold text-center">Avg Attempts/Lead</TableHead>
-                <TableHead className="text-xs font-bold">Most Common Outcome</TableHead>
-                <TableHead className="text-xs font-bold text-right">Last Touchpoint</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {csRepLeaderboard.length > 0 ? (
-                csRepLeaderboard.map(rep => (
-                  <TableRow key={rep.name} className="hover:bg-muted/30">
-                    <TableCell className="font-semibold text-xs py-3">{rep.name}</TableCell>
-                    <TableCell className="text-xs text-center font-bold text-slate-800 dark:text-slate-200">{rep.totalCalls}</TableCell>
-                    <TableCell className="text-xs text-center">{rep.uniqueLeadsCount}</TableCell>
-                    <TableCell className="text-xs text-center">{rep.avgCallsPerLead}</TableCell>
-                    <TableCell className="text-xs">
-                      <Badge variant="outline" className="text-[11px] bg-slate-100 dark:bg-slate-800 border-slate-300">
-                        {rep.topOutcome}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-xs text-right text-muted-foreground">
-                      {format(new Date(rep.lastDate), 'MMM d, yyyy HH:mm')}
-                    </TableCell>
-                  </TableRow>
-                ))
-              ) : (
-                <TableRow>
-                  <TableCell colSpan={6} className="text-center py-6 text-xs text-muted-foreground italic">
-                    No CS team member activity records found.
-                  </TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+          {/* KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <Card className="shadow-sm border border-slate-200 dark:border-slate-800">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Total CS Contact Attempts</CardTitle>
+                <PhoneCall className="h-4 w-4 text-[#095c7b]" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{totalAttempts}</div>
+                <p className="text-[11px] text-muted-foreground mt-1">CS outcomes logged in period</p>
+              </CardContent>
+            </Card>
 
-      {/* CS Call Activity Log */}
-      <Card className="shadow-sm border">
-        <CardHeader className="flex flex-row items-center justify-between pb-2">
-          <div>
-            <CardTitle className="text-base font-bold flex items-center gap-2">
-              <Clock className="h-5 w-5 text-[#095c7b]" />
-              <span>Detailed CS Contact Activity Log</span>
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Complete history of Customer Success call attempts and outcomes.
-            </CardDescription>
+            <Card className="shadow-sm border border-slate-200 dark:border-slate-800">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Unique Leads Reached</CardTitle>
+                <Users className="h-4 w-4 text-emerald-600" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{uniqueLeadsContacted}</div>
+                <p className="text-[11px] text-muted-foreground mt-1">Leads with at least 1 CS call</p>
+              </CardContent>
+            </Card>
+
+            <Card className="shadow-sm border border-slate-200 dark:border-slate-800">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Avg Attempts / Lead</CardTitle>
+                <Activity className="h-4 w-4 text-indigo-600" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{avgAttemptsPerLead}</div>
+                <p className="text-[11px] text-muted-foreground mt-1">Call frequency intensity</p>
+              </CardContent>
+            </Card>
+
+            <Card className="shadow-sm border border-slate-200 dark:border-slate-800">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">CS Contact Coverage</CardTitle>
+                <Target className="h-4 w-4 text-sky-600" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-extrabold text-slate-900 dark:text-slate-100">{csContactCoverage}%</div>
+                <p className="text-[11px] text-muted-foreground mt-1">{uniqueLeadsContacted} of {totalCsAssignedLeads} CS leads contacted</p>
+              </CardContent>
+            </Card>
+
+            <Card className="shadow-sm border border-slate-200 dark:border-slate-800">
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Top CS Outcome</CardTitle>
+                <CheckCircle2 className="h-4 w-4 text-amber-500" />
+              </CardHeader>
+              <CardContent>
+                <div className="text-lg font-bold text-slate-900 dark:text-slate-100 truncate" title={topOutcome}>{topOutcome}</div>
+                <p className="text-[11px] text-muted-foreground mt-1">Most frequent CS log outcome</p>
+              </CardContent>
+            </Card>
           </div>
-          <Badge variant="secondary" className="text-xs font-semibold">
-            {filteredCalls.length} Logs
-          </Badge>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto max-h-[550px]">
-            <Table>
-              <TableHeader className="bg-muted/40 sticky top-0 z-10">
-                <TableRow>
-                  <TableHead className="text-xs font-bold w-[160px]">Date / Time</TableHead>
-                  <TableHead className="text-xs font-bold">Lead Name & Company</TableHead>
-                  <TableHead className="text-xs font-bold">CS Representative</TableHead>
-                  <TableHead className="text-xs font-bold">Logged CS Outcome</TableHead>
-                  <TableHead className="text-xs font-bold">Notes</TableHead>
-                  <TableHead className="text-xs font-bold text-right">Lead Sales Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredCalls.length > 0 ? (
-                  filteredCalls.map(c => (
-                    <TableRow key={c.id} className="hover:bg-muted/30">
-                      <TableCell className="text-xs text-muted-foreground whitespace-nowrap py-3">
-                        {format(new Date(c.date), 'MMM d, yyyy h:mm a')}
-                      </TableCell>
-                      <TableCell className="text-xs font-medium">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100">{c.leadName}</div>
-                        {c.companyName && <div className="text-[11px] text-muted-foreground">{c.companyName}</div>}
-                      </TableCell>
-                      <TableCell className="text-xs text-slate-700 dark:text-slate-300 font-medium">
-                        {c.author}
-                      </TableCell>
-                      <TableCell className="text-xs">
-                        <Badge variant="secondary" className="text-[11px] font-semibold bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300">
-                          {c.outcome}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-xs text-slate-600 dark:text-slate-400 max-w-xs truncate" title={c.notes}>
-                        {c.notes || '—'}
-                      </TableCell>
-                      <TableCell className="text-xs text-right whitespace-nowrap">
-                        <LeadStatusBadge status={(c.leadStatus || 'New') as any} />
+
+          {/* Visual Charts Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Contact Attempt Frequency Distribution Chart */}
+            <Card className="shadow-sm border">
+              <CardHeader>
+                <CardTitle className="text-base font-bold flex items-center gap-2">
+                  <BarChart3 className="h-5 w-5 text-[#095c7b]" />
+                  <span>Contact Attempt Frequency Depth</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Distribution of CS contact persistence (how many times CS team tried contacting leads).
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-2">
+                <div className="h-[300px] w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={attemptFrequencyData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} opacity={0.3} />
+                      <XAxis dataKey="category" tick={{ fontSize: 11 }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                      <Tooltip
+                        contentStyle={{ backgroundColor: '#0f172a', borderRadius: '8px', color: '#fff', fontSize: '12px' }}
+                        cursor={{ fill: 'rgba(9, 92, 123, 0.08)' }}
+                      />
+                      <Bar dataKey="count" name="Leads Count" fill="#095c7b" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* CS Outcome Breakdown Chart */}
+            <Card className="shadow-sm border">
+              <CardHeader>
+                <CardTitle className="text-base font-bold flex items-center gap-2">
+                  <MessageSquare className="h-5 w-5 text-sky-600" />
+                  <span>CS Outcome Distribution</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Breakdown of call outcomes logged specifically by the Customer Success team.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="pt-2">
+                {outcomeDistribution.length > 0 ? (
+                  <div className="h-[300px] w-full flex items-center justify-center">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={outcomeDistribution}
+                          cx="50%"
+                          cy="50%"
+                          innerRadius={60}
+                          outerRadius={100}
+                          paddingAngle={3}
+                          dataKey="value"
+                          label={({ name, percent }) => `${name} (${(percent * 100).toFixed(0)}%)`}
+                          labelLine={false}
+                        >
+                          {outcomeDistribution.map((entry, index) => (
+                            <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                          ))}
+                        </Pie>
+                        <Tooltip
+                          contentStyle={{ backgroundColor: '#0f172a', borderRadius: '8px', color: '#fff', fontSize: '12px' }}
+                        />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                ) : (
+                  <div className="h-[300px] flex items-center justify-center text-muted-foreground text-xs italic">
+                    No CS call outcomes recorded for the selected filter.
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* CS Team Leaderboard */}
+          <Card className="shadow-sm border">
+            <CardHeader>
+              <CardTitle className="text-base font-bold flex items-center gap-2">
+                <Users className="h-5 w-5 text-indigo-600" />
+                <span>CS Team Member Leaderboard</span>
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Performance breakdown per Customer Success representative.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              <Table>
+                <TableHeader className="bg-muted/40">
+                  <TableRow>
+                    <TableHead className="text-xs font-bold">CS Representative</TableHead>
+                    <TableHead className="text-xs font-bold text-center">Total Contact Attempts</TableHead>
+                    <TableHead className="text-xs font-bold text-center">Unique Leads Reached</TableHead>
+                    <TableHead className="text-xs font-bold text-center">Avg Attempts/Lead</TableHead>
+                    <TableHead className="text-xs font-bold">Most Common Outcome</TableHead>
+                    <TableHead className="text-xs font-bold text-right">Last Touchpoint</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {csRepLeaderboard.length > 0 ? (
+                    csRepLeaderboard.map(rep => (
+                      <TableRow key={rep.name} className="hover:bg-muted/30">
+                        <TableCell className="font-semibold text-xs py-3">{rep.name}</TableCell>
+                        <TableCell className="text-xs text-center font-bold text-slate-800 dark:text-slate-200">{rep.totalCalls}</TableCell>
+                        <TableCell className="text-xs text-center">{rep.uniqueLeadsCount}</TableCell>
+                        <TableCell className="text-xs text-center">{rep.avgCallsPerLead}</TableCell>
+                        <TableCell className="text-xs">
+                          <Badge variant="outline" className="text-[11px] bg-slate-100 dark:bg-slate-800 border-slate-300">
+                            {rep.topOutcome}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-xs text-right text-muted-foreground">
+                          {format(new Date(rep.lastDate), 'MMM d, yyyy HH:mm')}
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  ) : (
+                    <TableRow>
+                      <TableCell colSpan={6} className="text-center py-6 text-xs text-muted-foreground italic">
+                        No CS team member activity records found.
                       </TableCell>
                     </TableRow>
-                  ))
-                ) : (
-                  <TableRow>
-                    <TableCell colSpan={6} className="text-center py-8 text-xs text-muted-foreground italic">
-                      No CS call logs match your current filters.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
-          </div>
-        </CardContent>
-      </Card>
+                  )}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+
+          {/* CS Call Activity Log */}
+          <Card className="shadow-sm border">
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <div>
+                <CardTitle className="text-base font-bold flex items-center gap-2">
+                  <Clock className="h-5 w-5 text-[#095c7b]" />
+                  <span>Detailed CS Contact Activity Log</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Complete history of Customer Success call attempts and outcomes.
+                </CardDescription>
+              </div>
+              <Badge variant="secondary" className="text-xs font-semibold">
+                {filteredCalls.length} Logs
+              </Badge>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto max-h-[550px]">
+                <Table>
+                  <TableHeader className="bg-muted/40 sticky top-0 z-10">
+                    <TableRow>
+                      <TableHead className="text-xs font-bold w-[160px]">Date / Time</TableHead>
+                      <TableHead className="text-xs font-bold">Lead Name & Company</TableHead>
+                      <TableHead className="text-xs font-bold">CS Representative</TableHead>
+                      <TableHead className="text-xs font-bold">Logged CS Outcome</TableHead>
+                      <TableHead className="text-xs font-bold">Notes</TableHead>
+                      <TableHead className="text-xs font-bold text-right">Lead Sales Status</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredCalls.length > 0 ? (
+                      filteredCalls.map(c => (
+                        <TableRow key={c.id} className="hover:bg-muted/30">
+                          <TableCell className="text-xs text-muted-foreground whitespace-nowrap py-3">
+                            {format(new Date(c.date), 'MMM d, yyyy h:mm a')}
+                          </TableCell>
+                          <TableCell className="text-xs font-medium">
+                            <div className="font-semibold text-slate-900 dark:text-slate-100">{c.leadName}</div>
+                            {c.companyName && <div className="text-[11px] text-muted-foreground">{c.companyName}</div>}
+                          </TableCell>
+                          <TableCell className="text-xs text-slate-700 dark:text-slate-300 font-medium">
+                            {c.author}
+                          </TableCell>
+                          <TableCell className="text-xs">
+                            <Badge variant="secondary" className="text-[11px] font-semibold bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300">
+                              {c.outcome}
+                            </Badge>
+                          </TableCell>
+                          <TableCell className="text-xs text-slate-600 dark:text-slate-400 max-w-xs truncate" title={c.notes}>
+                            {c.notes || '—'}
+                          </TableCell>
+                          <TableCell className="text-xs text-right whitespace-nowrap">
+                            <LeadStatusBadge status={(c.leadStatus || 'New') as any} />
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    ) : (
+                      <TableRow>
+                        <TableCell colSpan={6} className="text-center py-8 text-xs text-muted-foreground italic">
+                          No CS call logs match your current filters.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
       <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );

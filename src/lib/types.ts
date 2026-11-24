@@ -2108,6 +2108,13 @@ export interface CancellationRequest {
   processCommission?: boolean;
   isEligibleForCommission?: boolean;
   franchisee?: string;
+  origin?: 'cs_request' | 'direct_resell';
+  scfId?: string;
+  isResell?: boolean;
+  processedByEmail?: string;
+  processedByRole?: string;
+  previousMRR?: number;
+  newMRR?: number;
 }
 
 export type CSRequestType = 'change_of_service' | 'cancellation';
@@ -2149,6 +2156,15 @@ export interface CSRequest {
   processCommission?: boolean;
   isEligibleForCommission?: boolean;
   isReductionTurnedCancellation?: boolean;
+  origin?: 'cs_request' | 'direct_resell';
+  scfId?: string;
+  isResell?: boolean;
+  processedByEmail?: string;
+  processedByUid?: string;
+  processedByRole?: string;
+  previousMRR?: number;
+  newMRR?: number;
+  mrrDelta?: number;
   
   // Request metadata
   attachments?: Array<{
