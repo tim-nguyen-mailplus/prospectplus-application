@@ -108,6 +108,7 @@ import { Badge } from './ui/badge'
 import { DiscoveryRadarChart } from './discovery-radar-chart'
 import { logActivity, getAllUsers, getCompanyFromFirebase, deleteAdditionalAddress, getOperatorsForFranchisee, getAllFranchisees, isLostLeadStatus } from '@/services/firebase'
 import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity } from '@/lib/telephony'
+import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button'
 import { formatInTimezone, parseDateString, safeFormatDate, getLeadDisplayDateValue, getLeadDisplayDateLabel, getInvoiceLineItems } from '@/lib/utils'
 import { getMergedCancellationHierarchy, autoMapLostOutcome, getCancellationTypeInfo } from '@/lib/cancellation-reasons-mapper'
 import { extractCancellationAttachments, getScheduledCancellationFinishInfo, isScheduledCancellationActive } from '@/lib/scheduled-cancellation-helper'
@@ -2266,6 +2267,19 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
     }, 'companies');
   };
 
+  const logMobileCallInitiated = (phoneNumber: string) => {
+    if (!phoneNumber) return;
+    logActivity(
+      company.id,
+      buildInitiatedCallActivity(phoneNumber, userProfile, {
+        author: user?.displayName || 'Unknown',
+        email: user?.email || undefined,
+        sourceLabel: 'Mobile QR',
+      }),
+      'companies'
+    );
+  };
+
   const handleInitiateFranchiseeCall = (phoneNumber: string) => {
     if (!phoneNumber || phoneNumber === '-') return;
     initiateOutboundCall(phoneNumber, userProfile);
@@ -2354,9 +2368,17 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
             )}
 
             {callable && value && (
-              <Button variant="ghost" size="icon" className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground" onClick={() => (onCallClick ? onCallClick(value) : handleInitiateCall(value))}>
-                <PhoneCall className="h-3 w-3" />
-              </Button>
+              <>
+                <Button variant="ghost" size="icon" className="h-6 w-6 rounded-md text-muted-foreground hover:text-foreground" onClick={() => (onCallClick ? onCallClick(value) : handleInitiateCall(value))}>
+                  <PhoneCall className="h-3 w-3" />
+                </Button>
+                <MobileCallQrButton
+                  phoneNumber={value}
+                  recipientName={company.companyName}
+                  userProfile={userProfile}
+                  onInitiateMobileCall={() => logMobileCallInitiated(value)}
+                />
+              </>
             )}
           </div>
         </div>
@@ -3507,6 +3529,12 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                               >
                                 <PhoneCall className="h-3 w-3" />
                               </Button>
+                              <MobileCallQrButton
+                                phoneNumber={contact.phone}
+                                recipientName={contact.name || company.companyName}
+                                userProfile={userProfile}
+                                onInitiateMobileCall={() => logMobileCallInitiated(contact.phone)}
+                              />
                             </>
                           ) : (
                             <span className="text-muted-foreground">-</span>
@@ -3533,6 +3561,12 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                             >
                               <PhoneCall className="h-3 w-3" />
                             </Button>
+                            <MobileCallQrButton
+                              phoneNumber={(contact as any).mobile}
+                              recipientName={contact.name || company.companyName}
+                              userProfile={userProfile}
+                              onInitiateMobileCall={() => logMobileCallInitiated((contact as any).mobile)}
+                            />
                           </div>
                         )}
                       </div>

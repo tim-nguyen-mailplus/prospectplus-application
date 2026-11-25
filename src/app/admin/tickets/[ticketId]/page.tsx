@@ -66,6 +66,7 @@ import {
 } from "lucide-react";
 import { replaceTemplatePlaceholders, extractUserName, extractUserAircallNumber } from "@/lib/template-replacer";
 import { initiateOutboundCall, buildInitiatedCallActivity } from "@/lib/telephony";
+import { MobileCallQrButton } from "@/components/telephony/mobile-call-qr-button";
 import { logActivity, logFranchiseeActivity } from "@/services/firebase";
 import Link from "next/link";
 import {
@@ -2688,7 +2689,29 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                 </div>
                 <div>
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Phone</span>
-                  <span className="font-semibold text-slate-700 text-sm block">{ticket.customerPhone || "N/A"}</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-semibold text-slate-700 text-sm block">{ticket.customerPhone || "N/A"}</span>
+                    {ticket.customerPhone && ticket.customerPhone !== "N/A" && (
+                      <MobileCallQrButton
+                        phoneNumber={ticket.customerPhone}
+                        recipientName={ticket.customerName || "Customer"}
+                        userProfile={userProfile}
+                        onInitiateMobileCall={() => {
+                          if (ticket?.leadId) {
+                            logActivity(
+                              String(ticket.leadId),
+                              buildInitiatedCallActivity(ticket.customerPhone, userProfile, {
+                                author: userProfile?.displayName || userProfile?.email || "Staff",
+                                email: userProfile?.email || undefined,
+                                sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} (Mobile QR)` : "Ticket (Mobile QR)",
+                              }),
+                              "companies"
+                            ).catch(console.error);
+                          }
+                        }}
+                      />
+                    )}
+                  </div>
                   {ticket.customerPhone && ticket.customerPhone !== "N/A" && (
                     (() => {
                       const customerLoc = parseLocationFromAddress(
@@ -2785,9 +2808,31 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                     </div>
                     <div>
                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Enquirer Phone</span>
-                      <span className="font-semibold text-slate-700 text-sm block">
-                        {ticket.enquirerPhone || "N/A"}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-semibold text-slate-700 text-sm block">
+                          {ticket.enquirerPhone || "N/A"}
+                        </span>
+                        {ticket.enquirerPhone && ticket.enquirerPhone !== "N/A" && (
+                          <MobileCallQrButton
+                            phoneNumber={ticket.enquirerPhone}
+                            recipientName={ticket.enquirerName || "Enquirer"}
+                            userProfile={userProfile}
+                            onInitiateMobileCall={() => {
+                              if (ticket?.leadId) {
+                                logActivity(
+                                  String(ticket.leadId),
+                                  buildInitiatedCallActivity(ticket.enquirerPhone, userProfile, {
+                                    author: userProfile?.displayName || userProfile?.email || "Staff",
+                                    email: userProfile?.email || undefined,
+                                    sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} (Mobile QR)` : "Ticket (Mobile QR)",
+                                  }),
+                                  "companies"
+                                ).catch(console.error);
+                              }
+                            }}
+                          />
+                        )}
+                      </div>
                     </div>
                     <div>
                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Raised By</span>
@@ -2870,6 +2915,24 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                                 <div className="flex items-center gap-1.5">
                                   <Phone className="h-3.5 w-3.5 text-slate-400 shrink-0" />
                                   <span className="text-slate-700 font-semibold">{contact.phone}</span>
+                                  <MobileCallQrButton
+                                    phoneNumber={contact.phone}
+                                    recipientName={contact.name || ticket.customerName}
+                                    userProfile={userProfile}
+                                    onInitiateMobileCall={() => {
+                                      if (ticket?.leadId) {
+                                        logActivity(
+                                          String(ticket.leadId),
+                                          buildInitiatedCallActivity(contact.phone, userProfile, {
+                                            author: userProfile?.displayName || userProfile?.email || "Staff",
+                                            email: userProfile?.email || undefined,
+                                            sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} (Mobile QR)` : "Ticket (Mobile QR)",
+                                          }),
+                                          "companies"
+                                        ).catch(console.error);
+                                      }
+                                    }}
+                                  />
                                 </div>
                                 {(() => {
                                   const contactLoc = parseLocationFromAddress(
@@ -3006,7 +3069,14 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                           {operatorInfo.contactPhone && (
                             <div>
                               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Phone Number</span>
-                              <span className="font-semibold text-slate-700">{operatorInfo.contactPhone}</span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-semibold text-slate-700">{operatorInfo.contactPhone}</span>
+                                <MobileCallQrButton
+                                  phoneNumber={operatorInfo.contactPhone}
+                                  recipientName={`${operatorInfo.givenNames || ""} ${operatorInfo.surname || ""}`.trim() || "Operator"}
+                                  userProfile={userProfile}
+                                />
+                              </div>
                               {(() => {
                                 const opLoc = parseLocationFromAddress(operatorInfo.address || operatorInfo.depot || operatorInfo.state, operatorInfo.state);
                                 const opTime = getLocalTimeDetails(opLoc.zone);
@@ -3123,9 +3193,31 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                       </div>
                       <div>
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Phone</span>
-                        <span className="font-semibold text-slate-700 text-sm block">
-                          {ticket.receiverPhone || "N/A"}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-slate-700 text-sm block">
+                            {ticket.receiverPhone || "N/A"}
+                          </span>
+                          {ticket.receiverPhone && ticket.receiverPhone !== "N/A" && (
+                            <MobileCallQrButton
+                              phoneNumber={ticket.receiverPhone}
+                              recipientName={ticket.receiverName || "Receiver"}
+                              userProfile={userProfile}
+                              onInitiateMobileCall={() => {
+                                if (ticket?.leadId) {
+                                  logActivity(
+                                    String(ticket.leadId),
+                                    buildInitiatedCallActivity(ticket.receiverPhone, userProfile, {
+                                      author: userProfile?.displayName || userProfile?.email || "Staff",
+                                      email: userProfile?.email || undefined,
+                                      sourceLabel: ticket?.ticketNumber ? `Ticket #${ticket.ticketNumber} (Mobile QR)` : "Ticket (Mobile QR)",
+                                    }),
+                                    "companies"
+                                  ).catch(console.error);
+                                }
+                              }}
+                            />
+                          )}
+                        </div>
                         {ticket.receiverPhone && ticket.receiverPhone !== "N/A" && (
                           (() => {
                             const recLoc = parseLocationFromAddress(ticket.receiverAddress, ticket.receiverState);
@@ -3179,9 +3271,18 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                       </div>
                       <div>
                         <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Phone</span>
-                        <span className="font-semibold text-slate-700 text-sm block">
-                          {packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone || "N/A"}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-slate-700 text-sm block">
+                            {packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone || "N/A"}
+                          </span>
+                          {(packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone) && (
+                            <MobileCallQrButton
+                              phoneNumber={packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone}
+                              recipientName={packageDetails?.receiverFullDetails?.name || packageDetails?.receiverDetails?.name || "Receiver"}
+                              userProfile={userProfile}
+                            />
+                          )}
+                        </div>
                         {(packageDetails?.receiverFullDetails?.phone || packageDetails?.receiverDetails?.phone) && (
                           (() => {
                             const recLoc = parseLocationFromAddress(
@@ -3239,9 +3340,18 @@ If anything's not quite right, just reply to this email within 7 days and we'll 
                         </div>
                         <div>
                           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">Phone</span>
-                          <span className="font-semibold text-slate-700 text-sm block">
-                            {ticket.newReceiverPhone || "N/A"}
-                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-semibold text-slate-700 text-sm block">
+                              {ticket.newReceiverPhone || "N/A"}
+                            </span>
+                            {ticket.newReceiverPhone && ticket.newReceiverPhone !== "N/A" && (
+                              <MobileCallQrButton
+                                phoneNumber={ticket.newReceiverPhone}
+                                recipientName={ticket.newReceiverName || "Receiver"}
+                                userProfile={userProfile}
+                              />
+                            )}
+                          </div>
                           {ticket.newReceiverPhone && ticket.newReceiverPhone !== "N/A" && (
                             (() => {
                               const recLoc = parseLocationFromAddress(ticket.newReceiverAddress, ticket.newReceiverState);

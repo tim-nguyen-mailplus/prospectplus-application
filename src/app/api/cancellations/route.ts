@@ -4,6 +4,10 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import { Lead } from '@/lib/types';
 import { sendCancellationNotificationEmail } from '@/lib/cancellation-email';
+import {
+  guardAgainstExternalCancellationOverwrite,
+  hasExistingCancellationReason,
+} from '@/lib/netsuite-status-guard';
 
 const db = getFirestore(adminApp);
 
@@ -120,7 +124,7 @@ export async function POST(request: Request) {
       // Update existing record to track cancellation request separately while keeping Signed status
       const docRef = db.collection(targetCollection).doc(leadId);
       const currentCustStatus = (existingLead as any).customerStatus;
-      await docRef.update({
+      const leadUpdateData: Record<string, any> = {
         bucket: 'customer_success',
         ...(currentCustStatus === 'Cancellation Requested' || currentCustStatus === 'Service Change Requested' || !currentCustStatus
           ? { customerStatus: 'Signed' }
@@ -133,7 +137,9 @@ export async function POST(request: Request) {
         cancellationdate: cancellationDate,
         cancellationCategory: 'External Request',
         ...(validated.processedBy ? { cancellationProcessedBy: validated.processedBy } : {}),
-      });
+      };
+      guardAgainstExternalCancellationOverwrite(leadUpdateData, existingLead);
+      await docRef.update(leadUpdateData);
     } else {
       // Create new lead record in customer_success bucket if not found
       const leadsRef = db.collection('leads');
@@ -174,26 +180,35 @@ export async function POST(request: Request) {
     if (!existingCancellations.empty) {
       const existingDoc = existingCancellations.docs[0];
       cancelDocId = existingDoc.id;
-      await existingDoc.ref.update({
-        franchisee: (existingLead as any)?.franchisee || (existingLead as any)?.franchiseeName || existingDoc.data().franchisee || 'Unassigned',
+      const existingCancelData = existingDoc.data();
+      const hasLockedReason =
+        hasExistingCancellationReason(existingLead as any) ||
+        hasExistingCancellationReason(existingCancelData);
+      const cancelDocUpdate: Record<string, any> = {
+        franchisee: (existingLead as any)?.franchisee || (existingLead as any)?.franchiseeName || existingCancelData.franchisee || 'Unassigned',
         netsuiteId: validated.netsuiteId || (existingLead as any)?.netsuiteId || '',
         companyName,
-        contactName: validated.contactName || existingDoc.data().contactName || '',
+        contactName: validated.contactName || existingCancelData.contactName || '',
         requestedBy: validated.requestedBy || validated.contactName || '',
         capturedBy: validated.capturedBy || validated.processedBy || 'NetSuite Integration',
-        contactEmail: validated.contactEmail || existingDoc.data().contactEmail || '',
-        contactPhone: validated.contactPhone || existingDoc.data().contactPhone || '',
+        contactEmail: validated.contactEmail || existingCancelData.contactEmail || '',
+        contactPhone: validated.contactPhone || existingCancelData.contactPhone || '',
         requestedDate,
-        cancellationDate,
-        trueServiceCancellationDate,
-        cancellationTheme: validated.cancellationTheme || existingDoc.data().cancellationTheme || 'NetSuite Request',
-        cancellationWhy: validated.cancellationWhy || existingDoc.data().cancellationWhy || '',
-        cancellationReason: validated.cancellationReason || existingDoc.data().cancellationReason,
-        cancellationNotes: validated.cancellationNotes || existingDoc.data().cancellationNotes || '',
-        processedBy: validated.processedBy || validated.capturedBy || 'NetSuite Integration',
+        ...(!hasLockedReason
+          ? {
+            cancellationDate,
+            trueServiceCancellationDate,
+            cancellationTheme: validated.cancellationTheme || existingCancelData.cancellationTheme || 'NetSuite Request',
+            cancellationWhy: validated.cancellationWhy || existingCancelData.cancellationWhy || '',
+            cancellationReason: validated.cancellationReason || existingCancelData.cancellationReason,
+            cancellationNotes: validated.cancellationNotes || existingCancelData.cancellationNotes || '',
+            processedBy: validated.processedBy || validated.capturedBy || 'NetSuite Integration',
+          }
+          : {}),
         originalServices,
         updatedAt: FieldValue.serverTimestamp(),
-      });
+      };
+      await existingDoc.ref.update(cancelDocUpdate);
     } else {
       const cancelDoc = await cancellationsRef.add({
         leadId,
@@ -268,7 +283,7 @@ export async function POST(request: Request) {
         details: error.errors
       }, { status: 400 });
     }
-    
+
     console.error('Error processing NetSuite cancellation request:', error);
     return NextResponse.json({
       success: false,

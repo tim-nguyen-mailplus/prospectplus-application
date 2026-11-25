@@ -82,6 +82,7 @@ import { doc, getDoc, collection, query, where, orderBy, getDocs, limit } from '
 import { firestore } from '@/lib/firebase';
 import { useAuth } from '@/hooks/use-auth';
 import { initiateOutboundCall, buildInitiatedCallActivity, resolveUserTelephonyProvider } from '@/lib/telephony';
+import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button';
 import { logActivity } from '@/services/firebase';
 import { getCallTranscriptByCallId } from '@/ai/flows/get-call-transcript-flow';
 import { analyzeDebtCall, AnalyzeDebtCallOutput } from '@/ai/flows/analyze-debt-call-flow';
@@ -453,6 +454,29 @@ export function DebtActionDrawer({
       }, 1500);
     } catch (err: any) {
       console.error('Error logging initiated call activity:', err);
+    }
+  };
+
+  const logMobileCallInitiated = async (phoneToCall?: string, contactName?: string) => {
+    const rawPhone = phoneToCall || resolvedPhone || account?.phone || account?.customerPhone;
+    if (!rawPhone || !account) return;
+    const cleanPhone = rawPhone.trim().replace(/[^\d+]/g, '');
+    if (!cleanPhone) return;
+
+    setActiveDialingNumber(cleanPhone);
+    if (contactName) {
+      const matched = contacts.find((c) => c.name === contactName);
+      if (matched) setSelectedContact(matched);
+    }
+
+    try {
+      const activityPayload = buildInitiatedCallActivity(cleanPhone, userProfile, {
+        sourceLabel: 'Debt Management (Mobile QR)',
+        contextLabel: `${account.companyName}${contactName ? ` (${contactName})` : ''}`,
+      });
+      await logActivity(account.companyId, activityPayload, 'companies');
+    } catch (err: any) {
+      console.error('Error logging mobile QR initiated call activity:', err);
     }
   };
 
@@ -978,15 +1002,25 @@ export function DebtActionDrawer({
             <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5 mt-5 pt-4 border-t border-white/15">
               <div className="flex flex-wrap items-center gap-2">
                 {(resolvedPhone || account.phone || account.customerPhone) ? (
-                  <button
-                    type="button"
-                    onClick={() => handleInitiateCall(resolvedPhone || account.phone || account.customerPhone)}
-                    className="inline-flex items-center gap-1.5 py-1.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
-                    title="Click to dial via AirCall / Dialpad and record call activity"
-                  >
-                    <Phone className="w-3.5 h-3.5" />
-                    Call: {resolvedPhone || account.phone || account.customerPhone}
-                  </button>
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleInitiateCall(resolvedPhone || account.phone || account.customerPhone)}
+                      className="inline-flex items-center gap-1.5 py-1.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer"
+                      title="Click to dial via AirCall / Dialpad and record call activity"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      Call: {resolvedPhone || account.phone || account.customerPhone}
+                    </button>
+                    <MobileCallQrButton
+                      phoneNumber={resolvedPhone || account.phone || account.customerPhone || ''}
+                      recipientName={account.companyName}
+                      userProfile={userProfile}
+                      onInitiateMobileCall={() => logMobileCallInitiated(resolvedPhone || account.phone || account.customerPhone)}
+                      className="h-8 px-2.5 rounded-xl bg-white/95 hover:bg-white text-[#095c7b]"
+                      buttonLabel="Mobile QR"
+                    />
+                  </div>
                 ) : (
                   <span className="inline-flex items-center gap-1.5 text-xs text-white/65 bg-white/10 px-3 py-1.5 rounded-xl border border-white/10 italic">
                     No phone number on record
@@ -1260,26 +1294,42 @@ export function DebtActionDrawer({
 
                             <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-200/60 text-[11px]">
                               {contact.phone && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleInitiateCall(contact.phone, contact.name)}
-                                  className="inline-flex items-center gap-1 text-slate-700 hover:text-emerald-700 bg-white hover:bg-emerald-50 px-2 py-0.5 rounded font-mono border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
-                                  title={`Dial Phone for ${contact.name}`}
-                                >
-                                  <Phone className="w-3 h-3 text-emerald-600" />
-                                  {contact.phone}
-                                </button>
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleInitiateCall(contact.phone, contact.name)}
+                                    className="inline-flex items-center gap-1 text-slate-700 hover:text-emerald-700 bg-white hover:bg-emerald-50 px-2 py-0.5 rounded font-mono border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
+                                    title={`Dial Phone for ${contact.name}`}
+                                  >
+                                    <Phone className="w-3 h-3 text-emerald-600" />
+                                    {contact.phone}
+                                  </button>
+                                  <MobileCallQrButton
+                                    phoneNumber={contact.phone}
+                                    recipientName={contact.name || account.companyName}
+                                    userProfile={userProfile}
+                                    onInitiateMobileCall={() => logMobileCallInitiated(contact.phone, contact.name)}
+                                  />
+                                </div>
                               )}
                               {contact.mobile && contact.mobile !== contact.phone && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleInitiateCall(contact.mobile, contact.name)}
-                                  className="inline-flex items-center gap-1 text-slate-700 hover:text-emerald-700 bg-white hover:bg-emerald-50 px-2 py-0.5 rounded font-mono border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
-                                  title={`Dial Mobile for ${contact.name}`}
-                                >
-                                  <Phone className="w-3 h-3 text-emerald-600" />
-                                  {contact.mobile}
-                                </button>
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleInitiateCall(contact.mobile, contact.name)}
+                                    className="inline-flex items-center gap-1 text-slate-700 hover:text-emerald-700 bg-white hover:bg-emerald-50 px-2 py-0.5 rounded font-mono border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
+                                    title={`Dial Mobile for ${contact.name}`}
+                                  >
+                                    <Phone className="w-3 h-3 text-emerald-600" />
+                                    {contact.mobile}
+                                  </button>
+                                  <MobileCallQrButton
+                                    phoneNumber={contact.mobile}
+                                    recipientName={contact.name || account.companyName}
+                                    userProfile={userProfile}
+                                    onInitiateMobileCall={() => logMobileCallInitiated(contact.mobile, contact.name)}
+                                  />
+                                </div>
                               )}
                               {contact.email && (
                                 <a

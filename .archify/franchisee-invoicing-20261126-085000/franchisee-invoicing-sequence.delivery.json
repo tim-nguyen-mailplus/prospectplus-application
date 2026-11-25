@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "0479620c-51f3-4188-aab5-9562ee5f1685",
+  "status": "current",
+  "command": "deliver",
+  "type": "sequence",
+  "input": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/franchisee-invoicing-20261126-085000/sequence-candidate.json",
+  "output": "/Users/ankithravindran/Development/Antigravity/prospectplus-application/.archify/franchisee-invoicing-20261126-085000/franchisee-invoicing-sequence.html",
+  "specification": {
+    "sha256": "99bb97e22e694e25afaeeefcc8043285bbf5a5808d22651ad1d01963babcc168",
+    "bytes": 7130
+  },
+  "artifact": {
+    "sha256": "7f6c444215f7d2878ad38af20550cc9c31b6282f385f36f3558524b48f57db23",
+    "bytes": 847715
+  }
+}

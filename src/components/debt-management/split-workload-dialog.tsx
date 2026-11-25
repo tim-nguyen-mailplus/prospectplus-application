@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { DebtAccount, DebtAssignedUser } from '@/lib/debt-management-types';
+import { DebtAccount, DebtAssignedUser, DebtDistributionStrategy } from '@/lib/debt-management-types';
 import { Users, Shuffle, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
@@ -40,6 +40,7 @@ export function SplitWorkloadDialog({
   const [selectedUserUids, setSelectedUserUids] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [distributionMode, setDistributionMode] = useState<'selected' | 'all_unassigned'>('all_unassigned');
+  const [strategy, setStrategy] = useState<DebtDistributionStrategy>('weighted_balance');
 
   // Initialize selected members with all available team members on open
   React.useEffect(() => {
@@ -118,6 +119,7 @@ export function SplitWorkloadDialog({
         },
         body: JSON.stringify({
           action: 'assign_even_split',
+          strategy,
           companyIds: targetAccounts.map((a) => a.companyId),
           teamMembers: selectedTeamMembers.map((m) => ({
             uid: m.uid,
@@ -197,6 +199,33 @@ export function SplitWorkloadDialog({
               </button>
             </div>
           )}
+
+          {/* Distribution Strategy Selector */}
+          <div className="space-y-1.5">
+            <Label className="text-xs font-bold uppercase tracking-wider text-slate-600">
+              Balancing Strategy
+            </Label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'weighted_balance', label: 'Quota ($ Balance)' },
+                { id: 'weighted_invoices', label: 'Quota (Invoices)' },
+                { id: 'even_count', label: 'Even Count' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setStrategy(opt.id as DebtDistributionStrategy)}
+                  className={`px-2.5 py-2 rounded-lg border text-xs font-semibold transition-all ${
+                    strategy === opt.id
+                      ? 'border-[#095c7b] bg-[#095c7b] text-white'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           {/* Allocation Metric Summary Box */}
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 flex justify-between items-center">

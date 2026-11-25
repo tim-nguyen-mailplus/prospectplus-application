@@ -1138,6 +1138,7 @@ export async function loadOverdueDebtAccounts(
       accountAdminFee: comp.accountAdminFee || 'Yes',
       accountAdminFeeNotApplicable: comp.accountAdminFeeNotApplicable || 'No',
       assignedTo: meta.assignedTo || null,
+      coveredFor: meta.coveredFor || null,
       debtStatus: defaultDebtStatus,
       nextCallbackDate: normalizeDateString(meta.nextCallbackDate),
       promiseToPayDate: normalizeDateString(meta.promiseToPayDate),

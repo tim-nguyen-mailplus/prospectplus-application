@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {
+  guardAgainstExternalCancellationOverwrite,
   guardAgainstLocalMilePendingOverwrite,
+  hasExistingCancellationReason,
   isLocalMilePendingStatus,
   isProtectedFromLocalMilePending,
   isRecordAlreadySigned,
@@ -75,6 +77,84 @@ function runTests() {
   });
   assert.equal(leadRes.prevented, false);
   assert.equal(leadUpdate.customerStatus, 'LocalMile Pending');
+  passed++;
+
+  // 5. External cancellation overwrite guard
+  assert.equal(
+    hasExistingCancellationReason({
+      cancellationReason: 'Secure Cash / Neopost / Sendle / Dashback / RSEA',
+    }),
+    true
+  );
+  assert.equal(
+    hasExistingCancellationReason({
+      scheduledCancellation: { cancellationReasonId: '131' },
+    }),
+    true
+  );
+  assert.equal(hasExistingCancellationReason({ cancellationReason: '' }), false);
+  assert.equal(
+    hasExistingCancellationReason({ cancellationReason: 'Pending CS Review / Unspecified' }),
+    false
+  );
+  passed++;
+
+  const externalOverwritePayload: Record<string, any> = {
+    companyName: 'SC - BOC Hobart',
+    cancellationReason: 'Head Office Cancelled',
+    cancellationReasonId: '65',
+    cancellationTheme: 'HO Administrative',
+    cancellationThemeId: '29',
+    cancellationCategory: 'Head Office Cancelled',
+    cancellationWhy: 'Head Office Cancelled',
+    cancellationWhyId: '65',
+    cancellationDate: '2026-12-01',
+    cancellationdate: '2026-12-01',
+    trueServiceCancellationDate: '2026-12-01',
+    cancellationNotes: 'External overwrite',
+    statusReason: 'Head Office Cancelled',
+    scheduledCancellation: { cancellationReason: 'Head Office Cancelled' },
+  };
+  const cancelGuardRes = guardAgainstExternalCancellationOverwrite(externalOverwritePayload, {
+    cancellationReason: 'Secure Cash / Neopost / Sendle / Dashback / RSEA',
+    cancellationReasonId: '131',
+    cancellationTheme: 'HO Administrative',
+    cancellationCategory: 'Head Office Cancelled',
+  });
+  assert.equal(cancelGuardRes.prevented, true);
+  assert.equal(
+    cancelGuardRes.preservedReason,
+    'Secure Cash / Neopost / Sendle / Dashback / RSEA'
+  );
+  assert.equal(externalOverwritePayload.companyName, 'SC - BOC Hobart');
+  assert.equal('cancellationReason' in externalOverwritePayload, false);
+  assert.equal('cancellationReasonId' in externalOverwritePayload, false);
+  assert.equal('cancellationTheme' in externalOverwritePayload, false);
+  assert.equal('cancellationThemeId' in externalOverwritePayload, false);
+  assert.equal('cancellationCategory' in externalOverwritePayload, false);
+  assert.equal('cancellationWhy' in externalOverwritePayload, false);
+  assert.equal('cancellationWhyId' in externalOverwritePayload, false);
+  assert.equal('cancellationDate' in externalOverwritePayload, false);
+  assert.equal('cancellationdate' in externalOverwritePayload, false);
+  assert.equal('trueServiceCancellationDate' in externalOverwritePayload, false);
+  assert.equal('cancellationNotes' in externalOverwritePayload, false);
+  assert.equal('statusReason' in externalOverwritePayload, false);
+  assert.equal('scheduledCancellation' in externalOverwritePayload, false);
+  passed++;
+
+  // Allows external cancellation fields when no cancellation reason exists yet
+  const freshLeadPayload: Record<string, any> = {
+    cancellationReason: 'Customer Cancelled',
+    cancellationTheme: 'Cost & Financial',
+    cancellationDate: '2026-11-26',
+  };
+  const freshGuardRes = guardAgainstExternalCancellationOverwrite(freshLeadPayload, {
+    customerStatus: 'Signed',
+  });
+  assert.equal(freshGuardRes.prevented, false);
+  assert.equal(freshLeadPayload.cancellationReason, 'Customer Cancelled');
+  assert.equal(freshLeadPayload.cancellationTheme, 'Cost & Financial');
+  assert.equal(freshLeadPayload.cancellationDate, '2026-11-26');
   passed++;
 
   console.log(`All ${passed} NetSuite status guard test groups passed.`);

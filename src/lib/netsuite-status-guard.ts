@@ -128,3 +128,83 @@ export function guardAgainstLocalMilePendingOverwrite(
 
   return { prevented: true, preservedStatus };
 }
+
+export const PROTECTED_CANCELLATION_FIELDS = [
+  'cancellationReason',
+  'cancellationReasonId',
+  'cancellationTheme',
+  'cancellationThemeId',
+  'cancellationCategory',
+  'cancellationWhy',
+  'cancellationWhyId',
+  'cancellationDate',
+  'cancellationdate',
+  'trueServiceCancellationDate',
+  'cancellationNotes',
+  'cancellationType',
+  'cancelledByFranchisee',
+  'isFranchiseeCancelled',
+  'cancellationProcessedAt',
+  'cancellationProcessedBy',
+  'serviceCancelledOnDate',
+  'serviceCancelledBy',
+  'scheduledCancellation',
+  'cancellationRequested',
+  'statusReason',
+] as const;
+
+function getExistingCancellationReason(existingData: Record<string, any> | null | undefined): string {
+  if (!existingData) return '';
+  const directReason = typeof existingData.cancellationReason === 'string' ? existingData.cancellationReason.trim() : '';
+  const schedReason = typeof existingData.scheduledCancellation?.cancellationReason === 'string'
+    ? existingData.scheduledCancellation.cancellationReason.trim()
+    : '';
+  return directReason || schedReason;
+}
+
+/**
+ * Returns true if the record already has a ProspectPlus cancellation reason
+ * (or cancellationReasonId) recorded.
+ */
+export function hasExistingCancellationReason(
+  existingData: Record<string, any> | null | undefined
+): boolean {
+  if (!existingData) return false;
+  const reason = getExistingCancellationReason(existingData);
+  const normReason = reason.toLowerCase();
+  if (reason && normReason !== 'pending cs review / unspecified') {
+    return true;
+  }
+  const directReasonId = String(existingData.cancellationReasonId || '').trim();
+  const schedReasonId = String(existingData.scheduledCancellation?.cancellationReasonId || '').trim();
+  return Boolean(directReasonId || schedReasonId);
+}
+
+/**
+ * Strips all cancellation fields (reason, theme, why/category, dates, notes, etc.)
+ * from an incoming external API payload when ProspectPlus already has a cancellation reason.
+ */
+export function guardAgainstExternalCancellationOverwrite(
+  updateData: Record<string, any>,
+  existingData: Record<string, any> | null | undefined
+): { prevented: boolean; strippedFields: string[]; preservedReason: string } {
+  const preservedReason = getExistingCancellationReason(existingData);
+
+  if (!hasExistingCancellationReason(existingData)) {
+    return { prevented: false, strippedFields: [], preservedReason };
+  }
+
+  const strippedFields: string[] = [];
+  for (const field of PROTECTED_CANCELLATION_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(updateData, field)) {
+      strippedFields.push(field);
+      delete updateData[field];
+    }
+  }
+
+  return {
+    prevented: strippedFields.length > 0,
+    strippedFields,
+    preservedReason,
+  };
+}

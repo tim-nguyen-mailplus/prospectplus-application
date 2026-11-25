@@ -8,6 +8,7 @@ import { getFranchiseeInfoForLead } from '@/lib/cancellation-franchisee-email';
 import { findLeadByIdOrInternalId } from '@/lib/lead-lookup';
 import { syncCsOutcomeToAccountsEnquiry } from '@/lib/accounts-enquiry-server';
 import { isValidEmailAddress } from '@/lib/staff-lookup-utils';
+import { guardAgainstExternalCancellationOverwrite } from '@/lib/netsuite-status-guard';
 
 const db = getFirestore(adminApp);
 
@@ -195,6 +196,10 @@ export async function POST(request: Request) {
 
       if (attachments.length > 0) {
         updateData.attachments = FieldValue.arrayUnion(...attachments);
+      }
+
+      if (isCancellation && existingLead) {
+        guardAgainstExternalCancellationOverwrite(updateData, existingLead as Record<string, any>);
       }
 
       // Safe update with set({ merge: true }) so it never fails with NOT_FOUND

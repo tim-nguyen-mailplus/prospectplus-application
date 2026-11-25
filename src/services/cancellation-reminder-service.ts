@@ -1,5 +1,4 @@
 import { adminDb } from '@/services/firebase-server';
-import { sendCSRequestNotificationEmail } from '@/lib/cancellation-email';
 import { resolveCancellationHierarchy } from '@/lib/cancellation-reasons-mapper';
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 
@@ -197,8 +196,8 @@ async function transitionCustomerToLost(
 
 /**
  * Scans cancellations and scheduled customer records for cancellations taking effect tomorrow.
- * 1. Changes the customer status first (customerStatus -> Lost Customer, netsuiteLeadStatus -> Customer - Lost).
- * 2. And then dispatches the notification email.
+ * Changes the customer status (customerStatus -> Lost Customer, netsuiteLeadStatus -> Customer - Lost)
+ * and syncs to NetSuite without sending out reminder emails.
  * Only processes records submitted via the ProspectPlus application (NOT via API).
  * Scheduled to run daily at 6:00 PM Australia/Sydney time on the day before the cancellation date.
  */
@@ -257,10 +256,9 @@ export async function sendDueCancellationReminderEmails(): Promise<CancellationR
       });
 
       const effectiveCancelDate = data.cancellationDate || tomorrowYmd;
-      const effectiveTrueDate = data.trueServiceCancellationDate || data.cancellationDate || tomorrowYmd;
       const notes = data.cancellationNotes || data.notes || '';
 
-      // STEP 1: Change status of the signed customer in the database first
+      // Change status of the signed customer in the database and sync to NetSuite (no email sent)
       await transitionCustomerToLost(customerId, effectiveCancelDate, processedBy, {
         theme: resolved.theme,
         themeId: resolved.themeId,
@@ -278,29 +276,6 @@ export async function sendDueCancellationReminderEmails(): Promise<CancellationR
         cancellationReminderSent: true,
         cancellationReminderSentAt: nowIso,
         updatedAt: nowIso,
-      });
-
-      // STEP 2: And then send out the email
-      await sendCSRequestNotificationEmail({
-        requestType: 'cancellation',
-        leadId: data.leadId,
-        prospectPlusId: data.prospectPlusId,
-        netsuiteId: data.netsuiteId,
-        companyName: data.companyName || 'Unknown Company',
-        contactName: data.contactName,
-        contactEmail: data.contactEmail,
-        contactPhone: data.contactPhone,
-        requestedBy: data.requestedBy || data.contactName,
-        capturedBy: data.capturedBy || processedBy,
-        cancellationTheme: resolved.theme,
-        cancellationWhy: resolved.why,
-        cancellationReason: resolved.reason,
-        cancellationDate: effectiveCancelDate,
-        trueServiceCancellationDate: effectiveTrueDate,
-        cancellationNotes: notes,
-        notes,
-        processedBy,
-        subjectPrefix: 'Cancellation Notice (Tomorrow)',
       });
 
       sentReminders.push({
@@ -357,10 +332,9 @@ export async function sendDueCancellationReminderEmails(): Promise<CancellationR
       });
 
       const effectiveCancelDate = data.cancellationDate || tomorrowYmd;
-      const effectiveTrueDate = data.trueServiceCancellationDate || data.cancellationDate || tomorrowYmd;
       const notes = data.cancellationNotes || data.notes || '';
 
-      // STEP 1: Change status of the signed customer in the database first
+      // Change status of the signed customer in the database and sync to NetSuite (no email sent)
       await transitionCustomerToLost(customerId, effectiveCancelDate, processedBy, {
         theme: resolved.theme,
         themeId: resolved.themeId,
@@ -376,29 +350,6 @@ export async function sendDueCancellationReminderEmails(): Promise<CancellationR
         cancellationReminderSent: true,
         cancellationReminderSentAt: nowIso,
         updatedAt: nowIso,
-      });
-
-      // STEP 2: And then send out the email
-      await sendCSRequestNotificationEmail({
-        requestType: 'cancellation',
-        leadId: data.leadId,
-        prospectPlusId: data.prospectPlusId,
-        netsuiteId: data.netsuiteId,
-        companyName: data.companyName || 'Unknown Company',
-        contactName: data.contactName,
-        contactEmail: data.contactEmail,
-        contactPhone: data.contactPhone,
-        requestedBy: data.requestedBy || data.contactName,
-        capturedBy: data.capturedBy || processedBy,
-        cancellationTheme: resolved.theme,
-        cancellationWhy: resolved.why,
-        cancellationReason: resolved.reason,
-        cancellationDate: effectiveCancelDate,
-        trueServiceCancellationDate: effectiveTrueDate,
-        cancellationNotes: notes,
-        notes,
-        processedBy,
-        subjectPrefix: 'Cancellation Notice (Tomorrow)',
       });
 
       sentReminders.push({
@@ -461,7 +412,7 @@ export async function sendDueCancellationReminderEmails(): Promise<CancellationR
         const effectiveCancelDate = schedCancel.cancellationDate || tomorrowYmd;
         const notes = schedCancel.notes || data.cancellationNotes || '';
 
-        // STEP 1: Change status of the signed customer in the database first
+        // Change status of the signed customer in the database and sync to NetSuite (no email sent)
         await transitionCustomerToLost(customerId, effectiveCancelDate, processedBy, {
           theme: resolved.theme,
           themeId: resolved.themeId,
@@ -480,29 +431,6 @@ export async function sendDueCancellationReminderEmails(): Promise<CancellationR
           updatedAt: nowIso,
         });
 
-        // STEP 2: And then send out the email
-        await sendCSRequestNotificationEmail({
-          requestType: 'cancellation',
-          leadId: customerId,
-          prospectPlusId: data.prospectPlusId || customerId,
-          netsuiteId: schedCancel.netsuiteId || data.netsuiteId,
-          companyName: data.companyName || schedCancel.companyName || 'Unknown Company',
-          contactName: data.contacts?.[0]?.name || data.contactName,
-          contactEmail: data.customerServiceEmail || data.email,
-          contactPhone: data.customerPhone || data.phone,
-          requestedBy: schedCancel.requestedBy || data.contacts?.[0]?.name,
-          capturedBy: processedBy,
-          cancellationTheme: resolved.theme,
-          cancellationWhy: resolved.why,
-          cancellationReason: resolved.reason,
-          cancellationDate: effectiveCancelDate,
-          trueServiceCancellationDate: effectiveCancelDate,
-          cancellationNotes: notes,
-          notes,
-          processedBy,
-          subjectPrefix: 'Cancellation Notice (Tomorrow)',
-        });
-
         sentReminders.push({
           id: customerId,
           companyName: data.companyName || schedCancel.companyName,
@@ -519,7 +447,7 @@ export async function sendDueCancellationReminderEmails(): Promise<CancellationR
   const netSuiteSyncCount = netSuiteSynced.filter((r) => r.success).length;
 
   console.log(
-    `[Cancellation Reminder Service] Completed. Transitioned and sent ${sentReminders.length} reminder(s) for ${tomorrowYmd}; synced ${netSuiteSyncCount}/${netSuiteSynced.length} unsynced cancellation(s) to NetSuite.`
+    `[Cancellation Reminder Service] Completed. Transitioned ${sentReminders.length} cancellation(s) for ${tomorrowYmd} (no emails sent); synced ${netSuiteSyncCount}/${netSuiteSynced.length} unsynced cancellation(s) to NetSuite.`
   );
   return {
     processedCount: sentReminders.length,

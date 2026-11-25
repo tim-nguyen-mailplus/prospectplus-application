@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
 import { useExportAccess } from '@/hooks/use-export-access';
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
@@ -58,6 +59,7 @@ import {
   BarChart3,
   X,
   UserPlus,
+  Sliders,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -1061,20 +1063,33 @@ export default function DebtManagementDashboard() {
           </Button>
 
           {canDistribute && (
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => setIsSplitDialogOpen(true)}
-              className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs gap-1.5 font-bold shadow-md active:scale-95 transition-all"
-            >
-              <Shuffle className="w-3.5 h-3.5" />
-              Evenly Split Workload
-              {selectedCompanyIds.length > 0
-                ? ` (${selectedCompanyIds.length} Selected)`
-                : unassignedAccounts.length > 0
-                  ? ` (${unassignedAccounts.length} Unassigned)`
-                  : ''}
-            </Button>
+            <>
+              <Button
+                asChild
+                variant="outline"
+                size="sm"
+                className="bg-white hover:bg-slate-50 text-[#095c7b] text-xs gap-1.5 border-[#095c7b]/30 shadow-xs font-semibold active:scale-95 transition-all"
+              >
+                <Link href="/admin/debt-management/allocations">
+                  <Sliders className="w-3.5 h-3.5" />
+                  Allocations &amp; Quotas
+                </Link>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => setIsSplitDialogOpen(true)}
+                className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs gap-1.5 font-bold shadow-md active:scale-95 transition-all"
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+                Evenly Split Workload
+                {selectedCompanyIds.length > 0
+                  ? ` (${selectedCompanyIds.length} Selected)`
+                  : unassignedAccounts.length > 0
+                    ? ` (${unassignedAccounts.length} Unassigned)`
+                    : ''}
+              </Button>
+            </>
           )}
         </div>
       </header>

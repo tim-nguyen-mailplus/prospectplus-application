@@ -36,6 +36,54 @@ export interface DebtAssignedUser {
   assignedBy?: string;
 }
 
+export type CollectorAvailabilityStatus = 'active' | 'on_leave' | 'offboarded';
+
+export type DebtDistributionStrategy =
+  | 'even_count'
+  | 'weighted_balance'
+  | 'weighted_invoices';
+
+export interface DebtCoverMetadata {
+  coveredForUid: string;
+  coveredForName: string;
+  reason?: string;
+  coveredAt: string;
+  coveredBy?: string;
+}
+
+export interface DebtCollectorTargetConfig {
+  uid: string;
+  name: string;
+  email: string;
+  status: CollectorAvailabilityStatus;
+  targetSharePct: number;
+  maxAccounts?: number | null;
+  maxBalance?: number | null;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface DebtAllocationLogEntry {
+  id: string;
+  action:
+    | 'bulk_move'
+    | 'bulk_distribute'
+    | 'transfer_portfolio'
+    | 'restore_cover'
+    | 'save_targets';
+  reason: string;
+  actorUid: string;
+  actorName: string;
+  fromUid?: string | null;
+  fromName?: string | null;
+  toUid?: string | null;
+  toName?: string | null;
+  customersCount: number;
+  invoicesCount: number;
+  totalBalance: number;
+  createdAt: string;
+}
+
 export interface DebtPaymentWatcher {
   uid: string;
   name: string;
@@ -137,6 +185,7 @@ export interface DebtAccount {
   accountAdminFee?: string;
   accountAdminFeeNotApplicable?: string;
   assignedTo: DebtAssignedUser | null;
+  coveredFor?: DebtCoverMetadata | null;
   debtStatus: DebtStatus;
   nextCallbackDate: string | null;
   promiseToPayDate: string | null;
@@ -188,12 +237,14 @@ export interface AssignEvenSplitRequest {
   action: 'assign_even_split';
   companyIds?: string[]; // If empty, applies to all unassigned overdue accounts
   teamMembers: Array<{ uid: string; name: string; email: string }>;
+  strategy?: DebtDistributionStrategy;
 }
 
 export interface AssignSingleRequest {
   action: 'assign_single';
   companyId: string;
   assignedTo: DebtAssignedUser | null;
+  coveredFor?: DebtCoverMetadata | null;
 }
 
 export interface LogCallNoteRequest {

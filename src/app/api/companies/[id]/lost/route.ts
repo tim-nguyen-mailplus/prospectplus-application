@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { syncCsOutcomeToAccountsEnquiry } from '@/lib/accounts-enquiry-server';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
+import {
+  guardAgainstExternalCancellationOverwrite,
+  hasExistingCancellationReason,
+} from '@/lib/netsuite-status-guard';
 
 const db = getFirestore(adminApp);
 const API_KEY = process.env.PROSPECTPLUS_API_KEY;
@@ -70,27 +74,27 @@ export async function PATCH(
     const updateData: any = {
       ...(isFutureCancellation
         ? {
-            scheduledCancellation: {
-              cancellationDate: normalizedCancelDate,
-              netsuiteId: resolvedNsId,
-              companyName,
-              linkedSalesRep: currentData.salesRepAssigned || currentData.accountManagerAssigned || 'Unassigned',
-              cancellationReason: cancellationReason || 'Other',
-              cancellationReasonId: cancellationReasonId || '',
-              cancellationTheme: cancellationTheme || '',
-              cancellationThemeId: cancellationThemeId || '',
-              cancellationCategory: cancellationCategory || '',
-              cancellationWhyId: cancellationWhyId || '',
-              notes: notes || '',
-              processedBy: cancelledBy,
-              processedAt: new Date().toISOString(),
-            },
-          }
+          scheduledCancellation: {
+            cancellationDate: normalizedCancelDate,
+            netsuiteId: resolvedNsId,
+            companyName,
+            linkedSalesRep: currentData.salesRepAssigned || currentData.accountManagerAssigned || 'Unassigned',
+            cancellationReason: cancellationReason || 'Other',
+            cancellationReasonId: cancellationReasonId || '',
+            cancellationTheme: cancellationTheme || '',
+            cancellationThemeId: cancellationThemeId || '',
+            cancellationCategory: cancellationCategory || '',
+            cancellationWhyId: cancellationWhyId || '',
+            notes: notes || '',
+            processedBy: cancelledBy,
+            processedAt: new Date().toISOString(),
+          },
+        }
         : {
-            customerStatus: 'Lost Customer',
-            status: 'Lost Customer',
-            scheduledCancellation: null,
-          }),
+          customerStatus: 'Lost Customer',
+          status: 'Lost Customer',
+          scheduledCancellation: null,
+        }),
       cancellationdate: cancellationDate,
       cancellationDate: cancellationDate,
       cancellationReason: cancellationReason || 'Other',
@@ -106,6 +110,9 @@ export async function PATCH(
       serviceCancelledBy: cancelledBy,
       updatedAt: FieldValue.serverTimestamp()
     };
+
+    const cancelGuardResult = guardAgainstExternalCancellationOverwrite(updateData, currentData);
+    const hasLockedReason = hasExistingCancellationReason(currentData);
 
     const activityText = isFutureCancellation
       ? `Customer cancellation scheduled via API by ${cancelledBy} for ${cancellationDate} (customer will be marked as Lost Customer and deactivated in MailPlus on ${cancellationDate}). Reason: ${cancellationReason || 'Other'}. Theme: ${cancellationTheme || 'None'}.`
@@ -141,16 +148,22 @@ export async function PATCH(
         .get();
 
       for (const docSnap of pendingCsRequests.docs) {
+        const csData = docSnap.data();
+        const csLocked = hasLockedReason || hasExistingCancellationReason(csData);
         await docSnap.ref.update({
           status: 'Cancelled',
-          trueServiceCancellationDate: cancellationDate,
-          cancellationTheme: cancellationTheme || '',
-          cancellationThemeId: cancellationThemeId || '',
-          cancellationWhy: cancellationCategory || '',
-          cancellationWhyId: cancellationWhyId || '',
-          cancellationReason: cancellationReason || 'Other',
-          cancellationReasonId: cancellationReasonId || '',
-          notes: notes || docSnap.data().notes || '',
+          ...(!csLocked
+            ? {
+              trueServiceCancellationDate: cancellationDate,
+              cancellationTheme: cancellationTheme || '',
+              cancellationThemeId: cancellationThemeId || '',
+              cancellationWhy: cancellationCategory || '',
+              cancellationWhyId: cancellationWhyId || '',
+              cancellationReason: cancellationReason || 'Other',
+              cancellationReasonId: cancellationReasonId || '',
+            }
+            : {}),
+          notes: notes || csData.notes || '',
           processedBy: cancelledBy,
           processedAt: new Date().toISOString(),
           updatedAt: FieldValue.serverTimestamp()
@@ -183,20 +196,25 @@ export async function PATCH(
 
     if (recentDoc) {
       const cData = recentDoc.data();
+      const cancelDocLocked = hasLockedReason || hasExistingCancellationReason(cData) || cancelGuardResult.prevented;
       await recentDoc.ref.update({
         status: 'Cancelled',
         franchisee: cData.franchisee && cData.franchisee !== 'Unassigned' ? cData.franchisee : (currentData.franchisee || currentData.franchiseeName || 'Unassigned'),
-        cancellationDate: cancellationDate || cData.cancellationDate,
-        trueServiceCancellationDate: cancellationDate || cData.trueServiceCancellationDate,
-        cancellationReason: cancellationReason || cData.cancellationReason || 'Other',
-        cancellationReasonId: cancellationReasonId || cData.cancellationReasonId || '',
-        cancellationTheme: cancellationTheme || cData.cancellationTheme || '',
-        cancellationThemeId: cancellationThemeId || cData.cancellationThemeId || '',
-        cancellationWhyId: cancellationWhyId || cData.cancellationWhyId || '',
-        cancellationCategory: cancellationCategory || cData.cancellationCategory || '',
+        ...(!cancelDocLocked
+          ? {
+            cancellationDate: cancellationDate || cData.cancellationDate,
+            trueServiceCancellationDate: cancellationDate || cData.trueServiceCancellationDate,
+            cancellationReason: cancellationReason || cData.cancellationReason || 'Other',
+            cancellationReasonId: cancellationReasonId || cData.cancellationReasonId || '',
+            cancellationTheme: cancellationTheme || cData.cancellationTheme || '',
+            cancellationThemeId: cancellationThemeId || cData.cancellationThemeId || '',
+            cancellationWhyId: cancellationWhyId || cData.cancellationWhyId || '',
+            cancellationCategory: cancellationCategory || cData.cancellationCategory || '',
+            serviceCancelledOnDate: cancelledOn || cData.serviceCancelledOnDate,
+            serviceCancelledBy: cancelledBy || cData.serviceCancelledBy,
+          }
+          : {}),
         notes: notes ? (cData.notes && !cData.notes.includes(notes) ? `${cData.notes}\n${notes}` : (cData.notes || notes)) : (cData.notes || ''),
-        serviceCancelledOnDate: cancelledOn || cData.serviceCancelledOnDate,
-        serviceCancelledBy: cancelledBy || cData.serviceCancelledBy,
         processedBy: cData.processedBy && cData.processedBy !== 'API' ? cData.processedBy : cancelledBy,
         processedAt: cData.processedAt || new Date().toISOString(),
         updatedAt: FieldValue.serverTimestamp()

@@ -366,7 +366,7 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        const { teamMembers, companyIds } = body;
+        const { teamMembers, companyIds, strategy } = body;
         if (!teamMembers || !teamMembers.length) {
           return NextResponse.json(
             { success: false, message: 'Please select at least one team member.' },
@@ -375,10 +375,12 @@ export async function POST(req: NextRequest) {
         }
 
         let targetIds = companyIds || [];
-        if (!targetIds.length) {
-          // If no specific IDs provided, get all currently unassigned overdue accounts
-          const allAccounts = await loadOverdueDebtAccounts(db);
-          targetIds = allAccounts.filter((a) => !a.assignedTo).map((a) => a.companyId);
+        let allAccountsCache: Awaited<ReturnType<typeof loadOverdueDebtAccounts>> | null = null;
+        if (!targetIds.length || (strategy && strategy !== 'even_count')) {
+          allAccountsCache = await loadOverdueDebtAccounts(db);
+        }
+        if (!targetIds.length && allAccountsCache) {
+          targetIds = allAccountsCache.filter((a) => !a.assignedTo).map((a) => a.companyId);
         }
 
         if (!targetIds.length) {
@@ -389,7 +391,31 @@ export async function POST(req: NextRequest) {
           });
         }
 
-        const assignments = distributeAccountsEvenly(targetIds, teamMembers);
+        let assignments: Array<{ companyId: string; assignedTo: DebtAssignedUser }>;
+        if (strategy && strategy !== 'even_count' && allAccountsCache) {
+          const { distributeAccountsByQuota } = await import('@/lib/debt-management/allocation-engine');
+          const idSet = new Set(targetIds);
+          const targetAccounts = allAccountsCache.filter((a) => idSet.has(a.companyId));
+          const targetsSnap = await db.doc('debt_allocation_settings/team_targets').get().catch(() => null);
+          const savedTargets = targetsSnap?.exists ? targetsSnap.data()?.targets || [] : [];
+          const tMap = new Map<string, any>(savedTargets.map((t: any) => [t.uid, t]));
+          const pool = teamMembers.map((m: any) => {
+            const t = tMap.get(m.uid);
+            return {
+              uid: m.uid,
+              name: m.name,
+              email: m.email,
+              status: 'active' as const,
+              targetSharePct: t?.targetSharePct ?? 0,
+              maxAccounts: t?.maxAccounts ?? null,
+              maxBalance: t?.maxBalance ?? null,
+            };
+          });
+          assignments = distributeAccountsByQuota(targetAccounts, allAccountsCache, pool, strategy, author.name);
+        } else {
+          assignments = distributeAccountsEvenly(targetIds, teamMembers);
+        }
+
         const batch = db.batch();
         const nowIso = new Date().toISOString();
 
@@ -403,6 +429,7 @@ export async function POST(req: NextRequest) {
                 ...item.assignedTo,
                 assignedBy: author.name,
               },
+              coveredFor: null,
               updatedAt: nowIso,
             },
             { merge: true }

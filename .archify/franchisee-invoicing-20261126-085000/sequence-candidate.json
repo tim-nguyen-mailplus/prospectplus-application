@@ -1,0 +1,245 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "Franchisee Customer Invoicing & Month-End Completion Sequence",
+    "quality_profile": "showcase",
+    "output": ".archify/franchisee-invoicing-20261126-085000/franchisee-invoicing-sequence.html",
+    "repository": {
+      "url": "https://github.com/ankith88/prospectplus-application.git",
+      "revision": "d194a7c58b74b2a684b8d3a074907c82832e2d2d"
+    }
+  },
+  "participants": [
+    {
+      "id": "user",
+      "type": "external",
+      "icon": "person",
+      "label": "Franchisee User",
+      "sublabel": "territory operator",
+      "sources": [
+        { "path": "src/app/admin/customer-invoicing/page.tsx", "line": 1, "end_line": 20 }
+      ]
+    },
+    {
+      "id": "ui",
+      "type": "frontend",
+      "label": "Invoicing UI",
+      "sublabel": "Workbench & Dialog",
+      "sources": [
+        { "path": "src/components/create-invoice-dialog.tsx", "line": 3760, "end_line": 3844 },
+        { "path": "src/components/admin/complete-monthly-invoicing-dialog.tsx", "line": 697, "end_line": 785 }
+      ]
+    },
+    {
+      "id": "createApi",
+      "type": "backend",
+      "label": "Create Invoice",
+      "sublabel": "/api/invoices/create",
+      "sources": [
+        { "path": "src/app/api/invoices/create/route.ts", "line": 156, "end_line": 243 },
+        { "path": "src/app/api/invoices/create/route.ts", "line": 480, "end_line": 570 }
+      ]
+    },
+    {
+      "id": "netsuite",
+      "type": "cloud",
+      "label": "NetSuite Proxy",
+      "sublabel": "createCustomerInvoice",
+      "sources": [
+        { "path": "src/app/api/invoices/create/route.ts", "line": 525, "end_line": 570 }
+      ]
+    },
+    {
+      "id": "completeApi",
+      "type": "backend",
+      "label": "Complete Month",
+      "sublabel": "complete-month API",
+      "sources": [
+        { "path": "src/app/api/invoices/complete-month/route.ts", "line": 220, "end_line": 253 },
+        { "path": "src/app/api/invoices/complete-month/route.ts", "line": 605, "end_line": 721 }
+      ]
+    },
+    {
+      "id": "firestore",
+      "type": "database",
+      "label": "Firestore DB",
+      "sublabel": "invoices, bills, CS",
+      "sources": [
+        { "path": "src/app/api/invoices/create/route.ts", "line": 823, "end_line": 860 },
+        { "path": "src/app/api/invoices/complete-month/route.ts", "line": 633, "end_line": 688 }
+      ]
+    },
+    {
+      "id": "notify",
+      "type": "messagebus",
+      "label": "Notifications",
+      "sublabel": "Accounts, CS & Sales",
+      "sources": [
+        { "path": "src/app/api/invoices/complete-month/route.ts", "line": 525, "end_line": 602 },
+        { "path": "src/app/api/invoices/complete-month/route.ts", "line": 693, "end_line": 710 }
+      ]
+    }
+  ],
+  "segments": [
+    { "from": 152, "to": 412, "label": "Part A: Create Customer Invoice (Repeat per Customer)" },
+    { "from": 428, "to": 698, "label": "Part B: End-of-Month Completion & Lock (After All Customers)" }
+  ],
+  "messages": [
+    {
+      "id": "open-workbench",
+      "from": "user",
+      "to": "ui",
+      "y": 170,
+      "label": "open customer & edit lines/rates",
+      "variant": "default"
+    },
+    {
+      "id": "post-create",
+      "from": "ui",
+      "to": "createApi",
+      "y": 200,
+      "label": "POST /api/invoices/create",
+      "variant": "emphasis"
+    },
+    {
+      "id": "check-dup",
+      "from": "createApi",
+      "to": "firestore",
+      "y": 230,
+      "label": "check existing month invoice",
+      "variant": "security",
+      "note": "Returns 409 if service invoice already exists for billingMonth"
+    },
+    {
+      "id": "dup-res",
+      "from": "firestore",
+      "to": "createApi",
+      "y": 282,
+      "label": "none found",
+      "variant": "return"
+    },
+    {
+      "id": "call-netsuite",
+      "from": "createApi",
+      "to": "netsuite",
+      "y": 312,
+      "label": "createCustomerInvoiceInNetSuite",
+      "variant": "emphasis"
+    },
+    {
+      "id": "netsuite-ok",
+      "from": "netsuite",
+      "to": "createApi",
+      "y": 342,
+      "label": "invoiceId",
+      "variant": "return"
+    },
+    {
+      "id": "write-invoice-bill",
+      "from": "createApi",
+      "to": "firestore",
+      "y": 372,
+      "label": "save invoice, sync bill/GL & services",
+      "variant": "default"
+    },
+    {
+      "id": "create-ok",
+      "from": "createApi",
+      "to": "ui",
+      "y": 402,
+      "label": "200 OK (mark customer invoiced)",
+      "variant": "return"
+    },
+    {
+      "id": "open-complete",
+      "from": "user",
+      "to": "ui",
+      "y": 448,
+      "label": "open Complete Monthly Invoicing",
+      "variant": "default",
+      "note": "Step 1: Rate Comparison; Step 2: Reconcile uninvoiced + missing"
+    },
+    {
+      "id": "post-complete",
+      "from": "ui",
+      "to": "completeApi",
+      "y": 502,
+      "label": "POST /api/invoices/complete-month",
+      "variant": "emphasis"
+    },
+    {
+      "id": "write-reconcile",
+      "from": "completeApi",
+      "to": "firestore",
+      "y": 532,
+      "label": "save cs_requests, cancellations & activity",
+      "variant": "default"
+    },
+    {
+      "id": "notify-cs-sales",
+      "from": "completeApi",
+      "to": "notify",
+      "y": 562,
+      "label": "send CS cancel & Sales follow-up alerts",
+      "variant": "dashed"
+    },
+    {
+      "id": "lock-month",
+      "from": "completeApi",
+      "to": "firestore",
+      "y": 592,
+      "label": "set completion isLocked=true & lock invoices",
+      "variant": "security"
+    },
+    {
+      "id": "notify-accounts",
+      "from": "completeApi",
+      "to": "notify",
+      "y": 622,
+      "label": "email accounts@mailplus.com.au",
+      "variant": "dashed"
+    },
+    {
+      "id": "complete-ok",
+      "from": "completeApi",
+      "to": "ui",
+      "y": 652,
+      "label": "200 OK (month locked)",
+      "variant": "return"
+    },
+    {
+      "id": "show-locked",
+      "from": "ui",
+      "to": "user",
+      "y": 682,
+      "label": "show completion toast & locked badge",
+      "variant": "return"
+    }
+  ],
+  "activations": [
+    { "participant": "ui", "from": 170, "to": 408, "type": "frontend" },
+    { "participant": "createApi", "from": 200, "to": 404, "type": "backend" },
+    { "participant": "netsuite", "from": 312, "to": 344, "type": "cloud" },
+    { "participant": "ui", "from": 448, "to": 686, "type": "frontend" },
+    { "participant": "completeApi", "from": 502, "to": 654, "type": "backend" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Invoice Creation Rules",
+      "items": [
+        "Only 1 service invoice is allowed per customer per billing month (409 conflict otherwise)",
+        "NetSuite receives non-fuel lines; Firestore stores full totals plus fuel surcharge and linked franchisee bill"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Month-End Lock Effects",
+      "items": [
+        "All uninvoiced signed customers must be reconciled (no_services or cancel) before submission",
+        "Locking marks all territory invoices for that billingMonth as isLocked=true and notifies Accounts"
+      ]
+    }
+  ]
+}

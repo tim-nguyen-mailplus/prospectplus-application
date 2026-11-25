@@ -4,7 +4,10 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { validateExternalApiKey } from '@/lib/external-api-auth';
 import { findAllLeadsByIdOrInternalId, findLeadByIdOrInternalId } from '@/lib/lead-lookup';
 import { generateSearchKeywords } from '@/lib/search/search-utils';
-import { guardAgainstLocalMilePendingOverwrite } from '@/lib/netsuite-status-guard';
+import {
+  guardAgainstExternalCancellationOverwrite,
+  guardAgainstLocalMilePendingOverwrite,
+} from '@/lib/netsuite-status-guard';
 
 export const dynamic = 'force-dynamic';
 
@@ -120,6 +123,7 @@ async function handleUpdate(
           lead,
           collectionName === 'companies'
         );
+        const cancelGuardResult = guardAgainstExternalCancellationOverwrite(updatePayload, lead);
         updatePayload.searchKeywords = generateSearchKeywords({
           ...lead,
           ...updatePayload,
@@ -132,7 +136,7 @@ async function handleUpdate(
         await docRef.collection('activity').add({
           type: 'Update',
           date: new Date().toISOString(),
-          notes: `Company details updated via External API.${updatePayload.status ? ` Status: ${updatePayload.status}.` : ''}${guardResult.prevented ? ` (Preserved existing status '${guardResult.preservedStatus}' instead of overwriting to LocalMile Pending)` : ''}`,
+          notes: `Company details updated via External API.${updatePayload.status ? ` Status: ${updatePayload.status}.` : ''}${guardResult.prevented ? ` (Preserved existing status '${guardResult.preservedStatus}' instead of overwriting to LocalMile Pending)` : ''}${cancelGuardResult.prevented ? ` (Preserved existing ProspectPlus cancellation details; ignored external fields: ${cancelGuardResult.strippedFields.join(', ')})` : ''}`,
           author: 'External API'
         });
       })

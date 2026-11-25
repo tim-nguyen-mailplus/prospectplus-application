@@ -1,7 +1,6 @@
 import * as functions from 'firebase-functions/v1';
 import * as admin from 'firebase-admin';
 import fetch = require('node-fetch');
-import { sendAutomatedEmail } from './services/emailDispatcher';
 
 interface HierarchyReason {
   id: string;
@@ -274,12 +273,10 @@ function getTomorrowDateSydney(): string {
  * Finds customers whose cancellation date is set for tomorrow,
  * ensuring they were processed via the ProspectPlus application (NOT via API).
  *
- * Sequence:
- * 1. Changes signed customer status in Firestore:
+ * Changes signed customer status in Firestore and syncs to NetSuite (no email sent):
  *    - customerStatus: 'Lost Customer'
  *    - netsuiteLeadStatus: 'Customer - Lost'
  *    - status: 'Lost Customer'
- * 2. And then dispatches the notification email to Sarah & Alexandra.
  */
 export const sendCancellationReminders = functions
   .region('australia-southeast1')
@@ -292,13 +289,9 @@ export const sendCancellationReminders = functions
     const db = admin.firestore();
     const tomorrowYmd = getTomorrowDateSydney();
     const nowIso = new Date().toISOString();
-    const to = 'sarah.hart@mailplus.com.au';
-    const cc = 'alexandra.bathman@mailplus.com.au';
-    const baseUrl = 'https://prospect.mailplus.com.au';
-    const requestsHubUrl = `${baseUrl}/customer-success/cs-requests`;
 
     const processedCustomerIds = new Set<string>();
-    let sentCount = 0;
+    let processedCount = 0;
 
     // Helper to send outcome Customer - Lost to NetSuite Script 2514
     const sendOutcomeToNetSuite = async (payload: {
@@ -463,125 +456,6 @@ export const sendCancellationReminders = functions
       });
     };
 
-    // Helper to build HTML and send
-    const dispatchEmailForCustomer = async (item: {
-      customerId: string;
-      companyName: string;
-      prospectPlusId?: string;
-      netsuiteId?: string;
-      contactName?: string;
-      contactEmail?: string;
-      contactPhone?: string;
-      requestedBy?: string;
-      capturedBy?: string;
-      cancellationTheme?: string;
-      cancellationWhy?: string;
-      cancellationReason?: string;
-      cancellationDate?: string;
-      trueServiceCancellationDate?: string;
-      cancellationNotes?: string;
-      processedBy?: string;
-    }) => {
-      const {
-        customerId,
-        companyName,
-        prospectPlusId,
-        netsuiteId,
-        contactName,
-        contactEmail,
-        contactPhone,
-        requestedBy,
-        capturedBy,
-        cancellationTheme,
-        cancellationWhy,
-        cancellationReason,
-        cancellationDate,
-        trueServiceCancellationDate,
-        cancellationNotes,
-        processedBy,
-      } = item;
-
-      const subject = `Cancellation Notice (Tomorrow): ${companyName}${customerId ? ` (ID: #${customerId})` : ''}`;
-
-      const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cancellation Notice</title>
-  <style>
-    body, html { margin: 0; padding: 0; width: 100% !important; }
-    @media screen and (max-width: 600px) {
-      .email-container { width: 100% !important; border-radius: 8px !important; }
-      .content-cell { padding: 30px 20px !important; }
-    }
-  </style>
-</head>
-<body style="margin: 0; padding: 0; width: 100% !important; background-color: #f4f7f8; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-  <table border="0" cellpadding="0" cellspacing="0" width="100%" style="background-color: #f4f7f8; padding: 20px 0; width: 100%;">
-    <tr>
-      <td align="center">
-        <table class="email-container" align="center" border="0" cellpadding="0" cellspacing="0" width="600" style="max-width: 600px; width: 100%; margin: 0 auto; background-color: #ffffff; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; box-shadow: 0 4px 24px rgba(9, 92, 123, 0.06);">
-          <tr>
-            <td class="content-cell" style="padding: 45px 35px; color: #2d3748; font-size: 15px; line-height: 1.6; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
-              <div style="font-size: 20px; color: #095c7b; font-weight: 700; margin-bottom: 16px; letter-spacing: -0.5px;">
-                Customer Cancellation Scheduled for Tomorrow
-              </div>
-              <p style="margin: 0 0 16px; font-size: 15px; color: #2d3748; line-height: 1.6;">
-                A scheduled <strong>Cancellation</strong> has been processed via ProspectPlus for <strong>${companyName}</strong>, taking effect tomorrow (<strong>${cancellationDate || tomorrowYmd}</strong>).
-                Customer status has been updated to <strong>Lost Customer</strong> (NetSuite status: <strong>Customer - Lost</strong>).
-              </p>
-              <table width="100%" border="0" cellpadding="0" cellspacing="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin: 20px 0; padding: 16px;">
-                <tr>
-                  <td style="font-size: 14px; color: #4a5568; line-height: 1.6;">
-                    <p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Company Name:</strong> ${companyName}</p>
-                    ${(prospectPlusId || customerId) ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Prospect+ ID:</strong> #${prospectPlusId || customerId}</p>` : ''}
-                    ${netsuiteId ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">NetSuite ID:</strong> #${netsuiteId}</p>` : ''}
-                    <p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Person Requesting (External Contact):</strong> ${requestedBy || contactName || 'N/A'}</p>
-                    <p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Captured / Submitted By (Internal Staff):</strong> ${capturedBy || processedBy || 'N/A'}</p>
-                    ${contactEmail ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Email:</strong> <a href="mailto:${contactEmail}" style="color: #095c7b; text-decoration: underline;">${contactEmail}</a></p>` : ''}
-                    ${contactPhone ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Phone:</strong> ${contactPhone}</p>` : ''}
-                    <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 12px 0;" />
-                    ${cancellationTheme ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Cancellation Theme:</strong> ${cancellationTheme}</p>` : ''}
-                    ${cancellationWhy ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Cancellation Why:</strong> ${cancellationWhy}</p>` : ''}
-                    <p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Cancellation Reason:</strong> ${cancellationReason || 'Other'}</p>
-                    <p style="margin: 0 0 8px;"><strong style="color: #095c7b;">Requested Stop Date:</strong> ${cancellationDate || tomorrowYmd}</p>
-                    ${trueServiceCancellationDate ? `<p style="margin: 0 0 8px;"><strong style="color: #095c7b;">True Stop Date:</strong> ${trueServiceCancellationDate}</p>` : ''}
-                    ${cancellationNotes ? `<p style="margin: 8px 0 0;"><strong style="color: #095c7b;">Cancellation Notes:</strong> ${cancellationNotes}</p>` : ''}
-                    <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 12px 0;" />
-                    <p style="margin: 0;"><strong style="color: #095c7b;">Submitted By:</strong> ${processedBy || 'ProspectPlus User'}</p>
-                  </td>
-                </tr>
-              </table>
-              <table border="0" cellpadding="0" cellspacing="0" style="margin: 28px 0 20px;">
-                <tr>
-                  <td align="center" style="border-radius: 6px; background-color: #095c7b;">
-                    <a href="${requestsHubUrl}" target="_blank" style="font-size: 15px; font-family: 'Inter', system-ui, -apple-system, sans-serif; color: #ffffff; text-decoration: none; border-radius: 6px; padding: 14px 28px; display: inline-block; font-weight: 600; background-color: #095c7b;">
-                      Open CS Requests Dashboard &rarr;
-                    </a>
-                  </td>
-                </tr>
-              </table>
-              <p style="margin: 24px 0 6px; font-size: 15px; color: #2d3748;">Kind regards,</p>
-              <p style="margin: 0; font-size: 15px; color: #2d3748;"><strong style="font-weight: 700; color: #095c7b;">ProspectPlus Customer Success System</strong></p>
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`;
-
-      await sendAutomatedEmail({
-        to,
-        cc,
-        subject,
-        html,
-        leadId: customerId,
-      });
-    };
-
     // 1. Scan cs_requests
     try {
       const csSnap = await db.collection('cs_requests').where('requestType', '==', 'cancellation').get();
@@ -599,7 +473,6 @@ export const sendCancellationReminders = functions
         processedCustomerIds.add(customerId);
 
         const effectiveCancelDate = data.cancellationDate || tomorrowYmd;
-        const effectiveTrueDate = data.trueServiceCancellationDate || data.cancellationDate || tomorrowYmd;
 
         const resolved = resolveHierarchyCodes({
           theme: data.cancellationTheme,
@@ -634,27 +507,7 @@ export const sendCancellationReminders = functions
           updatedAt: nowIso,
         });
 
-        // STEP 2: And then send out the email
-        await dispatchEmailForCustomer({
-          customerId,
-          companyName: data.companyName || 'Unknown Company',
-          prospectPlusId: data.prospectPlusId,
-          netsuiteId: data.netsuiteId,
-          contactName: data.contactName,
-          contactEmail: data.contactEmail,
-          contactPhone: data.contactPhone,
-          requestedBy: data.requestedBy || data.contactName,
-          capturedBy: data.capturedBy || processedBy,
-          cancellationTheme: resolved.theme,
-          cancellationWhy: resolved.why,
-          cancellationReason: resolved.reason,
-          cancellationDate: effectiveCancelDate,
-          trueServiceCancellationDate: effectiveTrueDate,
-          cancellationNotes: data.cancellationNotes || data.notes || '',
-          processedBy,
-        });
-
-        sentCount++;
+        processedCount++;
       }
     } catch (err) {
       functions.logger.error('Error scanning cs_requests for cancellation reminders:', err);
@@ -680,7 +533,6 @@ export const sendCancellationReminders = functions
         processedCustomerIds.add(customerId);
 
         const effectiveCancelDate = data.cancellationDate || tomorrowYmd;
-        const effectiveTrueDate = data.trueServiceCancellationDate || data.cancellationDate || tomorrowYmd;
 
         const resolved = resolveHierarchyCodes({
           theme: data.cancellationTheme,
@@ -691,7 +543,7 @@ export const sendCancellationReminders = functions
           reasonId: data.cancellationReasonId,
         });
 
-        // STEP 1: Update customer status in DB first
+        // Update customer status in DB and sync to NetSuite (no email sent)
         await transitionCustomerToLost(
           customerId,
           effectiveCancelDate,
@@ -715,27 +567,7 @@ export const sendCancellationReminders = functions
           updatedAt: nowIso,
         });
 
-        // STEP 2: And then send out the email
-        await dispatchEmailForCustomer({
-          customerId,
-          companyName: data.companyName || 'Unknown Company',
-          prospectPlusId: data.prospectPlusId,
-          netsuiteId: data.netsuiteId,
-          contactName: data.contactName,
-          contactEmail: data.contactEmail,
-          contactPhone: data.contactPhone,
-          requestedBy: data.requestedBy || data.contactName,
-          capturedBy: data.capturedBy || processedBy,
-          cancellationTheme: resolved.theme,
-          cancellationWhy: resolved.why,
-          cancellationReason: resolved.reason,
-          cancellationDate: effectiveCancelDate,
-          trueServiceCancellationDate: effectiveTrueDate,
-          cancellationNotes: data.cancellationNotes || data.notes || '',
-          processedBy,
-        });
-
-        sentCount++;
+        processedCount++;
       }
     } catch (err) {
       functions.logger.error('Error scanning cancellations for reminders:', err);
@@ -803,34 +635,14 @@ export const sendCancellationReminders = functions
             updatedAt: nowIso,
           });
 
-          // STEP 2: And then send out the email
-          await dispatchEmailForCustomer({
-            customerId,
-            companyName: data.companyName || sched.companyName || 'Unknown Company',
-            prospectPlusId: data.prospectPlusId || customerId,
-            netsuiteId: sched.netsuiteId || data.netsuiteId,
-            contactName: data.contacts?.[0]?.name || data.contactName,
-            contactEmail: data.customerServiceEmail || data.email,
-            contactPhone: data.customerPhone || data.phone,
-            requestedBy: sched.requestedBy || data.contacts?.[0]?.name,
-            capturedBy: processedBy,
-            cancellationTheme: resolved.theme,
-            cancellationWhy: resolved.why,
-            cancellationReason: resolved.reason,
-            cancellationDate: effectiveCancelDate,
-            trueServiceCancellationDate: effectiveCancelDate,
-            cancellationNotes: sched.notes || data.cancellationNotes || '',
-            processedBy,
-          });
-
-          sentCount++;
+          processedCount++;
         }
       } catch (err) {
         functions.logger.error(`Error scanning ${colName} for cancellation reminders:`, err);
       }
     }
 
-    functions.logger.info(`sendCancellationReminders completed. Updated status and sent ${sentCount} reminder email(s) for tomorrow (${tomorrowYmd}).`);
+    functions.logger.info(`sendCancellationReminders completed. Updated status for ${processedCount} cancellation(s) for tomorrow (${tomorrowYmd}) (no emails sent).`);
     return null;
   });
 

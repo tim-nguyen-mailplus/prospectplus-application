@@ -4,6 +4,7 @@ import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { generateRandomAlphanumeric } from '@/lib/prospect-plus-id';
 import { deactivateMailPlusCustomerOnServer } from '@/services/mailplus-customer-deactivation-server';
 import {
+  guardAgainstExternalCancellationOverwrite,
   guardAgainstLocalMilePendingOverwrite,
   isLocalMilePendingStatus,
   isProtectedFromLocalMilePending,
@@ -105,6 +106,12 @@ export async function PATCH(
     const companyExists = compSnap.exists;
     const isProtectedStatus = isProtectedFromLocalMilePending(existingData, companyExists);
     const guardResult = guardAgainstLocalMilePendingOverwrite(updateData, existingData, companyExists);
+    const cancelGuardResult = guardAgainstExternalCancellationOverwrite(updateData, existingData);
+    if (cancelGuardResult.prevented) {
+      console.info(
+        `[PATCH /api/leads/${leadId}] Preserved existing ProspectPlus cancellation details (${cancelGuardResult.preservedReason}); stripped external fields: ${cancelGuardResult.strippedFields.join(', ')}`
+      );
+    }
 
     const targetStatus = updateData.customerStatus || updateData.status || updateData.netsuiteLeadStatus;
     const isLocalMilePending =

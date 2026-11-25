@@ -1660,7 +1660,8 @@ export function CreateInvoiceWorkbench({
   }, [liveCompanyServices, company.services, linkedCompany?.services, catalogItems]);
 
   // Helper to build standard line items from company services
-  const buildDefaultCompanyLines = useCallback((sStart: string, sEnd: string): InvoiceLineDraft[] => {
+  const buildDefaultCompanyLines = useCallback((sStart: string, sEnd: string, stateOverride?: string): InvoiceLineDraft[] => {
+    const effectiveState = stateOverride ? normalizeState(stateOverride) : customerState;
     const activeCatalog = catalogItemsRef.current.length > 0 ? catalogItemsRef.current : catalogItems;
     const initialLines: InvoiceLineDraft[] = [];
     const sourceServices = Array.isArray(liveCompanyServices) && liveCompanyServices.length > 0
@@ -1693,7 +1694,7 @@ export function CreateInvoiceWorkbench({
         const companyRate = s.rate != null && !isNaN(Number(s.rate)) && Number(s.rate) > 0 ? Number(s.rate) : 0;
         const rate = isFixed ? (cat?.defaultRate || 0) : companyRate;
 
-        const calc = (!isExtra && freq && !isAdhocFreq) ? calculateServiceWorkingDays(sStart, sEnd, freq, customerState) : undefined;
+        const calc = (!isExtra && freq && !isAdhocFreq) ? calculateServiceWorkingDays(sStart, sEnd, freq, effectiveState) : undefined;
         const computedQty = isExtra ? 1 : (calc ? calc.billableDaysCount : 0);
         const computedAmount = Number((computedQty * rate).toFixed(2));
 
@@ -1753,7 +1754,7 @@ export function CreateInvoiceWorkbench({
       const hasParentCB = initialLines.some(l => l.billingTarget === 'parent' || isSecureCashParentAllowedService(l.itemCode || l.itemName));
       if (!hasParentCB) {
         const cbCat = activeCatalog.find(c => c.itemId === '30' || c.code === 'CB');
-        const calc = calculateServiceWorkingDays(sStart, sEnd, 'Mon,Tue,Wed,Thu,Fri', customerState);
+        const calc = calculateServiceWorkingDays(sStart, sEnd, 'Mon,Tue,Wed,Thu,Fri', effectiveState);
         const cbCompanyRate = getCompanyServiceRate(cbCat || 'CB');
         const defaultRate = cbCompanyRate !== null ? cbCompanyRate : 0;
         initialLines.unshift({
@@ -1792,7 +1793,8 @@ export function CreateInvoiceWorkbench({
   }, []);
 
   // Helper to apply a loaded CustomerInvoiceTemplate
-  const applyTemplateToDialog = useCallback((tmpl: CustomerInvoiceTemplate, sStart: string, sEnd: string) => {
+  const applyTemplateToDialog = useCallback((tmpl: CustomerInvoiceTemplate, sStart: string, sEnd: string, stateOverride?: string) => {
+    const effectiveState = stateOverride ? normalizeState(stateOverride) : customerState;
     setTemplate(tmpl);
     setIsTemplateApplied(true);
     setHasUnsavedChanges(false);
@@ -1876,7 +1878,7 @@ export function CreateInvoiceWorkbench({
         let calc: ServiceFrequencyCalculation | undefined;
 
         if (l.isAutoCalculated && resolvedFrequency && !isAdhocFreq && resolvedItemType === 'service') {
-          calc = calculateServiceWorkingDays(sStart, sEnd, resolvedFrequency, customerState);
+          calc = calculateServiceWorkingDays(sStart, sEnd, resolvedFrequency, effectiveState);
           qty = calc.billableDaysCount;
           amount = Number((qty * resolvedRate).toFixed(2));
         } else {
@@ -2144,7 +2146,7 @@ export function CreateInvoiceWorkbench({
     sEnd = format(endOfMonth(targetMonth), 'dd/MM/yyyy');
     invDate = format(endOfMonth(targetMonth), 'dd/MM/yyyy');
     const resolvedState = normalizeState(initState || 'NSW');
-    lastCalcPeriodKeyRef.current = `${sStart}|${sEnd}|${resolvedState}`;
+    lastCalcPeriodKeyRef.current = '';
     setPeriodPreset(isFirstTwoWeeks ? 'lastMonth' : 'thisMonth');
     setStartDateStr(sStart);
     setEndDateStr(sEnd);
@@ -2186,12 +2188,12 @@ export function CreateInvoiceWorkbench({
     getCustomerInvoiceTemplate(company.id)
       .then(tmpl => {
         if (tmpl && Array.isArray(tmpl.lines) && tmpl.lines.length > 0) {
-          applyTemplateToDialog(tmpl, sStart, sEnd);
+          applyTemplateToDialog(tmpl, sStart, sEnd, resolvedState);
         } else {
           setTemplate(null);
           setIsTemplateApplied(false);
           setHasUnsavedChanges(false);
-          const defaultLines = buildDefaultCompanyLines(sStart, sEnd);
+          const defaultLines = buildDefaultCompanyLines(sStart, sEnd, resolvedState);
           setLines(defaultLines);
         }
       })
@@ -2200,7 +2202,7 @@ export function CreateInvoiceWorkbench({
         setTemplate(null);
         setIsTemplateApplied(false);
         setHasUnsavedChanges(false);
-        const defaultLines = buildDefaultCompanyLines(sStart, sEnd);
+        const defaultLines = buildDefaultCompanyLines(sStart, sEnd, resolvedState);
         setLines(defaultLines);
       })
       .finally(() => {
@@ -2483,7 +2485,12 @@ export function CreateInvoiceWorkbench({
         const newQty = calc.billableDaysCount;
         const newAmount = Number((newQty * line.rate).toFixed(2));
 
-        if (line.qty !== newQty || line.amount !== newAmount) {
+        if (
+          line.qty !== newQty ||
+          line.amount !== newAmount ||
+          !line.calcBreakdown ||
+          line.calcBreakdown.excludedHolidays.length !== calc.excludedHolidays.length
+        ) {
           hasChanged = true;
           return {
             ...line,

@@ -41,6 +41,32 @@ export function getDialerUri(
 }
 
 /**
+ * Returns the mobile deep-link URI so scanning on iOS/Android opens the
+ * AirCall (or Dialpad) mobile app directly with the number pre-filled.
+ */
+export function getMobileDialerUri(
+  phoneNumber: string,
+  providerOrUser?: TelephonyProviderType | Partial<UserProfile> | null,
+  globalDefault: TelephonyProviderType = 'aircall'
+): string {
+  if (!phoneNumber) return '';
+  const cleanDigits = phoneNumber.trim().replace(/[^\d+]/g, '');
+  if (!cleanDigits || cleanDigits === '+') return '';
+
+  let provider: TelephonyProviderType = globalDefault;
+  if (typeof providerOrUser === 'string') {
+    provider = providerOrUser;
+  } else if (providerOrUser && typeof providerOrUser === 'object') {
+    provider = resolveUserTelephonyProvider(providerOrUser, globalDefault);
+  }
+
+  if (provider === 'dialpad') {
+    return `dialpad:${cleanDigits}`;
+  }
+  return `aircall://${cleanDigits}`;
+}
+
+/**
  * Resolves the phone number for a rep/account manager dynamically.
  * Prioritizes the phone number corresponding to the rep's preferred provider,
  * falling back to the alternative provider or standard mobile/phone.

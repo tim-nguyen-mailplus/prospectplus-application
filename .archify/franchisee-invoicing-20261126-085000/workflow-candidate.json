@@ -1,0 +1,203 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Franchisee Customer Invoicing & Month-End Completion Workflow",
+    "quality_profile": "showcase",
+    "output": ".archify/franchisee-invoicing-20261126-085000/franchisee-invoicing-workflow.html",
+    "repository": {
+      "url": "https://github.com/ankith88/prospectplus-application.git",
+      "revision": "d194a7c58b74b2a684b8d3a074907c82832e2d2d"
+    }
+  },
+  "lanes": [
+    { "id": "franchisee", "label": "Franchisee User (Portal UI)" },
+    { "id": "api", "label": "Next.js Invoicing APIs" },
+    { "id": "policy", "label": "Validation & Reconciliation", "variant": "exception" },
+    { "id": "external", "label": "NetSuite, Firestore & Email" }
+  ],
+  "phases": [
+    { "id": "prepare", "label": "1. Prepare & Review", "fromCol": 0, "toCol": 1 },
+    { "id": "invoice", "label": "2. Create Customer Invoices", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "close", "label": "3. Month-End Close & Lock", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "groups": [
+    { "id": "per_customer_loop", "label": "Repeat per signed customer", "lane": "franchisee", "fromCol": 1, "toCol": 3, "variant": "emphasis" },
+    { "id": "month_end_dialog", "label": "Complete Monthly Invoicing Dialog", "lane": "franchisee", "fromCol": 4, "toCol": 4, "variant": "dashed" }
+  ],
+  "mainPath": ["hub", "workbench", "create_api", "dup_gate", "netsuite", "persist", "next_cust", "rate_check", "reconcile", "complete_api", "lock_notify"],
+  "nodes": [
+    {
+      "id": "hub",
+      "lane": "franchisee",
+      "col": 0,
+      "type": "frontend",
+      "icon": "person",
+      "label": "Invoicing Hub",
+      "sublabel": "pick month + signed customer",
+      "sources": [
+        { "path": "src/app/admin/customer-invoicing/page.tsx", "line": 1, "end_line": 20 }
+      ]
+    },
+    {
+      "id": "workbench",
+      "lane": "franchisee",
+      "col": 1,
+      "type": "frontend",
+      "icon": "active",
+      "label": "Invoice Workbench",
+      "sublabel": "rates, PO, fuel, admin",
+      "sources": [
+        { "path": "src/app/companies/[id]/invoices/create/page.tsx", "line": 275, "end_line": 315 },
+        { "path": "src/components/create-invoice-dialog.tsx", "line": 3760, "end_line": 3810 }
+      ]
+    },
+    {
+      "id": "create_api",
+      "lane": "api",
+      "col": 2,
+      "type": "backend",
+      "icon": "backend",
+      "label": "Create Invoice API",
+      "sublabel": "auth, franchisee ID & lines",
+      "sources": [
+        { "path": "src/app/api/invoices/create/route.ts", "line": 156, "end_line": 243 }
+      ]
+    },
+    {
+      "id": "dup_gate",
+      "lane": "policy",
+      "col": 2,
+      "type": "security",
+      "icon": "decision",
+      "label": "Duplicate Month Gate",
+      "sublabel": "409 if already invoiced",
+      "tag": "1 service inv / mo",
+      "sources": [
+        { "path": "src/app/api/invoices/create/route.ts", "line": 480, "end_line": 514 }
+      ]
+    },
+    {
+      "id": "netsuite",
+      "lane": "external",
+      "col": 3,
+      "type": "cloud",
+      "icon": "external",
+      "label": "NetSuite Proxy",
+      "sublabel": "creates official invoiceId",
+      "tag": "excludes fuel line",
+      "sources": [
+        { "path": "src/app/api/invoices/create/route.ts", "line": 521, "end_line": 570 }
+      ]
+    },
+    {
+      "id": "persist",
+      "lane": "api",
+      "col": 3,
+      "type": "database",
+      "icon": "database",
+      "label": "Save & Sync Ledger",
+      "sublabel": "Firestore + franchisee bill + MRR",
+      "sources": [
+        { "path": "src/app/api/invoices/create/route.ts", "line": 823, "end_line": 860 },
+        { "path": "src/app/api/invoices/create/route.ts", "line": 1092, "end_line": 1116 }
+      ]
+    },
+    {
+      "id": "next_cust",
+      "lane": "franchisee",
+      "col": 3,
+      "type": "frontend",
+      "icon": "waiting",
+      "label": "Update Queue & Advance",
+      "sublabel": "next customer or close month",
+      "sources": [
+        { "path": "src/app/companies/[id]/invoices/create/page.tsx", "line": 296, "end_line": 315 }
+      ]
+    },
+    {
+      "id": "rate_check",
+      "lane": "franchisee",
+      "col": 4,
+      "type": "frontend",
+      "icon": "active",
+      "label": "Step 1: Rate Comparison",
+      "sublabel": "compare vs prior month & MP",
+      "sources": [
+        { "path": "src/components/admin/complete-monthly-invoicing-dialog.tsx", "line": 850, "end_line": 875 }
+      ]
+    },
+    {
+      "id": "reconcile",
+      "lane": "policy",
+      "col": 4,
+      "type": "security",
+      "icon": "decision",
+      "label": "Step 2: Reconcile",
+      "sublabel": "no_services, cancel, or missing",
+      "tag": "required before lock",
+      "sources": [
+        { "path": "src/components/admin/complete-monthly-invoicing-dialog.tsx", "line": 697, "end_line": 745 },
+        { "path": "src/components/admin/complete-monthly-invoicing-dialog.tsx", "line": 878, "end_line": 908 }
+      ]
+    },
+    {
+      "id": "complete_api",
+      "lane": "api",
+      "col": 5,
+      "type": "backend",
+      "icon": "backend",
+      "label": "Complete Month API",
+      "sublabel": "CS cancel + activity",
+      "sources": [
+        { "path": "src/app/api/invoices/complete-month/route.ts", "line": 220, "end_line": 253 },
+        { "path": "src/app/api/invoices/complete-month/route.ts", "line": 398, "end_line": 558 }
+      ]
+    },
+    {
+      "id": "lock_notify",
+      "lane": "external",
+      "col": 5,
+      "type": "database",
+      "icon": "success",
+      "label": "Lock Month & Email",
+      "sublabel": "isLocked=true + email Accounts",
+      "tag": "accounts@mailplus.com.au",
+      "sources": [
+        { "path": "src/app/api/invoices/complete-month/route.ts", "line": 605, "end_line": 710 }
+      ]
+    }
+  ],
+  "edges": [
+    { "id": "hub-to-workbench", "from": "hub", "to": "workbench", "label": "select customer", "variant": "default" },
+    { "id": "workbench-to-api", "from": "workbench", "to": "create_api", "label": "submit invoice", "variant": "emphasis" },
+    { "id": "api-to-dup", "from": "create_api", "to": "dup_gate", "label": "check month", "variant": "security" },
+    { "id": "dup-to-netsuite", "from": "dup_gate", "to": "netsuite", "label": "unique", "variant": "emphasis" },
+    { "id": "netsuite-to-persist", "from": "netsuite", "to": "persist", "label": "invoiceId", "variant": "default" },
+    { "id": "persist-to-next", "from": "persist", "to": "next_cust", "label": "200 OK", "variant": "default" },
+    { "id": "next-loop-workbench", "from": "next_cust", "to": "workbench", "label": "next customer", "variant": "dashed", "role": "return" },
+    { "id": "next-to-rate-check", "from": "next_cust", "to": "rate_check", "label": "all invoiced", "variant": "emphasis" },
+    { "id": "rate-to-reconcile", "from": "rate_check", "to": "reconcile", "label": "step 2", "variant": "default" },
+    { "id": "reconcile-to-complete", "from": "reconcile", "to": "complete_api", "label": "submit close", "variant": "emphasis" },
+    { "id": "complete-to-lock", "from": "complete_api", "to": "lock_notify", "label": "lock + email", "variant": "security" }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Per-Customer Invoicing",
+      "items": [
+        "Franchisees open Customer Invoicing, pick a customer, and verify lines, rates, PO, fuel surcharge, and admin fee",
+        "NetSuite creates the official invoice (excluding fuel surcharge line); Firestore saves the full invoice and syncs the franchisee bill & GL"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "End-of-Month Checklist",
+      "items": [
+        "1. Review Step 1 Rate Comparison against the previous month and MP Products",
+        "2. In Step 2, reconcile every uninvoiced signed customer as No Services or Cancel (plus any missing customers)",
+        "3. Submit to lock all month invoices, create CS cancellation requests, and notify accounts@mailplus.com.au"
+      ]
+    }
+  ]
+}
