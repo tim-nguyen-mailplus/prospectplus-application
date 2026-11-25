@@ -10273,15 +10273,20 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                 </div>
                                 <div className="flex items-center gap-2">
                                   <Badge variant={isScfAccepted ? "outline" : "secondary"} className={isScfAccepted ? "bg-green-100 text-green-700 border-green-200" : ""}>
-                                    size="sm"
-                                    onClick={() => {
-                                      setManualScfTargetId(undefined);
-                                      setIsManualScfUploadOpen(true);
-                                    }}
-                                    className="h-7 text-xs border-[#095c7b] text-[#095c7b] hover:bg-slate-50"
+                                    {isScfAccepted ? "Accepted" : "Pending"}
+                                  </Badge>
+                                  {!isScfAccepted && !isFranchiseeRole(userProfile) && (
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => {
+                                        setManualScfTargetId(undefined);
+                                        setIsManualScfUploadOpen(true);
+                                      }}
+                                      className="h-7 text-xs border-[#095c7b] text-[#095c7b] hover:bg-slate-50"
                                     >
-                                    <Upload className="h-3 w-3 mr-1" /> Upload Manual SCF
-                                  </Button>
+                                      <Upload className="h-3 w-3 mr-1" /> Upload Manual SCF
+                                    </Button>
                                   )}
                                 </div>
                               </div>
