@@ -164,7 +164,8 @@ export async function POST(request: Request) {
       mobileNumber: canonicalMobile,
       phoneNumber: canonicalMobile,
       personalEmail: cleanPersonalEmail,
-      twoFactorMethod: twoFactorMethod === 'totp' ? 'totp' : 'sms',
+      // Preserve admin-assigned 'email' 2FA so franchisees cannot override it via contact details update
+      twoFactorMethod: userData.twoFactorMethod === 'email' ? 'email' : (twoFactorMethod === 'totp' ? 'totp' : 'sms'),
       requires2FA: franchisee2FAEnabled || Boolean(userData.requires2FA),
       contactDetailsConfirmed: true,
       contactDetailsConfirmedAt: nowIso,

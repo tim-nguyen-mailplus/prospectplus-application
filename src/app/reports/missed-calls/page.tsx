@@ -1,9 +1,9 @@
 "use client";
 
-import MissedCallsClient from '@/components/reports/missed-calls-client';
+import UnifiedCallsClient from '@/components/reports/unified-calls-client';
 import { useAuth } from '@/hooks/use-auth';
 import { usePermissions } from '@/hooks/use-permissions';
-import { Loader, FullScreenLoader } from '@/components/ui/loader';
+import { FullScreenLoader } from '@/components/ui/loader';
 import { AccessDenied } from '@/components/access-denied';
 
 export default function MissedCallsReportPage() {
@@ -11,7 +11,7 @@ export default function MissedCallsReportPage() {
   const { loadingPermissions } = usePermissions();
 
   const loading = authLoading || loadingPermissions;
-  
+
   const role = (userProfile?.activeRole || userProfile?.role || '').trim().toLowerCase();
   const assignedRoles = (userProfile?.assignedRoles || []).map((r: any) => String(r).trim().toLowerCase());
 
@@ -31,5 +31,13 @@ export default function MissedCallsReportPage() {
     return <AccessDenied />;
   }
 
-  return <MissedCallsClient />;
+  return (
+    <UnifiedCallsClient
+      defaultDirection="inbound"
+      defaultStatus="missed"
+      defaultTab="calls"
+      pageTitle="Call Intelligence & Missed Calls"
+      pageDescription="Unified AirCall and DialPad inbound, outbound, and missed call reporting across users and phone lines."
+    />
+  );
 }

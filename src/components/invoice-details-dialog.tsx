@@ -47,14 +47,13 @@ import {
 } from '@/lib/utils';
 import { format, addDays } from 'date-fns';
 import { useAuth } from '@/hooks/use-auth';
-import { canDeleteCustomerInvoice, canAccessAccountingAndFinance } from '@/lib/lead-permissions';
+import { canAccessAccountingAndFinance } from '@/lib/lead-permissions';
 import {
   canCreateCustomerInvoice,
   STANDARD_NETSUITE_SERVICES,
   resolveServiceCatalogItem,
   ServiceCatalogItem,
 } from '@/lib/invoice-services-catalog';
-import { deleteCompanyInvoiceFromFirebase } from '@/services/firebase';
 import { firestore } from '@/lib/firebase';
 import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
@@ -121,8 +120,6 @@ export function InvoiceDetailsDialog({
   const { toast } = useToast();
 
   const [localInvoice, setLocalInvoice] = useState<Invoice | null>(invoice);
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [isDeleting, setIsDeleting] = useState(false);
   const [fetchedMaapBankAcctNo, setFetchedMaapBankAcctNo] = useState<string>('');
   const [linkedBill, setLinkedBill] = useState<FranchiseeBill | null>(null);
   const [isBillDialogOpen, setIsBillDialogOpen] = useState(false);
@@ -141,7 +138,6 @@ export function InvoiceDetailsDialog({
   const [catalogItems, setCatalogItems] = useState<ServiceCatalogItem[]>([]);
 
   const isInvoiceLocked = Boolean(isLocked || (localInvoice as any)?.isLocked || (invoice as any)?.isLocked);
-  const canDelete = canDeleteCustomerInvoice(userProfile, isSuperAdmin) && !isInvoiceLocked;
   const canEdit = canCreateCustomerInvoice(userProfile, isSuperAdmin) && !isInvoiceLocked;
   const canViewAccounting = canAccessAccountingAndFinance(userProfile, isSuperAdmin, user?.uid);
 
@@ -151,8 +147,6 @@ export function InvoiceDetailsDialog({
 
   useEffect(() => {
     if (!isOpen) {
-      setConfirmDelete(false);
-      setIsDeleting(false);
       setIsEditing(false);
       setIsUpdating(false);
       setUpdateError(null);
@@ -917,57 +911,6 @@ export function InvoiceDetailsDialog({
     }
   };
 
-  const handleDeleteInvoice = async () => {
-    if (!canDelete || isDeleting) return;
-    const targetInvId = String(
-      activeInvoice.id ||
-        activeInvoice.documentId ||
-        activeInvoice.invoiceDocumentID ||
-        activeInvoice.invoiceInternalID ||
-        ''
-    ).trim();
-    if (!targetInvId) return;
-
-    const targetCompId =
-      companyId ||
-      (activeInvoice as any).companyId ||
-      (activeInvoice as any).leadId ||
-      (activeInvoice as any).customerId ||
-      'any';
-
-    setIsDeleting(true);
-    try {
-      const res = await deleteCompanyInvoiceFromFirebase(
-        targetCompId,
-        targetInvId,
-        userProfile?.uid
-      );
-      if (res.success) {
-        toast({
-          title: 'Invoice Deleted',
-          description: `Invoice #${invoiceId} has been removed from the database.`,
-        });
-        setConfirmDelete(false);
-        onInvoiceDeleted?.(targetInvId);
-        onOpenChange(false);
-      } else {
-        toast({
-          title: 'Failed to Delete Invoice',
-          description: res.error || `Could not delete invoice #${invoiceId}.`,
-          variant: 'destructive',
-        });
-      }
-    } catch (err: any) {
-      toast({
-        title: 'Error Deleting Invoice',
-        description: err?.message || 'An unexpected error occurred.',
-        variant: 'destructive',
-      });
-    } finally {
-      setIsDeleting(false);
-    }
-  };
-
   return (
     <Dialog open={isOpen} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-4xl w-[95vw] max-h-[92vh] overflow-y-auto p-4 sm:p-6 bg-slate-100">
@@ -1654,54 +1597,6 @@ export function InvoiceDetailsDialog({
                   Raise Credit Memo
                 </Button>
               )}
-
-            {canDelete &&
-              !isEditing &&
-              (confirmDelete ? (
-                <div className="inline-flex items-center gap-1.5 bg-rose-50 border border-rose-200 rounded-md px-2 py-1">
-                  <span className="text-[11px] font-semibold text-rose-800">
-                    Delete #{invoiceId}?
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="destructive"
-                    disabled={isDeleting}
-                    onClick={handleDeleteInvoice}
-                    className="h-6 px-2.5 text-[11px] font-bold"
-                  >
-                    {isDeleting ? (
-                      <>
-                        <Loader2 className="h-3 w-3 animate-spin mr-1" />
-                        Deleting...
-                      </>
-                    ) : (
-                      'Confirm Delete'
-                    )}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={isDeleting}
-                    onClick={() => setConfirmDelete(false)}
-                    className="h-6 px-2 text-[11px] text-slate-600 hover:text-slate-900"
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setConfirmDelete(true)}
-                  className="gap-1.5 text-xs font-semibold text-rose-600 border-rose-200 hover:bg-rose-50 hover:text-rose-700"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Delete Invoice
-                </Button>
-              ))}
           </div>
 
           <div className="flex items-center gap-2 w-full sm:w-auto justify-end">

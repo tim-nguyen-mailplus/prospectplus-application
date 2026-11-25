@@ -206,9 +206,9 @@ interface AuthContextType {
     updateUserProfile: (updates: Partial<UserProfile>) => Promise<void>;
     isSuperAdmin: boolean;
     is2FAVerified: boolean;
-    verify2FACode: (uid: string, code: string, secret?: string, method?: 'sms' | 'totp') => Promise<{ success: boolean }>;
+    verify2FACode: (uid: string, code: string, secret?: string, method?: 'sms' | 'totp' | 'email') => Promise<{ success: boolean }>;
     confirm2FAMobileAndSend: (uid: string, mobileNumber: string) => Promise<{ success: boolean; maskedMobile?: string; message?: string }>;
-    resend2FACode: (uid: string) => Promise<{ success: boolean; maskedMobile?: string; method?: string; secret?: string; qrDataUrl?: string; message?: string }>;
+    resend2FACode: (uid: string, method?: 'sms' | 'email') => Promise<{ success: boolean; maskedMobile?: string; maskedEmail?: string; method?: string; secret?: string; qrDataUrl?: string; message?: string }>;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -607,6 +607,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                                 hasMobile: Boolean(sendData.hasMobile),
                                 method: sendData.method || (sendData.isFranchisee ? 'select_method' : (profileData.twoFactorMethod || 'totp')),
                                 maskedMobile: sendData.maskedMobile,
+                                maskedEmail: sendData.maskedEmail,
                                 lastDigits: sendData.lastDigits,
                                 secret: sendData.secret,
                                 qrDataUrl: sendData.qrDataUrl,
@@ -646,7 +647,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         }
     }, [auth]);
 
-    const verify2FACode = useCallback(async (uid: string, code: string, secret?: string, method?: 'sms' | 'totp') => {
+    const verify2FACode = useCallback(async (uid: string, code: string, secret?: string, method?: 'sms' | 'totp' | 'email') => {
         const res = await fetch('/api/auth/2fa/verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -711,11 +712,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         return data;
     }, []);
 
-    const resend2FACode = useCallback(async (uid: string) => {
+    const resend2FACode = useCallback(async (uid: string, method: 'sms' | 'email' = 'sms') => {
         const res = await fetch('/api/auth/2fa/send', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ uid, method: 'sms', action: 'force_send' }),
+            body: JSON.stringify({ uid, method, action: 'force_send' }),
         });
         const data = await res.json();
         if (!data.success) {

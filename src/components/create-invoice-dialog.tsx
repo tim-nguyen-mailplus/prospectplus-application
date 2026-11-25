@@ -108,7 +108,6 @@ import {
   extractInvoiceYearMonth,
   getInvoiceForCompanyByMonth,
   isExcludedCustomerInvoicingInvoice,
-  deleteCompanyInvoiceFromFirebase,
 } from '@/services/firebase';
 import {
   calculateServiceWorkingDays,
@@ -125,7 +124,6 @@ import {
   deduplicateCompanyServices,
   resolveCanonicalServiceIdentity,
   canCreateCustomerInvoice,
-  canDeleteCustomerInvoice,
   isSecureCashParentAllowedService,
   SECURE_CASH_PARENT_ALLOWED_SERVICES,
   ServiceCatalogItem,
@@ -548,8 +546,6 @@ export function CreateInvoiceWorkbench({
 }: CreateInvoiceWorkbenchProps) {
   const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
-  const canDeleteInvoice = canDeleteCustomerInvoice(userProfile, isSuperAdmin);
-  const [isDeletingSubmittedInvoice, setIsDeletingSubmittedInvoice] = useState<boolean>(false);
   const [deletedInvoiceOverride, setDeletedInvoiceOverride] = useState<boolean>(false);
 
   // Track if invoice has been submitted in this session or already exists for the billing month
@@ -685,58 +681,6 @@ export function CreateInvoiceWorkbench({
   const isInvoiceLocked = Boolean(
     (hasExistingInvoice && !isEditingExistingInvoice) || isPeriodCompletedLocked
   );
-
-  const handleDeleteLockedInvoice = async () => {
-    if (!canDeleteInvoice || isDeletingSubmittedInvoice || isPeriodCompletedLocked) return;
-    const targetId = String(
-      submittedInvoiceId ||
-      validExistingMonthInvoice?.id ||
-      validExistingMonthInvoice?.documentId ||
-      validExistingMonthInvoice?.invoiceDocumentID ||
-      ''
-    ).trim();
-    if (!targetId) return;
-
-    const confirmed = window.confirm(
-      `Are you sure you want to permanently delete invoice #${targetId} for ${company.companyName || 'this customer'
-      }?`
-    );
-    if (!confirmed) return;
-
-    cancelPendingAutoAdvance();
-    setIsDeletingSubmittedInvoice(true);
-    try {
-      const res = await deleteCompanyInvoiceFromFirebase(
-        company.id,
-        validExistingMonthInvoice?.id || validExistingMonthInvoice?.documentId || targetId,
-        userProfile?.uid || user?.uid
-      );
-      if (res.success) {
-        setDeletedInvoiceOverride(true);
-        setFetchedMonthInvoice(null);
-        setSubmittedInvoiceId(null);
-        onInvoiceDeleted?.(targetId);
-        toast({
-          title: 'Invoice Deleted',
-          description: `Invoice #${targetId} has been deleted from the database. You can now submit a new invoice.`,
-        });
-      } else {
-        toast({
-          title: 'Failed to Delete Invoice',
-          description: res.error || `Could not delete invoice #${targetId}.`,
-          variant: 'destructive',
-        });
-      }
-    } catch (err: any) {
-      toast({
-        title: 'Error Deleting Invoice',
-        description: err?.message || 'An unexpected error occurred.',
-        variant: 'destructive',
-      });
-    } finally {
-      setIsDeletingSubmittedInvoice(false);
-    }
-  };
 
   // Customer Queue Navigation Helpers
   const currentQueueIndex = useMemo(() => {
@@ -2848,7 +2792,7 @@ export function CreateInvoiceWorkbench({
     return Number((linesSubtotal + adminFeeTotal).toFixed(2));
   }, [linesSubtotal, adminFeeTotal]);
 
-  // Eligible subtotal for fuel surcharge (excludes COGS (No GST) line items)
+  // Eligible subtotal for fuel surcharge (excludes COGS (No GST) / COGS (GST) line items)
   const fuelSurchargeBaseSubtotal = useMemo(() => {
     return calculateFuelSurchargeBaseSubtotal(lines, adminFeeTotal);
   }, [lines, adminFeeTotal]);
@@ -5040,28 +4984,6 @@ export function CreateInvoiceWorkbench({
                 <ChevronRight className="w-3.5 h-3.5 ml-1" />
               </Button>
             )}
-            {canDeleteInvoice && !isPeriodCompletedLocked && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={isDeletingSubmittedInvoice}
-                onClick={handleDeleteLockedInvoice}
-                className="border-rose-300 bg-white text-rose-600 hover:bg-rose-50 hover:text-rose-700 font-semibold text-xs h-9 px-3 gap-1.5"
-              >
-                {isDeletingSubmittedInvoice ? (
-                  <>
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    Deleting...
-                  </>
-                ) : (
-                  <>
-                    <Trash2 className="w-3.5 h-3.5" />
-                    Delete Invoice
-                  </>
-                )}
-              </Button>
-            )}
             {onCompleteMonthlyInvoicing && (
               <Button
                 type="button"
@@ -6371,7 +6293,7 @@ export function CreateInvoiceWorkbench({
                 <span>
                   Calculated on {isSecureCashParent ? 'linked account services' : 'eligible invoice subtotal'} (${(isSecureCashParent ? linkedFuelSurchargeBaseSubtotal : fuelSurchargeBaseSubtotal).toFixed(2)})
                   {hasFuelExemptLineItems && (
-                    <span className="ml-1 text-amber-700 font-medium">(excludes COGS (No GST))</span>
+                    <span className="ml-1 text-amber-700 font-medium">(excludes COGS)</span>
                   )}
                 </span>
                 {fuelSurchargeSource === 'company' ? (
@@ -7376,28 +7298,6 @@ export function CreateInvoiceWorkbench({
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       Edit Invoice
-                    </Button>
-                  )}
-                  {canDeleteInvoice && !isPeriodCompletedLocked && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={isDeletingSubmittedInvoice}
-                      onClick={handleDeleteLockedInvoice}
-                      className="border-rose-300 bg-white text-rose-600 hover:bg-rose-50 hover:text-rose-700 font-semibold text-xs h-9 px-3 gap-1.5"
-                    >
-                      {isDeletingSubmittedInvoice ? (
-                        <>
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          Deleting...
-                        </>
-                      ) : (
-                        <>
-                          <Trash2 className="w-3.5 h-3.5" />
-                          Delete Invoice
-                        </>
-                      )}
                     </Button>
                   )}
                   {onCompleteMonthlyInvoicing && (

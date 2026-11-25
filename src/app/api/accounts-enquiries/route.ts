@@ -75,6 +75,7 @@ export async function POST(req: NextRequest) {
       nextStepComments: body.nextStepComments,
       emailThreadUrl: body.emailThreadUrl,
       proofAttachments: Array.isArray(body.proofAttachments) ? body.proofAttachments : undefined,
+      queriedLineItems: Array.isArray(body.queriedLineItems) ? body.queriedLineItems : undefined,
       immediateAction: body.immediateAction || 'log_only',
       emailOptions: body.emailOptions,
     });

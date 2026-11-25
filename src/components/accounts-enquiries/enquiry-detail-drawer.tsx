@@ -33,6 +33,8 @@ import {
   EmailAttachmentItem,
 } from './email-attachments-input';
 import { ProofAttachmentsInput } from './proof-attachments-input';
+import { InvoiceCreditDrawer } from '@/components/invoices/invoice-credit-drawer';
+import type { SearchableInvoiceItem } from '@/app/api/invoices/search/route';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { canDeleteAccountsEnquiry } from '@/lib/lead-permissions';
@@ -54,6 +56,10 @@ import {
   wrapEnquiryEmailHtmlForPreview,
 } from '@/lib/accounts-enquiry-helper';
 import {
+  initiateOutboundCall,
+  resolveUserTelephonyProvider,
+} from '@/lib/telephony';
+import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
@@ -62,10 +68,13 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  FileCheck2,
   Loader2,
   Mail,
   Phone,
+  PhoneCall,
   Plus,
+  ReceiptText,
   Send,
   ShieldAlert,
   UserCheck,
@@ -101,7 +110,7 @@ interface EnquiryDetailDrawerProps {
 }
 
 type ActionTab = 'email' | 'escalate' | 'resolve';
-type ResolutionMode = 'current_rate' | 'offered_rate' | 'close_no_change';
+type ResolutionMode = 'current_rate' | 'offered_rate' | 'credit_issued' | 'close_no_change';
 type ResolutionMethod = 'phone' | 'email_yes' | 'franchisee_honoured';
 
 export function EnquiryDetailPanel({
@@ -173,8 +182,18 @@ export function EnquiryDetailPanel({
   const [resolveEmailSubject, setResolveEmailSubject] = useState('');
   const [resolveEmailSubjectEdited, setResolveEmailSubjectEdited] = useState(false);
   const [resolveCustomBody, setResolveCustomBody] = useState('');
+  const [resolveCustomBodyEdited, setResolveCustomBodyEdited] = useState(false);
   const [resolveShowPreview, setResolveShowPreview] = useState(true);
   const [resolveEmailAttachments, setResolveEmailAttachments] = useState<EmailAttachmentItem[]>([]);
+
+  // Non-Fuel Surcharge Credit Resolution state
+  const [customerInvoices, setCustomerInvoices] = useState<SearchableInvoiceItem[]>([]);
+  const [loadingCustomerInvoices, setLoadingCustomerInvoices] = useState(false);
+  const [selectedCreditInvoiceDocId, setSelectedCreditInvoiceDocId] = useState('');
+  const [creditDrawerOpen, setCreditDrawerOpen] = useState(false);
+  const [resolveCreditMemoNumber, setResolveCreditMemoNumber] = useState('');
+  const [resolveCreditMemoId, setResolveCreditMemoId] = useState('');
+  const [resolveCreditAmount, setResolveCreditAmount] = useState('');
 
   // Follow-up & escalation state
   const [followUpMethod, setFollowUpMethod] = useState<'phone' | 'email'>('phone');
@@ -193,6 +212,13 @@ export function EnquiryDetailPanel({
   const [chaseMethod, setChaseMethod] = useState<'phone' | 'email' | 'sms'>('phone');
   const [chaseNotes, setChaseNotes] = useState('');
   const [franchiseeToEmail, setFranchiseeToEmail] = useState('');
+  const [franchiseeInfo, setFranchiseeInfo] = useState<{
+    franchiseeId?: string;
+    franchiseeName?: string;
+    franchiseeContact?: string;
+    franchiseeEmail?: string;
+    franchiseeMobile?: string;
+  } | null>(null);
   const [franchiseeEmailFrom, setFranchiseeEmailFrom] = useState('accounts@mailplus.com.au');
   const [franchiseeEmailTemplate, setFranchiseeEmailTemplate] = useState<
     'next_service_followup' | 'urgent_second_chase' | 'custom'
@@ -348,6 +374,7 @@ export function EnquiryDetailPanel({
       !enquiry ||
       (enquiry.status !== 'franchisee_followup' && !enquiry.financeFranchiseeTrack?.enabled)
     ) {
+      setFranchiseeInfo(null);
       return;
     }
     setFranchiseeToEmail(enquiry.franchiseeEmail || '');
@@ -355,17 +382,24 @@ export function EnquiryDetailPanel({
     setChaseNotes('');
     applyFranchiseeTemplate('next_service_followup', enquiry);
 
-    if (!enquiry.franchiseeEmail) {
-      fetch(`/api/accounts-enquiries/${enquiry.id}/chase-franchisee-email`)
-        .then((r) => r.json())
-        .then((d) => {
-          if (d.success && d.franchiseeEmail) {
+    fetch(`/api/accounts-enquiries/${enquiry.id}/chase-franchisee-email`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.success) {
+          setFranchiseeInfo({
+            franchiseeId: d.franchiseeId || undefined,
+            franchiseeName: d.franchiseeName || enquiry.franchisee,
+            franchiseeContact: d.franchiseeContact || undefined,
+            franchiseeEmail: d.franchiseeEmail || enquiry.franchiseeEmail || undefined,
+            franchiseeMobile: d.franchiseeMobile || undefined,
+          });
+          if (!enquiry.franchiseeEmail && d.franchiseeEmail) {
             setFranchiseeToEmail(d.franchiseeEmail);
           }
-        })
-        .catch(() => { });
-    }
-  }, [enquiry?.id, enquiry?.status]);
+        }
+      })
+      .catch(() => { });
+  }, [enquiry?.id, enquiry?.status, enquiry?.financeFranchiseeTrack?.enabled]);
 
   useEffect(() => {
     if (!active) return;
@@ -403,6 +437,8 @@ export function EnquiryDetailPanel({
       enquiry.offeredFuelSurchargeRate ?? DEFAULT_OFFERED_FUEL_SURCHARGE_RATE;
     const rateStr = String(defaultOffered);
 
+    const isFuel = getEnquiryTypes(enquiry).includes('fuel_surcharge');
+
     setEmailTo(enquiry.contactEmail || '');
     setEmailTouched(false);
     setOfferedRateInput(rateStr);
@@ -413,11 +449,21 @@ export function EnquiryDetailPanel({
     setEscalateNotes('');
     setAdminOverrideNotes('');
     setResponseDate(new Date().toISOString().slice(0, 10));
-    setSendConfirmEmail(enquiry.status === 'offer_sent' && Boolean(enquiry.contactEmail));
+    setSendConfirmEmail(
+      isFuel
+        ? enquiry.status === 'offer_sent' && Boolean(enquiry.contactEmail)
+        : Boolean(enquiry.contactEmail)
+    );
     setResolutionMethod(enquiry.channel === 'email' ? 'email_yes' : 'phone');
-    setResolutionMode(enquiry.status === 'offer_sent' ? 'offered_rate' : 'current_rate');
+    setResolutionMode(
+      isFuel
+        ? enquiry.status === 'offer_sent'
+          ? 'offered_rate'
+          : 'current_rate'
+        : 'credit_issued'
+    );
 
-    setResolveEmailMode('template');
+    setResolveEmailMode(isFuel ? 'template' : 'custom');
     setResolveSelectedTemplateId('');
     setResolveToRecipients(
       enquiry.contactEmail?.trim() ? [enquiry.contactEmail.trim()] : []
@@ -429,8 +475,15 @@ export function EnquiryDetailPanel({
     setResolveEmailSubject('');
     setResolveEmailSubjectEdited(false);
     setResolveCustomBody('');
+    setResolveCustomBodyEdited(false);
     setResolveShowPreview(true);
     setResolveEmailAttachments([]);
+    setResolveCreditMemoNumber(enquiry.creditMemoNumber || '');
+    setResolveCreditMemoId(enquiry.creditMemoId || '');
+    setResolveCreditAmount(
+      enquiry.creditIssuedAmount !== undefined ? String(enquiry.creditIssuedAmount) : ''
+    );
+    setCreditDrawerOpen(false);
 
     const isStageFollowup =
       enquiry.status === 'sarah_followup' ||
@@ -552,8 +605,15 @@ export function EnquiryDetailPanel({
       if (tpl) {
         setResolveEmailSubject(compileTemplateStrings(tpl.subject || '', '').subject);
       }
-    } else if (resolveEmailMode === 'custom' && !resolveEmailSubject && enquiry?.companyName) {
-      setResolveEmailSubject(`MailPlus Accounts Enquiry Update — ${enquiry.companyName}`);
+    } else if (resolveEmailMode === 'custom' && enquiry?.companyName) {
+      if (resolutionMode === 'credit_issued' && resolveCreditMemoNumber.trim()) {
+        const invPart = enquiry.invoiceNumber ? ` (Invoice ${enquiry.invoiceNumber})` : '';
+        setResolveEmailSubject(
+          `Credit Memo ${resolveCreditMemoNumber.trim()} Issued — ${enquiry.companyName}${invPart}`
+        );
+      } else if (!resolveEmailSubject) {
+        setResolveEmailSubject(`Accounts Enquiry Update — ${enquiry.companyName}`);
+      }
     }
   }, [
     resolveEmailMode,
@@ -561,8 +621,131 @@ export function EnquiryDetailPanel({
     campaignTemplates,
     resolveEmailSubjectEdited,
     resolveEmailSubject,
+    resolveCreditMemoNumber,
+    resolutionMode,
     enquiry?.companyName,
+    enquiry?.invoiceNumber,
     compileTemplateStrings,
+  ]);
+
+  const isFuelSurchargeEnquiry = useMemo(
+    () => (enquiry ? getEnquiryTypes(enquiry).includes('fuel_surcharge') : true),
+    [enquiry]
+  );
+
+  // Load customer creditable invoices for non-fuel-surcharge enquiries
+  useEffect(() => {
+    if (!active || !enquiry || isFuelSurchargeEnquiry) {
+      setCustomerInvoices([]);
+      setSelectedCreditInvoiceDocId('');
+      return;
+    }
+    if (!enquiry.leadId && !enquiry.netsuiteId && !enquiry.companyName) {
+      setCustomerInvoices([]);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingCustomerInvoices(true);
+    const qs = new URLSearchParams({ mode: 'creditable' });
+    if (enquiry.leadId) qs.set('leadId', enquiry.leadId);
+    if (enquiry.netsuiteId) qs.set('netsuiteId', enquiry.netsuiteId);
+    if (enquiry.companyName) qs.set('companyName', enquiry.companyName);
+
+    fetch(`/api/accounts-enquiries/customer-invoices?${qs.toString()}`)
+      .then((r) => r.json())
+      .then((d) => {
+        if (cancelled) return;
+        const list: SearchableInvoiceItem[] =
+          d.success && Array.isArray(d.invoices) ? d.invoices : [];
+        setCustomerInvoices(list);
+
+        const targetInvNorm = (enquiry.invoiceNumber || '')
+          .trim()
+          .replace(/^#/, '')
+          .toLowerCase();
+        const matched = targetInvNorm
+          ? list.find(
+              (inv) =>
+                inv.invoiceNumber.trim().replace(/^#/, '').toLowerCase() === targetInvNorm
+            )
+          : undefined;
+        setSelectedCreditInvoiceDocId(matched?.docId || list[0]?.docId || '');
+      })
+      .catch(() => {
+        if (!cancelled) setCustomerInvoices([]);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingCustomerInvoices(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    active,
+    enquiry?.id,
+    enquiry?.leadId,
+    enquiry?.netsuiteId,
+    enquiry?.companyName,
+    enquiry?.invoiceNumber,
+    isFuelSurchargeEnquiry,
+  ]);
+
+  const selectedCreditInvoice = useMemo(
+    () => customerInvoices.find((inv) => inv.docId === selectedCreditInvoiceDocId) || null,
+    [customerInvoices, selectedCreditInvoiceDocId]
+  );
+
+  const buildCreditEmailDraft = React.useCallback(
+    (cmNumber: string, amountStr?: string, invNum?: string) => {
+      const contact = enquiry?.contactName?.trim() || 'Team';
+      const invRef = invNum || selectedCreditInvoice?.invoiceNumber || enquiry?.invoiceNumber;
+      const amtNum = amountStr && !Number.isNaN(Number(amountStr)) ? Number(amountStr) : 0;
+      const senderName =
+        userProfile?.displayName ||
+        `${userProfile?.firstName || ''} ${userProfile?.lastName || ''}`.trim() ||
+        user?.displayName ||
+        'MailPlus Accounts Team';
+
+      return [
+        `Hi ${contact},`,
+        '',
+        `Further to your accounts enquiry${invRef ? ` regarding Invoice ${invRef}` : ''}, we have processed a credit memo for your account.`,
+        '',
+        `Credit Memo Number: ${cmNumber}`,
+        ...(amtNum > 0 ? [`Credit Amount: $${amtNum.toFixed(2)} (inc. GST)`] : []),
+        '',
+        'Please allow a short time for this credit to reflect on your statement. If you have any questions, please reply to this email.',
+        '',
+        'Kind regards,',
+        senderName,
+      ].join('\n');
+    },
+    [enquiry?.contactName, enquiry?.invoiceNumber, selectedCreditInvoice?.invoiceNumber, userProfile, user]
+  );
+
+  useEffect(() => {
+    if (
+      isFuelSurchargeEnquiry ||
+      resolutionMode !== 'credit_issued' ||
+      resolveEmailMode !== 'custom' ||
+      resolveCustomBodyEdited ||
+      !resolveCreditMemoNumber.trim()
+    ) {
+      return;
+    }
+    setResolveCustomBody(
+      buildCreditEmailDraft(resolveCreditMemoNumber.trim(), resolveCreditAmount)
+    );
+  }, [
+    isFuelSurchargeEnquiry,
+    resolutionMode,
+    resolveEmailMode,
+    resolveCustomBodyEdited,
+    resolveCreditMemoNumber,
+    resolveCreditAmount,
+    buildCreditEmailDraft,
   ]);
 
   const emailError = useMemo(() => {
@@ -667,7 +850,8 @@ export function EnquiryDetailPanel({
     status: AccountsEnquiry['status'],
     label: string,
     notesOverride?: string,
-    customerEmailOptions?: Record<string, any>
+    customerEmailOptions?: Record<string, any>,
+    extraPayload?: Record<string, any>
   ) => {
     setBusy(true);
     try {
@@ -680,6 +864,7 @@ export function EnquiryDetailPanel({
           actor,
           ...(loggedInFromEmail ? { fromEmail: loggedInFromEmail } : {}),
           ...(customerEmailOptions ? { customerEmailOptions } : {}),
+          ...(extraPayload || {}),
         }),
       });
       const data = await res.json();
@@ -806,6 +991,38 @@ export function EnquiryDetailPanel({
         'Closed (No Change)',
         resolveNotes.trim(),
         customerEmailOptions
+      );
+      return;
+    }
+
+    if (resolutionMode === 'credit_issued') {
+      const cmNumber = resolveCreditMemoNumber.trim();
+      if (!cmNumber) {
+        toast({
+          title: 'Credit memo number required',
+          description: 'Create a credit memo for an invoice or enter an existing credit number before closing.',
+          variant: 'destructive',
+        });
+        return;
+      }
+      const amt =
+        resolveCreditAmount.trim() !== '' && !Number.isNaN(Number(resolveCreditAmount))
+          ? Number(resolveCreditAmount)
+          : undefined;
+      const linkedInv =
+        selectedCreditInvoice?.invoiceNumber || enquiry.invoiceNumber || undefined;
+      const defaultNote = `Closed with Credit Memo ${cmNumber}${linkedInv ? ` for Invoice ${linkedInv}` : ''}${amt ? ` ($${amt.toFixed(2)})` : ''}`;
+      patchStatus(
+        'closed_credit_issued',
+        'Closed (Credit Issued)',
+        resolveNotes.trim() || defaultNote,
+        customerEmailOptions,
+        {
+          creditMemoNumber: cmNumber,
+          ...(resolveCreditMemoId.trim() ? { creditMemoId: resolveCreditMemoId.trim() } : {}),
+          ...(amt !== undefined ? { creditIssuedAmount: amt } : {}),
+          ...(linkedInv ? { invoiceNumber: linkedInv } : {}),
+        }
       );
       return;
     }
@@ -1306,22 +1523,52 @@ export function EnquiryDetailPanel({
                 )}
               </div>
             </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-600">
-                Current Rate
-              </div>
-              <div className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
-                {currentRate}%
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] font-medium text-slate-600">
-                Offered Rate
-              </div>
-              <div className="mt-0.5 text-sm font-bold text-emerald-700 tabular-nums">
-                {offeredRate}%
-              </div>
-            </div>
+            {isFuelSurchargeEnquiry ? (
+              <>
+                <div>
+                  <div className="text-[11px] font-medium text-slate-600">
+                    Current Rate
+                  </div>
+                  <div className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums">
+                    {currentRate}%
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-medium text-slate-600">
+                    Offered Rate
+                  </div>
+                  <div className="mt-0.5 text-sm font-bold text-emerald-700 tabular-nums">
+                    {offeredRate}%
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-slate-600">
+                    Invoice #
+                  </div>
+                  <div
+                    className="mt-0.5 text-sm font-bold text-slate-900 tabular-nums truncate"
+                    title={enquiry.invoiceNumber || 'Not linked'}
+                  >
+                    {enquiry.invoiceNumber || 'Not linked'}
+                  </div>
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] font-medium text-slate-600">
+                    Credit Issued
+                  </div>
+                  <div className="mt-0.5 text-sm font-bold text-teal-800 tabular-nums truncate">
+                    {enquiry.creditMemoNumber
+                      ? `${enquiry.creditMemoNumber}${enquiry.creditIssuedAmount ? ` ($${Number(enquiry.creditIssuedAmount).toFixed(2)})` : ''}`
+                      : enquiry.creditIssuedAmount
+                        ? `$${Number(enquiry.creditIssuedAmount).toFixed(2)}`
+                        : 'None'}
+                  </div>
+                </div>
+              </>
+            )}
             <div className="min-w-0">
               <div className="text-[11px] font-medium text-slate-600">
                 Franchisee
@@ -1366,6 +1613,71 @@ export function EnquiryDetailPanel({
           {enquiry.summary && (
             <div className="px-4 py-3 text-sm text-slate-800 leading-relaxed">
               {enquiry.summary}
+            </div>
+          )}
+
+          {Array.isArray(enquiry.queriedLineItems) && enquiry.queriedLineItems.length > 0 && (
+            <div className="px-4 py-3 space-y-2 bg-slate-50/60">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                Queried Invoice Line Items ({enquiry.queriedLineItems.length})
+              </div>
+              <div className="space-y-1.5">
+                {enquiry.queriedLineItems.map((line) => {
+                  const issueLabel =
+                    line.issueType === 'incorrect_rate'
+                      ? 'Incorrect Rate'
+                      : line.issueType === 'incorrect_quantity'
+                        ? 'Incorrect Quantity'
+                        : line.issueType === 'both'
+                          ? 'Rate & Quantity'
+                          : 'Line Item Query';
+                  return (
+                    <div
+                      key={`drawer-qline-${line.lineIndex}-${line.service}`}
+                      className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs space-y-1"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900">{line.service}</span>
+                        <div className="flex items-center gap-2">
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] font-semibold bg-amber-50 text-amber-800 border-amber-200"
+                          >
+                            {issueLabel}
+                          </Badge>
+                          <span className="text-[11px] text-slate-600 tabular-nums">
+                            Billed: {line.qty} × ${Number(line.rate || 0).toFixed(2)} = $
+                            {Number(line.totalAmount || 0).toFixed(2)}
+                          </span>
+                        </div>
+                      </div>
+                      {(line.expectedRate !== undefined ||
+                        line.expectedQty !== undefined ||
+                        line.notes) && (
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-600">
+                          {line.expectedRate !== undefined && (
+                            <span>
+                              Expected Rate:{' '}
+                              <strong className="text-slate-900 tabular-nums">
+                                ${Number(line.expectedRate).toFixed(2)}
+                              </strong>
+                            </span>
+                          )}
+                          {line.expectedQty !== undefined && (
+                            <span>
+                              Expected Qty:{' '}
+                              <strong className="text-slate-900 tabular-nums">
+                                {line.expectedQty}
+                              </strong>
+                            </span>
+                          )}
+                          {line.notes && <span className="text-slate-700">· {line.notes}</span>}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           )}
 
@@ -1613,92 +1925,311 @@ export function EnquiryDetailPanel({
               </TabsTrigger>
             </TabsList>
 
-            {/* TAB 1: RESOLVE (Current Rate or New Rate) */}
+            {/* TAB 1: RESOLVE */}
             <TabsContent value="resolve" className="mt-4 space-y-4">
               <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
                 <div>
                   <h3 className="text-sm font-semibold text-slate-900">
-                    Resolve Enquiry
+                    Resolve &amp; Close Enquiry
                   </h3>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    Close this enquiry by keeping the current rate, applying a new
-                    agreed rate, or closing without any change.
+                    {isFuelSurchargeEnquiry
+                      ? 'Close this enquiry by keeping the current rate, applying a new agreed rate, or closing without any change.'
+                      : 'Close this enquiry by issuing an invoice credit and emailing the credit number to the customer, or closing without any change to the invoice.'}
                   </p>
                 </div>
 
                 {/* Mode Selector */}
-                <div
-                  role="radiogroup"
-                  aria-label="Resolution rate option"
-                  className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={resolutionMode === 'current_rate'}
-                    onClick={() => setResolutionMode('current_rate')}
-                    className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${resolutionMode === 'current_rate'
-                      ? 'border-[#095c7b] bg-[#095c7b]/5'
-                      : 'border-slate-200 hover:border-slate-300 bg-white'
-                      }`}
+                {isFuelSurchargeEnquiry ? (
+                  <div
+                    role="radiogroup"
+                    aria-label="Resolution rate option"
+                    className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
                   >
-                    <div className="text-xs font-semibold text-slate-900">
-                      Current Rate
-                    </div>
-                    <div className="text-base font-bold text-slate-900 tabular-nums mt-0.5">
-                      {currentRate}%
-                    </div>
-                    <p className="text-[11px] text-slate-600 mt-1">
-                      Keep existing rate
-                    </p>
-                  </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={resolutionMode === 'current_rate'}
+                      onClick={() => setResolutionMode('current_rate')}
+                      className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${resolutionMode === 'current_rate'
+                        ? 'border-[#095c7b] bg-[#095c7b]/5'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                        }`}
+                    >
+                      <div className="text-xs font-semibold text-slate-900">
+                        Current Rate
+                      </div>
+                      <div className="text-base font-bold text-slate-900 tabular-nums mt-0.5">
+                        {currentRate}%
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-1">
+                        Keep existing rate
+                      </p>
+                    </button>
 
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={resolutionMode === 'offered_rate'}
-                    onClick={() => setResolutionMode('offered_rate')}
-                    className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${resolutionMode === 'offered_rate'
-                      ? 'border-emerald-600 bg-emerald-50/60'
-                      : 'border-slate-200 hover:border-slate-300 bg-white'
-                      }`}
-                  >
-                    <div className="text-xs font-semibold text-slate-900">
-                      Offered Rate
-                    </div>
-                    <div className="text-base font-bold text-emerald-700 tabular-nums mt-0.5">
-                      {offeredRate}%
-                    </div>
-                    <p className="text-[11px] text-slate-600 mt-1">
-                      Apply standard offer
-                    </p>
-                  </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={resolutionMode === 'offered_rate'}
+                      onClick={() => setResolutionMode('offered_rate')}
+                      className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${resolutionMode === 'offered_rate'
+                        ? 'border-emerald-600 bg-emerald-50/60'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                        }`}
+                    >
+                      <div className="text-xs font-semibold text-slate-900">
+                        Offered Rate
+                      </div>
+                      <div className="text-base font-bold text-emerald-700 tabular-nums mt-0.5">
+                        {offeredRate}%
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-1">
+                        Apply standard offer
+                      </p>
+                    </button>
 
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={resolutionMode === 'close_no_change'}
-                    onClick={() => setResolutionMode('close_no_change')}
-                    className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${resolutionMode === 'close_no_change'
-                      ? 'border-slate-700 bg-slate-100/80'
-                      : 'border-slate-200 hover:border-slate-300 bg-white'
-                      }`}
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={resolutionMode === 'close_no_change'}
+                      onClick={() => setResolutionMode('close_no_change')}
+                      className={`text-left rounded-lg border p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${resolutionMode === 'close_no_change'
+                        ? 'border-slate-700 bg-slate-100/80'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                        }`}
+                    >
+                      <div className="text-xs font-semibold text-slate-900">
+                        Close / Cancel
+                      </div>
+                      <div className="text-base font-bold text-slate-700 mt-0.5">
+                        No Change
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-1">
+                        Close without any change
+                      </p>
+                    </button>
+                  </div>
+                ) : (
+                  <div
+                    role="radiogroup"
+                    aria-label="Enquiry resolution option"
+                    className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
                   >
-                    <div className="text-xs font-semibold text-slate-900">
-                      Close / Cancel
-                    </div>
-                    <div className="text-base font-bold text-slate-700 mt-0.5">
-                      No Change
-                    </div>
-                    <p className="text-[11px] text-slate-600 mt-1">
-                      Close without any change
-                    </p>
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={resolutionMode === 'credit_issued'}
+                      onClick={() => setResolutionMode('credit_issued')}
+                      className={`text-left rounded-lg border p-3.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${resolutionMode === 'credit_issued'
+                        ? 'border-[#095c7b] bg-[#095c7b]/5'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                        }`}
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                        <ReceiptText className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                        <span>Issue Credit &amp; Close</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                        Create a credit memo for an invoice, add the credit # to the customer email, and close.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={resolutionMode === 'close_no_change'}
+                      onClick={() => setResolutionMode('close_no_change')}
+                      className={`text-left rounded-lg border p-3.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${resolutionMode === 'close_no_change'
+                        ? 'border-slate-700 bg-slate-100/80'
+                        : 'border-slate-200 hover:border-slate-300 bg-white'
+                        }`}
+                    >
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
+                        <span>Close (No Change)</span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                        Close enquiry without any credit or change to the invoice.
+                      </p>
+                    </button>
+                  </div>
+                )}
 
                 {resolutionMode === 'close_no_change' ? (
                   <div className="rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700">
-                    Closes this enquiry without changing any rate, NetSuite record, or creating a cancellation ticket. Notes are required.
+                    {isFuelSurchargeEnquiry
+                      ? 'Closes this enquiry without changing any rate, NetSuite record, or creating a cancellation ticket. Notes are required.'
+                      : 'Closes this enquiry without issuing a credit memo or changing any invoice. Resolution notes are required.'}
+                  </div>
+                ) : resolutionMode === 'credit_issued' ? (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-semibold text-slate-900">
+                          Step 1: Invoice &amp; Credit Memo
+                        </h4>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          Select an invoice to raise a new NetSuite credit memo, or enter an existing credit number.
+                        </p>
+                      </div>
+                      {resolveCreditMemoNumber.trim() && (
+                        <Badge className="bg-teal-100 text-teal-900 border border-teal-300 text-[11px] shrink-0">
+                          <FileCheck2 className="h-3 w-3 mr-1" aria-hidden="true" />
+                          {resolveCreditMemoNumber.trim()}
+                        </Badge>
+                      )}
+                    </div>
+
+                    {/* Customer Invoice Picker + Create Credit Memo Button */}
+                    <div className="space-y-1.5">
+                      <Label className="text-xs font-medium text-slate-700">
+                        Customer Invoice
+                      </Label>
+                      {loadingCustomerInvoices ? (
+                        <div className="h-9 rounded-md border border-slate-200 bg-white px-3 flex items-center gap-2 text-xs text-slate-600">
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          Loading customer invoices...
+                        </div>
+                      ) : customerInvoices.length === 0 ? (
+                        <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+                          No synced invoices found for this customer. You can still enter a credit memo number manually below.
+                        </div>
+                      ) : (
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <div className="flex-1 min-w-0">
+                            <SearchableSelect
+                              value={selectedCreditInvoiceDocId}
+                              onValueChange={setSelectedCreditInvoiceDocId}
+                              options={customerInvoices.map((inv) => ({
+                                value: inv.docId,
+                                label: `${inv.invoiceNumber} (${inv.status})`,
+                                sublabel: `Total $${inv.totalAmountIncGst.toFixed(2)} · Bal $${inv.balanceDue.toFixed(2)}${inv.invoiceDate ? ` · ${inv.invoiceDate}` : ''}`,
+                              }))}
+                              placeholder="Select customer invoice..."
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => setCreditDrawerOpen(true)}
+                            disabled={
+                              busy ||
+                              !selectedCreditInvoice ||
+                              !selectedCreditInvoice.invoiceInternalId ||
+                              selectedCreditInvoice.status === 'Credited' ||
+                              selectedCreditInvoice.status === 'Voided'
+                            }
+                            className="h-9 bg-[#095c7b] hover:bg-[#07475f] text-white text-xs shrink-0 gap-1.5"
+                          >
+                            <ReceiptText className="h-3.5 w-3.5" aria-hidden="true" />
+                            Create Credit Memo
+                          </Button>
+                        </div>
+                      )}
+                      {selectedCreditInvoice && !selectedCreditInvoice.invoiceInternalId && (
+                        <p className="text-[11px] text-amber-700">
+                          Selected invoice has no NetSuite Internal ID and cannot be credited via API. Enter a manual credit number below if raised in NetSuite.
+                        </p>
+                      )}
+                      {selectedCreditInvoice && selectedCreditInvoice.creditMemos.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          <span className="text-[11px] text-slate-500">Existing credits:</span>
+                          {selectedCreditInvoice.creditMemos.map((cm) => (
+                            <button
+                              key={cm.creditMemoId || cm.creditMemoNumber}
+                              type="button"
+                              onClick={() => {
+                                setResolveCreditMemoNumber(cm.creditMemoNumber);
+                                if (cm.creditMemoId) setResolveCreditMemoId(cm.creditMemoId);
+                                if (cm.amountIncGst !== undefined) {
+                                  setResolveCreditAmount(String(Number(cm.amountIncGst).toFixed(2)));
+                                }
+                                if (sendConfirmEmail && resolveEmailMode === 'custom') {
+                                  setResolveEmailSubject(
+                                    `Credit Memo ${cm.creditMemoNumber} Issued — ${enquiry.companyName} (Invoice ${selectedCreditInvoice.invoiceNumber})`
+                                  );
+                                  setResolveEmailSubjectEdited(true);
+                                  setResolveCustomBody(
+                                    buildCreditEmailDraft(
+                                      cm.creditMemoNumber,
+                                      cm.amountIncGst !== undefined ? String(cm.amountIncGst) : '',
+                                      selectedCreditInvoice.invoiceNumber
+                                    )
+                                  );
+                                  setResolveCustomBodyEdited(false);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-800 hover:bg-teal-100 cursor-pointer"
+                            >
+                              Use {cm.creditMemoNumber} (${Number(cm.amountIncGst || 0).toFixed(2)})
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Credit Memo Number & Amount */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <Label
+                          htmlFor="resolve-credit-memo-number"
+                          className="text-xs font-medium text-slate-700"
+                        >
+                          Credit Memo Number <span className="text-rose-600">*</span>
+                        </Label>
+                        <Input
+                          id="resolve-credit-memo-number"
+                          value={resolveCreditMemoNumber}
+                          onChange={(e) => setResolveCreditMemoNumber(e.target.value)}
+                          placeholder="e.g. CM12345"
+                          className="mt-1 h-8 text-xs bg-white font-mono"
+                        />
+                      </div>
+                      <div>
+                        <Label
+                          htmlFor="resolve-credit-amount"
+                          className="text-xs font-medium text-slate-700"
+                        >
+                          Credit Amount (inc. GST) <span className="text-slate-400 font-normal">(Optional)</span>
+                        </Label>
+                        <Input
+                          id="resolve-credit-amount"
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={resolveCreditAmount}
+                          onChange={(e) => setResolveCreditAmount(e.target.value)}
+                          placeholder="0.00"
+                          className="mt-1 h-8 text-xs bg-white tabular-nums"
+                        />
+                      </div>
+                    </div>
+
+                    {resolveCreditMemoNumber.trim() && sendConfirmEmail && resolveEmailMode === 'custom' && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-teal-200 bg-teal-50/70 px-3 py-2 text-xs text-teal-900">
+                        <span>
+                          Credit <strong>{resolveCreditMemoNumber.trim()}</strong> is ready to include in the customer email below.
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-[11px] bg-white border-teal-300 text-teal-900 hover:bg-teal-100 shrink-0"
+                          onClick={() => {
+                            const cm = resolveCreditMemoNumber.trim();
+                            const invRef = selectedCreditInvoice?.invoiceNumber || enquiry.invoiceNumber;
+                            setResolveEmailSubject(
+                              `Credit Memo ${cm} Issued — ${enquiry.companyName}${invRef ? ` (Invoice ${invRef})` : ''}`
+                            );
+                            setResolveEmailSubjectEdited(true);
+                            setResolveCustomBody(buildCreditEmailDraft(cm, resolveCreditAmount, invRef));
+                            setResolveCustomBodyEdited(false);
+                          }}
+                        >
+                          Sync to Email
+                        </Button>
+                      </div>
+                    )}
                   </div>
                 ) : resolutionMode === 'current_rate' ? (
                   <div className="rounded-lg border border-emerald-200 bg-emerald-50/50 px-3.5 py-2.5 flex items-center justify-between text-xs">
@@ -1795,7 +2326,9 @@ export function EnquiryDetailPanel({
                         <Mail className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
                         {resolutionMode === 'offered_rate'
                           ? 'Email rate confirmation to customer (Optional)'
-                          : 'Send email to customer (Optional)'}
+                          : resolutionMode === 'credit_issued'
+                            ? 'Step 2: Email credit confirmation to customer'
+                            : 'Send email to customer (Optional)'}
                       </Label>
                       <p className="text-[11px] text-slate-600 mt-0.5">
                         {user?.email
@@ -2137,9 +2670,12 @@ export function EnquiryDetailPanel({
                           <Textarea
                             id="resolve-custom-body"
                             value={resolveCustomBody}
-                            onChange={(e) => setResolveCustomBody(e.target.value)}
+                            onChange={(e) => {
+                              setResolveCustomBody(e.target.value);
+                              setResolveCustomBodyEdited(true);
+                            }}
                             placeholder="Write your message to the customer..."
-                            rows={4}
+                            rows={6}
                             className="text-xs"
                           />
                         </div>
@@ -2183,10 +2719,14 @@ export function EnquiryDetailPanel({
                     }
                     placeholder={
                       resolutionMode === 'close_no_change'
-                        ? 'Required: explain why this enquiry is being closed/cancelled without changes...'
-                        : resolutionMode === 'current_rate'
-                          ? 'e.g. Explained surcharge calculation on phone; customer happy to continue.'
-                          : 'e.g. Customer agreed to revised rate via phone/email.'
+                        ? isFuelSurchargeEnquiry
+                          ? 'Required: explain why this enquiry is being closed/cancelled without changes...'
+                          : 'Required: explain why this enquiry is being closed without changing the invoice...'
+                        : resolutionMode === 'credit_issued'
+                          ? 'e.g. Raised credit memo for missed service and emailed customer.'
+                          : resolutionMode === 'current_rate'
+                            ? 'e.g. Explained surcharge calculation on phone; customer happy to continue.'
+                            : 'e.g. Customer agreed to revised rate via phone/email.'
                     }
                     rows={2}
                     className="mt-1 text-sm"
@@ -2205,12 +2745,13 @@ export function EnquiryDetailPanel({
                   disabled={
                     busy ||
                     (resolutionMode === 'close_no_change' && !resolveNotes.trim()) ||
+                    (resolutionMode === 'credit_issued' && !resolveCreditMemoNumber.trim()) ||
                     Boolean(resolveEmailValidationError)
                   }
                   onClick={handleResolveSubmit}
                   className={`w-full text-white ${resolutionMode === 'close_no_change'
                     ? 'bg-slate-800 hover:bg-slate-900'
-                    : resolutionMode === 'current_rate'
+                    : resolutionMode === 'current_rate' || resolutionMode === 'credit_issued'
                       ? 'bg-[#095c7b] hover:bg-[#07475f]'
                       : 'bg-emerald-600 hover:bg-emerald-700'
                     }`}
@@ -2225,9 +2766,15 @@ export function EnquiryDetailPanel({
                   )}
                   {resolutionMode === 'close_no_change'
                     ? 'Close Enquiry (No Change)'
-                    : resolutionMode === 'current_rate'
-                      ? `Resolve at ${currentRate}% (Current Rate)`
-                      : `Apply ${offeredRate}% & Resolve`}
+                    : resolutionMode === 'credit_issued'
+                      ? !resolveCreditMemoNumber.trim()
+                        ? 'Enter or Create Credit Memo to Close'
+                        : sendConfirmEmail
+                          ? 'Send Email & Close Enquiry'
+                          : 'Close Enquiry (Credit Issued)'
+                      : resolutionMode === 'current_rate'
+                        ? `Resolve at ${currentRate}% (Current Rate)`
+                        : `Apply ${offeredRate}% & Resolve`}
                 </Button>
               </div>
             </TabsContent>
@@ -2773,6 +3320,72 @@ export function EnquiryDetailPanel({
                       3 CS contact attempts had no response. The assigned franchisee
                       should raise the {offeredRate}% offer at the next service.
                     </p>
+
+                    {/* Linked Franchisee Details & AirCall Click-to-Dial */}
+                    <div className="rounded-lg border border-amber-200/80 bg-white p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-[11px] font-semibold uppercase text-slate-500">
+                          Linked Franchisee Details
+                        </div>
+                        {franchiseeInfo?.franchiseeMobile && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={busy}
+                            onClick={async () => {
+                              const mobile = franchiseeInfo.franchiseeMobile!;
+                              const provider = resolveUserTelephonyProvider(userProfile);
+                              const providerLabel = provider === 'dialpad' ? 'Dialpad' : 'AirCall';
+                              initiateOutboundCall(mobile, userProfile);
+                              await callEndpoint(
+                                `/api/accounts-enquiries/${enquiry.id}/follow-up`,
+                                {
+                                  stage: 'franchisee_chase',
+                                  method: 'phone',
+                                  outcome: 'chased',
+                                  notes: `Initiated ${providerLabel} call to ${franchiseeInfo.franchiseeContact || franchiseeInfo.franchiseeName || enquiry.franchisee} (${mobile})`,
+                                  phoneNumber: mobile,
+                                  telephonyProvider: provider,
+                                  franchiseeId: franchiseeInfo.franchiseeId,
+                                  franchiseeName: franchiseeInfo.franchiseeName || enquiry.franchisee,
+                                  actorEmail: user?.email || undefined,
+                                },
+                                `Calling ${mobile} via ${providerLabel}`
+                              );
+                            }}
+                            className="h-7 px-2.5 text-xs bg-[#095c7b] hover:bg-[#074760] text-white gap-1.5"
+                          >
+                            <PhoneCall className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Call via AirCall ({franchiseeInfo.franchiseeMobile})</span>
+                          </Button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                        <div>
+                          <div className="text-[10px] font-medium text-slate-500">Franchisee</div>
+                          <div className="font-semibold text-slate-900 truncate">
+                            {franchiseeInfo?.franchiseeName || enquiry.franchisee || 'N/A'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-medium text-slate-500">Contact</div>
+                          <div className="font-medium text-slate-800 truncate">
+                            {franchiseeInfo?.franchiseeContact || '—'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-[10px] font-medium text-slate-500">Email</div>
+                          <div className="font-medium text-slate-800 truncate">
+                            {franchiseeInfo?.franchiseeEmail || enquiry.franchiseeEmail || '—'}
+                          </div>
+                        </div>
+                      </div>
+                      {!franchiseeInfo?.franchiseeMobile && (
+                        <div className="text-[11px] text-slate-500">
+                          No mobile number found on the linked franchisee record.
+                        </div>
+                      )}
+                    </div>
 
                     {/* Chase History */}
                     {(enquiry.franchiseeChaseLogs?.length || 0) > 0 && (
@@ -3353,6 +3966,75 @@ export function EnquiryDetailPanel({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <InvoiceCreditDrawer
+        open={creditDrawerOpen}
+        onOpenChange={setCreditDrawerOpen}
+        invoice={selectedCreditInvoice}
+        onSuccess={(result) => {
+          const cmNumber = result.creditMemoNumber;
+          const prevCredited = Number(selectedCreditInvoice?.creditedAmount || 0);
+          const nextCredited = Number(result.invoicePatch?.creditedAmount ?? prevCredited);
+          const delta =
+            nextCredited > prevCredited
+              ? Number((nextCredited - prevCredited).toFixed(2))
+              : undefined;
+          const amtStr = delta !== undefined ? delta.toFixed(2) : '';
+
+          setResolveCreditMemoNumber(cmNumber);
+          setResolveCreditMemoId(result.creditMemoId);
+          if (amtStr) {
+            setResolveCreditAmount(amtStr);
+          }
+
+          if (selectedCreditInvoice) {
+            const creditDateIso = new Date().toISOString().slice(0, 10);
+            const incGst = delta ?? 0;
+            const exGst = Number((incGst / 1.1).toFixed(2));
+            const gst = Number((incGst - exGst).toFixed(2));
+            setCustomerInvoices((prev) =>
+              prev.map((inv) =>
+                inv.docId === result.invoiceDocId
+                  ? {
+                      ...inv,
+                      ...result.invoicePatch,
+                      creditMemos: Array.isArray(result.invoicePatch?.creditMemos)
+                        ? result.invoicePatch.creditMemos
+                        : [
+                            ...(inv.creditMemos || []),
+                            {
+                              creditMemoId: result.creditMemoId,
+                              creditMemoInternalId: result.creditMemoId,
+                              creditMemoNumber: cmNumber,
+                              creditDate: creditDateIso,
+                              creditMonth: creditDateIso.slice(0, 7),
+                              amountExGst: exGst,
+                              gstAmount: gst,
+                              amountIncGst: incGst,
+                              creditType:
+                                inv.totalAmountIncGst > 0 && incGst >= inv.totalAmountIncGst - 0.01
+                                  ? 'Full'
+                                  : 'Partial',
+                            },
+                          ],
+                    }
+                  : inv
+              )
+            );
+          }
+
+          const invRef = selectedCreditInvoice?.invoiceNumber || enquiry.invoiceNumber;
+          if (!resolveEmailSubjectEdited) {
+            setResolveEmailSubject(
+              `Credit Memo ${cmNumber} Issued — ${enquiry.companyName}${invRef ? ` (Invoice ${invRef})` : ''}`
+            );
+            setResolveEmailSubjectEdited(true);
+          }
+          if (!resolveCustomBodyEdited) {
+            setResolveCustomBody(buildCreditEmailDraft(cmNumber, amtStr, invRef));
+          }
+        }}
+      />
     </div>
   );
 }

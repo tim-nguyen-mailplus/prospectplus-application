@@ -606,6 +606,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     // Marketing
     '/admin/marketing/lead-campaigns': { label: 'Lead Campaigns', category: 'Marketing', icon: Tag, href: '/admin/marketing/lead-campaigns' },
     '/admin/marketing/campaigns': { label: 'Campaigns & Queues', category: 'Marketing', icon: Mail, href: '/admin/marketing/campaigns' },
+    '/admin/marketing/surveys': { label: 'Surveys & Feedback', category: 'Marketing', icon: ClipboardCheck, href: '/admin/marketing/surveys' },
     '/admin/marketing/nurture-journeys': { label: 'Nurture Journeys', category: 'Marketing', icon: Settings, href: '/admin/marketing/nurture-journeys' },
     '/admin/marketing/nurture-report': { label: 'Nurture Reporting', category: 'Marketing', icon: BarChart2, href: '/admin/marketing/nurture-report' },
     '/admin/marketing': { label: 'Templates & Library', category: 'Marketing', icon: FileText, href: '/admin/marketing' },
@@ -1016,7 +1017,8 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
     (pathname.startsWith('/franchisee/leave-register') && !user) ||
     pathname.startsWith('/privacy-policy') ||
     pathname.startsWith('/terms') ||
-    pathname.startsWith('/accept-terms')
+    pathname.startsWith('/accept-terms') ||
+    pathname.startsWith('/survey')
   ) {
     return <main className="flex min-h-svh flex-1 flex-col bg-[#d0dfcd]">{children}</main>;
   }
@@ -1278,6 +1280,7 @@ export function AppLayout({ children }: { children: React.ReactNode }) {
           items.push({ href: '/admin/marketing/campaigns', label: 'Campaigns & Queues', icon: Mail });
         }
         if (canViewMarketingCampaignTools) {
+          items.push({ href: '/admin/marketing/surveys', label: 'Surveys & Feedback', icon: ClipboardCheck });
           items.push({ href: '/admin/marketing/nurture-journeys', label: 'Nurture Journeys', icon: Settings });
           items.push({ href: '/admin/marketing/nurture-report', label: 'Nurture Reporting', icon: BarChart2 });
         }

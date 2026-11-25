@@ -501,10 +501,10 @@ export function isLineGstApplied(item?: { gstApplicable?: 'Yes' | 'No' | boolean
   return true;
 }
 
-const COGS_NO_GST_PATTERN = /^cogs\s*\(\s*no\s*gst\s*\)$/i;
+const FUEL_EXEMPT_COGS_PATTERN = /^cogs\s*\(\s*(?:no\s*)?gst\s*\)$/i;
 
 /**
- * Returns true if a line item is exempt from fuel surcharge (e.g. "COGS (No GST)").
+ * Returns true if a line item is exempt from fuel surcharge (e.g. "COGS (No GST)" or "COGS (GST)").
  */
 export function isFuelSurchargeExemptLineItem(
   item?: {
@@ -529,12 +529,12 @@ export function isFuelSurchargeExemptLineItem(
   ];
   return candidates.some((c) => {
     const trimmed = String(c ?? '').trim();
-    return trimmed.length > 0 && COGS_NO_GST_PATTERN.test(trimmed);
+    return trimmed.length > 0 && FUEL_EXEMPT_COGS_PATTERN.test(trimmed);
   });
 }
 
 /**
- * Calculates the fuel-surcharge-eligible subtotal (excluding exempt items such as "COGS (No GST)").
+ * Calculates the fuel-surcharge-eligible subtotal (excluding exempt items such as "COGS (No GST)" and "COGS (GST)").
  */
 export function calculateFuelSurchargeBaseSubtotal(
   lines: Array<{

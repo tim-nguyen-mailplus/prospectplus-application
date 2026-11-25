@@ -7,6 +7,9 @@ import { sendCompanyCustomerUpdateToNetSuite, sendContactToNetSuite } from '@/se
 import { recordCustomerFuelSurchargeChange } from '@/lib/fuel-surcharge-history-server';
 import { getFranchiseeInfoForLead } from '@/lib/cancellation-franchisee-email';
 import { evaluateInvoiceUnpaid } from '@/lib/debt-management-server';
+import { getInvoiceLineItems } from '@/lib/utils';
+import type { SearchableInvoiceItem } from '@/app/api/invoices/search/route';
+import type { InvoiceCreditMemoSummary } from '@/lib/accounting-types';
 import {
   AccountsEnquiry,
   AccountsEnquiryCallLog,
@@ -21,6 +24,7 @@ import {
   CsTrackState,
   FinanceFranchiseeTrackState,
   FranchiseeChaseLog,
+  QueriedInvoiceLineItem,
   SarahFollowUpAttempt,
   SarahFollowUpOutcome,
   StraightToSarahReason,
@@ -331,17 +335,36 @@ async function resolveCustomerRecord(input: {
   return {};
 }
 
-async function appendLeadActivity(leadId: string | undefined, notes: string, author: string) {
+async function appendLeadActivity(
+  leadId: string | undefined,
+  notes: string,
+  author: string,
+  options?: {
+    type?: 'Call' | 'Email' | 'Note' | 'Update';
+    targetCollection?: 'companies' | 'leads';
+    extra?: Record<string, any>;
+  }
+) {
   if (!leadId) return;
   try {
-    await adminDb.collection('leads').doc(leadId).collection('activity').add({
-      type: 'Update',
-      date: new Date().toISOString(),
-      notes,
-      author,
-    });
+    let colName: 'companies' | 'leads' | undefined = options?.targetCollection;
+    if (!colName) {
+      const compSnap = await adminDb.collection('companies').doc(leadId).get().catch(() => null);
+      colName = compSnap?.exists ? 'companies' : 'leads';
+    }
+    await adminDb
+      .collection(colName)
+      .doc(leadId)
+      .collection('activity')
+      .add({
+        type: options?.type || 'Update',
+        date: new Date().toISOString(),
+        notes,
+        author,
+        ...(options?.extra || {}),
+      });
   } catch (err) {
-    console.warn('[AccountsEnquiry] Failed to log lead activity:', err);
+    console.warn('[AccountsEnquiry] Failed to log customer activity:', err);
   }
 }
 
@@ -615,6 +638,16 @@ export async function addCustomerContactForEnquiry(input: {
   };
 }
 
+export interface CustomerOpenInvoiceLineItem {
+  lineIndex: number;
+  itemId?: string;
+  service: string;
+  itemDetails?: string;
+  qty: number;
+  rate: number;
+  totalAmount: number;
+}
+
 export interface CustomerOpenInvoiceOption {
   id: string;
   invoiceNumber: string;
@@ -623,6 +656,7 @@ export interface CustomerOpenInvoiceOption {
   status: string;
   invoiceDate?: string;
   dueDate?: string;
+  lineItems?: CustomerOpenInvoiceLineItem[];
 }
 
 export async function getCustomerOpenInvoicesForEnquiry(input: {
@@ -670,6 +704,17 @@ export async function getCustomerOpenInvoicesForEnquiry(input: {
             : undefined;
     const dueDate = typeof inv.dueDate === 'string' ? inv.dueDate : undefined;
 
+    const rawLineItems = getInvoiceLineItems(inv);
+    const lineItems: CustomerOpenInvoiceLineItem[] = rawLineItems.map((li, idx) => ({
+      lineIndex: idx,
+      ...(li.itemId ? { itemId: String(li.itemId) } : {}),
+      service: String(li.service || 'Line Item'),
+      ...(li.itemDetails ? { itemDetails: String(li.itemDetails) } : {}),
+      qty: Number(li.qty ?? 1),
+      rate: Number(li.rate ?? 0),
+      totalAmount: Number(li.totalAmount ?? Number(li.qty ?? 1) * Number(li.rate ?? 0)),
+    }));
+
     openInvoices.push({
       id: docSnap.id,
       invoiceNumber,
@@ -678,6 +723,7 @@ export async function getCustomerOpenInvoicesForEnquiry(input: {
       status: evalRes.status || 'Open',
       ...(invoiceDate ? { invoiceDate } : {}),
       ...(dueDate ? { dueDate } : {}),
+      ...(lineItems.length > 0 ? { lineItems } : {}),
     });
   }
 
@@ -688,6 +734,201 @@ export async function getCustomerOpenInvoicesForEnquiry(input: {
       return db - da;
     })
     .slice(0, 25);
+}
+
+export async function getCustomerCreditableInvoicesForEnquiry(input: {
+  leadId?: string;
+  netsuiteId?: string;
+  companyName?: string;
+}): Promise<SearchableInvoiceItem[]> {
+  const resolved = await resolveCustomerRecord(input);
+  if (!resolved.leadId || !resolved.targetCollection) return [];
+
+  const parentRef = adminDb.collection(resolved.targetCollection).doc(resolved.leadId);
+  const [compSnap, invSnap] = await Promise.all([
+    parentRef.get().catch(() => null),
+    parentRef.collection('invoices').get().catch(() => null),
+  ]);
+
+  if (!invSnap || invSnap.empty) return [];
+  const comp = (compSnap?.exists ? compSnap.data() : {}) || {};
+
+  const parseNum = (val: unknown): number => {
+    if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+    if (typeof val === 'string') {
+      const cleaned = val.replace(/[$,\s]/g, '').trim();
+      const parsed = Number(cleaned);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+    return 0;
+  };
+
+  const round2 = (n: number): number => Number((Number.isFinite(n) ? n : 0).toFixed(2));
+
+  const toIso = (val: any): string => {
+    if (!val) return '';
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return trimmed.slice(0, 10);
+      const parsed = new Date(trimmed);
+      return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0, 10);
+    }
+    if (typeof val?.toDate === 'function') {
+      return val.toDate().toISOString().slice(0, 10);
+    }
+    return '';
+  };
+
+  const items: SearchableInvoiceItem[] = [];
+  for (const docSnap of invSnap.docs) {
+    const data = docSnap.data() || {};
+    const invoiceNumber = String(
+      data.documentNumber ||
+        data.invoiceDocumentID ||
+        data.documentId ||
+        data.tranId ||
+        data.invoiceNumber ||
+        data.invoiceNum ||
+        docSnap.id
+    )
+      .trim()
+      .replace(/^#/, '');
+
+    if (!invoiceNumber) continue;
+
+    const invoiceInternalId = String(
+      data.invoiceId || data.netsuiteId || data.internalId || ''
+    ).trim();
+    const lineItems = getInvoiceLineItems(data as any);
+
+    const totalAmountExGst = round2(
+      parseNum(data.totalAmountExGst ?? data.amountExGst ?? data.subtotal ?? 0)
+    );
+    const parsedTax = round2(parseNum(data.gstAmount ?? data.taxTotal ?? 0));
+    let totalAmountIncGst = round2(
+      parseNum(
+        data.totalAmountIncGst ??
+          data.totalIncGst ??
+          data.invoiceTotal ??
+          data.totalAmount ??
+          data.amountIncGst ??
+          data.total ??
+          (totalAmountExGst > 0 ? totalAmountExGst + parsedTax : 0)
+      )
+    );
+    if (totalAmountIncGst <= 0 && lineItems.length > 0) {
+      totalAmountIncGst = round2(
+        lineItems.reduce((sum, item: any) => {
+          const lineAmt = parseNum(
+            item.totalAmount ?? Number(item.qty || 1) * Number(item.rate || 0)
+          );
+          const isTaxFree =
+            item.gstApplicable === 'No' ||
+            item.gstApplicable === false ||
+            String(item.taxItem || '').toUpperCase() === 'GSTFR';
+          return sum + (isTaxFree ? lineAmt : lineAmt * 1.1);
+        }, 0)
+      );
+    }
+
+    const gstAmount =
+      parsedTax > 0 ? parsedTax : round2(Math.max(0, totalAmountIncGst - totalAmountExGst));
+    const creditMemos: InvoiceCreditMemoSummary[] = Array.isArray(data.creditMemos)
+      ? data.creditMemos
+      : [];
+    const creditedFromList = round2(
+      creditMemos.reduce((sum, cm) => sum + parseNum(cm?.amountIncGst), 0)
+    );
+    const creditedAmount = round2(
+      Math.max(parseNum(data.creditedAmount ?? data.creditAmountTotalIncGst ?? 0), creditedFromList)
+    );
+    const paidAmount = round2(
+      parseNum(data.paidAmount ?? data.amountPaidTotal ?? data.amountPaid ?? 0)
+    );
+
+    const rawStatus = String(data.invoiceStatus || data.status || 'Open').toLowerCase().trim();
+    const isPaidFlag = Boolean(data.isPaid || data.accountingPaid);
+    let status: SearchableInvoiceItem['status'] = 'Open';
+    if (rawStatus === 'voided' || rawStatus === 'void') {
+      status = 'Voided';
+    } else if (
+      rawStatus === 'credited' ||
+      (totalAmountIncGst > 0 && creditedAmount >= totalAmountIncGst - 0.01)
+    ) {
+      status = 'Credited';
+    } else {
+      const rem = Math.max(0, round2(totalAmountIncGst - creditedAmount));
+      if (
+        isPaidFlag ||
+        rawStatus === 'paid' ||
+        rawStatus === 'paid in full' ||
+        (totalAmountIncGst > 0 && paidAmount >= rem - 0.01 && rem > 0)
+      ) {
+        status = 'Paid';
+      } else if (creditedAmount > 0.01 || paidAmount > 0.01 || rawStatus.includes('partial')) {
+        status = 'Partial';
+      }
+    }
+
+    const explicitRemaining =
+      data.amountRemaining !== undefined && data.amountRemaining !== null
+        ? parseNum(data.amountRemaining)
+        : null;
+    const balanceDue =
+      status === 'Paid' || status === 'Credited' || status === 'Voided'
+        ? 0
+        : explicitRemaining !== null && creditedAmount === 0 && paidAmount === 0
+          ? round2(Math.max(0, explicitRemaining))
+          : Math.max(0, round2(totalAmountIncGst - creditedAmount - paidAmount));
+
+    const invoiceDate = toIso(
+      data.invoiceDate || data.tranDate || data.trandate || data.createdAt
+    );
+    const dueDate = toIso(data.dueDate);
+    const customerTerms = String(
+      comp.customerInvoiceTerms || comp.invoiceTerms || comp.paymentTerms || ''
+    ).trim();
+    const invoiceTerms = String(
+      data.invoiceTerms || data.paymentTerms || data.terms || ''
+    ).trim();
+
+    items.push({
+      docId: docSnap.id,
+      companyId: resolved.leadId,
+      invoiceNumber,
+      invoiceInternalId,
+      companyName: String(
+        comp.companyName || comp.name || data.companyName || input.companyName || ''
+      ).trim(),
+      accountNumber: String(comp.customerAccountNumber || comp.accountNumber || '').trim(),
+      franchiseeId: String(data.franchiseeId || comp.franchiseeId || '').trim(),
+      franchiseeName: String(data.franchiseeName || comp.franchisee || '').trim(),
+      invoiceDate,
+      dueDate,
+      fuelSurchargePercent:
+        data.fuelSurchargePercent !== undefined ? parseNum(data.fuelSurchargePercent) : undefined,
+      effectiveTerms: customerTerms || invoiceTerms || 'Net 15 Days',
+      termsSource: customerTerms ? 'customer' : invoiceTerms ? 'invoice' : 'default',
+      daysOverdue: 0,
+      totalAmountIncGst,
+      totalAmountExGst,
+      gstAmount,
+      creditedAmount,
+      paidAmount,
+      balanceDue,
+      status,
+      creditMemos,
+      lineItems,
+    });
+  }
+
+  return items
+    .sort((a, b) => {
+      const da = Date.parse(a.invoiceDate || a.dueDate || '') || 0;
+      const db = Date.parse(b.invoiceDate || b.dueDate || '') || 0;
+      return db - da;
+    })
+    .slice(0, 30);
 }
 
 export interface CreateAccountsEnquiryInput {
@@ -723,6 +964,7 @@ export interface CreateAccountsEnquiryInput {
   nextStepComments?: string;
   emailThreadUrl?: string;
   proofAttachments?: AccountsEnquiryProofAttachment[];
+  queriedLineItems?: QueriedInvoiceLineItem[];
   immediateAction?:
   | 'log_only'
   | 'send_standard'
@@ -808,7 +1050,8 @@ export async function createAccountsEnquiry(
   });
 
   const willEscalateToSarah =
-    sarahEval.isStraightToSarah || input.immediateAction === 'escalate_sarah';
+    input.immediateAction === 'escalate_sarah' ||
+    (!input.immediateAction && sarahEval.isStraightToSarah);
   const parallelEval = evaluateParallelTracks({
     enquiryTypes: selectedTypes,
     typeConfigs,
@@ -821,7 +1064,7 @@ export async function createAccountsEnquiry(
     input.immediateAction === 'log_only' || !input.immediateAction
       ? 'logged_not_actioned'
       : 'logged_explaining';
-  if (sarahEval.isStraightToSarah || input.immediateAction === 'escalate_sarah') {
+  if (willEscalateToSarah) {
     initialStatus = 'sarah_cancellation_risk';
   } else if (input.immediateAction === 'resolved_full_rate') {
     initialStatus = 'resolved_full_rate';
@@ -891,6 +1134,9 @@ export async function createAccountsEnquiry(
       : {}),
     isParallelOwnership: parallelEval.isParallelOwnership,
     ...(input.invoiceNumber ? { invoiceNumber: input.invoiceNumber } : {}),
+    ...(Array.isArray(input.queriedLineItems) && input.queriedLineItems.length > 0
+      ? { queriedLineItems: input.queriedLineItems }
+      : {}),
     summary: input.summary,
     monthlySpend,
     aveInvValueExFuelGst:
@@ -951,7 +1197,7 @@ export async function createAccountsEnquiry(
   );
 
   // Handle immediate workflow actions
-  if (sarahEval.isStraightToSarah || input.immediateAction === 'escalate_sarah') {
+  if (willEscalateToSarah) {
     created = await escalateEnquiryToSarah(docRef.id, {
       actor: input.loggedBy,
       reasons: sarahEval.reasons,
@@ -1265,8 +1511,18 @@ export async function sendEnquiryTemplateEmail(
   await adminDb.collection(COLLECTION).doc(enquiryId).update(updates);
   await appendLeadActivity(
     enquiry.leadId,
-    `Accounts sent ${input.template} email to ${input.to}`,
-    input.actor
+    `Accounts sent "${subject}" email to ${input.to}`,
+    input.actor,
+    {
+      type: 'Email',
+      targetCollection: enquiry.targetCollection,
+      extra: {
+        enquiryId,
+        to: input.to,
+        subject,
+        template: input.template,
+      },
+    }
   );
 
   return { ...enquiry, ...updates };
@@ -1812,6 +2068,11 @@ export async function recordEnquiryFollowUp(
     outcome?: SarahFollowUpOutcome | 'offer_honoured' | 'declined' | 'chased';
     notes?: string;
     actor: string;
+    actorEmail?: string;
+    phoneNumber?: string;
+    telephonyProvider?: string;
+    franchiseeId?: string;
+    franchiseeName?: string;
   }
 ): Promise<AccountsEnquiry> {
   const enquiry = await getAccountsEnquiryById(enquiryId);
@@ -1857,8 +2118,37 @@ export async function recordEnquiryFollowUp(
     await adminDb.collection(COLLECTION).doc(enquiryId).update(updates);
     await appendLeadActivity(
       enquiry.leadId,
-      `Franchisee (${enquiry.franchisee}) chased via ${method.toUpperCase()} for accounts enquiry`,
-      input.actor
+      input.notes?.trim()
+        ? `Franchisee (${input.franchiseeName || enquiry.franchisee}) chased via ${method.toUpperCase()}: ${input.notes.trim()}`
+        : `Franchisee (${input.franchiseeName || enquiry.franchisee}) chased via ${method.toUpperCase()} for accounts enquiry`,
+      input.actor,
+      {
+        type: method === 'phone' ? 'Call' : method === 'email' ? 'Email' : 'Note',
+        targetCollection: enquiry.targetCollection,
+        extra: {
+          enquiryId,
+          ...(input.actorEmail ? { email: input.actorEmail } : {}),
+          ...(method === 'phone'
+            ? {
+                callTargetType: 'franchisee',
+                ...(input.phoneNumber ? { phoneNumber: input.phoneNumber } : {}),
+                ...(input.telephonyProvider
+                  ? {
+                      telephonyProvider: input.telephonyProvider,
+                      telephonyStatus: 'initiated',
+                      ...(input.telephonyProvider === 'aircall'
+                        ? { aircallStatus: 'initiated' }
+                        : {}),
+                    }
+                  : {}),
+                ...(input.franchiseeId ? { franchiseeId: input.franchiseeId } : {}),
+                ...(input.franchiseeName || enquiry.franchisee
+                  ? { franchiseeName: input.franchiseeName || enquiry.franchisee }
+                  : {}),
+              }
+            : {}),
+        },
+      }
     );
     return { ...enquiry, ...updates };
   }
@@ -1938,38 +2228,83 @@ export async function recordEnquiryFollowUp(
   };
 
   await adminDb.collection(COLLECTION).doc(enquiryId).update(updates);
+  await appendLeadActivity(
+    enquiry.leadId,
+    `CS follow-up attempt ${nextAttemptNum}/3 (${input.outcome})${input.notes?.trim() ? `: ${input.notes.trim()}` : ''}`,
+    input.actor,
+    {
+      type: input.method === 'email' ? 'Email' : 'Call',
+      targetCollection: enquiry.targetCollection,
+      extra: { enquiryId },
+    }
+  );
   return { ...enquiry, ...updates };
 }
 
 export async function resolveFranchiseeEmailForEnquiry(
   enquiry: AccountsEnquiry
-): Promise<{ franchiseeEmail: string; franchiseeName: string }> {
+): Promise<{
+  franchiseeEmail: string;
+  franchiseeName: string;
+  franchiseeContact: string;
+  franchiseeMobile: string;
+  franchiseeId: string;
+}> {
   let franchiseeEmail = enquiry.franchiseeEmail?.trim() || '';
   let franchiseeName = enquiry.franchisee || 'Franchisee';
+  let franchiseeContact = '';
+  let franchiseeMobile = '';
+  let franchiseeId = '';
 
-  if (!franchiseeEmail && enquiry.leadId) {
+  if (enquiry.leadId) {
     try {
       const info = await getFranchiseeInfoForLead(enquiry.leadId);
-      if (info.franchiseeEmail) franchiseeEmail = info.franchiseeEmail;
+      if (!franchiseeEmail && info.franchiseeEmail) franchiseeEmail = info.franchiseeEmail;
       if (info.franchiseeName) franchiseeName = info.franchiseeName;
+      if (info.franchiseeContact) franchiseeContact = info.franchiseeContact;
+      if (info.franchiseeMobile) franchiseeMobile = info.franchiseeMobile;
+      if (info.franchiseeId) franchiseeId = info.franchiseeId;
     } catch {
       // continue to fallback
     }
   }
 
-  if (!franchiseeEmail && enquiry.franchisee && enquiry.franchisee !== 'Unassigned') {
+  if (
+    (!franchiseeEmail || !franchiseeMobile || !franchiseeContact) &&
+    enquiry.franchisee &&
+    enquiry.franchisee !== 'Unassigned'
+  ) {
     const snap = await adminDb
       .collection('franchisees')
       .where('name', '==', enquiry.franchisee)
       .limit(1)
       .get();
     if (!snap.empty) {
-      const data = snap.docs[0].data();
-      franchiseeEmail = data?.email || data?.contactEmail || data?.franchiseeEmail || '';
+      const docSnap = snap.docs[0];
+      const data = docSnap.data();
+      if (!franchiseeEmail) {
+        franchiseeEmail = data?.email || data?.contactEmail || data?.franchiseeEmail || '';
+      }
+      if (!franchiseeContact) {
+        franchiseeContact = data?.mainContact || data?.name || enquiry.franchisee;
+      }
+      if (!franchiseeMobile) {
+        franchiseeMobile =
+          data?.mobile || data?.phone || data?.contactNumber || data?.contactPhone || '';
+      }
+      if (!franchiseeId) {
+        franchiseeId = data?.internalId || docSnap.id || '';
+      }
     }
   }
 
-  return { franchiseeEmail, franchiseeName };
+  return {
+    franchiseeEmail,
+    franchiseeName,
+    franchiseeContact: franchiseeContact || franchiseeName,
+    franchiseeMobile,
+    franchiseeId,
+  };
 }
 
 export async function sendFranchiseeChaseEmail(
@@ -2061,7 +2396,18 @@ export async function sendFranchiseeChaseEmail(
   await appendLeadActivity(
     enquiry.leadId,
     `Chased franchisee (${resolved.franchiseeName}) via email (${toEmail}) from ${fromEmail}: "${input.subject.trim()}"`,
-    input.actor
+    input.actor,
+    {
+      type: 'Email',
+      targetCollection: enquiry.targetCollection,
+      extra: {
+        enquiryId,
+        to: toEmail,
+        subject: input.subject.trim(),
+        ...(resolved.franchiseeId ? { franchiseeId: resolved.franchiseeId } : {}),
+        ...(resolved.franchiseeName ? { franchiseeName: resolved.franchiseeName } : {}),
+      },
+    }
   );
 
   return { ...enquiry, ...updates };
@@ -2075,6 +2421,10 @@ export async function updateAccountsEnquiryStatus(
     actor: string;
     fromEmail?: string;
     customerEmailOptions?: CustomerResolutionEmailOptions;
+    creditMemoNumber?: string;
+    creditMemoId?: string;
+    creditIssuedAmount?: number;
+    invoiceNumber?: string;
   }
 ): Promise<AccountsEnquiry> {
   const enquiry = await getAccountsEnquiryById(enquiryId);
@@ -2082,6 +2432,9 @@ export async function updateAccountsEnquiryStatus(
 
   if (input.status === 'closed_no_change' && !input.notes?.trim()) {
     throw new Error('Notes are required when closing an enquiry without any change.');
+  }
+  if (input.status === 'closed_credit_issued' && !input.creditMemoNumber?.trim() && !input.notes?.trim()) {
+    throw new Error('A credit memo number or resolution note is required when closing with a credit.');
   }
 
   const nowIso = new Date().toISOString();
@@ -2127,7 +2480,21 @@ export async function updateAccountsEnquiryStatus(
     ...(input.status === 'resolved_full_rate' && enquiry.finalSurchargeRate === undefined
       ? { finalSurchargeRate: enquiry.currentFuelSurchargeRate }
       : {}),
-    ...(input.status === 'closed_no_change' ? { isParallelOwnership: false } : {}),
+    ...(input.status === 'closed_no_change' || input.status === 'closed_credit_issued'
+      ? { isParallelOwnership: false }
+      : {}),
+    ...(input.creditMemoNumber?.trim()
+      ? { creditMemoNumber: input.creditMemoNumber.trim() }
+      : {}),
+    ...(input.creditMemoId?.trim()
+      ? { creditMemoId: input.creditMemoId.trim() }
+      : {}),
+    ...(input.creditIssuedAmount !== undefined && !Number.isNaN(Number(input.creditIssuedAmount))
+      ? { creditIssuedAmount: Number(input.creditIssuedAmount) }
+      : {}),
+    ...(input.invoiceNumber?.trim()
+      ? { invoiceNumber: input.invoiceNumber.trim() }
+      : {}),
     ...(emailLogsToAdd.length > 0
       ? { emailsSent: [...(enquiry.emailsSent || []), ...emailLogsToAdd] }
       : {}),
@@ -2152,6 +2519,35 @@ export async function updateAccountsEnquiryStatus(
   };
 
   await adminDb.collection(COLLECTION).doc(enquiryId).update(updates);
+
+  if (emailLogsToAdd.length > 0) {
+    await appendLeadActivity(
+      enquiry.leadId,
+      `Accounts Enquiry email sent to ${emailLogsToAdd[0].to}: "${emailLogsToAdd[0].subject}"`,
+      input.actor,
+      {
+        type: 'Email',
+        targetCollection: enquiry.targetCollection,
+        extra: {
+          enquiryId,
+          to: emailLogsToAdd[0].to,
+          subject: emailLogsToAdd[0].subject,
+        },
+      }
+    );
+  }
+  if (input.notes?.trim()) {
+    await appendLeadActivity(
+      enquiry.leadId,
+      `Accounts Enquiry (${meta.label}): ${input.notes.trim()}`,
+      input.actor,
+      {
+        type: 'Note',
+        targetCollection: enquiry.targetCollection,
+        extra: { enquiryId },
+      }
+    );
+  }
 
   // Sync linked cancellation doc if Saved or Cancelled
   if (enquiry.cancellationDocId && (input.status === 'saved' || input.status === 'cancelled')) {
@@ -2359,7 +2755,12 @@ export async function updateAccountsEnquiryDetails(
     await appendLeadActivity(
       enquiry.leadId,
       `Accounts Enquiry note: ${input.note.trim()}`,
-      input.actor
+      input.actor,
+      {
+        type: 'Note',
+        targetCollection: enquiry.targetCollection,
+        extra: { enquiryId },
+      }
     );
   }
 
@@ -3066,6 +3467,25 @@ export async function listEnquiryTypes(
     id: doc.id,
     ...(doc.data() as Omit<AccountsEnquiryTypeConfig, 'id'>),
   }));
+
+  const existingKeys = new Set(items.map((item) => item.key || item.id));
+  const missingDefaults = DEFAULT_ENQUIRY_TYPE_CONFIGS.filter(
+    (def) => !existingKeys.has(def.key)
+  );
+  if (missingDefaults.length > 0) {
+    const batch = adminDb.batch();
+    for (const def of missingDefaults) {
+      const ref = adminDb.collection(TYPES_COLLECTION).doc(def.key);
+      const docData: Omit<AccountsEnquiryTypeConfig, 'id'> = {
+        ...def,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      batch.set(ref, docData);
+      items.push({ id: def.key, ...docData });
+    }
+    await batch.commit().catch(() => {});
+  }
 
   return items
     .filter((item) => (includeInactive ? true : item.active !== false))

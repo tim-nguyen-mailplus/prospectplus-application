@@ -257,6 +257,7 @@ export const APP_FEATURES: FeatureDefinition[] = [
   // Marketing
   { id: 'marketingLeadCampaigns', label: 'Lead Campaigns', category: 'Marketing', route: '/admin/marketing/lead-campaigns', parentFeatureId: 'marketingGroup' },
   { id: 'marketingCampaigns', label: 'Campaigns & Queues', category: 'Marketing', route: '/admin/marketing/campaigns', parentFeatureId: 'marketingGroup' },
+  { id: 'marketingSurveys', label: 'Surveys & Feedback', category: 'Marketing', route: '/admin/marketing/surveys', parentFeatureId: 'marketingGroup' },
   { id: 'marketingNurtureJourneys', label: 'Nurture Journeys', category: 'Marketing', route: '/admin/marketing/nurture-journeys', parentFeatureId: 'marketingGroup' },
   { id: 'marketingNurtureReport', label: 'Nurture Reporting', category: 'Marketing', route: '/admin/marketing/nurture-report', parentFeatureId: 'marketingGroup' },
   { id: 'marketingGroup', label: 'Templates & Library', category: 'Marketing', route: '/admin/marketing' },
@@ -399,6 +400,7 @@ export const DEFAULT_MENU_CATALOG: DefaultMenuCatalogItem[] = [
   // Marketing
   { id: '/admin/marketing/lead-campaigns', defaultLabel: 'Lead Campaigns', defaultHref: '/admin/marketing/lead-campaigns', defaultGroup: 'marketing-group', iconName: 'Tag', featureId: 'marketingLeadCampaigns' },
   { id: '/admin/marketing/campaigns', defaultLabel: 'Campaigns & Queues', defaultHref: '/admin/marketing/campaigns', defaultGroup: 'marketing-group', iconName: 'Mail', featureId: 'marketingCampaigns' },
+  { id: '/admin/marketing/surveys', defaultLabel: 'Surveys & Feedback', defaultHref: '/admin/marketing/surveys', defaultGroup: 'marketing-group', iconName: 'ClipboardCheck', featureId: 'marketingSurveys' },
   { id: '/admin/marketing/nurture-journeys', defaultLabel: 'Nurture Journeys', defaultHref: '/admin/marketing/nurture-journeys', defaultGroup: 'marketing-group', iconName: 'Settings', featureId: 'marketingNurtureJourneys' },
   { id: '/admin/marketing/nurture-report', defaultLabel: 'Nurture Reporting', defaultHref: '/admin/marketing/nurture-report', defaultGroup: 'marketing-group', iconName: 'BarChart2', featureId: 'marketingNurtureReport' },
   { id: '/admin/marketing', defaultLabel: 'Templates & Library', defaultHref: '/admin/marketing', defaultGroup: 'marketing-group', iconName: 'FileText', featureId: 'marketingGroup' },
@@ -532,6 +534,7 @@ const ROUTE_FEATURE_PREFIXES: Array<{ prefix: string; featureId: string; exact?:
   { prefix: '/visit-notes', featureId: 'visitNotes' },
   { prefix: '/admin/marketing/lead-campaigns', featureId: 'marketingLeadCampaigns' },
   { prefix: '/admin/marketing/campaigns', featureId: 'marketingCampaigns' },
+  { prefix: '/admin/marketing/surveys', featureId: 'marketingSurveys' },
   { prefix: '/admin/marketing/nurture-journeys', featureId: 'marketingNurtureJourneys' },
   { prefix: '/admin/marketing/nurture-report', featureId: 'marketingNurtureReport' },
   { prefix: '/admin/marketing/analytics', featureId: 'marketingAnalytics' },

@@ -39,6 +39,7 @@ export async function getFranchiseeInfoForLead(leadId: string, preloadedData?: a
   franchiseeName?: string;
   franchiseeContact?: string;
   franchiseeEmail?: string;
+  franchiseeMobile?: string;
   address?: string;
   companyName?: string;
 }> {
@@ -99,13 +100,22 @@ export async function getFranchiseeInfoForLead(leadId: string, preloadedData?: a
 
   const franchiseeEmail = franData?.email || data.franchiseeEmail || '';
   const franchiseeContact = franData?.mainContact || franData?.name || franchiseeName || 'Franchisee';
+  const franchiseeMobile =
+    franData?.mobile ||
+    franData?.phone ||
+    franData?.contactNumber ||
+    franData?.contactPhone ||
+    '';
   const resolvedName = franData?.name || franchiseeName || '';
+  const resolvedFranchiseeId =
+    franData?.internalId || franData?.id || franchiseeId || '';
 
   return {
-    franchiseeId: String(franchiseeId || ''),
+    franchiseeId: String(resolvedFranchiseeId || ''),
     franchiseeName: resolvedName,
     franchiseeContact,
     franchiseeEmail,
+    franchiseeMobile: String(franchiseeMobile || ''),
     address,
     companyName: companyName || data.companyName || 'Valued Customer',
   };

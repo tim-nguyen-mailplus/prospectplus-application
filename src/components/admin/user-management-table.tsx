@@ -52,7 +52,7 @@ export interface LinkedFranchiseeStateItem {
 export interface UserManagementQuickFilter {
   roles?: string[];
   franchisee2FAFilter?: 'all' | 'confirmed' | 'unconfirmed' | 'pending' | 'missing';
-  twoFactorFilter?: 'all' | 'enabled' | 'disabled' | 'totp' | 'sms';
+  twoFactorFilter?: 'all' | 'enabled' | 'disabled' | 'totp' | 'sms' | 'email';
   emailVerifiedFilter?: 'all' | 'verified' | 'unverified';
   timestamp: number;
 }
@@ -141,7 +141,7 @@ export function UserManagementTable({
   const [newAccountName, setNewAccountName] = useState('');
   const [newPhoneNumber, setNewPhoneNumber] = useState('');
   const [newMobileNumber, setNewMobileNumber] = useState('');
-  const [newTwoFactorOption, setNewTwoFactorOption] = useState<'disabled' | 'flexible' | 'sms' | 'totp'>('disabled');
+  const [newTwoFactorOption, setNewTwoFactorOption] = useState<'disabled' | 'flexible' | 'sms' | 'totp' | 'email'>('disabled');
   const [isResetting2FA, setIsResetting2FA] = useState<string | null>(null);
   const [newAircallPhoneNumber, setNewAircallPhoneNumber] = useState('');
   const [newDialpadPhoneNumber, setNewDialpadPhoneNumber] = useState('');
@@ -187,7 +187,7 @@ export function UserManagementTable({
     nameFilter: string;
     emailFilter: string;
     emailVerifiedFilter: 'all' | 'verified' | 'unverified';
-    twoFactorFilter: 'all' | 'enabled' | 'disabled' | 'totp' | 'sms';
+    twoFactorFilter: 'all' | 'enabled' | 'disabled' | 'totp' | 'sms' | 'email';
     franchisee2FAFilter: 'all' | 'confirmed' | 'unconfirmed' | 'pending' | 'missing';
     searchTerm: string;
   }>({
@@ -422,7 +422,9 @@ export function UserManagementTable({
       if (!isTarget2FAActive) {
         setNewTwoFactorOption('disabled');
       } else if (isTargetFranchisee) {
-        if (userToEdit.twoFactorMethod === 'totp' && userToEdit.totpConfirmed && !userToEdit.mobileNumber) {
+        if (userToEdit.twoFactorMethod === 'email') {
+          setNewTwoFactorOption('email');
+        } else if (userToEdit.twoFactorMethod === 'totp' && userToEdit.totpConfirmed && !userToEdit.mobileNumber) {
           setNewTwoFactorOption('totp');
         } else {
           setNewTwoFactorOption('flexible');
@@ -990,13 +992,17 @@ export function UserManagementTable({
         phoneNumber: newMobileNumber,
         mobileNumber: newMobileNumber,
         requires2FA: newTwoFactorOption !== 'disabled',
-        ...(newTwoFactorOption === 'totp'
-          ? { twoFactorMethod: 'totp' as const }
-          : newTwoFactorOption === 'sms'
-            ? { twoFactorMethod: 'sms' as const }
-            : userToEdit.twoFactorMethod
-              ? { twoFactorMethod: userToEdit.twoFactorMethod }
-              : {}),
+        ...(newTwoFactorOption === 'email'
+          ? { twoFactorMethod: 'email' as const }
+          : newTwoFactorOption === 'totp'
+            ? { twoFactorMethod: 'totp' as const }
+            : newTwoFactorOption === 'sms'
+              ? { twoFactorMethod: 'sms' as const }
+              : newTwoFactorOption === 'flexible' && userToEdit.twoFactorMethod === 'email'
+                ? { twoFactorMethod: null as any }
+                : userToEdit.twoFactorMethod
+                  ? { twoFactorMethod: userToEdit.twoFactorMethod }
+                  : {}),
         aircallPhoneNumber: effectiveAssignedRoles.includes('Franchisee') ? '' : newAircallPhoneNumber,
         dialpadPhoneNumber: effectiveAssignedRoles.includes('Franchisee') ? '' : newDialpadPhoneNumber,
         dialpadUserId: effectiveAssignedRoles.includes('Franchisee') ? '' : newDialpadUserId,
@@ -1313,7 +1319,8 @@ export function UserManagementTable({
         if (appliedFilters.twoFactorFilter === 'enabled') return has2FA;
         if (appliedFilters.twoFactorFilter === 'disabled') return !has2FA;
         if (appliedFilters.twoFactorFilter === 'totp') return has2FA && u.twoFactorMethod === 'totp';
-        if (appliedFilters.twoFactorFilter === 'sms') return has2FA && u.twoFactorMethod !== 'totp';
+        if (appliedFilters.twoFactorFilter === 'email') return has2FA && u.twoFactorMethod === 'email';
+        if (appliedFilters.twoFactorFilter === 'sms') return has2FA && u.twoFactorMethod !== 'totp' && u.twoFactorMethod !== 'email';
         return true;
       });
     }
@@ -2093,7 +2100,7 @@ export function UserManagementTable({
                 <Label className="text-xs text-muted-foreground font-medium">2FA Status</Label>
                 <Select
                   value={draftFilters.twoFactorFilter}
-                  onValueChange={(val: 'all' | 'enabled' | 'disabled' | 'totp' | 'sms') => updateDraftFilter('twoFactorFilter', val)}
+                  onValueChange={(val: 'all' | 'enabled' | 'disabled' | 'totp' | 'sms' | 'email') => updateDraftFilter('twoFactorFilter', val)}
                 >
                   <SelectTrigger className="h-9 text-xs sm:text-sm bg-white dark:bg-slate-950">
                     <SelectValue placeholder="All 2FA" />
@@ -2116,6 +2123,12 @@ export function UserManagementTable({
                       <span className="flex items-center gap-1.5">
                         <Smartphone className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
                         SMS 2FA
+                      </span>
+                    </SelectItem>
+                    <SelectItem value="email">
+                      <span className="flex items-center gap-1.5">
+                        <Mail className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                        Email 2FA
                       </span>
                     </SelectItem>
                     <SelectItem value="disabled">
@@ -2221,7 +2234,7 @@ export function UserManagementTable({
                 {appliedFilters.twoFactorFilter !== 'all' && (
                   <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
                     2FA: <span className="font-semibold text-foreground">
-                      {appliedFilters.twoFactorFilter === 'enabled' ? 'Enabled' : appliedFilters.twoFactorFilter === 'totp' ? 'Google Auth' : appliedFilters.twoFactorFilter === 'sms' ? 'SMS' : 'Disabled'}
+                      {appliedFilters.twoFactorFilter === 'enabled' ? 'Enabled' : appliedFilters.twoFactorFilter === 'totp' ? 'Google Auth' : appliedFilters.twoFactorFilter === 'sms' ? 'SMS' : appliedFilters.twoFactorFilter === 'email' ? 'Email' : 'Disabled'}
                     </span>
                     <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, twoFactorFilter: 'all' })); setSelectedUserIds([]); }} className="hover:text-destructive">
                       <X className="h-3 w-3" aria-hidden="true" />
@@ -2560,7 +2573,11 @@ export function UserManagementTable({
                         {!isUser2FAActive(user) ? (
                           <span className="text-muted-foreground text-xs font-normal">Off</span>
                         ) : isFranchiseeUser(user) ? (
-                          user.twoFactorMethod === 'totp' ? (
+                          user.twoFactorMethod === 'email' ? (
+                            <Badge className="bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 whitespace-nowrap text-[11px] font-medium">
+                              <Mail className="mr-1 h-3 w-3 text-amber-600 dark:text-amber-400" aria-hidden="true" /> Email 2FA
+                            </Badge>
+                          ) : user.twoFactorMethod === 'totp' ? (
                             <Badge className="bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300 whitespace-nowrap text-[11px] font-medium">
                               <Key className="mr-1 h-3 w-3 text-purple-600 dark:text-purple-400" aria-hidden="true" /> Google Auth
                             </Badge>
@@ -3586,7 +3603,7 @@ export function UserManagementTable({
 
                     <Select
                       value={newTwoFactorOption}
-                      onValueChange={(val: 'disabled' | 'flexible' | 'sms' | 'totp') => {
+                      onValueChange={(val: 'disabled' | 'flexible' | 'sms' | 'totp' | 'email') => {
                         if (val === 'sms' && !newMobileNumber?.trim()) {
                           toast({
                             variant: 'destructive',
@@ -3597,7 +3614,7 @@ export function UserManagementTable({
                         }
                         setNewTwoFactorOption(val);
                       }}
-                      disabled={!isSuperAdmin}
+                      disabled={!(isSuperAdmin || (isRealAdmin && isTargetFranchisee))}
                     >
                       <SelectTrigger className="bg-background">
                         <SelectValue placeholder="Select 2FA Method" />
@@ -3613,6 +3630,9 @@ export function UserManagementTable({
                             <SelectItem value="sms" disabled={!newMobileNumber?.trim()}>
                               SMS Verification Only {!newMobileNumber?.trim() ? '(Requires Mobile Number)' : '(MailPlus SMS Gateway)'}
                             </SelectItem>
+                            <SelectItem value="email">
+                              Email Verification Only (Assigned by Admin)
+                            </SelectItem>
                           </>
                         ) : (
                           <>
@@ -3625,10 +3645,22 @@ export function UserManagementTable({
                       </SelectContent>
                     </Select>
 
-                    {!isSuperAdmin && (
+                    {!(isSuperAdmin || (isRealAdmin && isTargetFranchisee)) && (
                       <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                        * Only Super Administrators can configure 2FA requirements.
+                        * Only Super Administrators can configure 2FA requirements for staff accounts.
                       </p>
+                    )}
+
+                    {newTwoFactorOption === 'email' && (
+                      <div className="text-xs space-y-1 bg-amber-50/70 dark:bg-amber-950/40 p-2.5 rounded border border-amber-200/70 dark:border-amber-800/40">
+                        <div className="font-medium text-amber-900 dark:text-amber-300 flex items-center gap-1">
+                          <Mail className="h-3.5 w-3.5 text-amber-600" />
+                          Admin-Assigned Email 2FA
+                        </div>
+                        <p className="text-[11px] text-amber-800/90 dark:text-amber-300/90">
+                          A 6-digit verification code will be sent to this franchisee&apos;s login email address on sign-in. Franchisees cannot choose or override this method.
+                        </p>
+                      </div>
                     )}
 
                     {newTwoFactorOption === 'flexible' && (

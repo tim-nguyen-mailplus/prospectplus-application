@@ -25,6 +25,9 @@ export async function GET(
       success: true,
       franchiseeEmail: resolved.franchiseeEmail,
       franchiseeName: resolved.franchiseeName,
+      franchiseeContact: resolved.franchiseeContact,
+      franchiseeMobile: resolved.franchiseeMobile,
+      franchiseeId: resolved.franchiseeId,
     });
   } catch (error: any) {
     console.error('[GET /api/accounts-enquiries/chase-franchisee-email] Error:', error);

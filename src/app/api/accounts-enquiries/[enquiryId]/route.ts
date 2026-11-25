@@ -51,12 +51,30 @@ export async function PATCH(
           { status: 400 }
         );
       }
+      if (
+        body.status === 'closed_credit_issued' &&
+        !String(body.creditMemoNumber || '').trim() &&
+        !String(body.notes || '').trim()
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'A credit memo number or resolution note is required when closing with a credit.',
+          },
+          { status: 400 }
+        );
+      }
       const enquiry = await updateAccountsEnquiryStatus(enquiryId, {
         status: body.status,
         notes: body.notes,
         actor,
         fromEmail: body.fromEmail,
         customerEmailOptions: body.customerEmailOptions,
+        creditMemoNumber: body.creditMemoNumber,
+        creditMemoId: body.creditMemoId,
+        creditIssuedAmount:
+          body.creditIssuedAmount !== undefined ? Number(body.creditIssuedAmount) : undefined,
+        invoiceNumber: body.invoiceNumber,
       });
       return NextResponse.json({ success: true, enquiry });
     }

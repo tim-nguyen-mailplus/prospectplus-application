@@ -20,6 +20,7 @@ export const ENQUIRY_TYPE_LABELS: Record<string, string> = {
   fuel_surcharge: 'Fuel Surcharge',
   admin_fee: 'Account Admin Fee ($9.00)',
   rate_dispute: 'Service Rate / Pricing Query',
+  incorrect_quantity: 'Incorrect Quantity / Volume',
   extra_charges: 'Extra Bag / Package / Ad-hoc Charge',
   missing_service_credit: 'Missed Service / Credit Request',
   invoice_copy_billing_details: 'Invoice Copy / PO# / Billing Details',
@@ -35,6 +36,7 @@ export const FRANCHISEE_CHASE_ENQUIRY_TYPES = new Set<string>([
   'missing_service_credit',
   'extra_charges',
   'rate_dispute',
+  'incorrect_quantity',
 ]);
 
 export const DEFAULT_ENQUIRY_TYPE_CONFIGS: Array<
@@ -170,6 +172,13 @@ export const STATUS_METADATA_MAP: Record<AccountsEnquiryStatus, StatusMetadata> 
     badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200',
     rowClass: 'bg-indigo-50/50',
   },
+  closed_credit_issued: {
+    label: 'Closed (Credit Issued)',
+    owner: 'Accounts',
+    colorCode: 'teal',
+    badgeClass: 'bg-teal-100 text-teal-900 border-teal-300',
+    rowClass: 'bg-teal-50/75 hover:bg-teal-100/60',
+  },
   closed_no_change: {
     label: 'Closed (No Change)',
     owner: 'Accounts',
@@ -192,6 +201,7 @@ export const FINAL_CLOSED_STATUSES: AccountsEnquiryStatus[] = [
   'saved',
   'saved_service_change',
   'service_change_completed',
+  'closed_credit_issued',
   'closed_no_change',
   'cancelled',
 ];

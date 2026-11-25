@@ -89,7 +89,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { LeadStatusBadge } from '@/components/lead-status-badge';
 import type { LeadStatus } from '@/lib/types';
-import type { InboundCallsReportResponse, EnrichedInboundCall, AircallNumber, MatchedLeadInfo } from '@/services/aircall-reporting-server';
+import type { InboundCallsReportResponse, EnrichedInboundCall, AircallNumber, MatchedLeadInfo, MatchedPartnerInfo } from '@/services/aircall-reporting-server';
 import { ResolveMissedCallDialog } from './reports/resolve-missed-call-dialog';
 import { logActivity } from '@/services/firebase';
 import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
@@ -121,6 +121,7 @@ function normalizeDigits(phone?: string | null): string {
 interface CallerPhoneGroup {
   callerNumber: string;
   matchedLead: MatchedLeadInfo | null;
+  matchedPartner?: MatchedPartnerInfo | null;
   totalCalls: number;
   missedCount: number;
   answeredCount: number;
@@ -160,7 +161,7 @@ export default function MyInboundCallsClient() {
   const [appliedDatePreset, setAppliedDatePreset] = useState<string>('last_7_days');
   const [appliedNumberId, setAppliedNumberId] = useState<string>('all_my_lines');
   const [appliedCallStatusFilter, setAppliedCallStatusFilter] = useState<'all' | 'missed' | 'answered'>('all');
-  const [appliedMatchFilter, setAppliedMatchFilter] = useState<'all' | 'matched' | 'unmatched'>('all');
+  const [appliedMatchFilter, setAppliedMatchFilter] = useState<'all' | 'matched' | 'partners' | 'unmatched'>('all');
   const [appliedHoursFilter, setAppliedHoursFilter] = useState<'all' | 'in_hours' | 'out_of_hours'>('all');
   const [appliedFollowupFilter, setAppliedFollowupFilter] = useState<'all' | 'unreturned' | 'callback' | 'lead_activity' | 'resolved'>('all');
 
@@ -169,7 +170,7 @@ export default function MyInboundCallsClient() {
   const [pendingDatePreset, setPendingDatePreset] = useState<string>('last_7_days');
   const [pendingNumberId, setPendingNumberId] = useState<string>('all_my_lines');
   const [pendingCallStatusFilter, setPendingCallStatusFilter] = useState<'all' | 'missed' | 'answered'>('all');
-  const [pendingMatchFilter, setPendingMatchFilter] = useState<'all' | 'matched' | 'unmatched'>('all');
+  const [pendingMatchFilter, setPendingMatchFilter] = useState<'all' | 'matched' | 'partners' | 'unmatched'>('all');
   const [pendingHoursFilter, setPendingHoursFilter] = useState<'all' | 'in_hours' | 'out_of_hours'>('all');
   const [pendingFollowupFilter, setPendingFollowupFilter] = useState<'all' | 'unreturned' | 'callback' | 'lead_activity' | 'resolved'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -460,9 +461,10 @@ export default function MyInboundCallsClient() {
       if (appliedCallStatusFilter === 'missed' && call.callType !== 'missed') return false;
       if (appliedCallStatusFilter === 'answered' && call.callType !== 'answered') return false;
 
-      // 2. Lead Match filter
+      // 2. Lead / Partner Match filter
       if (appliedMatchFilter === 'matched' && !call.matchedLead) return false;
-      if (appliedMatchFilter === 'unmatched' && call.matchedLead) return false;
+      if (appliedMatchFilter === 'partners' && !call.matchedPartner) return false;
+      if (appliedMatchFilter === 'unmatched' && (call.matchedLead || call.matchedPartner)) return false;
 
       // 3. Opening Hours filter
       const isOOH = call.missedReason === 'Out of Opening Hours';
@@ -486,11 +488,15 @@ export default function MyInboundCallsClient() {
         const matchesPhone = call.callerNumber.toLowerCase().includes(q);
         const matchesLead = call.matchedLead?.companyName.toLowerCase().includes(q);
         const matchesContact = call.matchedLead?.contactName?.toLowerCase().includes(q);
+        const matchesPartnerName = call.matchedPartner?.name.toLowerCase().includes(q);
+        const matchesPartnerContact = call.matchedPartner?.contactName?.toLowerCase().includes(q);
+        const matchesPartnerFranchisee = call.matchedPartner?.franchiseeName?.toLowerCase().includes(q);
+        const matchesPartnerKind = call.matchedPartner?.kind.toLowerCase().includes(q);
         const matchesLine = call.aircallNumberName.toLowerCase().includes(q);
         const matchesReason = call.missedReason.toLowerCase().includes(q);
         const matchesFollowup = call.followup.label.toLowerCase().includes(q) || (call.followup.author && call.followup.author.toLowerCase().includes(q));
 
-        return matchesPhone || matchesLead || matchesContact || matchesLine || matchesReason || matchesFollowup;
+        return matchesPhone || matchesLead || matchesContact || matchesPartnerName || matchesPartnerContact || matchesPartnerFranchisee || matchesPartnerKind || matchesLine || matchesReason || matchesFollowup;
       }
 
       return true;
@@ -509,6 +515,7 @@ export default function MyInboundCallsClient() {
         group = {
           callerNumber: phoneKey,
           matchedLead: call.matchedLead,
+          matchedPartner: call.matchedPartner || null,
           totalCalls: 0,
           missedCount: 0,
           answeredCount: 0,
@@ -538,6 +545,9 @@ export default function MyInboundCallsClient() {
 
       if (!group.matchedLead && call.matchedLead) {
         group.matchedLead = call.matchedLead;
+      }
+      if (!group.matchedPartner && call.matchedPartner) {
+        group.matchedPartner = call.matchedPartner;
       }
 
       group.calls.push(call);
@@ -632,9 +642,9 @@ export default function MyInboundCallsClient() {
       `"${c.aircallNumberName}"`,
       `"${c.aircallNumberDigits}"`,
       `"${c.callerNumber}"`,
-      `"${c.matchedLead?.companyName || 'Unmatched'}"`,
-      `"${c.matchedLead?.status || 'N/A'}"`,
-      `"${c.matchedLead?.contactName || 'N/A'}"`,
+      `"${c.matchedLead?.companyName || (c.matchedPartner ? `${c.matchedPartner.kind === 'franchisee' ? 'Franchisee' : 'Operator'}: ${c.matchedPartner.name}` : 'Unmatched')}"`,
+      `"${c.matchedLead?.status || (c.matchedPartner ? (c.matchedPartner.kind === 'franchisee' ? 'Franchisee' : 'Operator') : 'N/A')}"`,
+      `"${c.matchedLead?.contactName || c.matchedPartner?.contactName || 'N/A'}"`,
       `"${c.missedReason}"`,
       c.duration,
     ]);
@@ -1178,7 +1188,7 @@ export default function MyInboundCallsClient() {
                                             )}
                                           </button>
 
-                                          {/* Lead Match */}
+                                          {/* Lead / Franchisee / Operator Match */}
                                           {group.matchedLead ? (
                                             <div className="flex items-center gap-1.5 ml-1">
                                               <Link
@@ -1190,6 +1200,27 @@ export default function MyInboundCallsClient() {
                                                 <ArrowUpRight className="h-3 w-3" />
                                               </Link>
                                               <LeadStatusBadge status={group.matchedLead.status as LeadStatus} />
+                                            </div>
+                                          ) : group.matchedPartner ? (
+                                            <div className="flex items-center gap-1.5 ml-1">
+                                              <Link
+                                                href={group.matchedPartner.url}
+                                                onClick={(e) => e.stopPropagation()}
+                                                className="font-semibold text-xs text-[#095c7b] hover:underline flex items-center gap-0.5"
+                                              >
+                                                <span>{group.matchedPartner.name}</span>
+                                                <ArrowUpRight className="h-3 w-3" />
+                                              </Link>
+                                              <Badge
+                                                variant="outline"
+                                                className={
+                                                  group.matchedPartner.kind === 'franchisee'
+                                                    ? 'text-[10px] bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 font-semibold'
+                                                    : 'text-[10px] bg-purple-50 text-purple-700 border-purple-200 font-semibold'
+                                                }
+                                              >
+                                                {group.matchedPartner.kind === 'franchisee' ? 'Franchisee' : 'Operator'}
+                                              </Badge>
                                             </div>
                                           ) : (
                                             <Badge variant="outline" className="text-[10px] text-slate-500 bg-slate-100 font-normal">
@@ -1205,6 +1236,15 @@ export default function MyInboundCallsClient() {
                                               <User className="h-3 w-3 text-slate-400" />
                                               {group.matchedLead.contactName}
                                             </span>
+                                          )}
+                                          {!group.matchedLead && group.matchedPartner?.contactName && group.matchedPartner.contactName !== group.matchedPartner.name && (
+                                            <span className="flex items-center gap-1">
+                                              <User className="h-3 w-3 text-slate-400" />
+                                              {group.matchedPartner.contactName}
+                                            </span>
+                                          )}
+                                          {!group.matchedLead && group.matchedPartner?.franchiseeName && (
+                                            <span>Franchisee: <strong className="text-slate-700 dark:text-slate-300 font-medium">{group.matchedPartner.franchiseeName}</strong></span>
                                           )}
                                           <span className="text-slate-400">• Latest Call: {format(group.latestCallDate, 'dd MMM, hh:mm a')}</span>
                                         </div>
@@ -1563,7 +1603,7 @@ export default function MyInboundCallsClient() {
                                         </div>
                                       </TableCell>
 
-                                      {/* Matched Lead */}
+                                      {/* Matched Lead / Franchisee / Operator */}
                                       <TableCell className="text-xs">
                                         {call.matchedLead ? (
                                           <div className="flex flex-col gap-0.5">
@@ -1575,6 +1615,26 @@ export default function MyInboundCallsClient() {
                                               <ArrowUpRight className="h-3 w-3" />
                                             </Link>
                                             <LeadStatusBadge status={call.matchedLead.status as LeadStatus} />
+                                          </div>
+                                        ) : call.matchedPartner ? (
+                                          <div className="flex flex-col gap-0.5">
+                                            <Link
+                                              href={call.matchedPartner.url}
+                                              className="font-semibold text-[#095c7b] hover:underline flex items-center gap-0.5"
+                                            >
+                                              {call.matchedPartner.name}
+                                              <ArrowUpRight className="h-3 w-3" />
+                                            </Link>
+                                            <Badge
+                                              variant="outline"
+                                              className={
+                                                call.matchedPartner.kind === 'franchisee'
+                                                  ? 'w-fit text-[10px] bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 font-semibold'
+                                                  : 'w-fit text-[10px] bg-purple-50 text-purple-700 border-purple-200 font-semibold'
+                                              }
+                                            >
+                                              {call.matchedPartner.kind === 'franchisee' ? 'Franchisee' : 'Operator'}
+                                            </Badge>
                                           </div>
                                         ) : (
                                           <span className="text-slate-400 text-[11px] italic">Unregistered</span>

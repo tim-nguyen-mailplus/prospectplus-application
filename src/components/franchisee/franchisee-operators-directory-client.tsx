@@ -7,6 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { Operator, Franchisee } from '@/lib/types';
+import { matchesPhoneSearch } from '@/lib/phone-utils';
 import { auth } from '@/lib/firebase';
 import { FranchiseeSwitcher } from '@/components/franchisee-switcher';
 import {
@@ -265,7 +266,8 @@ export default function FranchiseeOperatorsDirectoryClient() {
           fullName.includes(q) ||
           id.includes(q) ||
           email.includes(q) ||
-          phone.includes(q);
+          phone.includes(q) ||
+          matchesPhoneSearch(op.contactPhone, appliedFilters.searchQuery);
 
         if (!matches) return false;
       }

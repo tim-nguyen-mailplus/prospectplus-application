@@ -23,6 +23,11 @@ export async function POST(
       outcome: body.outcome || 'chased',
       notes: body.notes,
       actor: body.actor || 'accounts@mailplus.com.au',
+      actorEmail: body.actorEmail,
+      phoneNumber: body.phoneNumber,
+      telephonyProvider: body.telephonyProvider,
+      franchiseeId: body.franchiseeId,
+      franchiseeName: body.franchiseeName,
     });
 
     return NextResponse.json({ success: true, enquiry });

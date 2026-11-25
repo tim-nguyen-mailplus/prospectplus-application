@@ -2,6 +2,7 @@ export type BuiltInAccountsEnquiryType =
   | 'fuel_surcharge'
   | 'admin_fee'
   | 'rate_dispute'
+  | 'incorrect_quantity'
   | 'extra_charges'
   | 'missing_service_credit'
   | 'invoice_copy_billing_details'
@@ -76,6 +77,7 @@ export type AccountsEnquiryStatus =
   | 'saved'
   | 'saved_service_change'
   | 'service_change_completed'
+  | 'closed_credit_issued'
   | 'closed_no_change'
   | 'cancelled';
 
@@ -171,6 +173,26 @@ export interface AccountsEnquiryProofAttachment {
   uploadedBy?: string;
 }
 
+export type QueriedLineItemIssueType =
+  | 'incorrect_rate'
+  | 'incorrect_quantity'
+  | 'both'
+  | 'general_query';
+
+export interface QueriedInvoiceLineItem {
+  lineIndex: number;
+  itemId?: string;
+  service: string;
+  itemDetails?: string;
+  qty: number;
+  rate: number;
+  totalAmount: number;
+  issueType: QueriedLineItemIssueType;
+  expectedRate?: number;
+  expectedQty?: number;
+  notes?: string;
+}
+
 export interface AccountsEnquiry {
   id: string;
   leadId?: string;
@@ -189,6 +211,7 @@ export interface AccountsEnquiry {
   enquiryTypeLabels?: string[];
   channel: AccountsEnquiryChannel;
   invoiceNumber?: string;
+  queriedLineItems?: QueriedInvoiceLineItem[];
   summary: string;
 
   monthlySpend: number;
@@ -265,6 +288,8 @@ export interface AccountsEnquiry {
   finalSurchargeRate?: number;
   otherMonthlyReduction?: number;
   creditIssuedAmount?: number;
+  creditMemoNumber?: string;
+  creditMemoId?: string;
   dateInvoicePaid?: string;
   emailThreadUrl?: string;
   ppPic?: string;

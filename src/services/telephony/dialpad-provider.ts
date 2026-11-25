@@ -326,3 +326,117 @@ export async function fetchRecentDialpadCalls(
   }
 }
 
+/**
+ * Fetches all Dialpad users with cursor pagination.
+ */
+export async function fetchDialpadUsers(apiKeyOverride?: string): Promise<DialpadUser[]> {
+  const headers = getDialpadAuthHeaders(apiKeyOverride);
+  if (!headers) return [];
+
+  const users: DialpadUser[] = [];
+  let cursor: string | undefined;
+  let page = 0;
+
+  try {
+    while (page < 10) {
+      const url = new URL('https://dialpad.com/api/v2/users');
+      url.searchParams.set('limit', '100');
+      if (cursor) url.searchParams.set('cursor', cursor);
+
+      const res = await fetch(url.toString(), { headers, cache: 'no-store' });
+      if (!res.ok) break;
+      const data = (await res.json()) as any;
+      const items = Array.isArray(data?.items) ? data.items : [];
+      users.push(...items);
+
+      cursor = data?.cursor;
+      if (!cursor || items.length === 0) break;
+      page++;
+    }
+  } catch (err) {
+    console.warn('[Dialpad] Failed to fetch users:', err);
+  }
+
+  return users;
+}
+
+/**
+ * Fetches all Dialpad phone numbers/lines with cursor pagination.
+ */
+export async function fetchDialpadNumbers(apiKeyOverride?: string): Promise<DialpadNumber[]> {
+  const headers = getDialpadAuthHeaders(apiKeyOverride);
+  if (!headers) return [];
+
+  const numbers: DialpadNumber[] = [];
+  let cursor: string | undefined;
+  let page = 0;
+
+  try {
+    while (page < 10) {
+      const url = new URL('https://dialpad.com/api/v2/numbers');
+      url.searchParams.set('limit', '100');
+      if (cursor) url.searchParams.set('cursor', cursor);
+
+      const res = await fetch(url.toString(), { headers, cache: 'no-store' });
+      if (!res.ok) break;
+      const data = (await res.json()) as any;
+      const items = Array.isArray(data?.items) ? data.items : [];
+      numbers.push(...items);
+
+      cursor = data?.cursor;
+      if (!cursor || items.length === 0) break;
+      page++;
+    }
+  } catch (err) {
+    console.warn('[Dialpad] Failed to fetch numbers:', err);
+  }
+
+  return numbers;
+}
+
+/**
+ * Fetches Dialpad calls within a millisecond date range using cursor pagination.
+ */
+export async function fetchDialpadCallsInRange(
+  fromMs: number,
+  toMs: number,
+  apiKeyOverride?: string
+): Promise<any[]> {
+  const headers = getDialpadAuthHeaders(apiKeyOverride);
+  if (!headers) return [];
+
+  const calls: any[] = [];
+  let cursor: string | undefined;
+  let page = 0;
+  const maxPages = 25;
+
+  try {
+    while (page < maxPages) {
+      const url = new URL('https://dialpad.com/api/v2/call');
+      url.searchParams.set('limit', '50');
+      url.searchParams.set('started_after', String(Math.floor(fromMs)));
+      url.searchParams.set('started_before', String(Math.floor(toMs)));
+      if (cursor) url.searchParams.set('cursor', cursor);
+
+      const res = await fetch(url.toString(), { headers, cache: 'no-store' });
+      if (!res.ok) {
+        console.warn(`[Dialpad] Call range fetch failed on page ${page + 1}: HTTP ${res.status}`);
+        break;
+      }
+
+      const data = (await res.json()) as any;
+      const items = Array.isArray(data?.items) ? data.items : Array.isArray(data?.calls) ? data.calls : [];
+      if (items.length === 0) break;
+
+      calls.push(...items);
+      cursor = data?.cursor;
+      if (!cursor) break;
+      page++;
+    }
+  } catch (err) {
+    console.warn('[Dialpad] Failed to fetch calls in range:', err);
+  }
+
+  return calls;
+}
+

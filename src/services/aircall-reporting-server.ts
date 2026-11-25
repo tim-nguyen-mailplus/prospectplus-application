@@ -33,6 +33,18 @@ export interface MatchedLeadInfo {
   leadUrl: string;
 }
 
+export interface MatchedPartnerInfo {
+  id: string;
+  kind: 'franchisee' | 'operator';
+  name: string;
+  franchiseeName?: string;
+  contactName?: string;
+  email?: string;
+  phone?: string;
+  status?: string;
+  url: string;
+}
+
 export type FollowupStatus =
   | 'unreturned'
   | 'callback_connected'
@@ -69,6 +81,7 @@ export interface EnrichedInboundCall {
   missedReason: string;
   status: string;
   matchedLead: MatchedLeadInfo | null;
+  matchedPartner?: MatchedPartnerInfo | null;
   hasCallback: boolean;
   callbackDetails?: {
     date: string;
@@ -193,9 +206,15 @@ function isOutOfBusinessHours(epochSeconds: number): boolean {
  */
 export function normalizePhoneDigits(phone?: string | null): string {
   if (!phone) return '';
-  const digits = phone.replace(/\D/g, '');
+  let digits = phone.replace(/\D/g, '');
+  if (digits.startsWith('6104') && digits.length === 12) {
+    digits = '614' + digits.slice(4);
+  }
   if (digits.startsWith('61') && digits.length === 11) {
     return '0' + digits.substring(2);
+  }
+  if (digits.startsWith('4') && digits.length === 9) {
+    return '0' + digits;
   }
   return digits;
 }
@@ -407,6 +426,126 @@ async function batchResolveLeadProfiles(phoneNumbers: string[]): Promise<Map<str
 
   console.log(`[Aircall Reporting] Matched ${resultMap.size} leads from ${uniquePhones.length} phone numbers.`);
   return resultMap;
+}
+
+/**
+ * Resolves caller phone numbers against Franchisees, Operators, and Franchisee-linked Users.
+ * Returns a map keyed by normalized phone digits.
+ */
+async function batchResolvePartnerProfiles(): Promise<Map<string, MatchedPartnerInfo>> {
+  const partnerByPhone = new Map<string, MatchedPartnerInfo>();
+
+  try {
+    const [franchiseesSnap, operatorsSnap, usersSnap] = await Promise.all([
+      db.collection('franchisees').get(),
+      db.collection('operators').get(),
+      db.collection('users').get(),
+    ]);
+
+    const franchiseeNameById = new Map<string, string>();
+
+    const registerPhone = (rawPhone: string | undefined | null, info: MatchedPartnerInfo) => {
+      const norm = normalizePhoneDigits(rawPhone);
+      if (!norm || norm.length < 8) return;
+      if (!partnerByPhone.has(norm)) {
+        partnerByPhone.set(norm, info);
+      }
+    };
+
+    // 1. Franchisees (main mobile + linkedUsers / owners / investors)
+    franchiseesSnap.docs.forEach((doc) => {
+      const data = doc.data() || {};
+      const franchiseeName = (data.name || data.mainContact || 'Franchisee').trim();
+      const internalId = data.internalId || doc.id;
+      franchiseeNameById.set(doc.id, franchiseeName);
+      if (internalId) franchiseeNameById.set(String(internalId), franchiseeName);
+
+      const url = '/admin/franchisees/directory';
+      registerPhone(data.mobile, {
+        id: doc.id,
+        kind: 'franchisee',
+        name: franchiseeName,
+        contactName: data.mainContact || undefined,
+        email: data.email || undefined,
+        phone: data.mobile,
+        url,
+      });
+
+      const subLists = [
+        ...(Array.isArray(data.owners) ? data.owners : []),
+        ...(Array.isArray(data.linkedUsers) ? data.linkedUsers : []),
+        ...(Array.isArray(data.investors) ? data.investors : []),
+      ];
+      subLists.forEach((person: any) => {
+        if (person?.mobile) {
+          registerPhone(person.mobile, {
+            id: doc.id,
+            kind: 'franchisee',
+            name: franchiseeName,
+            contactName: person.name || data.mainContact || undefined,
+            email: person.email || data.email || undefined,
+            phone: person.mobile,
+            url,
+          });
+        }
+      });
+    });
+
+    // 2. Operators
+    operatorsSnap.docs.forEach((doc) => {
+      const data = doc.data() || {};
+      const fullName = [data.givenNames, data.surname].filter(Boolean).join(' ').trim() || 'Operator';
+      const franchiseeName = data.mainFranchiseeId
+        ? franchiseeNameById.get(String(data.mainFranchiseeId))
+        : undefined;
+
+      registerPhone(data.contactPhone, {
+        id: doc.id,
+        kind: 'operator',
+        name: fullName,
+        franchiseeName,
+        email: data.contactEmail || undefined,
+        phone: data.contactPhone,
+        status: data.operatorStatus || undefined,
+        url: '/admin/franchisees/operators',
+      });
+    });
+
+    // 3. Franchisee-linked users in `users` collection (fallback if mobile wasn't on franchisee doc)
+    usersSnap.docs.forEach((doc) => {
+      const data = doc.data() || {};
+      const roleStr = String(data.activeRole || data.role || '').toLowerCase();
+      const isFranchiseeOrOperator =
+        Boolean(data.franchisee) ||
+        roleStr.includes('franchisee') ||
+        roleStr.includes('operator');
+      if (!isFranchiseeOrOperator) return;
+
+      const userPhone = data.phoneNumber || data.mobileNumber || data.mobile;
+      if (!userPhone) return;
+
+      const contactName =
+        data.displayName ||
+        [data.firstName, data.lastName].filter(Boolean).join(' ').trim() ||
+        data.email ||
+        undefined;
+
+      registerPhone(userPhone, {
+        id: doc.id,
+        kind: roleStr.includes('operator') ? 'operator' : 'franchisee',
+        name: data.franchisee || contactName || 'Franchisee',
+        contactName,
+        franchiseeName: data.franchisee || undefined,
+        email: data.email || undefined,
+        phone: userPhone,
+        url: roleStr.includes('operator') ? '/admin/franchisees/operators' : '/admin/franchisees/directory',
+      });
+    });
+  } catch (err) {
+    console.warn('[Aircall Reporting] Failed to resolve franchisee/operator profiles:', err);
+  }
+
+  return partnerByPhone;
 }
 
 /**
@@ -635,9 +774,12 @@ export async function generateInboundCallsReport(
     }
   }
 
-  // 4. Batch resolve caller phone numbers to Prospect+ Leads
+  // 4. Batch resolve caller phone numbers to Prospect+ Leads, Franchisees, and Operators
   const callerPhones = rawCalls.map((c) => c.raw_digits || c.contact?.phone_number).filter(Boolean);
-  const leadMatchMap = await batchResolveLeadProfiles(callerPhones);
+  const [leadMatchMap, partnerByPhone] = await Promise.all([
+    batchResolveLeadProfiles(callerPhones),
+    batchResolvePartnerProfiles(),
+  ]);
 
   // 5. Batch fetch manual resolutions and lead activities
   const allCallIds = rawCalls.map((c) => c.id);
@@ -657,6 +799,7 @@ export async function generateInboundCallsReport(
     const callerNumber = call.raw_digits || call.contact?.phone_number || 'Unknown';
     const normCallerPhone = normalizePhoneDigits(callerNumber);
     const matchedLead = leadMatchMap.get(callerNumber) || null;
+    const matchedPartner = !matchedLead && normCallerPhone ? partnerByPhone.get(normCallerPhone) || null : null;
     const isMissed = call.status === 'missed' || !call.answered_at || !!call.missed_call_reason;
     const isOOH = call.missed_call_reason === 'out_of_opening_hours' || isOutOfBusinessHours(call.started_at);
     const missedReason = isMissed ? formatMissedReason(call.missed_call_reason, isOOH) : 'Answered';
@@ -853,6 +996,7 @@ export async function generateInboundCallsReport(
       missedReason,
       status: isMissed ? 'missed' : 'answered',
       matchedLead,
+      matchedPartner,
       hasCallback,
       callbackDetails,
       followup,

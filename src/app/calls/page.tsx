@@ -1,18 +1,29 @@
 
 "use client";
 
-import CallsClientPage from '@/components/calls-client';
+import UnifiedCallsClient from '@/components/reports/unified-calls-client';
 import { useAuth } from '@/hooks/use-auth';
-import { useRouter } from 'next/navigation';
-import { useEffect } from 'react';
-import { Loader, FullScreenLoader } from '@/components/ui/loader';
-
+import { FullScreenLoader } from '@/components/ui/loader';
 
 export default function AllCallsPage() {
   const { userProfile, loading } = useAuth();
-  const router = useRouter();
 
-  const hasAccess = userProfile?.activeRole && ['admin', 'Marketing Manager', 'Field Sales', 'Field Sales Admin', 'user', 'Dashback', 'Sales Manager', 'Account Manager', 'Account Managers', 'account managers', 'Outbound Admin'].includes(userProfile.activeRole);
+  const hasAccess =
+    userProfile?.activeRole &&
+    [
+      'admin',
+      'Marketing Manager',
+      'Field Sales',
+      'Field Sales Admin',
+      'user',
+      'Dashback',
+      'Sales Manager',
+      'Account Manager',
+      'Account Managers',
+      'account managers',
+      'Outbound Admin',
+    ].includes(userProfile.activeRole);
+
   if (loading) {
     return <FullScreenLoader />;
   }
@@ -21,12 +32,20 @@ export default function AllCallsPage() {
     return (
       <div className="flex flex-col items-center justify-center h-[60vh] text-center space-y-4">
         <h2 className="text-2xl font-bold text-destructive">Access Denied</h2>
-        <p className="text-muted-foreground">You do not have permission to view this page. Please contact Ankith Ravindran if you need access.</p>
+        <p className="text-muted-foreground">
+          You do not have permission to view this page. Please contact Ankith Ravindran if you need access.
+        </p>
       </div>
     );
   }
 
   return (
-    <CallsClientPage />
+    <UnifiedCallsClient
+      defaultDirection="all"
+      defaultStatus="all"
+      defaultTab="users"
+      pageTitle="Call Intelligence & Reporting"
+      pageDescription="Unified AirCall and DialPad inbound, outbound, and missed call activity across users and phone lines."
+    />
   );
 }

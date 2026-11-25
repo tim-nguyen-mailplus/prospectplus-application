@@ -37,7 +37,6 @@ import {
   UserCheck,
   Layers,
   DollarSign,
-  Trash2,
   Loader2,
   Download,
   AlertTriangle,
@@ -75,7 +74,6 @@ import {
   type MpProductsMonthSummary,
   extractInvoiceYearMonth,
   hasExcludedCustomerInvoicingLineItems,
-  deleteCompanyInvoiceFromFirebase,
   getAllFranchisees,
   parseInvoiceTimestamp,
 } from '@/services/firebase';
@@ -83,7 +81,6 @@ import {
   isSignedOrWonCompany,
   isFranchiseeRole,
   canFranchiseeAccessLead,
-  canDeleteCustomerInvoice,
   canManageInvoiceTemplatesImport,
 } from '@/lib/lead-permissions';
 import { resolveSpecialCustomerInfo, isEligibleForCustomerInvoicingList } from '@/lib/special-customer-utils';
@@ -348,7 +345,6 @@ export function CustomerInvoicingClient() {
   const { user, userProfile, isSuperAdmin } = useAuth();
   const exportAccess = useExportAccess('finance_invoicing_debt', 'Customer Invoicing');
   const isFranchisee = isFranchiseeRole(userProfile) && !isSuperAdmin;
-  const canDeleteInvoice = canDeleteCustomerInvoice(userProfile, isSuperAdmin);
   const canImportTemplates = canManageInvoiceTemplatesImport(
     userProfile,
     isSuperAdmin,
@@ -430,7 +426,6 @@ export function CustomerInvoicingClient() {
   const [createInvoiceCompany, setCreateInvoiceCompany] = useState<Lead | null>(null);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [selectedInvoiceCompany, setSelectedInvoiceCompany] = useState<Lead | null>(null);
-  const [deletingInvoiceKey, setDeletingInvoiceKey] = useState<string | null>(null);
   const [isImportTemplatesDialogOpen, setIsImportTemplatesDialogOpen] = useState<boolean>(false);
 
   const removeInvoiceFromGroupedState = useCallback((companyId: string | undefined, deletedInvoiceId: string) => {
@@ -455,53 +450,6 @@ export function CustomerInvoicingClient() {
       return next;
     });
   }, []);
-
-  const handleQuickDeleteInvoice = useCallback(
-    async (company: Lead, inv: Invoice) => {
-      if (!canDeleteInvoice) return;
-      const docId = String(
-        inv.invoiceDocumentID || inv.documentId || inv.id || inv.invoiceInternalID || ''
-      ).trim();
-      if (!docId) return;
-
-      const confirmed = window.confirm(
-        `Are you sure you want to permanently delete invoice #${docId} for ${company.companyName || 'this customer'}?`
-      );
-      if (!confirmed) return;
-
-      const key = `${company.id}_${docId}`;
-      setDeletingInvoiceKey(key);
-      try {
-        const res = await deleteCompanyInvoiceFromFirebase(
-          company.id,
-          inv.id || inv.documentId || docId,
-          userProfile?.uid
-        );
-        if (res.success) {
-          removeInvoiceFromGroupedState(company.id, inv.id || inv.documentId || docId);
-          toast({
-            title: 'Invoice Deleted',
-            description: `Invoice #${docId} for ${company.companyName} has been deleted.`,
-          });
-        } else {
-          toast({
-            title: 'Failed to Delete Invoice',
-            description: res.error || `Could not delete invoice #${docId}.`,
-            variant: 'destructive',
-          });
-        }
-      } catch (err: any) {
-        toast({
-          title: 'Error Deleting Invoice',
-          description: err?.message || 'An unexpected error occurred.',
-          variant: 'destructive',
-        });
-      } finally {
-        setDeletingInvoiceKey(null);
-      }
-    },
-    [canDeleteInvoice, userProfile?.uid, removeInvoiceFromGroupedState, toast]
-  );
 
   // Pagination state (filter state is managed by useStagedFilters above)
   const [currentPage, setCurrentPage] = useState<number>(initialPersistedState.currentPage);
@@ -3604,25 +3552,6 @@ export function CustomerInvoicingClient() {
                                   View / Edit
                                 </Button>
                               )}
-                              {canDeleteInvoice &&
-                                monthInvoice &&
-                                !monthCompletion &&
-                                !(monthInvoice as any)?.isLocked && (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={deletingInvoiceKey === `${company.id}_${monthInvoiceDocId}`}
-                                    onClick={() => handleQuickDeleteInvoice(company, monthInvoice)}
-                                    className="h-8 w-8 p-0 border-rose-200 text-rose-600 hover:bg-rose-50 hover:text-rose-700 shrink-0"
-                                    title={`Delete Invoice #${monthInvoiceDocId} (Admin)`}
-                                  >
-                                    {deletingInvoiceKey === `${company.id}_${monthInvoiceDocId}` ? (
-                                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                    ) : (
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    )}
-                                  </Button>
-                                )}
                             </div>
                           ) : monthCompletion ? (
                             <Button

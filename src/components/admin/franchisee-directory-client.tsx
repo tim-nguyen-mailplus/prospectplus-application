@@ -7,6 +7,7 @@ import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared
 import { Franchisee, Operator, UserProfile } from '@/lib/types';
 import { getAllFranchisees, getAllUsers, getOperatorsForFranchisee, updateFranchiseeCampaigns, logFranchiseeActivity, getFranchiseeCallActivities } from '@/services/firebase';
 import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
+import { matchesPhoneSearch } from '@/lib/phone-utils';
 import { doc, getDoc } from 'firebase/firestore';
 import { firestore } from '@/lib/firebase';
 import {
@@ -443,13 +444,18 @@ export default function FranchiseeDirectoryClient() {
       const q = appliedFilters.searchQuery.toLowerCase();
       const linked = getLinkedUsersForFranchisee(franchisee, allUsers);
       const matchesLinked = linked.some(
-        lu => lu.name?.toLowerCase().includes(q) || lu.email?.toLowerCase().includes(q)
+        lu =>
+          lu.name?.toLowerCase().includes(q) ||
+          lu.email?.toLowerCase().includes(q) ||
+          matchesPhoneSearch(lu.mobile, appliedFilters.searchQuery)
       );
 
       const matchesText = !q ||
         franchisee.name?.toLowerCase().includes(q) ||
         franchisee.mainContact?.toLowerCase().includes(q) ||
         franchisee.email?.toLowerCase().includes(q) ||
+        franchisee.mobile?.toLowerCase().includes(q) ||
+        matchesPhoneSearch(franchisee.mobile, appliedFilters.searchQuery) ||
         matchesLinked;
 
       const tq = appliedFilters.territoryQuery.toLowerCase();
@@ -911,12 +917,12 @@ export default function FranchiseeDirectoryClient() {
           <div className="relative flex-1 min-w-[210px]">
             <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400 pointer-events-none" aria-hidden="true" />
             <Input
-              placeholder="Search franchisee, contact, email, or user..."
+              placeholder="Search franchisee, contact, email, phone, or user..."
               className="pl-9 pr-8 h-9 bg-slate-50/60 border-slate-200 focus-visible:bg-white text-xs"
               value={draftFilters.searchQuery}
               onChange={(e) => updateDraftFilter('searchQuery', e.target.value)}
               onKeyDown={(e) => onFilterKeyDown(e, () => applyFilters())}
-              aria-label="Search by franchisee, contact, email, or linked user"
+              aria-label="Search by franchisee, contact, email, phone, or linked user"
             />
             {draftFilters.searchQuery && (
               <button

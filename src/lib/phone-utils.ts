@@ -105,3 +105,58 @@ export function maskMobileNumberWithLastDigits(input: string | null | undefined,
   }
   return `•••• ••• •${lastDigits.slice(-3)}`;
 }
+
+/**
+ * Normalizes an Australian phone number (full or partial) for search matching.
+ * Converts international prefixes (+61, 61, 0061, +610) to domestic leading '0'
+ * and strips all non-digit characters.
+ */
+export function normalizePhoneForSearch(input: string | null | undefined): string {
+  if (!input) return '';
+  const digits = input.replace(/\D/g, '');
+  if (!digits) return '';
+
+  // Handle accidental +610... (e.g. +610412...)
+  if (digits.startsWith('610') && digits.length > 3) {
+    return '0' + digits.slice(3);
+  }
+  // Handle 00610...
+  if (digits.startsWith('00610') && digits.length > 5) {
+    return '0' + digits.slice(5);
+  }
+  // Handle 0061...
+  if (digits.startsWith('0061') && digits.length > 4) {
+    return '0' + digits.slice(4);
+  }
+  // Handle +61... or 61...
+  if (digits.startsWith('61') && digits.length > 2) {
+    return '0' + digits.slice(2);
+  }
+
+  return digits;
+}
+
+/**
+ * Checks whether a stored phone number matches a search query, supporting
+ * partial matches and normalization across +61, 61, 04, spaces, and dashes.
+ */
+export function matchesPhoneSearch(
+  phone: string | null | undefined,
+  query: string | null | undefined
+): boolean {
+  if (!phone || !query) return false;
+  const trimmedQuery = query.trim();
+  if (!trimmedQuery || /[a-zA-Z]/.test(trimmedQuery)) return false;
+
+  const queryDigits = trimmedQuery.replace(/\D/g, '');
+  if (!queryDigits) return false;
+
+  const phoneDigits = phone.replace(/\D/g, '');
+  if (!phoneDigits) return false;
+
+  if (phoneDigits.includes(queryDigits)) return true;
+
+  const normPhone = normalizePhoneForSearch(phone);
+  const normQuery = normalizePhoneForSearch(trimmedQuery);
+  return Boolean(normPhone && normQuery && normPhone.includes(normQuery));
+}

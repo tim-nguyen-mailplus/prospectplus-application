@@ -679,7 +679,7 @@ export interface UserProfile {
   netsuiteId?: string
   disabled?: boolean
   requires2FA?: boolean
-  twoFactorMethod?: 'sms' | 'totp'
+  twoFactorMethod?: 'sms' | 'totp' | 'email'
   totpSecret?: string
   totpConfirmed?: boolean
   twoFactorVerifiedAt?: any

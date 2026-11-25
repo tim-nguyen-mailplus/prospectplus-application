@@ -37,6 +37,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
 import { BulkImportOperators } from '@/components/admin/bulk-import-operators';
 import { cn } from '@/lib/utils';
+import { matchesPhoneSearch } from '@/lib/phone-utils';
 
 export const OPERATOR_STATUS_OPTIONS = [
   { value: 'Active', label: 'Active', badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200', dotClass: 'bg-emerald-500' },
@@ -216,7 +217,6 @@ export default function OperatorsDirectoryClient() {
     const q = appliedFilters.searchQuery.trim().toLowerCase();
     const emailQ = appliedFilters.emailFilter.trim().toLowerCase();
     const phoneQRaw = appliedFilters.phoneFilter.trim().toLowerCase();
-    const phoneQDigits = phoneQRaw.replace(/\D/g, '');
 
     return operators.filter((op) => {
       // 1. General search (name, email, phone, franchisee name)
@@ -227,6 +227,7 @@ export default function OperatorsDirectoryClient() {
           name.includes(q) ||
           (op.contactEmail || '').toLowerCase().includes(q) ||
           (op.contactPhone || '').toLowerCase().includes(q) ||
+          matchesPhoneSearch(op.contactPhone, appliedFilters.searchQuery) ||
           franName.includes(q);
         if (!matchesGeneral) return false;
       }
@@ -251,10 +252,9 @@ export default function OperatorsDirectoryClient() {
       // 4. Phone filter
       if (phoneQRaw) {
         const opPhone = (op.contactPhone || '').toLowerCase();
-        const opPhoneDigits = opPhone.replace(/\D/g, '');
         const matchesRaw = opPhone.includes(phoneQRaw);
-        const matchesDigits = phoneQDigits.length > 0 && opPhoneDigits.includes(phoneQDigits);
-        if (!matchesRaw && !matchesDigits) return false;
+        const matchesNormalized = matchesPhoneSearch(op.contactPhone, appliedFilters.phoneFilter);
+        if (!matchesRaw && !matchesNormalized) return false;
       }
 
       // 5. Status filter

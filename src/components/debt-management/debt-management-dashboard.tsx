@@ -2393,7 +2393,9 @@ export default function DebtManagementDashboard() {
               contactName: enquiryAccount.contactName,
               contactEmail: enquiryAccount.email,
               contactPhone: enquiryAccount.customerPhone || enquiryAccount.phone,
-              monthlySpend: enquiryAccount.totalOverdueBalance,
+              monthlySpend: enquiryAccount.past12MonthsRevenueIncGst
+                ? Number((enquiryAccount.past12MonthsRevenueIncGst / 12).toFixed(2))
+                : undefined,
               currentFuelSurchargeRate: enquiryAccount.serviceFuelSurchargeValue
                 ? Number(enquiryAccount.serviceFuelSurchargeValue)
                 : undefined,

@@ -41,6 +41,8 @@ import {
   AccountsEnquiryProofAttachment,
   AccountsEnquiryType,
   AccountsEnquiryTypeConfig,
+  QueriedInvoiceLineItem,
+  QueriedLineItemIssueType,
   StraightToSarahReason,
 } from '@/lib/accounts-enquiry-types';
 import {
@@ -126,6 +128,16 @@ interface CompanyContactOption {
   isPrimary?: boolean;
 }
 
+interface OpenInvoiceLineItem {
+  lineIndex: number;
+  itemId?: string;
+  service: string;
+  itemDetails?: string;
+  qty: number;
+  rate: number;
+  totalAmount: number;
+}
+
 interface OpenInvoiceOption {
   id: string;
   invoiceNumber: string;
@@ -134,6 +146,7 @@ interface OpenInvoiceOption {
   status: string;
   invoiceDate?: string;
   dueDate?: string;
+  lineItems?: OpenInvoiceLineItem[];
 }
 
 interface FieldErrors {
@@ -244,6 +257,7 @@ export function LogEnquiryDialog({
   const [newContactError, setNewContactError] = useState<string | null>(null);
   const [openInvoices, setOpenInvoices] = useState<OpenInvoiceOption[]>([]);
   const [loadingOpenInvoices, setLoadingOpenInvoices] = useState(false);
+  const [queriedLineItems, setQueriedLineItems] = useState<QueriedInvoiceLineItem[]>([]);
   const [matchedInvoicePaidInfo, setMatchedInvoicePaidInfo] = useState<{
     invoiceNumber: string;
     paid: boolean;
@@ -373,6 +387,7 @@ export function LogEnquiryDialog({
     setNewContactError(null);
     setOpenInvoices([]);
     setLoadingOpenInvoices(false);
+    setQueriedLineItems([]);
     setMatchedInvoicePaidInfo(null);
     setSelectedTemplate('standard_explanation');
     setToRecipients([]);
@@ -642,6 +657,52 @@ export function LogEnquiryDialog({
   }, [searchQuery]);
 
   const primaryEnquiryType = (enquiryTypes[0] || 'fuel_surcharge') as AccountsEnquiryType;
+
+  const matchedOpenInvoice = useMemo(() => {
+    const norm = invoiceNumber.trim().toUpperCase();
+    if (!norm) return null;
+    return openInvoices.find((inv) => inv.invoiceNumber.trim().toUpperCase() === norm) || null;
+  }, [openInvoices, invoiceNumber]);
+
+  const defaultLineIssueType = useMemo<QueriedLineItemIssueType>(() => {
+    const hasRate = enquiryTypes.includes('rate_dispute');
+    const hasQty = enquiryTypes.includes('incorrect_quantity');
+    if (hasRate && hasQty) return 'both';
+    if (hasQty) return 'incorrect_quantity';
+    if (hasRate) return 'incorrect_rate';
+    return 'general_query';
+  }, [enquiryTypes]);
+
+  const toggleQueriedLineItem = (line: OpenInvoiceLineItem) => {
+    setQueriedLineItems((prev) => {
+      const exists = prev.some((q) => q.lineIndex === line.lineIndex);
+      if (exists) {
+        return prev.filter((q) => q.lineIndex !== line.lineIndex);
+      }
+      return [
+        ...prev,
+        {
+          lineIndex: line.lineIndex,
+          ...(line.itemId ? { itemId: line.itemId } : {}),
+          service: line.service,
+          ...(line.itemDetails ? { itemDetails: line.itemDetails } : {}),
+          qty: line.qty,
+          rate: line.rate,
+          totalAmount: line.totalAmount,
+          issueType: defaultLineIssueType,
+        },
+      ];
+    });
+  };
+
+  const updateQueriedLineItem = (
+    lineIndex: number,
+    patch: Partial<QueriedInvoiceLineItem>
+  ) => {
+    setQueriedLineItems((prev) =>
+      prev.map((item) => (item.lineIndex === lineIndex ? { ...item, ...patch } : item))
+    );
+  };
 
   const sarahEval = useMemo(
     () =>
@@ -1135,6 +1196,7 @@ export function LogEnquiryDialog({
             enableFinanceChaseAlongsideCs || parallelEval.needsFinanceFranchiseeTrack,
           channel,
           invoiceNumber: invoiceNumber.trim() || undefined,
+          ...(queriedLineItems.length > 0 ? { queriedLineItems } : {}),
           firstCustomerContactAt: firstContactDate
             ? new Date(`${firstContactDate}T09:00:00.000Z`).toISOString()
             : undefined,
@@ -1196,7 +1258,7 @@ export function LogEnquiryDialog({
 
       toast({
         title:
-          sarahEval.isStraightToSarah || immediateAction === 'escalate_sarah'
+          immediateAction === 'escalate_sarah'
             ? 'Logged & Escalated to Customer Success'
             : immediateAction === 'apply_new_offer'
               ? `Enquiry Closed & Rate Updated to ${offeredRate !== '' ? Number(offeredRate) : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE}%`
@@ -1903,7 +1965,15 @@ export function LogEnquiryDialog({
                     id="enquiry-invoice-number"
                     value={invoiceNumber}
                     onChange={(e) => {
-                      setInvoiceNumber(e.target.value);
+                      const nextVal = e.target.value;
+                      setInvoiceNumber(nextVal);
+                      if (
+                        matchedOpenInvoice &&
+                        nextVal.trim().toUpperCase() !==
+                          matchedOpenInvoice.invoiceNumber.trim().toUpperCase()
+                      ) {
+                        setQueriedLineItems([]);
+                      }
                       if (errors.invoiceNumber) {
                         setErrors((prev) => ({ ...prev, invoiceNumber: undefined }));
                       }
@@ -1976,6 +2046,12 @@ export function LogEnquiryDialog({
                             key={inv.id}
                             type="button"
                             onClick={() => {
+                              if (
+                                invoiceNumber.trim().toUpperCase() !==
+                                inv.invoiceNumber.trim().toUpperCase()
+                              ) {
+                                setQueriedLineItems([]);
+                              }
                               setInvoiceNumber(inv.invoiceNumber);
                               if (errors.invoiceNumber) {
                                 setErrors((prev) => ({ ...prev, invoiceNumber: undefined }));
@@ -2012,6 +2088,171 @@ export function LogEnquiryDialog({
                       })}
                     </div>
                   )}
+                </div>
+              )}
+
+              {/* Queried Line Items from Selected Invoice */}
+              {matchedOpenInvoice?.lineItems && matchedOpenInvoice.lineItems.length > 0 && (
+                <div className="rounded-lg border border-slate-200/90 bg-slate-50/50 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-medium text-slate-700">
+                        Queried Invoice Line Items ({matchedOpenInvoice.invoiceNumber})
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className="h-5 px-1.5 text-[10px] font-medium bg-white text-slate-600 tabular-nums"
+                      >
+                        {queriedLineItems.length}/{matchedOpenInvoice.lineItems.length} selected
+                      </Badge>
+                    </div>
+                    <span className="text-[11px] text-slate-500">
+                      Optional · select line items with incorrect rate, quantity, or customer query
+                    </span>
+                  </div>
+
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                    {matchedOpenInvoice.lineItems.map((line) => {
+                      const selected = queriedLineItems.find(
+                        (q) => q.lineIndex === line.lineIndex
+                      );
+                      const isChecked = Boolean(selected);
+                      return (
+                        <div
+                          key={`${matchedOpenInvoice.id}-line-${line.lineIndex}`}
+                          className={cn(
+                            'rounded-md border p-2.5 transition-colors',
+                            isChecked
+                              ? 'border-[#095c7b]/40 bg-white shadow-2xs'
+                              : 'border-slate-200 bg-white/80 hover:border-slate-300'
+                          )}
+                        >
+                          <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                            <Checkbox
+                              checked={isChecked}
+                              onCheckedChange={() => toggleQueriedLineItem(line)}
+                              className="mt-0.5 data-[state=checked]:bg-[#095c7b] data-[state=checked]:border-[#095c7b]"
+                            />
+                            <div className="flex-1 min-w-0">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-slate-900 truncate">
+                                  {line.service}
+                                </span>
+                                <span className="text-[11px] font-medium text-slate-700 tabular-nums shrink-0">
+                                  Qty: {line.qty} × ${line.rate.toFixed(2)} = $
+                                  {line.totalAmount.toFixed(2)}
+                                </span>
+                              </div>
+                              {line.itemDetails && (
+                                <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                                  {line.itemDetails}
+                                </p>
+                              )}
+                            </div>
+                          </label>
+
+                          {selected && (
+                            <div className="mt-2.5 pt-2.5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-12 gap-2">
+                              <div className="sm:col-span-4">
+                                <Label className="text-[10px] font-medium text-slate-600">
+                                  Issue Type
+                                </Label>
+                                <select
+                                  value={selected.issueType}
+                                  onChange={(e) =>
+                                    updateQueriedLineItem(line.lineIndex, {
+                                      issueType: e.target.value as QueriedLineItemIssueType,
+                                    })
+                                  }
+                                  className="mt-1 h-8 w-full rounded-md border border-slate-200 bg-white px-2 text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#095c7b]"
+                                >
+                                  <option value="incorrect_rate">Incorrect Rate</option>
+                                  <option value="incorrect_quantity">Incorrect Quantity</option>
+                                  <option value="both">Rate &amp; Quantity</option>
+                                  <option value="general_query">Line Item Query</option>
+                                </select>
+                              </div>
+
+                              {(selected.issueType === 'incorrect_rate' ||
+                                selected.issueType === 'both' ||
+                                selected.issueType === 'general_query') && (
+                                <div className="sm:col-span-2">
+                                  <Label className="text-[10px] font-medium text-slate-600">
+                                    Expected Rate ($)
+                                  </Label>
+                                  <Input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    value={selected.expectedRate ?? ''}
+                                    onChange={(e) =>
+                                      updateQueriedLineItem(line.lineIndex, {
+                                        expectedRate:
+                                          e.target.value === ''
+                                            ? undefined
+                                            : Number(e.target.value),
+                                      })
+                                    }
+                                    placeholder={line.rate.toFixed(2)}
+                                    className="mt-1 h-8 text-xs tabular-nums"
+                                  />
+                                </div>
+                              )}
+
+                              {(selected.issueType === 'incorrect_quantity' ||
+                                selected.issueType === 'both' ||
+                                selected.issueType === 'general_query') && (
+                                <div className="sm:col-span-2">
+                                  <Label className="text-[10px] font-medium text-slate-600">
+                                    Expected Qty
+                                  </Label>
+                                  <Input
+                                    type="number"
+                                    step="1"
+                                    min="0"
+                                    value={selected.expectedQty ?? ''}
+                                    onChange={(e) =>
+                                      updateQueriedLineItem(line.lineIndex, {
+                                        expectedQty:
+                                          e.target.value === ''
+                                            ? undefined
+                                            : Number(e.target.value),
+                                      })
+                                    }
+                                    placeholder={String(line.qty)}
+                                    className="mt-1 h-8 text-xs tabular-nums"
+                                  />
+                                </div>
+                              )}
+
+                              <div
+                                className={cn(
+                                  selected.issueType === 'both' ||
+                                    selected.issueType === 'general_query'
+                                    ? 'sm:col-span-4'
+                                    : 'sm:col-span-6'
+                                )}
+                              >
+                                <Label className="text-[10px] font-medium text-slate-600">
+                                  Line Note (Optional)
+                                </Label>
+                                <Input
+                                  value={selected.notes ?? ''}
+                                  onChange={(e) =>
+                                    updateQueriedLineItem(line.lineIndex, {
+                                      notes: e.target.value,
+                                    })
+                                  }
+                                  placeholder="e.g. Customer says 8 pickups, billed 12"
+                                  className="mt-1 h-8 text-xs"
+                                />
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
 
@@ -2389,10 +2630,10 @@ export function LogEnquiryDialog({
                     />
                     <div>
                       <strong className="font-semibold">
-                        Straight to Customer Success triggered:
+                        Customer Success Escalation Recommended:
                       </strong>{' '}
                       {sarahEval.reasons.map((r) => STRAIGHT_TO_SARAH_LABELS[r]).join(', ')}.
-                      Submitting will automatically escalate this enquiry to Customer Success.
+                      You can escalate to Customer Success via Resolve / Escalate, or log / email the customer directly.
                     </div>
                   </div>
 
@@ -3015,125 +3256,109 @@ export function LogEnquiryDialog({
               </Button>
 
               <div className="flex flex-wrap items-center justify-end gap-2">
-                {sarahEval.isStraightToSarah ? (
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    className="h-9 px-3.5 text-xs gap-1.5"
-                    disabled={submitting}
-                    onClick={handleProceedToEscalateStep}
-                  >
-                    <ShieldAlert aria-hidden="true" className="h-3.5 w-3.5" />
-                    Log &amp; Escalate to Customer Success
-                  </Button>
-                ) : (
-                  <>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-9 px-3 text-xs font-medium border-slate-200 bg-white text-slate-700 hover:bg-slate-50 gap-1.5"
-                          disabled={submitting}
-                        >
-                          {submittingAction === 'resolved_full_rate' && (
-                            <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
-                          )}
-                          Resolve / Escalate
-                          <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-slate-400" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-72 p-1.5">
-                        <DropdownMenuItem
-                          onClick={() => handleSubmit('resolved_full_rate')}
-                          className="flex items-start gap-2.5 px-2.5 py-2 cursor-pointer rounded-md"
-                        >
-                          <CheckCircle2
-                            aria-hidden="true"
-                            className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5"
-                          />
-                          <div>
-                            <div className="text-xs font-semibold text-slate-900">
-                              Resolved at Full Rate
-                            </div>
-                            <div className="text-[11px] text-slate-500 leading-snug">
-                              Customer kept current rate · closes enquiry
-                            </div>
-                          </div>
-                        </DropdownMenuItem>
-
-                        <DropdownMenuItem
-                          onClick={() => handleProceedToEmailStep('apply_offer')}
-                          className="flex items-start gap-2.5 px-2.5 py-2 cursor-pointer rounded-md"
-                        >
-                          <Check
-                            aria-hidden="true"
-                            className="h-4 w-4 text-[#095c7b] shrink-0 mt-0.5"
-                          />
-                          <div>
-                            <div className="text-xs font-semibold text-[#095c7b]">
-                              Apply{' '}
-                              {offeredRate !== ''
-                                ? Number(offeredRate)
-                                : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE}
-                              % &amp; Close
-                            </div>
-                            <div className="text-[11px] text-slate-500 leading-snug">
-                              Updates company record &amp; syncs NetSuite (1900)
-                            </div>
-                          </div>
-                        </DropdownMenuItem>
-
-                        <DropdownMenuSeparator className="my-1" />
-
-                        <DropdownMenuItem
-                          onClick={handleProceedToEscalateStep}
-                          className="flex items-start gap-2.5 px-2.5 py-2 cursor-pointer rounded-md text-rose-700 focus:text-rose-800 focus:bg-rose-50"
-                        >
-                          <ShieldAlert
-                            aria-hidden="true"
-                            className="h-4 w-4 text-rose-600 shrink-0 mt-0.5"
-                          />
-                          <div>
-                            <div className="text-xs font-semibold">
-                              Escalate to Customer Success
-                            </div>
-                            <div className="text-[11px] text-rose-600/80 leading-snug">
-                              Creates CS request &amp; emails Sarah (CC: Alex)
-                            </div>
-                          </div>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       className="h-9 px-3 text-xs font-medium border-slate-200 bg-white text-slate-700 hover:bg-slate-50 gap-1.5"
                       disabled={submitting}
-                      onClick={() => handleSubmit('log_only')}
                     >
-                      {submittingAction === 'log_only' && (
+                      {submittingAction === 'resolved_full_rate' && (
                         <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
                       )}
-                      Log Only
+                      Resolve / Escalate
+                      <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-slate-400" />
                     </Button>
-
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-9 px-3.5 text-xs font-semibold gap-1.5"
-                      disabled={submitting}
-                      onClick={() => handleProceedToEmailStep('send_email')}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-72 p-1.5">
+                    <DropdownMenuItem
+                      onClick={() => handleSubmit('resolved_full_rate')}
+                      className="flex items-start gap-2.5 px-2.5 py-2 cursor-pointer rounded-md"
                     >
-                      <Send aria-hidden="true" className="h-3.5 w-3.5" />
-                      Log &amp; Choose Email
-                    </Button>
-                  </>
-                )}
+                      <CheckCircle2
+                        aria-hidden="true"
+                        className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5"
+                      />
+                      <div>
+                        <div className="text-xs font-semibold text-slate-900">
+                          Resolved at Full Rate
+                        </div>
+                        <div className="text-[11px] text-slate-500 leading-snug">
+                          Customer kept current rate · closes enquiry
+                        </div>
+                      </div>
+                    </DropdownMenuItem>
+
+                    <DropdownMenuItem
+                      onClick={() => handleProceedToEmailStep('apply_offer')}
+                      className="flex items-start gap-2.5 px-2.5 py-2 cursor-pointer rounded-md"
+                    >
+                      <Check
+                        aria-hidden="true"
+                        className="h-4 w-4 text-[#095c7b] shrink-0 mt-0.5"
+                      />
+                      <div>
+                        <div className="text-xs font-semibold text-[#095c7b]">
+                          Apply{' '}
+                          {offeredRate !== ''
+                            ? Number(offeredRate)
+                            : DEFAULT_OFFERED_FUEL_SURCHARGE_RATE}
+                          % &amp; Close
+                        </div>
+                        <div className="text-[11px] text-slate-500 leading-snug">
+                          Updates company record &amp; syncs NetSuite (1900)
+                        </div>
+                      </div>
+                    </DropdownMenuItem>
+
+                    <DropdownMenuSeparator className="my-1" />
+
+                    <DropdownMenuItem
+                      onClick={handleProceedToEscalateStep}
+                      className="flex items-start gap-2.5 px-2.5 py-2 cursor-pointer rounded-md text-rose-700 focus:text-rose-800 focus:bg-rose-50"
+                    >
+                      <ShieldAlert
+                        aria-hidden="true"
+                        className="h-4 w-4 text-rose-600 shrink-0 mt-0.5"
+                      />
+                      <div>
+                        <div className="text-xs font-semibold">
+                          Escalate to Customer Success
+                        </div>
+                        <div className="text-[11px] text-rose-600/80 leading-snug">
+                          Creates CS request &amp; emails Sarah (CC: Alex)
+                        </div>
+                      </div>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 px-3 text-xs font-medium border-slate-200 bg-white text-slate-700 hover:bg-slate-50 gap-1.5"
+                  disabled={submitting}
+                  onClick={() => handleSubmit('log_only')}
+                >
+                  {submittingAction === 'log_only' && (
+                    <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin" />
+                  )}
+                  Log Only
+                </Button>
+
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-9 px-3.5 text-xs font-semibold gap-1.5"
+                  disabled={submitting}
+                  onClick={() => handleProceedToEmailStep('send_email')}
+                >
+                  <Send aria-hidden="true" className="h-3.5 w-3.5" />
+                  Log &amp; Choose Email
+                </Button>
               </div>
             </>
           ) : step === 'compose_email' ? (

@@ -93,7 +93,9 @@ export async function POST(request: Request) {
       });
     }
 
-    // 2. Verification for SMS OTP
+    // 2. Verification for SMS or Email OTP
+    const isEmailMethod = effectiveMethod === 'email';
+    const methodLabel = isEmailMethod ? 'email' : 'SMS';
     const challengeRef = db.collection('_two_factor_challenges').doc(uid);
     const challengeDoc = await challengeRef.get();
 
@@ -102,7 +104,7 @@ export async function POST(request: Request) {
         {
           success: false,
           code: 'CHALLENGE_NOT_FOUND',
-          message: 'Verification code expired or not found. Please request a new SMS code.',
+          message: `Verification code expired or not found. Please request a new ${methodLabel} code.`,
         },
         { status: 400 }
       );
@@ -118,7 +120,7 @@ export async function POST(request: Request) {
         {
           success: false,
           code: 'TOO_MANY_ATTEMPTS',
-          message: 'Too many incorrect attempts. Please request a new SMS code.',
+          message: `Too many incorrect attempts. Please request a new ${methodLabel} code.`,
         },
         { status: 429 }
       );
@@ -131,7 +133,7 @@ export async function POST(request: Request) {
         {
           success: false,
           code: 'CODE_EXPIRED',
-          message: 'Verification code has expired. Please request a new SMS code.',
+          message: `Verification code has expired. Please request a new ${methodLabel} code.`,
         },
         { status: 400 }
       );
@@ -145,7 +147,7 @@ export async function POST(request: Request) {
         {
           success: false,
           code: 'INVALID_CODE',
-          message: `Incorrect SMS code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`,
+          message: `Incorrect ${methodLabel} code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`,
         },
         { status: 400 }
       );
@@ -153,19 +155,20 @@ export async function POST(request: Request) {
 
     // Code is valid! Clean up challenge and record verification
     await challengeRef.delete();
-    await userRef.set(
-      {
-        twoFactorVerifiedAt: new Date(),
-        twoFactorMethod: 'sms',
-        mobileVerified: true,
-        requires2FA: true,
-      },
-      { merge: true }
-    );
+    const resolvedMethod = isEmailMethod || challenge.method === 'email' ? 'email' : 'sms';
+    const verifyUpdate: Record<string, any> = {
+      twoFactorVerifiedAt: new Date(),
+      twoFactorMethod: resolvedMethod,
+      requires2FA: true,
+    };
+    if (resolvedMethod === 'sms') {
+      verifyUpdate.mobileVerified = true;
+    }
+    await userRef.set(verifyUpdate, { merge: true });
 
     return NextResponse.json({
       success: true,
-      message: 'SMS verification successful.',
+      message: resolvedMethod === 'email' ? 'Email verification successful.' : 'SMS verification successful.',
     });
   } catch (error: any) {
     console.error('[2FA Verify Error]:', error);

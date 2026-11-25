@@ -199,9 +199,10 @@ function SignInContent() {
   // 2FA Verification State
   const [is2FAModalOpen, setIs2FAModalOpen] = useState(false);
   const [mfaUid, setMfaUid] = useState<string | null>(null);
-  const [mfaStage, setMfaStage] = useState<'select_method' | 'confirm_mobile' | 'verify_sms' | 'totp' | 'totp_setup'>('select_method');
-  const [mfaMethod, setMfaMethod] = useState<'sms' | 'totp'>('sms');
+  const [mfaStage, setMfaStage] = useState<'select_method' | 'confirm_mobile' | 'verify_sms' | 'verify_email' | 'totp' | 'totp_setup'>('select_method');
+  const [mfaMethod, setMfaMethod] = useState<'sms' | 'totp' | 'email'>('sms');
   const [mfaMaskedMobile, setMfaMaskedMobile] = useState<string>('');
+  const [mfaMaskedEmail, setMfaMaskedEmail] = useState<string>('');
   const [mfaLastDigits, setMfaLastDigits] = useState<string>('');
   const [mfaInputMobile, setMfaInputMobile] = useState<string>('');
   const [mfaSecret, setMfaSecret] = useState<string>('');
@@ -261,6 +262,7 @@ function SignInContent() {
             setMfaHasMobile(Boolean(data.hasMobile));
             setMfaLastDigits(data.lastDigits || '');
             setMfaMaskedMobile(data.maskedMobile || '');
+            setMfaMaskedEmail(data.maskedEmail || '');
             setMfaSecret(data.secret || '');
             setMfaQrDataUrl(data.qrDataUrl || '');
 
@@ -270,6 +272,10 @@ function SignInContent() {
             } else if (data.method === 'totp_setup_needed') {
               setMfaMethod('totp');
               setMfaStage('totp_setup');
+            } else if (data.method === 'email') {
+              setMfaMethod('email');
+              setMfaStage('verify_email');
+              setResendCooldown(30);
             } else if (data.method === 'sms') {
               setMfaMethod('sms');
               setMfaStage('verify_sms');
@@ -346,6 +352,7 @@ function SignInContent() {
         setMfaHasMobile(Boolean(result.hasMobile));
         setMfaLastDigits(result.lastDigits || '');
         setMfaMaskedMobile(result.maskedMobile || '');
+        setMfaMaskedEmail(result.maskedEmail || '');
         setMfaSecret(result.secret || '');
         setMfaQrDataUrl(result.qrDataUrl || '');
         setMfaOtpCode('');
@@ -358,6 +365,9 @@ function SignInContent() {
         } else if (result.method === 'totp_setup_needed') {
           setMfaMethod('totp');
           setMfaStage('totp_setup');
+        } else if (result.method === 'email') {
+          setMfaMethod('email');
+          setMfaStage('verify_email');
         } else if (result.method === 'sms') {
           setMfaMethod('sms');
           setMfaStage('verify_sms');
@@ -503,7 +513,11 @@ function SignInContent() {
     setMfaError(null);
     setIsVerifying2FA(true);
     try {
-      const activeMethod = (mfaStage === 'totp' || mfaStage === 'totp_setup') ? 'totp' : 'sms';
+      const activeMethod = (mfaStage === 'totp' || mfaStage === 'totp_setup')
+        ? 'totp'
+        : mfaStage === 'verify_email'
+          ? 'email'
+          : 'sms';
       await verify2FACode(
         mfaUid, 
         trimmed, 
@@ -544,11 +558,14 @@ function SignInContent() {
     setMfaError(null);
     setIsResending2FA(true);
     try {
-      const data = await resend2FACode(mfaUid);
+      const targetMethod = mfaMethod === 'email' ? 'email' : 'sms';
+      const data = await resend2FACode(mfaUid, targetMethod);
       setResendCooldown(30);
       toast({
-        title: "New SMS Code Sent",
-        description: `A fresh 6-digit code has been sent to ${data.maskedMobile || 'your phone'}.`,
+        title: targetMethod === 'email' ? "New Email Code Sent" : "New SMS Code Sent",
+        description: targetMethod === 'email'
+          ? `A fresh 6-digit code has been sent to ${data.maskedEmail || mfaMaskedEmail || 'your email'}.`
+          : `A fresh 6-digit code has been sent to ${data.maskedMobile || 'your phone'}.`,
       });
     } catch (error: any) {
       const msg = error.message || "Could not resend verification code. Please try again later.";
@@ -1126,6 +1143,85 @@ function SignInContent() {
                         `Resend in ${resendCooldown}s`
                       ) : (
                         "Resend SMS Code"
+                      )}
+                    </Button>
+                  </div>
+
+                  <Button 
+                    type="submit" 
+                    className="w-full bg-[#095c7b] hover:bg-[#07465e] text-white h-11 font-semibold shadow-sm rounded-xl" 
+                    disabled={isVerifying2FA || mfaOtpCode.length !== 6}
+                  >
+                    {isVerifying2FA ? <Loader className="mr-2 h-4 w-4" /> : <ShieldCheck className="mr-2 h-4 w-4" />}
+                    {isVerifying2FA ? 'Verifying Code...' : 'Verify & Continue'}
+                  </Button>
+                </form>
+              </CardContent>
+            </>
+          )}
+
+          {/* STAGE 1C: ENTER 6-DIGIT EMAIL CODE */}
+          {mfaStage === 'verify_email' && (
+            <>
+              <CardHeader className="text-center pb-3">
+                <div className="mx-auto w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center mb-2">
+                  <Mail className="w-6 h-6 text-[#095c7b]" />
+                </div>
+                <CardTitle className="text-xl font-bold text-foreground">
+                  Enter 6-Digit Email Code
+                </CardTitle>
+                <CardDescription className="text-xs max-w-sm mx-auto">
+                  We sent a 6-digit verification code to <strong className="text-foreground">{mfaMaskedEmail || 'your email address'}</strong>.
+                </CardDescription>
+              </CardHeader>
+
+              <CardContent className="space-y-5">
+                <form onSubmit={handleVerify2FASubmit} className="space-y-5">
+                  <div className="space-y-2.5">
+                    <Label htmlFor="otp-email" className="text-center block text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      6-Digit Verification Code
+                    </Label>
+                    <SixDigitOtpInput
+                      id="otp-email"
+                      value={mfaOtpCode}
+                      onChange={(val) => {
+                        setMfaOtpCode(val);
+                        if (mfaError) setMfaError(null);
+                      }}
+                      onComplete={(val) => submit2FACode(val)}
+                      disabled={isVerifying2FA}
+                    />
+                    <p className="text-[11px] text-center text-muted-foreground">
+                      Tip: You can type or paste the full 6-digit code directly. Check your spam folder if not received.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs px-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-auto p-0 text-muted-foreground hover:text-foreground flex items-center gap-1"
+                      onClick={handleCancel2FA}
+                      disabled={isVerifying2FA}
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" /> Back to Sign In
+                    </Button>
+
+                    <Button
+                      type="button"
+                      variant="link"
+                      size="sm"
+                      className="h-auto p-0 text-xs text-primary font-semibold"
+                      onClick={handleResend2FA}
+                      disabled={resendCooldown > 0 || isResending2FA || isVerifying2FA}
+                    >
+                      {isResending2FA ? (
+                        <span className="flex items-center gap-1"><RefreshCw className="h-3 w-3 animate-spin" /> Sending...</span>
+                      ) : resendCooldown > 0 ? (
+                        `Resend in ${resendCooldown}s`
+                      ) : (
+                        "Resend Email Code"
                       )}
                     </Button>
                   </div>

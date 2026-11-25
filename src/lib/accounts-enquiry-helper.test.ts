@@ -263,6 +263,14 @@ test('closed_no_change status metadata and isOpenEnquiry behave as a closed Acco
   assert.equal(isOpenEnquiry({ status: 'closed_no_change' }), false);
 });
 
+test('closed_credit_issued status metadata and isOpenEnquiry behave as a closed Accounts status', () => {
+  const meta = getStatusMetadata('closed_credit_issued');
+  assert.equal(meta.label, 'Closed (Credit Issued)');
+  assert.equal(meta.owner, 'Accounts');
+  assert.equal(meta.colorCode, 'teal');
+  assert.equal(isOpenEnquiry({ status: 'closed_credit_issued' }), false);
+});
+
 test('canDeleteAccountsEnquiry restricts deletion strictly to admins and superadmins', () => {
   assert.equal(canDeleteAccountsEnquiry({ uid: 'u1', role: 'admin' as any }), true);
   assert.equal(canDeleteAccountsEnquiry({ uid: 'u2', activeRole: 'superadmin' as any }), true);

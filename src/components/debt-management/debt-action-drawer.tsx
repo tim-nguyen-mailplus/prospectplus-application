@@ -2560,7 +2560,9 @@ ${refText}` : refText));
           contactName: account.contactName,
           contactEmail: account.email,
           contactPhone: account.customerPhone || account.phone,
-          monthlySpend: account.totalOverdueBalance,
+          monthlySpend: account.past12MonthsRevenueIncGst
+            ? Number((account.past12MonthsRevenueIncGst / 12).toFixed(2))
+            : undefined,
           currentFuelSurchargeRate: account.serviceFuelSurchargeValue
             ? Number(account.serviceFuelSurchargeValue)
             : undefined,

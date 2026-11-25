@@ -88,6 +88,11 @@ function getStatusPill(row: ReportRow): { label: string; cls: string } {
         label: 'Closed — Saved',
         cls: 'bg-emerald-50 text-emerald-800 border-emerald-200',
       };
+    case 'closed_credit_issued':
+      return {
+        label: 'Closed — Credit Issued',
+        cls: 'bg-teal-50 text-teal-800 border-teal-200',
+      };
     case 'closed_no_change':
       return {
         label: 'Closed — No Change',

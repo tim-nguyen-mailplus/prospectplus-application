@@ -1,0 +1,1203 @@
+import { adminApp } from '@/lib/firebase-admin';
+import { getFirestore } from 'firebase-admin/firestore';
+import { findAllLeadsByPhoneNumberServer } from './firebase-server';
+import { getTelephonySettingsServer } from './telephony-server';
+import {
+  fetchAircallCalls,
+  getAircallNumbers,
+  formatMissedReason,
+  normalizePhoneDigits,
+  resolveRepFromNumber,
+  type MatchedLeadInfo,
+  type MatchedPartnerInfo,
+  type ActivityFollowupInfo,
+} from './aircall-reporting-server';
+import {
+  fetchDialpadCallsInRange,
+  fetchDialpadNumbers,
+  fetchDialpadUsers,
+  type DialpadNumber,
+  type DialpadUser,
+} from './telephony/dialpad-provider';
+import { parseDialpadTimestamp } from './telephony/dialpad-sync';
+
+const db = getFirestore(adminApp);
+
+export type CallProvider = 'aircall' | 'dialpad';
+export type CallDirection = 'inbound' | 'outbound';
+
+export interface TelephonyUserOption {
+  uid: string;
+  displayName: string;
+  email: string;
+  role: string;
+  providers: CallProvider[];
+  aircallUserId?: string;
+  aircallPhoneNumber?: string;
+  dialpadUserId?: string;
+  dialpadPhoneNumber?: string;
+}
+
+export interface UnifiedPhoneLine {
+  lineKey: string; // e.g. "aircall:12345" or "dialpad:+612..."
+  provider: CallProvider;
+  lineId: string;
+  name: string;
+  digits: string;
+  assignedUserName: string;
+  assignedUserId?: string;
+  totalCalls: number;
+  inboundTotal: number;
+  inboundAnswered: number;
+  inboundMissed: number;
+  outboundTotal: number;
+  outboundConnected: number;
+  missedRate: number;
+  followupRate: number;
+  unaddressedMissed: number;
+  totalDurationSeconds: number;
+}
+
+export interface UserCallMetric {
+  uid: string;
+  displayName: string;
+  email: string;
+  role: string;
+  providers: CallProvider[];
+  aircallPhoneNumber?: string;
+  dialpadPhoneNumber?: string;
+  totalCalls: number;
+  inboundTotal: number;
+  inboundAnswered: number;
+  inboundMissed: number;
+  outboundTotal: number;
+  outboundConnected: number;
+  outboundUnanswered: number;
+  totalDurationSeconds: number;
+  avgDurationSeconds: number;
+  answerRate: number;
+  unaddressedMissed: number;
+}
+
+export interface UnifiedCallRecord {
+  id: string;
+  rawId: string;
+  provider: CallProvider;
+  direction: CallDirection;
+  callType: 'answered' | 'missed';
+  startedAt: string;
+  startedAtTimestamp: number; // Unix seconds
+  endedAt?: string;
+  duration: number; // seconds
+  callerOrRecipientNumber: string;
+  lineKey: string;
+  lineName: string;
+  lineDigits: string;
+  userId?: string;
+  userName: string;
+  userEmail?: string;
+  missedReason: string;
+  isOutOfHours: boolean;
+  status: string;
+  recordingUrl?: string;
+  matchedLead: MatchedLeadInfo | null;
+  matchedPartner?: MatchedPartnerInfo | null;
+  followup: ActivityFollowupInfo;
+  hasCallback: boolean;
+  callbackDetails?: {
+    date: string;
+    author: string;
+    notes?: string;
+    duration?: number;
+  };
+}
+
+export interface ProviderHealthStatus {
+  configured: boolean;
+  ok: boolean;
+  callCount: number;
+  lineCount: number;
+  error?: string;
+}
+
+export interface UnifiedCallsReportResponse {
+  summary: {
+    totalCalls: number;
+    totalInbound: number;
+    totalOutbound: number;
+    inboundAnswered: number;
+    inboundMissed: number;
+    outboundConnected: number;
+    outboundUnanswered: number;
+    answerRate: number;
+    missedRate: number;
+    inHoursMissed: number;
+    outOfHoursMissed: number;
+    unreturnedCount: number;
+    resolvedCount: number;
+    followupRate: number;
+    totalDurationSeconds: number;
+    avgDurationSeconds: number;
+    avgResponseTimeMinutes: number;
+    matchedLeadsCount: number;
+    activeTelephonyUsersCount: number;
+  };
+  providerStatus: {
+    aircall: ProviderHealthStatus;
+    dialpad: ProviderHealthStatus;
+  };
+  telephonyUsers: TelephonyUserOption[];
+  userBreakdown: UserCallMetric[];
+  linesBreakdown: UnifiedPhoneLine[];
+  reasonsBreakdown: { reason: string; label: string; count: number; percentage: number }[];
+  hourlyDistribution: {
+    hour: number;
+    label: string;
+    totalCalls: number;
+    inboundAnswered: number;
+    inboundMissed: number;
+    outboundCount: number;
+  }[];
+  dayOfWeekDistribution: {
+    day: string;
+    totalCalls: number;
+    inboundCount: number;
+    outboundCount: number;
+    missedCount: number;
+  }[];
+  calls: UnifiedCallRecord[];
+}
+
+function isOutOfBusinessHours(epochSeconds: number): boolean {
+  try {
+    const d = new Date(epochSeconds * 1000);
+    const sydneyStr = d.toLocaleString('en-US', { timeZone: 'Australia/Sydney', hour12: false });
+    const sydneyDate = new Date(sydneyStr);
+    const day = sydneyDate.getDay();
+    if (day === 0 || day === 6) return true;
+    const decimalHour = sydneyDate.getHours() + sydneyDate.getMinutes() / 60;
+    return decimalHour < 8.5 || decimalHour >= 17.5;
+  } catch {
+    return false;
+  }
+}
+
+async function fetchTelephonyUsersFromFirestore(): Promise<TelephonyUserOption[]> {
+  try {
+    const snap = await db.collection('users').get();
+    const users: TelephonyUserOption[] = [];
+
+    snap.forEach((doc) => {
+      const d = doc.data() || {};
+      if (d.disabled) return;
+
+      const hasAircall = Boolean(
+        (d.aircallUserId && String(d.aircallUserId).trim()) ||
+          (d.aircallPhoneNumber && String(d.aircallPhoneNumber).trim())
+      );
+      const hasDialpad = Boolean(
+        (d.dialpadUserId && String(d.dialpadUserId).trim()) ||
+          (d.dialpadPhoneNumber && String(d.dialpadPhoneNumber).trim())
+      );
+
+      if (!hasAircall && !hasDialpad) return;
+
+      const providers: CallProvider[] = [];
+      if (hasAircall) providers.push('aircall');
+      if (hasDialpad) providers.push('dialpad');
+
+      const displayName =
+        String(d.displayName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || d.name || d.email || 'Unknown User').trim();
+
+      users.push({
+        uid: doc.id,
+        displayName,
+        email: String(d.email || '').trim().toLowerCase(),
+        role: String(d.activeRole || d.role || (Array.isArray(d.assignedRoles) ? d.assignedRoles[0] : '') || 'User'),
+        providers,
+        aircallUserId: d.aircallUserId ? String(d.aircallUserId).trim() : undefined,
+        aircallPhoneNumber: d.aircallPhoneNumber ? String(d.aircallPhoneNumber).trim() : undefined,
+        dialpadUserId: d.dialpadUserId ? String(d.dialpadUserId).trim() : undefined,
+        dialpadPhoneNumber: d.dialpadPhoneNumber ? String(d.dialpadPhoneNumber).trim() : undefined,
+      });
+    });
+
+    users.sort((a, b) => a.displayName.localeCompare(b.displayName, undefined, { sensitivity: 'base', numeric: true }));
+    return users;
+  } catch (err) {
+    console.warn('[Unified Calls] Failed to fetch users from Firestore:', err);
+    return [];
+  }
+}
+
+async function batchResolveLeadProfiles(phoneNumbers: string[]): Promise<Map<string, MatchedLeadInfo>> {
+  const resultMap = new Map<string, MatchedLeadInfo>();
+  const docCache = new Map<string, any>();
+  const uniquePhones = Array.from(new Set(phoneNumbers.filter((p) => p && p !== 'Unknown')));
+
+  const batchSize = 25;
+  for (let i = 0; i < uniquePhones.length; i += batchSize) {
+    const chunk = uniquePhones.slice(i, i + batchSize);
+    await Promise.allSettled(
+      chunk.map(async (phone) => {
+        try {
+          const matches = await findAllLeadsByPhoneNumberServer(phone);
+          if (matches.length > 0) {
+            const firstMatch = matches[0];
+            const cacheKey = `${firstMatch.type}/${firstMatch.id}`;
+            let data = docCache.get(cacheKey);
+
+            if (!data) {
+              const docSnap = await db.collection(firstMatch.type).doc(firstMatch.id).get();
+              if (docSnap.exists) {
+                data = docSnap.data() || {};
+                docCache.set(cacheKey, data);
+              }
+            }
+
+            if (data) {
+              const companyName = data.companyName || (firstMatch.type === 'leads' ? 'Unnamed Lead' : 'Unnamed Company');
+              const contacts = Array.isArray(data.contacts) ? data.contacts : [];
+              const primaryContact = contacts.find((c: any) => c.primary) || contacts[0];
+              const contactName = primaryContact ? `${primaryContact.firstName || ''} ${primaryContact.lastName || ''}`.trim() : '';
+
+              resultMap.set(phone, {
+                id: firstMatch.id,
+                type: firstMatch.type,
+                companyName,
+                status: data.status || 'New',
+                assignedRep: data.dialerAssigned || data.salesRepAssigned || data.accountManager || undefined,
+                contactName: contactName || undefined,
+                contactEmail: primaryContact?.email || data.customerServiceEmail || undefined,
+                phone: primaryContact?.phone || data.customerPhone || phone,
+                leadUrl: firstMatch.type === 'companies' ? `/companies/${firstMatch.id}` : `/leads/${firstMatch.id}`,
+              });
+            }
+          }
+        } catch {
+          // ignore individual lookup errors
+        }
+      })
+    );
+  }
+  return resultMap;
+}
+
+async function batchResolvePartnerProfiles(): Promise<Map<string, MatchedPartnerInfo>> {
+  const map = new Map<string, MatchedPartnerInfo>();
+  try {
+    const [franSnap, opSnap] = await Promise.all([
+      db.collection('franchisees').get(),
+      db.collection('operators').get(),
+    ]);
+
+    const register = (phone: string | undefined | null, info: MatchedPartnerInfo) => {
+      const norm = normalizePhoneDigits(phone);
+      if (norm && !map.has(norm)) map.set(norm, info);
+    };
+
+    franSnap.forEach((doc) => {
+      const d = doc.data() || {};
+      const info: MatchedPartnerInfo = {
+        id: doc.id,
+        kind: 'franchisee',
+        name: d.franchiseeName || d.companyName || 'Franchisee',
+        franchiseeName: d.franchiseeName,
+        contactName: d.contactName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || undefined,
+        email: d.email,
+        phone: d.phone || d.mobile,
+        status: d.status,
+        url: `/admin/franchisees`,
+      };
+      register(d.phone, info);
+      register(d.mobile, info);
+      register(d.phoneNumber, info);
+    });
+
+    opSnap.forEach((doc) => {
+      const d = doc.data() || {};
+      const info: MatchedPartnerInfo = {
+        id: doc.id,
+        kind: 'operator',
+        name: d.operatorName || `${d.firstName || ''} ${d.lastName || ''}`.trim() || 'Operator',
+        franchiseeName: d.franchiseeName,
+        contactName: d.operatorName,
+        email: d.email,
+        phone: d.phone || d.mobile,
+        status: d.status,
+        url: `/admin/operators`,
+      };
+      register(d.phone, info);
+      register(d.mobile, info);
+      register(d.phoneNumber, info);
+    });
+  } catch (err) {
+    console.warn('[Unified Calls] Partner profile batch resolution error:', err);
+  }
+  return map;
+}
+
+async function batchFetchManualResolutions(callIds: string[]): Promise<Map<string, any>> {
+  const resMap = new Map<string, any>();
+  if (callIds.length === 0) return resMap;
+
+  const strIds = Array.from(new Set(callIds.map((id) => String(id))));
+  const chunkSize = 30;
+  for (let i = 0; i < strIds.length; i += chunkSize) {
+    const chunk = strIds.slice(i, i + chunkSize);
+    try {
+      const snap = await db.collection('missed_call_resolutions').where('callId', 'in', chunk).get();
+      snap.forEach((doc) => {
+        const data = doc.data();
+        if (data.callId) resMap.set(String(data.callId), data);
+      });
+    } catch {
+      // ignore chunk error
+    }
+  }
+  return resMap;
+}
+
+function buildUserMatcher(users: TelephonyUserOption[]) {
+  const byAircallId = new Map<string, TelephonyUserOption>();
+  const byDialpadId = new Map<string, TelephonyUserOption>();
+  const byEmail = new Map<string, TelephonyUserOption>();
+  const byPhone = new Map<string, TelephonyUserOption>();
+  const byName = new Map<string, TelephonyUserOption>();
+
+  for (const u of users) {
+    if (u.aircallUserId) byAircallId.set(u.aircallUserId, u);
+    if (u.dialpadUserId) byDialpadId.set(u.dialpadUserId, u);
+    if (u.email) byEmail.set(u.email.toLowerCase(), u);
+    if (u.aircallPhoneNumber) {
+      const norm = normalizePhoneDigits(u.aircallPhoneNumber);
+      if (norm) byPhone.set(norm, u);
+    }
+    if (u.dialpadPhoneNumber) {
+      const norm = normalizePhoneDigits(u.dialpadPhoneNumber);
+      if (norm) byPhone.set(norm, u);
+    }
+    if (u.displayName) byName.set(u.displayName.toLowerCase(), u);
+  }
+
+  return (opts: {
+    provider: CallProvider;
+    providerUserId?: string;
+    email?: string;
+    lineDigits?: string;
+    name?: string;
+  }): TelephonyUserOption | undefined => {
+    if (opts.provider === 'aircall' && opts.providerUserId && byAircallId.has(opts.providerUserId)) {
+      return byAircallId.get(opts.providerUserId);
+    }
+    if (opts.provider === 'dialpad' && opts.providerUserId && byDialpadId.has(opts.providerUserId)) {
+      return byDialpadId.get(opts.providerUserId);
+    }
+    if (opts.email && byEmail.has(opts.email.toLowerCase())) {
+      return byEmail.get(opts.email.toLowerCase());
+    }
+    if (opts.lineDigits) {
+      const norm = normalizePhoneDigits(opts.lineDigits);
+      if (norm && byPhone.has(norm)) return byPhone.get(norm);
+    }
+    if (opts.name && byName.has(opts.name.toLowerCase())) {
+      return byName.get(opts.name.toLowerCase());
+    }
+    return undefined;
+  };
+}
+
+export interface UnifiedCallsReportParams {
+  fromSeconds: number;
+  toSeconds: number;
+  provider?: 'all' | 'aircall' | 'dialpad';
+  direction?: 'all' | 'inbound' | 'outbound';
+  lineKeys?: string[];
+  userIds?: string[];
+}
+
+export async function generateUnifiedCallsReport(
+  params: UnifiedCallsReportParams
+): Promise<UnifiedCallsReportResponse> {
+  const {
+    fromSeconds,
+    toSeconds,
+    provider = 'all',
+    direction = 'all',
+    lineKeys,
+    userIds,
+  } = params;
+
+  const settings = await getTelephonySettingsServer();
+  const aircallConfigured = Boolean(
+    (settings.aircall?.apiId && settings.aircall?.apiToken) ||
+      (process.env.AIRCALL_API_ID && process.env.AIRCALL_API_TOKEN)
+  );
+  const dialpadApiKey = (settings.dialpad?.apiKey || process.env.DIALPAD_API_KEY || '').trim();
+  const dialpadConfigured = Boolean(dialpadApiKey);
+
+  // 1. Fetch Firestore telephony users + AirCall + DialPad in parallel
+  const shouldFetchAircall = aircallConfigured && (provider === 'all' || provider === 'aircall');
+  const shouldFetchDialpad = dialpadConfigured && (provider === 'all' || provider === 'dialpad');
+
+  const aircallStatus: ProviderHealthStatus = {
+    configured: aircallConfigured,
+    ok: false,
+    callCount: 0,
+    lineCount: 0,
+  };
+  const dialpadStatus: ProviderHealthStatus = {
+    configured: dialpadConfigured,
+    ok: false,
+    callCount: 0,
+    lineCount: 0,
+  };
+
+  const [
+    telephonyUsers,
+    aircallResult,
+    dialpadResult,
+  ] = await Promise.all([
+    fetchTelephonyUsersFromFirestore(),
+    shouldFetchAircall
+      ? (async () => {
+          try {
+            const [numbers, calls] = await Promise.all([
+              getAircallNumbers(),
+              fetchAircallCalls(fromSeconds, toSeconds),
+            ]);
+            aircallStatus.ok = true;
+            aircallStatus.lineCount = numbers.length;
+            aircallStatus.callCount = calls.inboundCalls.length + calls.outboundCalls.length;
+            return { numbers, inboundCalls: calls.inboundCalls, outboundCalls: calls.outboundCalls };
+          } catch (err: any) {
+            aircallStatus.error = err?.message || 'Failed to fetch AirCall data';
+            return { numbers: [], inboundCalls: [] as any[], outboundCalls: [] as any[] };
+          }
+        })()
+      : Promise.resolve({ numbers: [], inboundCalls: [] as any[], outboundCalls: [] as any[] }),
+    shouldFetchDialpad
+      ? (async () => {
+          try {
+            const [dpUsers, dpNumbers, dpCalls] = await Promise.all([
+              fetchDialpadUsers(dialpadApiKey),
+              fetchDialpadNumbers(dialpadApiKey),
+              fetchDialpadCallsInRange(fromSeconds * 1000, toSeconds * 1000, dialpadApiKey),
+            ]);
+            dialpadStatus.ok = true;
+            dialpadStatus.lineCount = dpNumbers.length;
+            dialpadStatus.callCount = dpCalls.length;
+            return { dpUsers, dpNumbers, dpCalls };
+          } catch (err: any) {
+            dialpadStatus.error = err?.message || 'Failed to fetch Dialpad data';
+            return { dpUsers: [] as DialpadUser[], dpNumbers: [] as DialpadNumber[], dpCalls: [] as any[] };
+          }
+        })()
+      : Promise.resolve({ dpUsers: [] as DialpadUser[], dpNumbers: [] as DialpadNumber[], dpCalls: [] as any[] }),
+  ]);
+
+  const matchUser = buildUserMatcher(telephonyUsers);
+
+  // 2. Register all known Phone Lines (AirCall + Dialpad)
+  const lineRegistry = new Map<string, UnifiedPhoneLine>();
+  const aircallNumMap = new Map<number, (typeof aircallResult.numbers)[number]>();
+
+  for (const num of aircallResult.numbers) {
+    aircallNumMap.set(num.id, num);
+    const lineKey = `aircall:${num.id}`;
+    const assignedName = resolveRepFromNumber(num.name, num.assignedUsers);
+    const matched = matchUser({
+      provider: 'aircall',
+      providerUserId: num.assignedUsers?.[0]?.id ? String(num.assignedUsers[0].id) : undefined,
+      email: num.assignedUsers?.[0]?.email,
+      lineDigits: num.digits,
+      name: assignedName,
+    });
+
+    lineRegistry.set(lineKey, {
+      lineKey,
+      provider: 'aircall',
+      lineId: String(num.id),
+      name: num.name || num.digits || `AirCall #${num.id}`,
+      digits: num.digits || '',
+      assignedUserName: matched?.displayName || assignedName,
+      assignedUserId: matched?.uid,
+      totalCalls: 0,
+      inboundTotal: 0,
+      inboundAnswered: 0,
+      inboundMissed: 0,
+      outboundTotal: 0,
+      outboundConnected: 0,
+      missedRate: 0,
+      followupRate: 0,
+      unaddressedMissed: 0,
+      totalDurationSeconds: 0,
+    });
+  }
+
+  const dpUserById = new Map<string, DialpadUser>();
+  for (const du of dialpadResult.dpUsers) {
+    dpUserById.set(String(du.id), du);
+  }
+
+  const dpNumberByDigits = new Map<string, DialpadNumber>();
+  for (const dn of dialpadResult.dpNumbers) {
+    const norm = normalizePhoneDigits(dn.number);
+    if (norm) dpNumberByDigits.set(norm, dn);
+    const lineKey = `dialpad:${norm || dn.id}`;
+    const assignedDpUser = dn.assigned_to?.id ? dpUserById.get(String(dn.assigned_to.id)) : undefined;
+    const matched = matchUser({
+      provider: 'dialpad',
+      providerUserId: dn.assigned_to?.id ? String(dn.assigned_to.id) : undefined,
+      email: assignedDpUser?.email,
+      lineDigits: dn.number,
+      name: dn.assigned_to?.name || assignedDpUser?.display_name,
+    });
+
+    lineRegistry.set(lineKey, {
+      lineKey,
+      provider: 'dialpad',
+      lineId: String(dn.id),
+      name: dn.name || dn.formatted_number || dn.number || `DialPad #${dn.id}`,
+      digits: dn.formatted_number || dn.number || '',
+      assignedUserName:
+        matched?.displayName ||
+        dn.assigned_to?.name ||
+        assignedDpUser?.display_name ||
+        'DialPad Line',
+      assignedUserId: matched?.uid,
+      totalCalls: 0,
+      inboundTotal: 0,
+      inboundAnswered: 0,
+      inboundMissed: 0,
+      outboundTotal: 0,
+      outboundConnected: 0,
+      missedRate: 0,
+      followupRate: 0,
+      unaddressedMissed: 0,
+      totalDurationSeconds: 0,
+    });
+  }
+
+  // 3. Normalize all calls into intermediate raw unified items
+  interface IntermediateCall {
+    id: string;
+    rawId: string;
+    provider: CallProvider;
+    direction: CallDirection;
+    isMissed: boolean;
+    startedAtTimestamp: number;
+    startedAt: string;
+    endedAt?: string;
+    duration: number;
+    callerOrRecipientNumber: string;
+    lineKey: string;
+    lineName: string;
+    lineDigits: string;
+    user?: TelephonyUserOption;
+    userName: string;
+    userEmail?: string;
+    missedReason: string;
+    isOutOfHours: boolean;
+    status: string;
+    recordingUrl?: string;
+  }
+
+  const allNormalized: IntermediateCall[] = [];
+  const outboundByNormPhone = new Map<string, { timestamp: number; author: string; duration: number; connected: boolean; rawId: string }[]>();
+
+  // 3a. Normalize AirCall calls
+  const rawAircallAll = [
+    ...aircallResult.inboundCalls.map((c) => ({ ...c, _dir: 'inbound' as const })),
+    ...aircallResult.outboundCalls.map((c) => ({ ...c, _dir: 'outbound' as const })),
+  ];
+
+  for (const call of rawAircallAll) {
+    const dir: CallDirection = call.direction === 'outbound' ? 'outbound' : 'inbound';
+    const numObj = call.number?.id ? aircallNumMap.get(call.number.id) : undefined;
+    const lineKey = call.number?.id ? `aircall:${call.number.id}` : 'aircall:unknown';
+    const lineName = call.number?.name || numObj?.name || 'AirCall Line';
+    const lineDigits = call.number?.digits || numObj?.digits || '';
+
+    if (!lineRegistry.has(lineKey)) {
+      lineRegistry.set(lineKey, {
+        lineKey,
+        provider: 'aircall',
+        lineId: String(call.number?.id || 'unknown'),
+        name: lineName,
+        digits: lineDigits,
+        assignedUserName: resolveRepFromNumber(lineName, numObj?.assignedUsers),
+        totalCalls: 0,
+        inboundTotal: 0,
+        inboundAnswered: 0,
+        inboundMissed: 0,
+        outboundTotal: 0,
+        outboundConnected: 0,
+        missedRate: 0,
+        followupRate: 0,
+        unaddressedMissed: 0,
+        totalDurationSeconds: 0,
+      });
+    }
+
+    const assignedUserFromNum = numObj?.assignedUsers?.[0];
+    const matchedUser = matchUser({
+      provider: 'aircall',
+      providerUserId: call.user?.id ? String(call.user.id) : assignedUserFromNum?.id ? String(assignedUserFromNum.id) : undefined,
+      email: call.user?.email || assignedUserFromNum?.email,
+      lineDigits,
+      name: call.user?.name || resolveRepFromNumber(lineName, numObj?.assignedUsers),
+    });
+
+    const userName =
+      matchedUser?.displayName ||
+      call.user?.name ||
+      resolveRepFromNumber(lineName, numObj?.assignedUsers) ||
+      'Unassigned';
+
+    const startedSec = Number(call.started_at || 0);
+    const durationSec = Math.max(0, Number(call.duration || 0));
+    const isMissed =
+      dir === 'inbound'
+        ? call.status === 'missed' || !call.answered_at || Boolean(call.missed_call_reason)
+        : durationSec === 0 && !call.answered_at;
+    const isOOH = call.missed_call_reason === 'out_of_opening_hours' || isOutOfBusinessHours(startedSec);
+    const externalNum = call.raw_digits || call.contact?.phone_number || 'Unknown';
+
+    if (dir === 'outbound') {
+      const norm = normalizePhoneDigits(externalNum);
+      if (norm) {
+        if (!outboundByNormPhone.has(norm)) outboundByNormPhone.set(norm, []);
+        outboundByNormPhone.get(norm)!.push({
+          timestamp: startedSec,
+          author: userName,
+          duration: durationSec,
+          connected: !isMissed,
+          rawId: String(call.id),
+        });
+      }
+    }
+
+    allNormalized.push({
+      id: `aircall:${call.id}`,
+      rawId: String(call.id),
+      provider: 'aircall',
+      direction: dir,
+      isMissed,
+      startedAtTimestamp: startedSec,
+      startedAt: new Date(startedSec * 1000).toISOString(),
+      endedAt: call.ended_at ? new Date(call.ended_at * 1000).toISOString() : undefined,
+      duration: durationSec,
+      callerOrRecipientNumber: externalNum,
+      lineKey,
+      lineName,
+      lineDigits,
+      user: matchedUser,
+      userName,
+      userEmail: matchedUser?.email || call.user?.email,
+      missedReason: isMissed
+        ? dir === 'inbound'
+          ? formatMissedReason(call.missed_call_reason, isOOH)
+          : 'No Answer'
+        : dir === 'inbound'
+        ? 'Answered'
+        : 'Connected',
+      isOutOfHours: isOOH,
+      status: call.status || (isMissed ? 'missed' : 'done'),
+      recordingUrl: call.recording || undefined,
+    });
+  }
+
+  // 3b. Normalize DialPad calls
+  for (const call of dialpadResult.dpCalls) {
+    const rawId = String(call.call_id || call.id || '');
+    if (!rawId) continue;
+
+    const dir: CallDirection = String(call.direction || '').toLowerCase() === 'outbound' ? 'outbound' : 'inbound';
+    const { timestampMs, dateStr } = parseDialpadTimestamp(call.date_started || call.started_at || call.created_at);
+    const startedSec = Math.floor(timestampMs / 1000);
+
+    let durationSec = 0;
+    if (call.date_connected && call.date_ended) {
+      const connMs = parseDialpadTimestamp(call.date_connected).timestampMs;
+      const endMs = parseDialpadTimestamp(call.date_ended).timestampMs;
+      if (endMs > connMs) durationSec = Math.round((endMs - connMs) / 1000);
+    } else if (typeof call.duration === 'number' && call.duration > 0) {
+      durationSec = call.duration > 36000 ? Math.round(call.duration / 1000) : Math.round(call.duration);
+    }
+
+    const stateLower = String(call.state || '').toLowerCase();
+    const isMissed =
+      stateLower === 'missed' ||
+      stateLower === 'abandoned' ||
+      (dir === 'inbound' && !call.date_connected && durationSec === 0) ||
+      (dir === 'outbound' && durationSec === 0 && !call.date_connected);
+
+    const isOOH = isOutOfBusinessHours(startedSec);
+    const externalNum =
+      call.external_number ||
+      (dir === 'inbound' ? call.from_number : call.to_number) ||
+      call.contact?.phone ||
+      'Unknown';
+
+    const internalNum = call.internal_number || call.target?.phone_number || '';
+    const normInternal = normalizePhoneDigits(internalNum);
+    const dpNum = normInternal ? dpNumberByDigits.get(normInternal) : undefined;
+    const lineKey = `dialpad:${normInternal || dpNum?.id || call.target?.id || 'unknown'}`;
+    const lineName = dpNum?.name || dpNum?.formatted_number || internalNum || call.target?.name || 'DialPad Line';
+    const lineDigits = dpNum?.formatted_number || internalNum || '';
+
+    const targetDpUser = call.target?.id ? dpUserById.get(String(call.target.id)) : undefined;
+    const matchedUser = matchUser({
+      provider: 'dialpad',
+      providerUserId: call.target?.id ? String(call.target.id) : undefined,
+      email: call.target?.email || targetDpUser?.email,
+      lineDigits: internalNum,
+      name: call.target?.name || targetDpUser?.display_name,
+    });
+
+    if (!lineRegistry.has(lineKey)) {
+      lineRegistry.set(lineKey, {
+        lineKey,
+        provider: 'dialpad',
+        lineId: String(dpNum?.id || call.target?.id || 'unknown'),
+        name: lineName,
+        digits: lineDigits,
+        assignedUserName: matchedUser?.displayName || call.target?.name || 'DialPad Line',
+        assignedUserId: matchedUser?.uid,
+        totalCalls: 0,
+        inboundTotal: 0,
+        inboundAnswered: 0,
+        inboundMissed: 0,
+        outboundTotal: 0,
+        outboundConnected: 0,
+        missedRate: 0,
+        followupRate: 0,
+        unaddressedMissed: 0,
+        totalDurationSeconds: 0,
+      });
+    }
+
+    const userName = matchedUser?.displayName || call.target?.name || targetDpUser?.display_name || 'Unassigned';
+
+    if (dir === 'outbound') {
+      const norm = normalizePhoneDigits(externalNum);
+      if (norm) {
+        if (!outboundByNormPhone.has(norm)) outboundByNormPhone.set(norm, []);
+        outboundByNormPhone.get(norm)!.push({
+          timestamp: startedSec,
+          author: userName,
+          duration: durationSec,
+          connected: !isMissed,
+          rawId,
+        });
+      }
+    }
+
+    allNormalized.push({
+      id: `dialpad:${rawId}`,
+      rawId,
+      provider: 'dialpad',
+      direction: dir,
+      isMissed,
+      startedAtTimestamp: startedSec,
+      startedAt: dateStr,
+      endedAt: call.date_ended ? parseDialpadTimestamp(call.date_ended).dateStr : undefined,
+      duration: durationSec,
+      callerOrRecipientNumber: externalNum,
+      lineKey,
+      lineName,
+      lineDigits,
+      user: matchedUser,
+      userName,
+      userEmail: matchedUser?.email || call.target?.email || targetDpUser?.email,
+      missedReason: isMissed
+        ? isOOH
+          ? 'Out of Opening Hours'
+          : stateLower === 'missed'
+          ? 'Missed Call'
+          : 'Unanswered'
+        : dir === 'inbound'
+        ? 'Answered'
+        : 'Connected',
+      isOutOfHours: isOOH,
+      status: call.state || (isMissed ? 'missed' : 'connected'),
+      recordingUrl: call.recording_url || undefined,
+    });
+  }
+
+  // Sort newest first
+  allNormalized.sort((a, b) => b.startedAtTimestamp - a.startedAtTimestamp);
+
+  // 4. Filter by Direction, Phone Line, and User (if requested at API level)
+  const lineKeySet = lineKeys && lineKeys.length > 0 ? new Set(lineKeys) : null;
+  const userIdSet = userIds && userIds.length > 0 ? new Set(userIds) : null;
+
+  const filteredNormalized = allNormalized.filter((c) => {
+    if (direction !== 'all' && c.direction !== direction) return false;
+    if (lineKeySet && !lineKeySet.has(c.lineKey)) return false;
+    if (userIdSet && (!c.user?.uid || !userIdSet.has(c.user.uid))) return false;
+    return true;
+  });
+
+  // 5. Batch resolve CRM Leads, Partners, and Manual Resolutions
+  const uniqueExternalNumbers = filteredNormalized.map((c) => c.callerOrRecipientNumber).filter(Boolean);
+  const missedRawIds = filteredNormalized.filter((c) => c.isMissed && c.direction === 'inbound').map((c) => c.rawId);
+
+  const [leadMatchMap, partnerByPhone, resolutionsMap] = await Promise.all([
+    batchResolveLeadProfiles(uniqueExternalNumbers),
+    batchResolvePartnerProfiles(),
+    batchFetchManualResolutions(missedRawIds),
+  ]);
+
+  // 6. Initialize Per-User Breakdown for ALL users with AirCall or DialPad accounts
+  const userStatsMap = new Map<string, UserCallMetric>();
+  for (const u of telephonyUsers) {
+    userStatsMap.set(u.uid, {
+      uid: u.uid,
+      displayName: u.displayName,
+      email: u.email,
+      role: u.role,
+      providers: u.providers,
+      aircallPhoneNumber: u.aircallPhoneNumber,
+      dialpadPhoneNumber: u.dialpadPhoneNumber,
+      totalCalls: 0,
+      inboundTotal: 0,
+      inboundAnswered: 0,
+      inboundMissed: 0,
+      outboundTotal: 0,
+      outboundConnected: 0,
+      outboundUnanswered: 0,
+      totalDurationSeconds: 0,
+      avgDurationSeconds: 0,
+      answerRate: 0,
+      unaddressedMissed: 0,
+    });
+  }
+
+  const reasonsCount: Record<string, number> = {};
+  const hourlyStats = Array.from({ length: 24 }, () => ({
+    totalCalls: 0,
+    inboundAnswered: 0,
+    inboundMissed: 0,
+    outboundCount: 0,
+  }));
+  const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const dayStats: Record<string, { totalCalls: number; inboundCount: number; outboundCount: number; missedCount: number }> = {
+    Mon: { totalCalls: 0, inboundCount: 0, outboundCount: 0, missedCount: 0 },
+    Tue: { totalCalls: 0, inboundCount: 0, outboundCount: 0, missedCount: 0 },
+    Wed: { totalCalls: 0, inboundCount: 0, outboundCount: 0, missedCount: 0 },
+    Thu: { totalCalls: 0, inboundCount: 0, outboundCount: 0, missedCount: 0 },
+    Fri: { totalCalls: 0, inboundCount: 0, outboundCount: 0, missedCount: 0 },
+    Sat: { totalCalls: 0, inboundCount: 0, outboundCount: 0, missedCount: 0 },
+    Sun: { totalCalls: 0, inboundCount: 0, outboundCount: 0, missedCount: 0 },
+  };
+
+  let totalInbound = 0;
+  let totalOutbound = 0;
+  let inboundAnswered = 0;
+  let inboundMissed = 0;
+  let outboundConnected = 0;
+  let outboundUnanswered = 0;
+  let inHoursMissed = 0;
+  let outOfHoursMissed = 0;
+  let unreturnedCount = 0;
+  let resolvedCount = 0;
+  let totalDurationSeconds = 0;
+  let totalResponseTimeMinutes = 0;
+  let responseTimeCount = 0;
+  let matchedLeadsCount = 0;
+
+  // Track line follow-ups
+  const lineFollowedUp = new Map<string, number>();
+
+  const enrichedCalls: UnifiedCallRecord[] = filteredNormalized.map((call) => {
+    const normExt = normalizePhoneDigits(call.callerOrRecipientNumber);
+    const matchedLead = leadMatchMap.get(call.callerOrRecipientNumber) || null;
+    const matchedPartner = !matchedLead && normExt ? partnerByPhone.get(normExt) || null : null;
+    if (matchedLead || matchedPartner) matchedLeadsCount++;
+
+    totalDurationSeconds += call.duration;
+
+    // Follow-up resolution for missed inbound calls
+    let followup: ActivityFollowupInfo = {
+      status: call.isMissed && call.direction === 'inbound' ? 'unreturned' : 'not_applicable',
+      label:
+        call.direction === 'inbound'
+          ? call.isMissed
+            ? 'Action Needed'
+            : 'Call Answered'
+          : call.isMissed
+          ? 'Unanswered Outbound'
+          : 'Connected',
+      actionType: 'none',
+    };
+    let hasCallback = false;
+    let callbackDetails: UnifiedCallRecord['callbackDetails'] = undefined;
+
+    if (call.direction === 'inbound' && call.isMissed) {
+      inboundMissed++;
+      if (call.isOutOfHours) outOfHoursMissed++;
+      else inHoursMissed++;
+
+      reasonsCount[call.missedReason] = (reasonsCount[call.missedReason] || 0) + 1;
+
+      const manualRes = resolutionsMap.get(call.rawId);
+      if (manualRes) {
+        const resLabels: Record<string, string> = {
+          callback_manual: 'Outbound Callback Made',
+          left_voicemail: 'Left Voicemail',
+          emailed: 'Contacted via Email',
+          spam_wrong_number: 'Marked Spam / Wrong Number',
+          handled_external: 'Handled Externally',
+          other: 'Resolved',
+        };
+        const label = resLabels[manualRes.resolutionType] || 'Resolved Manually';
+        const resTimeMs = manualRes.resolvedAt ? new Date(manualRes.resolvedAt).getTime() : 0;
+        const diffMin =
+          resTimeMs > call.startedAtTimestamp * 1000
+            ? Math.round((resTimeMs - call.startedAtTimestamp * 1000) / 60000)
+            : undefined;
+
+        followup = {
+          status: 'resolved_manually',
+          label,
+          actionType: 'manual',
+          performedAt: manualRes.resolvedAt,
+          performedAtTimestamp: resTimeMs ? Math.floor(resTimeMs / 1000) : undefined,
+          author: manualRes.authorName || 'Staff Member',
+          notes: manualRes.notes || undefined,
+          responseTimeMinutes: diffMin,
+          resolutionType: manualRes.resolutionType,
+        };
+        hasCallback = true;
+        callbackDetails = {
+          date: manualRes.resolvedAt || new Date().toISOString(),
+          author: manualRes.authorName || 'Staff Member',
+          notes: manualRes.notes || label,
+        };
+        resolvedCount++;
+        if (diffMin !== undefined && diffMin >= 0) {
+          totalResponseTimeMinutes += diffMin;
+          responseTimeCount++;
+        }
+      } else {
+        const matchingOutbounds = (normExt ? outboundByNormPhone.get(normExt) : undefined) || [];
+        const subsequentOutbound = matchingOutbounds
+          .filter((out) => out.timestamp > call.startedAtTimestamp && out.rawId !== call.rawId)
+          .sort((a, b) => a.timestamp - b.timestamp)[0];
+
+        if (subsequentOutbound) {
+          const diffMin = Math.max(0, Math.round((subsequentOutbound.timestamp - call.startedAtTimestamp) / 60));
+          followup = {
+            status: subsequentOutbound.connected ? 'callback_connected' : 'callback_attempted',
+            label: subsequentOutbound.connected
+              ? `Callback Connected (${Math.floor(subsequentOutbound.duration / 60)}m ${subsequentOutbound.duration % 60}s)`
+              : 'Callback Attempted (No Answer)',
+            actionType: 'call',
+            performedAt: new Date(subsequentOutbound.timestamp * 1000).toISOString(),
+            performedAtTimestamp: subsequentOutbound.timestamp,
+            author: subsequentOutbound.author,
+            duration: subsequentOutbound.duration,
+            responseTimeMinutes: diffMin,
+          };
+          hasCallback = true;
+          callbackDetails = {
+            date: new Date(subsequentOutbound.timestamp * 1000).toISOString(),
+            author: subsequentOutbound.author,
+            duration: subsequentOutbound.duration,
+          };
+          resolvedCount++;
+          totalResponseTimeMinutes += diffMin;
+          responseTimeCount++;
+        } else {
+          unreturnedCount++;
+        }
+      }
+    }
+
+    // Counters
+    if (call.direction === 'inbound') {
+      totalInbound++;
+      if (!call.isMissed) inboundAnswered++;
+    } else {
+      totalOutbound++;
+      if (call.isMissed) outboundUnanswered++;
+      else outboundConnected++;
+    }
+
+    // Update Line Stats
+    const lineStat = lineRegistry.get(call.lineKey);
+    if (lineStat) {
+      lineStat.totalCalls++;
+      lineStat.totalDurationSeconds += call.duration;
+      if (call.direction === 'inbound') {
+        lineStat.inboundTotal++;
+        if (call.isMissed) {
+          lineStat.inboundMissed++;
+          if (followup.status === 'unreturned') lineStat.unaddressedMissed++;
+          else lineFollowedUp.set(call.lineKey, (lineFollowedUp.get(call.lineKey) || 0) + 1);
+        } else {
+          lineStat.inboundAnswered++;
+        }
+      } else {
+        lineStat.outboundTotal++;
+        if (!call.isMissed) lineStat.outboundConnected++;
+      }
+    }
+
+    // Update Per-User Stats
+    if (call.user?.uid && userStatsMap.has(call.user.uid)) {
+      const us = userStatsMap.get(call.user.uid)!;
+      us.totalCalls++;
+      us.totalDurationSeconds += call.duration;
+      if (call.direction === 'inbound') {
+        us.inboundTotal++;
+        if (call.isMissed) {
+          us.inboundMissed++;
+          if (followup.status === 'unreturned') us.unaddressedMissed++;
+        } else {
+          us.inboundAnswered++;
+        }
+      } else {
+        us.outboundTotal++;
+        if (call.isMissed) us.outboundUnanswered++;
+        else us.outboundConnected++;
+      }
+    }
+
+    // Hourly & Day-of-Week Stats (Australia/Sydney)
+    try {
+      const d = new Date(call.startedAtTimestamp * 1000);
+      const sydneyDate = new Date(d.toLocaleString('en-US', { timeZone: 'Australia/Sydney' }));
+      const h = sydneyDate.getHours();
+      if (h >= 0 && h < 24) {
+        hourlyStats[h].totalCalls++;
+        if (call.direction === 'inbound') {
+          if (call.isMissed) hourlyStats[h].inboundMissed++;
+          else hourlyStats[h].inboundAnswered++;
+        } else {
+          hourlyStats[h].outboundCount++;
+        }
+      }
+      const dName = dayNames[sydneyDate.getDay()];
+      if (dName && dayStats[dName]) {
+        dayStats[dName].totalCalls++;
+        if (call.direction === 'inbound') {
+          dayStats[dName].inboundCount++;
+          if (call.isMissed) dayStats[dName].missedCount++;
+        } else {
+          dayStats[dName].outboundCount++;
+        }
+      }
+    } catch {
+      // ignore timezone parse error
+    }
+
+    return {
+      id: call.id,
+      rawId: call.rawId,
+      provider: call.provider,
+      direction: call.direction,
+      callType: call.isMissed ? 'missed' : 'answered',
+      startedAt: call.startedAt,
+      startedAtTimestamp: call.startedAtTimestamp,
+      endedAt: call.endedAt,
+      duration: call.duration,
+      callerOrRecipientNumber: call.callerOrRecipientNumber,
+      lineKey: call.lineKey,
+      lineName: call.lineName,
+      lineDigits: call.lineDigits,
+      userId: call.user?.uid,
+      userName: call.userName,
+      userEmail: call.userEmail,
+      missedReason: call.missedReason,
+      isOutOfHours: call.isOutOfHours,
+      status: call.status,
+      recordingUrl: call.recordingUrl,
+      matchedLead,
+      matchedPartner,
+      followup,
+      hasCallback,
+      callbackDetails,
+    };
+  });
+
+  // Finalize User Breakdown rates
+  const userBreakdown: UserCallMetric[] = Array.from(userStatsMap.values())
+    .map((u) => ({
+      ...u,
+      avgDurationSeconds: u.totalCalls > 0 ? Math.round(u.totalDurationSeconds / u.totalCalls) : 0,
+      answerRate: u.inboundTotal > 0 ? Math.round((u.inboundAnswered / u.inboundTotal) * 1000) / 10 : 0,
+    }))
+    .sort((a, b) => b.totalCalls - a.totalCalls || a.displayName.localeCompare(b.displayName));
+
+  // Finalize Line Breakdown rates
+  const linesBreakdown: UnifiedPhoneLine[] = Array.from(lineRegistry.values())
+    .map((line) => {
+      const followed = lineFollowedUp.get(line.lineKey) || 0;
+      return {
+        ...line,
+        missedRate: line.inboundTotal > 0 ? Math.round((line.inboundMissed / line.inboundTotal) * 1000) / 10 : 0,
+        followupRate: line.inboundMissed > 0 ? Math.round((followed / line.inboundMissed) * 1000) / 10 : 100,
+      };
+    })
+    .sort((a, b) => b.totalCalls - a.totalCalls || a.name.localeCompare(b.name));
+
+  const reasonsBreakdown = Object.entries(reasonsCount)
+    .map(([reason, count]) => ({
+      reason,
+      label: reason,
+      count,
+      percentage: inboundMissed > 0 ? Math.round((count / inboundMissed) * 1000) / 10 : 0,
+    }))
+    .sort((a, b) => b.count - a.count);
+
+  const hourlyDistribution = hourlyStats.map((s, hour) => ({
+    hour,
+    label: `${hour.toString().padStart(2, '0')}:00`,
+    ...s,
+  }));
+
+  const dayOfWeekDistribution = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => ({
+    day,
+    ...dayStats[day],
+  }));
+
+  const totalCalls = enrichedCalls.length;
+
+  return {
+    summary: {
+      totalCalls,
+      totalInbound,
+      totalOutbound,
+      inboundAnswered,
+      inboundMissed,
+      outboundConnected,
+      outboundUnanswered,
+      answerRate: totalInbound > 0 ? Math.round((inboundAnswered / totalInbound) * 1000) / 10 : 0,
+      missedRate: totalInbound > 0 ? Math.round((inboundMissed / totalInbound) * 1000) / 10 : 0,
+      inHoursMissed,
+      outOfHoursMissed,
+      unreturnedCount,
+      resolvedCount,
+      followupRate: inboundMissed > 0 ? Math.round((resolvedCount / inboundMissed) * 1000) / 10 : 100,
+      totalDurationSeconds,
+      avgDurationSeconds: totalCalls > 0 ? Math.round(totalDurationSeconds / totalCalls) : 0,
+      avgResponseTimeMinutes: responseTimeCount > 0 ? Math.round(totalResponseTimeMinutes / responseTimeCount) : 0,
+      matchedLeadsCount,
+      activeTelephonyUsersCount: telephonyUsers.length,
+    },
+    providerStatus: {
+      aircall: aircallStatus,
+      dialpad: dialpadStatus,
+    },
+    telephonyUsers,
+    userBreakdown,
+    linesBreakdown,
+    reasonsBreakdown,
+    hourlyDistribution,
+    dayOfWeekDistribution,
+    calls: enrichedCalls,
+  };
+}

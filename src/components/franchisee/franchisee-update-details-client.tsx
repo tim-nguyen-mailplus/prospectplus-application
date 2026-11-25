@@ -486,7 +486,7 @@ export default function FranchiseeUpdateDetailsClient() {
               <div className="flex justify-between">
                 <span className="text-muted-foreground">2FA Method:</span>
                 <Badge variant="outline" className="capitalize text-xs font-semibold">
-                  {twoFactorMethod === 'totp' ? 'Google Authenticator' : 'SMS Text Message'}
+                  {twoFactorMethod === 'totp' ? 'Google Authenticator' : (twoFactorMethod as string) === 'email' ? 'Email (Admin Assigned)' : 'SMS Text Message'}
                 </Badge>
               </div>
             </div>

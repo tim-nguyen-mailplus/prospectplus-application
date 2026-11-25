@@ -69,7 +69,7 @@ const formSchema = z.object({
   oldOwnerPersonalEmail: z.string().optional(),
   customerInvoicingAccess: z.boolean().default(false),
   sendWelcomeEmail: z.boolean().default(true),
-  twoFactorOption: z.enum(['disabled', 'flexible', 'sms', 'totp']).default('disabled'),
+  twoFactorOption: z.enum(['disabled', 'flexible', 'sms', 'totp', 'email']).default('disabled'),
 });
 
 interface CreateUserDialogProps {
@@ -82,7 +82,7 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const { toast } = useToast();
-  const { signUpAndCreateProfile, userProfile } = useAuth();
+  const { signUpAndCreateProfile, userProfile, isRealAdmin } = useAuth();
 
   const generateRandomPassword = () => {
     const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$%^&*";
@@ -219,11 +219,13 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
           managerId: selectedManager ? selectedManager.uid : undefined,
           managerName: selectedManager ? (selectedManager.displayName || selectedManager.email || '') : undefined,
           requires2FA: values.twoFactorOption !== 'disabled',
-          twoFactorMethod: values.twoFactorOption === 'totp'
-            ? 'totp'
-            : values.twoFactorOption === 'sms'
-              ? 'sms'
-              : undefined,
+          twoFactorMethod: values.twoFactorOption === 'email'
+            ? 'email'
+            : values.twoFactorOption === 'totp'
+              ? 'totp'
+              : values.twoFactorOption === 'sms'
+                ? 'sms'
+                : undefined,
           addressDetails: {
             street: values.street || '',
             suburb: values.suburb || '',
@@ -742,7 +744,7 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                 <Select
                   value={field.value}
                   onValueChange={field.onChange}
-                  disabled={!SUPER_ADMIN_UIDS.includes(userProfile?.uid || '')}
+                  disabled={!(SUPER_ADMIN_UIDS.includes(userProfile?.uid || '') || (isRealAdmin && form.watch('role') === 'Franchisee'))}
                 >
                   <FormControl>
                     <SelectTrigger className="bg-background">
@@ -760,6 +762,9 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                         <SelectItem value="sms" disabled={!form.watch('mobileNumber')?.trim()}>
                           SMS Verification Only {!form.watch('mobileNumber')?.trim() ? '(Requires Mobile Number)' : '(MailPlus SMS Gateway)'}
                         </SelectItem>
+                        <SelectItem value="email">
+                          Email Verification Only (Assigned by Admin)
+                        </SelectItem>
                       </>
                     ) : (
                       <>
@@ -772,10 +777,22 @@ export function CreateUserDialog({ isOpen, onOpenChange, onUserCreated }: Create
                   </SelectContent>
                 </Select>
 
-                {!SUPER_ADMIN_UIDS.includes(userProfile?.uid || '') && (
+                {!(SUPER_ADMIN_UIDS.includes(userProfile?.uid || '') || (isRealAdmin && form.watch('role') === 'Franchisee')) && (
                   <p className="text-[11px] text-amber-600 dark:text-amber-400">
-                    * Only Super Administrators can configure 2FA requirements.
+                    * Only Super Administrators can configure 2FA requirements for staff accounts.
                   </p>
+                )}
+
+                {field.value === 'email' && (
+                  <div className="text-xs space-y-1 bg-amber-50/70 dark:bg-amber-950/40 p-2.5 rounded border border-amber-200/70 dark:border-amber-800/40">
+                    <div className="font-medium text-amber-900 dark:text-amber-300 flex items-center gap-1">
+                      <Mail className="h-3.5 w-3.5 text-amber-600" />
+                      Admin-Assigned Email 2FA
+                    </div>
+                    <p className="text-[11px] text-amber-800/90 dark:text-amber-300/90">
+                      A 6-digit verification code will be sent to this franchisee&apos;s login email address on sign-in. Franchisees cannot choose or override this method.
+                    </p>
+                  </div>
                 )}
 
                 {field.value === 'flexible' && (
