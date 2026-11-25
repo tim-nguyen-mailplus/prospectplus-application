@@ -35,6 +35,7 @@ import {
   Copy,
   QrCode,
   Download,
+  Upload,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import {
@@ -52,6 +53,8 @@ import {
 import { SurveyBuilderDialog } from '@/components/marketing/survey-builder-dialog';
 import { SurveySendDialog } from '@/components/marketing/survey-send-dialog';
 import { SurveyResultsDialog } from '@/components/marketing/survey-results-dialog';
+import { SurveyImportDialog } from '@/components/marketing/survey-import-dialog';
+import type { ParsedSurveyDraft } from '@/lib/survey-import-parser';
 
 interface SurveyFilterState {
   search: string;
@@ -74,6 +77,8 @@ export function SurveysDashboard() {
 
   const [builderOpen, setBuilderOpen] = useState(false);
   const [editingSurvey, setEditingSurvey] = useState<SurveyDocument | null>(null);
+  const [importedDraft, setImportedDraft] = useState<ParsedSurveyDraft | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const [sendOpen, setSendOpen] = useState(false);
   const [sendingSurvey, setSendingSurvey] = useState<SurveyDocument | null>(null);
@@ -335,8 +340,17 @@ export function SurveysDashboard() {
               />
               <Button
                 type="button"
+                variant="outline"
+                onClick={() => setImportOpen(true)}
+                className="h-9 border-slate-200 bg-white hover:bg-slate-50"
+              >
+                <Upload className="h-4 w-4 mr-1.5" aria-hidden="true" /> Import Word / Excel
+              </Button>
+              <Button
+                type="button"
                 onClick={() => {
                   setEditingSurvey(null);
+                  setImportedDraft(null);
                   setBuilderOpen(true);
                 }}
                 className="bg-[#095c7b] hover:bg-[#074860] text-white h-9"
@@ -526,9 +540,22 @@ export function SurveysDashboard() {
         open={builderOpen}
         onOpenChange={setBuilderOpen}
         editingSurvey={editingSurvey}
+        initialDraft={importedDraft}
         customTemplates={customTemplates}
         getAuthHeaders={getAuthHeaders}
         onSaved={() => fetchSurveys()}
+      />
+
+      <SurveyImportDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        getAuthHeaders={getAuthHeaders}
+        onCreated={() => fetchSurveys()}
+        onOpenInBuilder={(draft) => {
+          setEditingSurvey(null);
+          setImportedDraft(draft);
+          setBuilderOpen(true);
+        }}
       />
 
       <Dialog open={Boolean(qrSurvey)} onOpenChange={(v) => !v && setQrSurvey(null)}>

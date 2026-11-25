@@ -35,24 +35,25 @@ import { logActivity } from '@/services/firebase';
 import { initiateOutboundCall, buildInitiatedCallActivity } from '@/lib/telephony';
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 import { ServiceSelectionDialog } from '@/components/service-selection-dialog';
+import { ManageCancellationDialog } from '@/components/customer-success/manage-cancellation-dialog';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { uploadAndAcceptManualScfAction } from '@/app/scf/[scfId]/actions';
-import { 
-  ListTodo, 
-  Wrench, 
-  UserMinus, 
-  CheckCircle2, 
-  AlertCircle, 
-  Clock, 
-  Copy, 
-  Phone, 
-  ExternalLink, 
-  Sparkles, 
-  Search, 
-  RefreshCw, 
+import {
+  ListTodo,
+  Wrench,
+  UserMinus,
+  CheckCircle2,
+  AlertCircle,
+  Clock,
+  Copy,
+  Phone,
+  ExternalLink,
+  Sparkles,
+  Search,
+  RefreshCw,
   Trash2,
   DollarSign,
   Calendar,
@@ -250,11 +251,11 @@ export default function CSRequestsDashboard() {
   const syncMirroredCancellation = async (req: CSRequest, updates: any) => {
     try {
       if (req.id) {
-        await updateDoc(doc(firestore, 'cancellations', req.id), updates).catch(() => {});
+        await updateDoc(doc(firestore, 'cancellations', req.id), updates).catch(() => { });
       }
       if (req.leadId) {
         const cancelSnap = await getDocs(query(collection(firestore, 'cancellations'), where('leadId', '==', req.leadId)));
-        await Promise.all(cancelSnap.docs.map(d => updateDoc(d.ref, updates).catch(() => {})));
+        await Promise.all(cancelSnap.docs.map(d => updateDoc(d.ref, updates).catch(() => { })));
       }
     } catch (e) {
       console.warn('[CS Requests] Mirror sync warning:', e);
@@ -324,8 +325,8 @@ export default function CSRequestsDashboard() {
     if (typeof selectedRequest.originalMRR === 'number' && selectedRequest.originalMRR > 0) {
       return selectedRequest.originalMRR;
     }
-    const orig = selectedRequest.originalServices && selectedRequest.originalServices.length > 0 
-      ? selectedRequest.originalServices 
+    const orig = selectedRequest.originalServices && selectedRequest.originalServices.length > 0
+      ? selectedRequest.originalServices
       : selectedRequest.requestedServices || [];
     return calculateTotalMRR(orig);
   }, [selectedRequest, invoiceMrrMap]);
@@ -496,7 +497,7 @@ export default function CSRequestsDashboard() {
           const dNsId = String(dData.netsuiteId || '');
           const dPpId = String(dData.prospectPlusId || '');
           return (targetLeadId && (dLeadId === targetLeadId || dNsId === targetLeadId || dPpId === targetLeadId)) ||
-                 (targetNsId && (dLeadId === targetNsId || dNsId === targetNsId || dPpId === targetNsId));
+            (targetNsId && (dLeadId === targetNsId || dNsId === targetNsId || dPpId === targetNsId));
         });
 
         for (const csDoc of matchingCs) {
@@ -508,7 +509,7 @@ export default function CSRequestsDashboard() {
             processedBy: userDisplayName,
             processedAt,
             updatedAt: processedAt
-          }).catch(() => {});
+          }).catch(() => { });
         }
       } catch (e) {
         console.warn('Error updating cs_requests docs in handleResellSuccess:', e);
@@ -575,6 +576,7 @@ export default function CSRequestsDashboard() {
 
   // Cancellation Hierarchy & Proof Attachments
   const [cancellationThemes, setCancellationThemes] = useState<any[]>([]);
+  const [manageCancelTarget, setManageCancelTarget] = useState<CSRequest | null>(null);
   const [selectedThemeId, setSelectedThemeId] = useState('');
   const [selectedWhyId, setSelectedWhyId] = useState('');
   const [selectedReasonId, setSelectedReasonId] = useState('');
@@ -1037,7 +1039,7 @@ export default function CSRequestsDashboard() {
     setCancelSaveStrategy('Keep Existing Services & Pricing');
     setCancelSavedDate(new Date().toISOString().substring(0, 10));
     setCancelReason(req.cancellationReason || 'Other');
-    setTrueCancellationDate(req.cancellationDate?.substring(0, 10) || new Date().toISOString().substring(0, 10));
+    setTrueCancellationDate(req.trueServiceCancellationDate?.substring(0, 10) || req.cancellationDate?.substring(0, 10) || new Date().toISOString().substring(0, 10));
     setCancelNotes(req.notes || '');
     setNewFuelSurchargeRate('');
     setProcessMode('save');
@@ -1076,7 +1078,7 @@ export default function CSRequestsDashboard() {
                 setEditServices(normalizeInitialServices(data.services));
               }
             }
-          }).catch(() => {});
+          }).catch(() => { });
       }
 
       setLoadingRecipients(true);
@@ -1204,7 +1206,7 @@ export default function CSRequestsDashboard() {
     await updateDoc(doc(firestore, 'cs_requests', req.id), {
       attachments: updatedAttachments,
       updatedAt: new Date().toISOString(),
-    }).catch(() => {});
+    }).catch(() => { });
 
     if (req.requestType === 'cancellation') {
       await syncMirroredCancellation(req, { attachments: updatedAttachments });
@@ -1215,7 +1217,7 @@ export default function CSRequestsDashboard() {
         const refDoc = doc(firestore, colName, req.leadId);
         const snap = await getDoc(refDoc).catch(() => null);
         if (snap?.exists()) {
-          await updateDoc(refDoc, { attachments: updatedAttachments }).catch(() => {});
+          await updateDoc(refDoc, { attachments: updatedAttachments }).catch(() => { });
         }
       }
     }
@@ -1365,17 +1367,17 @@ export default function CSRequestsDashboard() {
 
         const existingData = compSnap.exists() ? compSnap.data() : (leadSnap.exists() ? leadSnap.data() : null);
         const originalServices: ServiceSelection[] = selectedRequest.originalServices || existingData?.services || [];
-        const existingMonthlyValue = typeof existingData?.monthlyValue === 'number' && existingData.monthlyValue > 0 
-          ? existingData.monthlyValue 
+        const existingMonthlyValue = typeof existingData?.monthlyValue === 'number' && existingData.monthlyValue > 0
+          ? existingData.monthlyValue
           : (typeof existingData?.mrr === 'number' && existingData.mrr > 0 ? existingData.mrr : 0);
-        
+
         const invoiceSummary = invoiceMrrMap[getRequestCompanyKey(selectedRequest)];
         const effectiveBaselineMRR =
           invoiceSummary && invoiceSummary.source === 'invoice_net'
             ? invoiceSummary.avgMonthlyInvoice
             : (selectedRequest.originalMRR ?? (
-                existingMonthlyValue > 0 ? existingMonthlyValue : calculateTotalMRR(originalServices)
-              ));
+              existingMonthlyValue > 0 ? existingMonthlyValue : calculateTotalMRR(originalServices)
+            ));
         const calculatedNewMRR = calculateTotalMRR(editServices);
         const calculatedDelta = Math.round((calculatedNewMRR - effectiveBaselineMRR) * 100) / 100;
         const deltaFormatted = calculatedDelta >= 0 ? `+$${calculatedDelta.toFixed(2)}` : `-$${Math.abs(calculatedDelta).toFixed(2)}`;
@@ -1751,8 +1753,8 @@ export default function CSRequestsDashboard() {
           cancelNotes ? `Notes: ${cancelNotes}` : '',
           parsedFuelSurchargeRate !== undefined ? `[Agreed Fuel Surcharge Rate]: ${parsedFuelSurchargeRate}% (IT notified to update P+ profile)` : '',
           retentionExcerptNotes ? `[Customer Acceptance Excerpt]: ${retentionExcerptNotes}` : '',
-          retentionAcceptanceMode === 'offline_upload' 
-            ? `[Verification]: Verified via ${retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed Manual SCF'} from ${retentionSignerName}${retentionSignerEmail ? ` (${retentionSignerEmail})` : ''} on ${retentionAcceptedDate || effectiveSavedDate}.` 
+          retentionAcceptanceMode === 'offline_upload'
+            ? `[Verification]: Verified via ${retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed Manual SCF'} from ${retentionSignerName}${retentionSignerEmail ? ` (${retentionSignerEmail})` : ''} on ${retentionAcceptedDate || effectiveSavedDate}.`
             : ''
         ].filter(Boolean).join('\n');
 
@@ -1823,13 +1825,11 @@ export default function CSRequestsDashboard() {
           saveUpdates.termsAcceptedAt = processedAt;
         }
 
-        const activityNote = `Customer Saved from Cancellation (Strategy: ${cancelSaveStrategy}). Type: ${selectedCancellationType}${processCommission ? ' | Commission: Yes (Tracked)' : ''}.${
-          parsedFuelSurchargeRate !== undefined ? ` New Fuel Surcharge Rate: ${parsedFuelSurchargeRate}% (MailPlus IT notified).` : ''
-        }${
-          retentionAcceptanceMode === 'offline_upload'
+        const activityNote = `Customer Saved from Cancellation (Strategy: ${cancelSaveStrategy}). Type: ${selectedCancellationType}${processCommission ? ' | Commission: Yes (Tracked)' : ''}.${parsedFuelSurchargeRate !== undefined ? ` New Fuel Surcharge Rate: ${parsedFuelSurchargeRate}% (MailPlus IT notified).` : ''
+          }${retentionAcceptanceMode === 'offline_upload'
             ? ` Acceptance verified via ${retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed Manual SCF'} from ${retentionSignerName}${retentionSignerEmail ? ` (${retentionSignerEmail})` : ''} on ${retentionAcceptedDate || effectiveSavedDate}.${acceptanceFile ? ` Document: ${acceptanceFile.name}.` : ''}`
             : ''
-        }${retentionExcerptNotes ? ` Excerpt: "${retentionExcerptNotes}".` : ''}${cancelNotes ? ` Notes: ${cancelNotes}` : ''}`;
+          }${retentionExcerptNotes ? ` Excerpt: "${retentionExcerptNotes}".` : ''}${cancelNotes ? ` Notes: ${cancelNotes}` : ''}`;
 
         if (saveCompSnap.exists()) {
           await updateDoc(saveCompRef, saveUpdates);
@@ -1856,11 +1856,10 @@ export default function CSRequestsDashboard() {
         const sanitizedCc = emailCc.split(',').map(e => e.trim()).filter(Boolean).join(', ');
 
         if (sendNotificationEmail && sanitizedTo) {
-          const emailNotes = `${cancelNotes ? cancelNotes + '\n' : ''}${
-            retentionAcceptanceMode === 'offline_upload'
+          const emailNotes = `${cancelNotes ? cancelNotes + '\n' : ''}${retentionAcceptanceMode === 'offline_upload'
               ? `[Customer Acceptance On File]: Verified via ${retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed Manual SCF'} from ${retentionSignerName} on ${retentionAcceptedDate || effectiveSavedDate}.`
               : ''
-          }`;
+            }`;
 
           fetch('/api/notifications/email', {
             method: 'POST',
@@ -2005,31 +2004,31 @@ export default function CSRequestsDashboard() {
         const cancelUpdates: Record<string, any> = {
           ...(isFutureCancellation
             ? {
-                scheduledCancellation: {
-                  cancellationDate: normalizedCancelDate,
-                  netsuiteId: resolvedNsId,
-                  companyName: selectedRequest.companyName,
-                  linkedSalesRep: leadData?.salesRepAssigned || leadData?.accountManagerAssigned || 'Unassigned',
-                  cancellationType: selectedCancellationType,
-                  cancelledByFranchisee: selectedCancellationType === 'Franchisee',
-                  isFranchiseeCancelled: selectedCancellationType === 'Franchisee',
-                  cancellationTheme: themeName,
-                  cancellationThemeId: selectedThemeId,
-                  cancellationCategory: whyName,
-                  cancellationWhyId: selectedWhyId,
-                  cancellationReason: reasonName,
-                  cancellationReasonId: selectedReasonId,
-                  notes: cancelNotes,
-                  processedBy: userDisplayName,
-                  processedAt,
-                },
-              }
+              scheduledCancellation: {
+                cancellationDate: normalizedCancelDate,
+                netsuiteId: resolvedNsId,
+                companyName: selectedRequest.companyName,
+                linkedSalesRep: leadData?.salesRepAssigned || leadData?.accountManagerAssigned || 'Unassigned',
+                cancellationType: selectedCancellationType,
+                cancelledByFranchisee: selectedCancellationType === 'Franchisee',
+                isFranchiseeCancelled: selectedCancellationType === 'Franchisee',
+                cancellationTheme: themeName,
+                cancellationThemeId: selectedThemeId,
+                cancellationCategory: whyName,
+                cancellationWhyId: selectedWhyId,
+                cancellationReason: reasonName,
+                cancellationReasonId: selectedReasonId,
+                notes: cancelNotes,
+                processedBy: userDisplayName,
+                processedAt,
+              },
+            }
             : {
-                customerStatus: 'Lost Customer',
-                netsuiteLeadStatus: 'Customer - Lost',
-                status: 'Lost Customer',
-                scheduledCancellation: null,
-              }),
+              customerStatus: 'Lost Customer',
+              netsuiteLeadStatus: 'Customer - Lost',
+              status: 'Lost Customer',
+              scheduledCancellation: null,
+            }),
           cancellationRequested: false,
           serviceChangeRequested: false,
           cancellationdate: trueCancellationDate,
@@ -2201,7 +2200,7 @@ export default function CSRequestsDashboard() {
   return (
     <div className="min-h-screen bg-[#d0dfcd] p-4 sm:p-6 space-y-6">
       <div className="max-w-[1600px] mx-auto space-y-6">
-        
+
         {/* Brand Executive Header */}
         <PageHeader
           eyebrow={
@@ -2253,11 +2252,10 @@ export default function CSRequestsDashboard() {
               setActiveTab('all');
               applyFilters((prev) => ({ ...prev, statusFilter: 'all' }));
             }}
-            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-slate-700 hover:shadow-md ${
-              activeTab === 'all' && appliedFilters.statusFilter === 'all'
+            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-slate-700 hover:shadow-md ${activeTab === 'all' && appliedFilters.statusFilter === 'all'
                 ? 'bg-white ring-2 ring-[#095c7b] border-slate-300 shadow-sm'
                 : 'bg-white/95 border-slate-200/90 shadow-2xs'
-            }`}
+              }`}
           >
             <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
               <div className="flex items-center justify-between">
@@ -2287,11 +2285,10 @@ export default function CSRequestsDashboard() {
                 statusFilter: prev.statusFilter === 'Pending' ? 'all' : 'Pending',
               }));
             }}
-            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-amber-500 hover:shadow-md ${
-              appliedFilters.statusFilter === 'Pending'
+            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-amber-500 hover:shadow-md ${appliedFilters.statusFilter === 'Pending'
                 ? 'bg-amber-50/40 ring-2 ring-amber-500 border-amber-300 shadow-sm'
                 : 'bg-white/95 border-slate-200/90 shadow-2xs'
-            }`}
+              }`}
           >
             <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
               <div className="flex items-center justify-between">
@@ -2318,11 +2315,10 @@ export default function CSRequestsDashboard() {
             onClick={() => {
               setActiveTab(activeTab === 'change_of_service' ? 'all' : 'change_of_service');
             }}
-            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-[#095c7b] hover:shadow-md ${
-              activeTab === 'change_of_service'
+            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-[#095c7b] hover:shadow-md ${activeTab === 'change_of_service'
                 ? 'bg-sky-50/50 ring-2 ring-[#095c7b] border-sky-300 shadow-sm'
                 : 'bg-white/95 border-slate-200/90 shadow-2xs'
-            }`}
+              }`}
           >
             <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
               <div className="flex items-center justify-between">
@@ -2349,11 +2345,10 @@ export default function CSRequestsDashboard() {
             onClick={() => {
               setActiveTab(activeTab === 'cancellation' ? 'all' : 'cancellation');
             }}
-            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-rose-600 hover:shadow-md ${
-              activeTab === 'cancellation'
+            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-rose-600 hover:shadow-md ${activeTab === 'cancellation'
                 ? 'bg-rose-50/50 ring-2 ring-rose-600 border-rose-300 shadow-sm'
                 : 'bg-white/95 border-slate-200/90 shadow-2xs'
-            }`}
+              }`}
           >
             <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
               <div className="flex items-center justify-between">
@@ -2383,11 +2378,10 @@ export default function CSRequestsDashboard() {
                 statusFilter: prev.statusFilter === 'Completed' ? 'Pending' : 'Completed',
               }));
             }}
-            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-emerald-600 hover:shadow-md ${
-              appliedFilters.statusFilter === 'Completed' || appliedFilters.statusFilter === 'Saved'
+            className={`cursor-pointer transition-all duration-200 border-l-4 border-l-emerald-600 hover:shadow-md ${appliedFilters.statusFilter === 'Completed' || appliedFilters.statusFilter === 'Saved'
                 ? 'bg-emerald-50/50 ring-2 ring-emerald-600 border-emerald-300 shadow-sm'
                 : 'bg-white/95 border-slate-200/90 shadow-2xs'
-            }`}
+              }`}
           >
             <CardContent className="p-4 flex flex-col justify-between h-full space-y-2.5">
               <div className="flex items-center justify-between">
@@ -2514,11 +2508,10 @@ export default function CSRequestsDashboard() {
                   type="button"
                   variant="outline"
                   onClick={() => updateDraftFilter('commissionOnly', !draftFilters.commissionOnly)}
-                  className={`w-full h-9 text-xs font-medium justify-start gap-2 cursor-pointer ${
-                    draftFilters.commissionOnly
+                  className={`w-full h-9 text-xs font-medium justify-start gap-2 cursor-pointer ${draftFilters.commissionOnly
                       ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
                       : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
+                    }`}
                 >
                   <Award className={`w-3.5 h-3.5 ${draftFilters.commissionOnly ? 'text-amber-600' : 'text-slate-400'}`} aria-hidden="true" />
                   <span>{draftFilters.commissionOnly ? 'Commission Tracked Only' : 'All Commission Modes'}</span>
@@ -2533,8 +2526,8 @@ export default function CSRequestsDashboard() {
           <CardHeader className="p-4 sm:p-5 bg-slate-50/70 border-b border-slate-100 space-y-3">
             <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
               {/* Navigation Sub-Tabs */}
-              <Tabs 
-                value={activeTab} 
+              <Tabs
+                value={activeTab}
                 onValueChange={(val) => setActiveTab(val as any)}
                 className="w-full lg:w-auto"
               >
@@ -2652,7 +2645,7 @@ export default function CSRequestsDashboard() {
                     {sortedRequests.map((req) => {
                       const isServiceChange = req.requestType === 'change_of_service';
                       const isPending = req.status === 'Pending';
-                      const formattedDate = req.requestedDate 
+                      const formattedDate = req.requestedDate
                         ? new Date(req.requestedDate).toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' })
                         : 'N/A';
                       const mrrInfo = getRequestMRRWithSource(req);
@@ -2664,11 +2657,10 @@ export default function CSRequestsDashboard() {
                       return (
                         <TableRow
                           key={req.id}
-                          className={`transition-colors ${
-                            isPending ? 'bg-amber-50/20 hover:bg-amber-50/40' : 'hover:bg-slate-50/80'
-                          }`}
+                          className={`transition-colors ${isPending ? 'bg-amber-50/20 hover:bg-amber-50/40' : 'hover:bg-slate-50/80'
+                            }`}
                         >
-                          
+
                           {/* Requested Date */}
                           <TableCell className="px-4 pl-5 py-4 align-top whitespace-nowrap">
                             <div className="flex items-center gap-2">
@@ -2687,7 +2679,7 @@ export default function CSRequestsDashboard() {
                           {/* Company Name, Franchisee & Account IDs */}
                           <TableCell className="px-4 py-4 align-top">
                             <div className="flex flex-col gap-1.5 max-w-[280px]">
-                              <Link 
+                              <Link
                                 href={`/leads/${req.leadId}`}
                                 className="font-bold text-slate-900 text-sm leading-snug hover:text-[#095c7b] hover:underline inline-flex items-start gap-1.5 w-fit"
                               >
@@ -2724,11 +2716,10 @@ export default function CSRequestsDashboard() {
                                 <PopoverTrigger asChild>
                                   <button
                                     type="button"
-                                    className={`group text-left rounded-lg border px-2.5 py-1.5 transition-colors cursor-pointer ${
-                                      hasOverdue
+                                    className={`group text-left rounded-lg border px-2.5 py-1.5 transition-colors cursor-pointer ${hasOverdue
                                         ? 'bg-rose-50/90 border-rose-200 hover:bg-rose-100/80 text-rose-900'
                                         : 'bg-amber-50/90 border-amber-200 hover:bg-amber-100/80 text-amber-900'
-                                    }`}
+                                      }`}
                                     title="Click to inspect unpaid invoices"
                                   >
                                     <div className="flex items-center gap-1.5 text-xs font-bold tabular-nums">
@@ -2813,20 +2804,18 @@ export default function CSRequestsDashboard() {
                                 </Badge>
                               )}
                               <div className="flex flex-wrap gap-1 items-center">
-                                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-semibold border ${
-                                  req.cancellationType === 'Franchisee' 
-                                    ? 'bg-amber-50 text-amber-800 border-amber-300' 
+                                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10.5px] font-semibold border ${req.cancellationType === 'Franchisee'
+                                    ? 'bg-amber-50 text-amber-800 border-amber-300'
                                     : req.cancellationType && req.cancellationType !== 'Customer'
                                       ? 'bg-slate-100 text-slate-700 border-slate-300'
                                       : 'bg-slate-50 text-slate-700 border-slate-200'
-                                }`}>
-                                  <span className={`h-1.5 w-1.5 rounded-full ${
-                                    req.cancellationType === 'Franchisee'
+                                  }`}>
+                                  <span className={`h-1.5 w-1.5 rounded-full ${req.cancellationType === 'Franchisee'
                                       ? 'bg-amber-500'
                                       : req.cancellationType && req.cancellationType !== 'Customer'
                                         ? 'bg-slate-500'
                                         : 'bg-rose-500'
-                                  }`} aria-hidden="true" />
+                                    }`} aria-hidden="true" />
                                   {req.cancellationType || 'Customer'}
                                 </span>
                                 {(req.processCommission || req.isEligibleForCommission || req.isReductionTurnedCancellation) && (
@@ -2848,7 +2837,7 @@ export default function CSRequestsDashboard() {
                             <div className="space-y-1.5">
                               <div className="text-xs font-medium text-slate-800 leading-relaxed line-clamp-2" title={req.notes || req.cancellationReason || ''}>
                                 {isServiceChange ? (
-                                  req.serviceChangeCategories && req.serviceChangeCategories.length > 0 
+                                  req.serviceChangeCategories && req.serviceChangeCategories.length > 0
                                     ? req.serviceChangeCategories.map(c => c.replace(/_/g, ' ')).join(', ')
                                     : req.notes || 'Service updates requested'
                                 ) : (
@@ -2937,18 +2926,17 @@ export default function CSRequestsDashboard() {
 
                           {/* Status Badge */}
                           <TableCell className="px-4 py-4 align-top whitespace-nowrap">
-                            <Badge 
+                            <Badge
                               variant={
-                                req.status === 'Pending' ? 'outline' : 
-                                req.status === 'Completed' || req.status === 'Service Change Processed' || req.status === 'Saved' ? 'default' : 'secondary'
+                                req.status === 'Pending' ? 'outline' :
+                                  req.status === 'Completed' || req.status === 'Service Change Processed' || req.status === 'Saved' ? 'default' : 'secondary'
                               }
-                              className={`text-[11px] font-bold px-2.5 py-0.5 inline-flex items-center gap-1.5 ${
-                                req.status === 'Pending' ? 'border-amber-400 text-amber-900 bg-amber-50' :
-                                req.status === 'Saved' ? 'bg-emerald-600 text-white' :
-                                req.status === 'Completed' || req.status === 'Service Change Processed' ? 'bg-sky-700 text-white' :
-                                req.status === 'Cancelled' ? 'bg-rose-600 text-white' :
-                                'bg-slate-200 text-slate-700'
-                              }`}
+                              className={`text-[11px] font-bold px-2.5 py-0.5 inline-flex items-center gap-1.5 ${req.status === 'Pending' ? 'border-amber-400 text-amber-900 bg-amber-50' :
+                                  req.status === 'Saved' ? 'bg-emerald-600 text-white' :
+                                    req.status === 'Completed' || req.status === 'Service Change Processed' ? 'bg-sky-700 text-white' :
+                                      req.status === 'Cancelled' ? 'bg-rose-600 text-white' :
+                                        'bg-slate-200 text-slate-700'
+                                }`}
                             >
                               {req.status === 'Pending' && <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" aria-hidden="true" />}
                               {req.status === 'Completed' || req.status === 'Service Change Processed' ? 'Service Change Processed' : req.status}
@@ -2958,7 +2946,7 @@ export default function CSRequestsDashboard() {
                           {/* Action Buttons */}
                           <TableCell className="px-4 py-4 align-top text-right whitespace-nowrap pr-5">
                             <div className="flex items-center justify-end gap-1.5">
-                              
+
                               {/* Copy Public Link */}
                               <Button
                                 variant="ghost"
@@ -2985,18 +2973,27 @@ export default function CSRequestsDashboard() {
                                 </Button>
                               )}
 
-                              {/* Process Request Button */}
-                              <Button
-                                size="sm"
-                                onClick={() => handleOpenProcess(req)}
-                                className={`h-8 px-3.5 text-xs font-bold text-white shadow-2xs cursor-pointer ${
-                                  req.status === 'Pending' 
-                                    ? 'bg-[#095c7b] hover:bg-[#07475f]' 
-                                    : 'bg-slate-700 hover:bg-slate-800'
-                                }`}
-                              >
-                                {req.status === 'Pending' ? 'Process' : 'Review'}
-                              </Button>
+                              {/* Process / Manage Request Button */}
+                              {req.requestType === 'cancellation' && (req.status === 'Cancelled' || req.status === 'Saved') ? (
+                                <Button
+                                  size="sm"
+                                  onClick={() => setManageCancelTarget(req)}
+                                  className="h-8 px-3.5 text-xs font-bold text-white shadow-2xs cursor-pointer bg-slate-700 hover:bg-slate-800"
+                                >
+                                  Manage
+                                </Button>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  onClick={() => handleOpenProcess(req)}
+                                  className={`h-8 px-3.5 text-xs font-bold text-white shadow-2xs cursor-pointer ${req.status === 'Pending'
+                                      ? 'bg-[#095c7b] hover:bg-[#07475f]'
+                                      : 'bg-slate-700 hover:bg-slate-800'
+                                    }`}
+                                >
+                                  {req.status === 'Pending' ? 'Process' : 'Review'}
+                                </Button>
+                              )}
 
                             </div>
                           </TableCell>
@@ -3062,11 +3059,10 @@ export default function CSRequestsDashboard() {
                 const hasOverdue = modalUnpaid.overdueCount > 0;
                 return (
                   <div
-                    className={`rounded-xl border p-3.5 text-xs space-y-2.5 ${
-                      hasOverdue
+                    className={`rounded-xl border p-3.5 text-xs space-y-2.5 ${hasOverdue
                         ? 'bg-rose-50/90 border-rose-200 text-rose-950'
                         : 'bg-amber-50/90 border-amber-200 text-amber-950'
-                    }`}
+                      }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 font-bold">
@@ -3132,13 +3128,12 @@ export default function CSRequestsDashboard() {
                     )}
                     <Badge
                       variant="outline"
-                      className={`text-[10.5px] font-bold ${
-                        selectedRequest.status === 'Pending'
+                      className={`text-[10.5px] font-bold ${selectedRequest.status === 'Pending'
                           ? 'bg-amber-50 text-amber-800 border-amber-300'
                           : selectedRequest.status === 'Saved'
                             ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
                             : 'bg-slate-100 text-slate-700 border-slate-300'
-                      }`}
+                        }`}
                     >
                       {selectedRequest.status}
                     </Badge>
@@ -3253,7 +3248,7 @@ export default function CSRequestsDashboard() {
               {/* ---------------- CHANGE OF SERVICE MODAL BODY ---------------- */}
               {selectedRequest.requestType === 'change_of_service' && !isCancellingFromServiceChange && (
                 <div className="space-y-4">
-                  
+
                   {/* Cancellation Type & Commission Controls */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center p-3.5 rounded-xl border border-slate-200 bg-slate-50/80">
                     <div>
@@ -3313,7 +3308,7 @@ export default function CSRequestsDashboard() {
                       Follow Cancellation Process
                     </Button>
                   </div>
-                  
+
                   {/* Live MRR Impact & Variance Card */}
                   <div className="p-3.5 rounded-xl border border-sky-100 bg-gradient-to-r from-sky-50/70 via-white to-emerald-50/50 shadow-sm space-y-2.5">
                     <div className="flex items-center justify-between">
@@ -3321,15 +3316,14 @@ export default function CSRequestsDashboard() {
                         <DollarSign className="w-4 h-4 text-[#095c7b]" />
                         <span className="text-xs font-bold text-slate-800">Monthly Recurring Revenue (MRR) Impact</span>
                       </div>
-                      <Badge 
+                      <Badge
                         variant="outline"
-                        className={`text-[11px] font-bold px-2 py-0.5 border ${
-                          mrrDelta > 0 
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-300' 
-                            : mrrDelta < 0 
-                              ? 'bg-rose-50 text-rose-700 border-rose-300' 
+                        className={`text-[11px] font-bold px-2 py-0.5 border ${mrrDelta > 0
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                            : mrrDelta < 0
+                              ? 'bg-rose-50 text-rose-700 border-rose-300'
                               : 'bg-slate-50 text-slate-700 border-slate-300'
-                        }`}
+                          }`}
                       >
                         {mrrDelta > 0 ? (
                           <span className="flex items-center gap-0.5"><ArrowUpRight className="w-3.5 h-3.5" /> +${mrrDelta.toFixed(2)}/mo Expansion</span>
@@ -3350,17 +3344,15 @@ export default function CSRequestsDashboard() {
                         <span className="text-[10px] text-slate-500 block font-medium">Updated Rate & Schedule</span>
                         <span className="text-sm font-bold text-[#095c7b]">${newMRR.toFixed(2)}<span className="text-[10px] font-normal text-slate-400">/mo</span></span>
                       </div>
-                      <div className={`p-2 rounded-lg border ${
-                        mrrDelta > 0 
-                          ? 'bg-emerald-50/50 border-emerald-200' 
-                          : mrrDelta < 0 
-                            ? 'bg-rose-50/50 border-rose-200' 
+                      <div className={`p-2 rounded-lg border ${mrrDelta > 0
+                          ? 'bg-emerald-50/50 border-emerald-200'
+                          : mrrDelta < 0
+                            ? 'bg-rose-50/50 border-rose-200'
                             : 'bg-slate-50 border-slate-200'
-                      }`}>
-                        <span className="text-[10px] text-slate-500 block font-medium">Net Variance</span>
-                        <span className={`text-sm font-bold ${
-                          mrrDelta > 0 ? 'text-emerald-700' : mrrDelta < 0 ? 'text-rose-700' : 'text-slate-700'
                         }`}>
+                        <span className="text-[10px] text-slate-500 block font-medium">Net Variance</span>
+                        <span className={`text-sm font-bold ${mrrDelta > 0 ? 'text-emerald-700' : mrrDelta < 0 ? 'text-rose-700' : 'text-slate-700'
+                          }`}>
                           {mrrDelta >= 0 ? `+$${mrrDelta.toFixed(2)}` : `-$${Math.abs(mrrDelta).toFixed(2)}`}
                         </span>
                       </div>
@@ -3543,11 +3535,10 @@ export default function CSRequestsDashboard() {
                                         key={day}
                                         type="button"
                                         onClick={() => handleToggleServiceDay(idx, day)}
-                                        className={`h-7 px-2.5 text-xs font-bold rounded-md transition-all ${
-                                          isSelected
+                                        className={`h-7 px-2.5 text-xs font-bold rounded-md transition-all ${isSelected
                                             ? 'bg-[#095c7b] text-white shadow-sm ring-1 ring-[#095c7b]'
                                             : 'bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 border border-slate-200'
-                                        }`}
+                                          }`}
                                         title={`Toggle ${day}day`}
                                       >
                                         {day}
@@ -3559,11 +3550,10 @@ export default function CSRequestsDashboard() {
                                   <button
                                     type="button"
                                     onClick={() => handleSetAllDays(idx)}
-                                    className={`h-7 px-2 text-[10px] font-semibold rounded-md border transition-all ${
-                                      !isAdhoc && currentDays.length === 5
+                                    className={`h-7 px-2 text-[10px] font-semibold rounded-md border transition-all ${!isAdhoc && currentDays.length === 5
                                         ? 'bg-sky-100 text-[#095c7b] border-sky-300 font-bold'
                                         : 'bg-white text-slate-500 hover:bg-slate-100 border-slate-200'
-                                    }`}
+                                      }`}
                                     title="Set all 5 days (Mon-Fri)"
                                   >
                                     All (M-F)
@@ -3573,11 +3563,10 @@ export default function CSRequestsDashboard() {
                                   <button
                                     type="button"
                                     onClick={() => handleSetAdhoc(idx)}
-                                    className={`h-7 px-2 text-[10px] font-semibold rounded-md border transition-all ${
-                                      isAdhoc
+                                    className={`h-7 px-2 text-[10px] font-semibold rounded-md border transition-all ${isAdhoc
                                         ? 'bg-purple-600 text-white border-purple-600 shadow-sm font-bold'
                                         : 'bg-white text-slate-500 hover:bg-purple-50 hover:text-purple-700 border-slate-200'
-                                    }`}
+                                      }`}
                                     title="Set as Adhoc / On Demand"
                                   >
                                     Adhoc
@@ -3685,7 +3674,7 @@ export default function CSRequestsDashboard() {
               {/* ---------------- CANCELLATION MODAL BODY ---------------- */}
               {(selectedRequest.requestType === 'cancellation' || isCancellingFromServiceChange) && (
                 <div className="space-y-4">
-                  
+
                   {isCancellingFromServiceChange && (
                     <div className="p-3 rounded-xl border border-rose-200 bg-rose-50/90 text-rose-950 text-xs flex items-center justify-between shadow-2xs">
                       <div className="flex items-center gap-2">
@@ -3712,584 +3701,572 @@ export default function CSRequestsDashboard() {
                       <button
                         type="button"
                         onClick={() => setProcessMode('save')}
-                        className={`flex-1 py-2 text-xs font-bold rounded-md transition-all ${
-                          processMode === 'save'
+                        className={`flex-1 py-2 text-xs font-bold rounded-md transition-all ${processMode === 'save'
                             ? 'bg-emerald-600 text-white shadow-sm'
                             : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                          }`}
                       >
                         Save Customer (Retention)
                       </button>
                       <button
                         type="button"
                         onClick={() => setProcessMode('cancel')}
-                        className={`flex-1 py-2 text-xs font-bold rounded-md transition-all ${
-                          processMode === 'cancel'
+                        className={`flex-1 py-2 text-xs font-bold rounded-md transition-all ${processMode === 'cancel'
                             ? 'bg-rose-600 text-white shadow-sm'
                             : 'text-slate-600 hover:text-slate-900'
-                        }`}
+                          }`}
                       >
                         Finalize Cancellation
                       </button>
                     </div>
                   )}
 
-                      {processMode === 'save' ? (
-                        <div className="space-y-4 p-4 rounded-xl bg-emerald-50/50 border border-emerald-200">
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            <div>
-                              <Label className="text-xs font-semibold text-slate-700 mb-1 block">
-                                Cancellation Type <span className="text-slate-400 font-normal">(Default: Customer)</span>
-                              </Label>
-                              <Select 
-                                value={selectedCancellationType} 
-                                onValueChange={setSelectedCancellationType}
-                              >
-                                <SelectTrigger className="h-9 text-xs bg-white">
-                                  <SelectValue placeholder="Select Type" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value="Customer">Customer (Customer Cancellation)</SelectItem>
-                                  <SelectItem value="Franchisee">Franchisee</SelectItem>
-                                  <SelectItem value="Change of Entity">Change of Entity</SelectItem>
-                                  <SelectItem value="Relocation">Relocation</SelectItem>
-                                  <SelectItem value="Data Wash">Data Wash</SelectItem>
-                                </SelectContent>
-                              </Select>
-                            </div>
+                  {processMode === 'save' ? (
+                    <div className="space-y-4 p-4 rounded-xl bg-emerald-50/50 border border-emerald-200">
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <div>
+                          <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                            Cancellation Type <span className="text-slate-400 font-normal">(Default: Customer)</span>
+                          </Label>
+                          <Select
+                            value={selectedCancellationType}
+                            onValueChange={setSelectedCancellationType}
+                          >
+                            <SelectTrigger className="h-9 text-xs bg-white">
+                              <SelectValue placeholder="Select Type" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Customer">Customer (Customer Cancellation)</SelectItem>
+                              <SelectItem value="Franchisee">Franchisee</SelectItem>
+                              <SelectItem value="Change of Entity">Change of Entity</SelectItem>
+                              <SelectItem value="Relocation">Relocation</SelectItem>
+                              <SelectItem value="Data Wash">Data Wash</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
 
-                            <div>
-                              <Label className="text-xs font-semibold text-slate-700 mb-1 block">Retention Strategy</Label>
-                              <Select 
-                                value={cancelSaveStrategy} 
-                                onValueChange={(val: any) => setCancelSaveStrategy(val)}
-                              >
-                                <SelectTrigger className="h-9 text-xs bg-white">
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {RETENTION_STRATEGIES.map((strat) => (
-                                    <SelectItem key={strat} value={strat}>
-                                      {strat}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                          </div>
+                        <div>
+                          <Label className="text-xs font-semibold text-slate-700 mb-1 block">Retention Strategy</Label>
+                          <Select
+                            value={cancelSaveStrategy}
+                            onValueChange={(val: any) => setCancelSaveStrategy(val)}
+                          >
+                            <SelectTrigger className="h-9 text-xs bg-white">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {RETENTION_STRATEGIES.map((strat) => (
+                                <SelectItem key={strat} value={strat}>
+                                  {strat}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
 
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
-                            <div>
-                              <Label className="text-xs font-semibold text-slate-700 mb-1 block">Saved / Effective Date</Label>
-                              <Input
-                                type="date"
-                                value={cancelSavedDate}
-                                onChange={(e) => {
-                                  setCancelSavedDate(e.target.value);
-                                  if (!retentionAcceptedDate) setRetentionAcceptedDate(e.target.value);
-                                  if (!retentionEffectiveDate) setRetentionEffectiveDate(e.target.value);
-                                }}
-                                className="h-9 text-xs bg-white"
-                              />
-                            </div>
-                            <div className="flex items-center justify-between p-2.5 rounded-lg border border-amber-200 bg-amber-50/80 mt-1 md:mt-0">
-                              <div className="space-y-0.5 pr-2">
-                                <Label htmlFor="cancel-commission" className="text-xs font-bold text-amber-900 cursor-pointer flex items-center gap-1.5">
-                                  <Award className="w-3.5 h-3.5 text-amber-700 shrink-0" />
-                                  Process for Commission
-                                </Label>
-                                <p className="text-[10.5px] text-amber-700 leading-snug">
-                                  Process retention commission for processor (default: ON).
-                                </p>
-                              </div>
-                              <Switch
-                                id="cancel-commission"
-                                checked={processCommission}
-                                onCheckedChange={setProcessCommission}
-                              />
-                            </div>
-                          </div>
-
-                          {/* Agreed New Fuel Surcharge Rate (%) */}
-                          <div className="p-3 rounded-xl border border-sky-200 bg-sky-50/60 space-y-1.5">
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                              <div className="space-y-0.5">
-                                <Label htmlFor="new-fuel-surcharge-rate" className="text-xs font-bold text-slate-800 block">
-                                  New Fuel Surcharge Rate (%) <span className="text-slate-500 font-normal">(Optional)</span>
-                                </Label>
-                                <p className="text-[11px] text-slate-600 leading-snug">
-                                  If saved with a new service fuel surcharge rate, enter it here. Saving will email <span className="font-semibold text-[#095c7b]">mailplusit@mailplus.com.au</span> (CC&apos;ing you) to update the company profile in P+.
-                                </p>
-                              </div>
-                              <div className="relative w-full sm:w-36 shrink-0">
-                                <Input
-                                  id="new-fuel-surcharge-rate"
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  placeholder="e.g. 12.5"
-                                  value={newFuelSurchargeRate}
-                                  onChange={(e) => setNewFuelSurchargeRate(e.target.value)}
-                                  className="h-9 pr-7 text-xs font-semibold bg-white text-right"
-                                />
-                                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500 pointer-events-none">
-                                  %
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Customer Acceptance Route Selector */}
-                          <div className="pt-2 border-t border-emerald-200/80">
-                            <Label className="text-xs font-bold text-slate-800 mb-1.5 block">
-                              Customer Acceptance Method
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-center">
+                        <div>
+                          <Label className="text-xs font-semibold text-slate-700 mb-1 block">Saved / Effective Date</Label>
+                          <Input
+                            type="date"
+                            value={cancelSavedDate}
+                            onChange={(e) => {
+                              setCancelSavedDate(e.target.value);
+                              if (!retentionAcceptedDate) setRetentionAcceptedDate(e.target.value);
+                              if (!retentionEffectiveDate) setRetentionEffectiveDate(e.target.value);
+                            }}
+                            className="h-9 text-xs bg-white"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between p-2.5 rounded-lg border border-amber-200 bg-amber-50/80 mt-1 md:mt-0">
+                          <div className="space-y-0.5 pr-2">
+                            <Label htmlFor="cancel-commission" className="text-xs font-bold text-amber-900 cursor-pointer flex items-center gap-1.5">
+                              <Award className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                              Process for Commission
                             </Label>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setRetentionAcceptanceMode('offline_upload')}
-                                className={`p-3 rounded-xl border text-left transition-all ${
-                                  retentionAcceptanceMode === 'offline_upload'
-                                    ? 'bg-white border-[#095c7b] ring-2 ring-[#095c7b]/20 shadow-xs'
-                                    : 'bg-white/60 border-slate-200 hover:bg-white text-slate-600'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2">
-                                  <UploadCloud className={`w-4 h-4 ${retentionAcceptanceMode === 'offline_upload' ? 'text-[#095c7b]' : 'text-slate-400'}`} />
-                                  <span className="text-xs font-bold text-slate-800">Customer Already Accepted (Offline)</span>
-                                </div>
-                                <p className="text-[11px] text-slate-500 mt-1">
-                                  Upload customer email approval or signed manual SCF. No signing link sent.
-                                </p>
-                              </button>
+                            <p className="text-[10.5px] text-amber-700 leading-snug">
+                              Process retention commission for processor (default: ON).
+                            </p>
+                          </div>
+                          <Switch
+                            id="cancel-commission"
+                            checked={processCommission}
+                            onCheckedChange={setProcessCommission}
+                          />
+                        </div>
+                      </div>
 
-                              <button
-                                type="button"
-                                onClick={() => setRetentionAcceptanceMode('electronic_scf')}
-                                className={`p-3 rounded-xl border text-left transition-all ${
-                                  retentionAcceptanceMode === 'electronic_scf'
-                                    ? 'bg-white border-[#095c7b] ring-2 ring-[#095c7b]/20 shadow-xs'
-                                    : 'bg-white/60 border-slate-200 hover:bg-white text-slate-600'
-                                }`}
-                              >
-                                <div className="flex items-center gap-2">
-                                  <Mail className={`w-4 h-4 ${retentionAcceptanceMode === 'electronic_scf' ? 'text-[#095c7b]' : 'text-slate-400'}`} />
-                                  <span className="text-xs font-bold text-slate-800">Send Electronic Resell Quote</span>
-                                </div>
-                                <p className="text-[11px] text-slate-500 mt-1">
-                                  Issue digital quote &amp; SCF agreement for customer to sign online.
-                                </p>
-                              </button>
+                      {/* Agreed New Fuel Surcharge Rate (%) */}
+                      <div className="p-3 rounded-xl border border-sky-200 bg-sky-50/60 space-y-1.5">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="space-y-0.5">
+                            <Label htmlFor="new-fuel-surcharge-rate" className="text-xs font-bold text-slate-800 block">
+                              New Fuel Surcharge Rate (%) <span className="text-slate-500 font-normal">(Optional)</span>
+                            </Label>
+                            <p className="text-[11px] text-slate-600 leading-snug">
+                              If saved with a new service fuel surcharge rate, enter it here. Saving will email <span className="font-semibold text-[#095c7b]">mailplusit@mailplus.com.au</span> (CC&apos;ing you) to update the company profile in P+.
+                            </p>
+                          </div>
+                          <div className="relative w-full sm:w-36 shrink-0">
+                            <Input
+                              id="new-fuel-surcharge-rate"
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              placeholder="e.g. 12.5"
+                              value={newFuelSurchargeRate}
+                              onChange={(e) => setNewFuelSurchargeRate(e.target.value)}
+                              className="h-9 pr-7 text-xs font-semibold bg-white text-right"
+                            />
+                            <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-500 pointer-events-none">
+                              %
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Customer Acceptance Route Selector */}
+                      <div className="pt-2 border-t border-emerald-200/80">
+                        <Label className="text-xs font-bold text-slate-800 mb-1.5 block">
+                          Customer Acceptance Method
+                        </Label>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setRetentionAcceptanceMode('offline_upload')}
+                            className={`p-3 rounded-xl border text-left transition-all ${retentionAcceptanceMode === 'offline_upload'
+                                ? 'bg-white border-[#095c7b] ring-2 ring-[#095c7b]/20 shadow-xs'
+                                : 'bg-white/60 border-slate-200 hover:bg-white text-slate-600'
+                              }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <UploadCloud className={`w-4 h-4 ${retentionAcceptanceMode === 'offline_upload' ? 'text-[#095c7b]' : 'text-slate-400'}`} />
+                              <span className="text-xs font-bold text-slate-800">Customer Already Accepted (Offline)</span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 mt-1">
+                              Upload customer email approval or signed manual SCF. No signing link sent.
+                            </p>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setRetentionAcceptanceMode('electronic_scf')}
+                            className={`p-3 rounded-xl border text-left transition-all ${retentionAcceptanceMode === 'electronic_scf'
+                                ? 'bg-white border-[#095c7b] ring-2 ring-[#095c7b]/20 shadow-xs'
+                                : 'bg-white/60 border-slate-200 hover:bg-white text-slate-600'
+                              }`}
+                          >
+                            <div className="flex items-center gap-2">
+                              <Mail className={`w-4 h-4 ${retentionAcceptanceMode === 'electronic_scf' ? 'text-[#095c7b]' : 'text-slate-400'}`} />
+                              <span className="text-xs font-bold text-slate-800">Send Electronic Resell Quote</span>
+                            </div>
+                            <p className="text-[11px] text-slate-500 mt-1">
+                              Issue digital quote &amp; SCF agreement for customer to sign online.
+                            </p>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Mode A: Electronic Resell Quote */}
+                      {retentionAcceptanceMode === 'electronic_scf' && (
+                        <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 space-y-2.5">
+                          <div className="flex items-start gap-2">
+                            <Sparkles className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
+                            <div>
+                              <h5 className="text-xs font-bold text-sky-900">Resell Quote Flow</h5>
+                              <p className="text-[11.5px] text-sky-800 leading-snug mt-0.5">
+                                Launch the Resell workflow to configure services, generate an electronic quote, and email the SCF link to the client for digital signing.
+                              </p>
                             </div>
                           </div>
+                          <Button
+                            type="button"
+                            onClick={handleOpenResellDialog}
+                            disabled={loadingResellLead}
+                            className="w-full h-8 text-xs bg-[#095c7b] hover:bg-[#07475f] text-white font-bold flex items-center justify-center gap-1.5 rounded-lg shadow-2xs"
+                          >
+                            {loadingResellLead ? <Loader className="w-3.5 h-3.5" /> : <TrendingUp className="w-3.5 h-3.5" />}
+                            Configure Services &amp; Send Resell Quote
+                          </Button>
+                        </div>
+                      )}
 
-                          {/* Mode A: Electronic Resell Quote */}
-                          {retentionAcceptanceMode === 'electronic_scf' && (
-                            <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 space-y-2.5">
-                              <div className="flex items-start gap-2">
-                                <Sparkles className="w-4 h-4 text-sky-700 shrink-0 mt-0.5" />
-                                <div>
-                                  <h5 className="text-xs font-bold text-sky-900">Resell Quote Flow</h5>
-                                  <p className="text-[11.5px] text-sky-800 leading-snug mt-0.5">
-                                    Launch the Resell workflow to configure services, generate an electronic quote, and email the SCF link to the client for digital signing.
+                      {/* Mode B: Offline Acceptance Upload */}
+                      {retentionAcceptanceMode === 'offline_upload' && (
+                        <div className="space-y-3.5 p-3.5 rounded-xl bg-white border border-emerald-300 shadow-2xs">
+                          {/* Acceptance Document Type */}
+                          <div>
+                            <Label className="text-xs font-semibold text-slate-700 mb-2 block">
+                              Acceptance Document Type
+                            </Label>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <button
+                                type="button"
+                                onClick={() => setRetentionAcceptanceType('email_acceptance')}
+                                className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${retentionAcceptanceType === 'email_acceptance'
+                                    ? 'bg-[#095c7b]/5 border-[#095c7b] ring-2 ring-[#095c7b]/15 shadow-2xs'
+                                    : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70 text-slate-700'
+                                  }`}
+                              >
+                                <div className={`p-2 rounded-lg shrink-0 transition-colors ${retentionAcceptanceType === 'email_acceptance'
+                                    ? 'bg-[#095c7b] text-white shadow-2xs'
+                                    : 'bg-slate-100 text-slate-500'
+                                  }`}>
+                                  <Mail className="w-4 h-4" />
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className={`text-xs font-bold ${retentionAcceptanceType === 'email_acceptance' ? 'text-[#095c7b]' : 'text-slate-800'
+                                      }`}>
+                                      Email Acceptance
+                                    </span>
+                                    {retentionAcceptanceType === 'email_acceptance' && (
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
+                                    )}
+                                  </div>
+                                  <p className="text-[10.5px] text-slate-500 truncate mt-0.5">
+                                    PDF, screenshot, .eml, or .msg
                                   </p>
                                 </div>
-                              </div>
-                              <Button
+                              </button>
+
+                              <button
                                 type="button"
-                                onClick={handleOpenResellDialog}
-                                disabled={loadingResellLead}
-                                className="w-full h-8 text-xs bg-[#095c7b] hover:bg-[#07475f] text-white font-bold flex items-center justify-center gap-1.5 rounded-lg shadow-2xs"
+                                onClick={() => setRetentionAcceptanceType('manual_scf')}
+                                className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${retentionAcceptanceType === 'manual_scf'
+                                    ? 'bg-[#095c7b]/5 border-[#095c7b] ring-2 ring-[#095c7b]/15 shadow-2xs'
+                                    : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70 text-slate-700'
+                                  }`}
                               >
-                                {loadingResellLead ? <Loader className="w-3.5 h-3.5" /> : <TrendingUp className="w-3.5 h-3.5" />}
-                                Configure Services &amp; Send Resell Quote
-                              </Button>
-                            </div>
-                          )}
-
-                          {/* Mode B: Offline Acceptance Upload */}
-                          {retentionAcceptanceMode === 'offline_upload' && (
-                            <div className="space-y-3.5 p-3.5 rounded-xl bg-white border border-emerald-300 shadow-2xs">
-                              {/* Acceptance Document Type */}
-                              <div>
-                                <Label className="text-xs font-semibold text-slate-700 mb-2 block">
-                                  Acceptance Document Type
-                                </Label>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => setRetentionAcceptanceType('email_acceptance')}
-                                    className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
-                                      retentionAcceptanceType === 'email_acceptance'
-                                        ? 'bg-[#095c7b]/5 border-[#095c7b] ring-2 ring-[#095c7b]/15 shadow-2xs'
-                                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70 text-slate-700'
-                                    }`}
-                                  >
-                                    <div className={`p-2 rounded-lg shrink-0 transition-colors ${
-                                      retentionAcceptanceType === 'email_acceptance'
-                                        ? 'bg-[#095c7b] text-white shadow-2xs'
-                                        : 'bg-slate-100 text-slate-500'
-                                    }`}>
-                                      <Mail className="w-4 h-4" />
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                      <div className="flex items-center justify-between gap-1">
-                                        <span className={`text-xs font-bold ${
-                                          retentionAcceptanceType === 'email_acceptance' ? 'text-[#095c7b]' : 'text-slate-800'
-                                        }`}>
-                                          Email Acceptance
-                                        </span>
-                                        {retentionAcceptanceType === 'email_acceptance' && (
-                                          <CheckCircle2 className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
-                                        )}
-                                      </div>
-                                      <p className="text-[10.5px] text-slate-500 truncate mt-0.5">
-                                        PDF, screenshot, .eml, or .msg
-                                      </p>
-                                    </div>
-                                  </button>
-
-                                  <button
-                                    type="button"
-                                    onClick={() => setRetentionAcceptanceType('manual_scf')}
-                                    className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
-                                      retentionAcceptanceType === 'manual_scf'
-                                        ? 'bg-[#095c7b]/5 border-[#095c7b] ring-2 ring-[#095c7b]/15 shadow-2xs'
-                                        : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50/70 text-slate-700'
-                                    }`}
-                                  >
-                                    <div className={`p-2 rounded-lg shrink-0 transition-colors ${
-                                      retentionAcceptanceType === 'manual_scf'
-                                        ? 'bg-[#095c7b] text-white shadow-2xs'
-                                        : 'bg-slate-100 text-slate-500'
-                                    }`}>
-                                      <FileCheck className="w-4 h-4" />
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                      <div className="flex items-center justify-between gap-1">
-                                        <span className={`text-xs font-bold ${
-                                          retentionAcceptanceType === 'manual_scf' ? 'text-[#095c7b]' : 'text-slate-800'
-                                        }`}>
-                                          Signed Manual SCF
-                                        </span>
-                                        {retentionAcceptanceType === 'manual_scf' && (
-                                          <CheckCircle2 className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
-                                        )}
-                                      </div>
-                                      <p className="text-[10.5px] text-slate-500 truncate mt-0.5">
-                                        Physical signed form or scan
-                                      </p>
-                                    </div>
-                                  </button>
+                                <div className={`p-2 rounded-lg shrink-0 transition-colors ${retentionAcceptanceType === 'manual_scf'
+                                    ? 'bg-[#095c7b] text-white shadow-2xs'
+                                    : 'bg-slate-100 text-slate-500'
+                                  }`}>
+                                  <FileCheck className="w-4 h-4" />
                                 </div>
-                              </div>
-
-                              {/* File Upload Dropzone */}
-                              <div>
-                                <Label className="text-xs font-semibold text-slate-700 mb-1 block">
-                                  Upload Proof Document <span className="text-rose-500">*</span>
-                                </Label>
-                                {acceptanceFile ? (
-                                  <div className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-xs">
-                                    <div className="flex items-center gap-2 truncate max-w-[80%]">
-                                      <Paperclip className="w-4 h-4 text-emerald-700 shrink-0" />
-                                      <div className="truncate">
-                                        <p className="font-semibold text-emerald-950 truncate">{acceptanceFile.name}</p>
-                                        <p className="text-[10.5px] text-emerald-700">{(acceptanceFile.size / 1024).toFixed(1)} KB • {retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed SCF'}</p>
-                                      </div>
-                                    </div>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="sm"
-                                      onClick={() => setAcceptanceFile(null)}
-                                      className="h-7 px-2 text-rose-600 hover:bg-rose-50 text-xs"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5 mr-1" />
-                                      Change
-                                    </Button>
-                                  </div>
-                                ) : (
-                                  <label className="flex flex-col items-center justify-center border-2 border-dashed border-emerald-300 hover:border-emerald-500 rounded-xl p-4 bg-emerald-50/30 cursor-pointer transition-all">
-                                    <UploadCloud className="w-6 h-6 text-emerald-600 mb-1" />
-                                    <span className="text-xs font-semibold text-slate-800">
-                                      {retentionAcceptanceType === 'email_acceptance' ? 'Click or drag email proof (.pdf, .eml, .msg, .png, .jpg)' : 'Click or drag signed manual SCF (.pdf, .png, .jpg)'}
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <span className={`text-xs font-bold ${retentionAcceptanceType === 'manual_scf' ? 'text-[#095c7b]' : 'text-slate-800'
+                                      }`}>
+                                      Signed Manual SCF
                                     </span>
-                                    <span className="text-[11px] text-slate-500 mt-0.5">Maximum file size: 30MB</span>
-                                    <input
-                                      type="file"
-                                      accept=".pdf,.png,.jpg,.jpeg,.webp,.eml,.msg"
-                                      onChange={handleAcceptanceFileChange}
-                                      className="hidden"
-                                    />
-                                  </label>
-                                )}
-                              </div>
-
-                              {/* Confirmer Details */}
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div>
-                                  <Label className="text-xs font-semibold text-slate-700 mb-1 block">
-                                    Confirmed By (Contact Name) <span className="text-rose-500">*</span>
-                                  </Label>
-                                  <Input
-                                    value={retentionSignerName}
-                                    onChange={(e) => setRetentionSignerName(e.target.value)}
-                                    placeholder="e.g. Jane Smith"
-                                    className="h-8 text-xs bg-white"
-                                  />
-                                </div>
-                                <div>
-                                  <Label className="text-xs font-semibold text-slate-700 mb-1 block">
-                                    Confirmed By (Email)
-                                  </Label>
-                                  <Input
-                                    type="email"
-                                    value={retentionSignerEmail}
-                                    onChange={(e) => setRetentionSignerEmail(e.target.value)}
-                                    placeholder="e.g. jane@client.com.au"
-                                    className="h-8 text-xs bg-white"
-                                  />
-                                </div>
-                              </div>
-
-                              {/* Acceptance Date & Effective Date */}
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div>
-                                  <Label className="text-xs font-semibold text-slate-700 mb-1 block">
-                                    Acceptance Date <span className="text-rose-500">*</span>
-                                  </Label>
-                                  <Input
-                                    type="date"
-                                    value={retentionAcceptedDate}
-                                    onChange={(e) => setRetentionAcceptedDate(e.target.value)}
-                                    className="h-8 text-xs bg-white"
-                                  />
-                                </div>
-                                <div>
-                                  <Label className="text-xs font-semibold text-slate-700 mb-1 block">
-                                    Effective Date Services Apply
-                                  </Label>
-                                  <Input
-                                    type="date"
-                                    value={retentionEffectiveDate}
-                                    onChange={(e) => setRetentionEffectiveDate(e.target.value)}
-                                    className="h-8 text-xs bg-white"
-                                  />
-                                </div>
-                              </div>
-
-                              {/* Email Excerpt / Agreement Summary */}
-                              <div>
-                                <Label className="text-xs font-semibold text-slate-700 mb-1 block">
-                                  Email Excerpt / Acceptance Note
-                                </Label>
-                                <Textarea
-                                  value={retentionExcerptNotes}
-                                  onChange={(e) => setRetentionExcerptNotes(e.target.value)}
-                                  placeholder="Paste confirmation text or summary (e.g. 'Customer confirmed via email 26/10 agreeing to revised $14/day rate across 5 days')..."
-                                  rows={2}
-                                  className="text-xs bg-white"
-                                />
-                              </div>
-
-                              {/* Toggle to Review / Adjust Agreed Services */}
-                              <div className="pt-2 border-t border-slate-200">
-                                <div className="flex items-center justify-between">
-                                  <div>
-                                    <span className="text-xs font-bold text-slate-800 block">Agreed Services Schedule</span>
-                                    <span className="text-[11px] text-slate-500">
-                                      {editServices.length} service(s) configured • Total Est. ${calculateTotalMRR(editServices).toFixed(2)}/mo
-                                    </span>
-                                  </div>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => setShowServiceEditorInRetention(!showServiceEditorInRetention)}
-                                    className="h-7 text-xs border-slate-300 font-semibold"
-                                  >
-                                    {showServiceEditorInRetention ? 'Hide Service Editor' : 'Review / Adjust Services'}
-                                  </Button>
-                                </div>
-
-                                {/* Collapsible Service Editor */}
-                                {showServiceEditorInRetention && (
-                                  <div className="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-xs font-bold text-[#095c7b]">Adjust Rates &amp; Days of Week</span>
-                                      {!isAddingCustomService && (
-                                        <Select
-                                          value={selectedServiceToAdd}
-                                          onValueChange={(val) => {
-                                            if (val === '__custom__') {
-                                              setIsAddingCustomService(true);
-                                            } else {
-                                              handleAddService(val);
-                                            }
-                                          }}
-                                        >
-                                          <SelectTrigger className="h-7 text-xs bg-white border-dashed border-[#095c7b] text-[#095c7b] px-2.5 font-semibold w-[140px]">
-                                            <Plus className="w-3.5 h-3.5 mr-1" />
-                                            <span>Add Service</span>
-                                          </SelectTrigger>
-                                          <SelectContent>
-                                            {COMMON_SERVICES.filter(cs => !editServices.some(es => es.name.toLowerCase() === cs.toLowerCase())).map((name) => (
-                                              <SelectItem key={name} value={name} className="text-xs">
-                                                + {name}
-                                              </SelectItem>
-                                            ))}
-                                            <SelectItem value="__custom__" className="text-xs text-sky-600 font-semibold border-t">
-                                              + Custom Service Name...
-                                            </SelectItem>
-                                          </SelectContent>
-                                        </Select>
-                                      )}
-                                    </div>
-
-                                    {/* Custom Service Name Input Box */}
-                                    {isAddingCustomService && (
-                                      <div className="p-2.5 rounded-lg border border-sky-200 bg-sky-50 flex items-center gap-2">
-                                        <Input
-                                          type="text"
-                                          placeholder="Enter custom service name"
-                                          value={customServiceName}
-                                          onChange={(e) => setCustomServiceName(e.target.value)}
-                                          className="h-7 text-xs bg-white flex-1"
-                                          autoFocus
-                                        />
-                                        <Button
-                                          type="button"
-                                          size="sm"
-                                          onClick={() => handleAddService(customServiceName)}
-                                          className="h-7 text-xs bg-[#095c7b] text-white"
-                                        >
-                                          Add
-                                        </Button>
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="sm"
-                                          onClick={() => setIsAddingCustomService(false)}
-                                          className="h-7 text-xs text-slate-500"
-                                        >
-                                          Cancel
-                                        </Button>
-                                      </div>
+                                    {retentionAcceptanceType === 'manual_scf' && (
+                                      <CheckCircle2 className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
                                     )}
-
-                                    {/* Service Items */}
-                                    <div className="space-y-2">
-                                      {editServices.map((srv, idx) => {
-                                        const currentDays = parseFrequencyDays(srv.frequency);
-                                        const isAdhoc = srv.frequency === 'Adhoc';
-                                        const serviceMonthlyCost = calculateServiceMonthlyCost(srv.rate || 0, srv.frequency);
-                                        return (
-                                          <div key={srv.id || idx} className="p-2.5 rounded-md bg-white border border-slate-200 space-y-2">
-                                            <div className="flex items-center justify-between">
-                                              <div className="flex items-center gap-2">
-                                                <span className="font-bold text-xs text-slate-900 bg-slate-100 px-2 py-0.5 rounded">{srv.name}</span>
-                                                <span className="text-[11px] font-semibold text-[#095c7b]">Est. ${serviceMonthlyCost.toFixed(2)}/mo</span>
-                                              </div>
-                                              <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="sm"
-                                                onClick={() => setEditServices(editServices.filter((_, i) => i !== idx))}
-                                                className="h-6 px-1.5 text-rose-600 hover:bg-rose-50 text-[11px]"
-                                              >
-                                                <Trash2 className="w-3 h-3 mr-1" /> Remove
-                                              </Button>
-                                            </div>
-
-                                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 items-center">
-                                              <div>
-                                                <div className="flex flex-wrap items-center gap-1">
-                                                  {DAYS_OF_WEEK.map((day) => {
-                                                    const isSelected = !isAdhoc && currentDays.includes(day);
-                                                    return (
-                                                      <button
-                                                        key={day}
-                                                        type="button"
-                                                        onClick={() => handleToggleServiceDay(idx, day)}
-                                                        className={`h-6 px-2 text-[11px] font-bold rounded transition-all ${
-                                                          isSelected ? 'bg-[#095c7b] text-white shadow-2xs' : 'bg-slate-50 text-slate-600 border border-slate-200'
-                                                        }`}
-                                                      >
-                                                        {day}
-                                                      </button>
-                                                    );
-                                                  })}
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => handleSetAllDays(idx)}
-                                                    className="h-6 px-1.5 text-[10px] rounded border bg-white text-slate-600 hover:bg-slate-100"
-                                                  >
-                                                    All (M-F)
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => handleSetAdhoc(idx)}
-                                                    className={`h-6 px-1.5 text-[10px] rounded border transition-all ${
-                                                      isAdhoc ? 'bg-amber-100 text-amber-900 border-amber-300 font-bold' : 'bg-white text-slate-600'
-                                                    }`}
-                                                  >
-                                                    Adhoc
-                                                  </button>
-                                                </div>
-                                              </div>
-
-                                              <div className="flex items-center justify-end gap-2">
-                                                <Label className="text-[11px] text-slate-600">Rate ($):</Label>
-                                                <Input
-                                                  type="number"
-                                                  step="0.01"
-                                                  value={srv.rate ?? 0}
-                                                  onChange={(e) => {
-                                                    const val = parseFloat(e.target.value) || 0;
-                                                    const updated = [...editServices];
-                                                    updated[idx] = { ...updated[idx], rate: val };
-                                                    setEditServices(updated);
-                                                  }}
-                                                  className="h-7 w-24 text-xs text-right bg-white"
-                                                />
-                                              </div>
-                                            </div>
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
                                   </div>
-                                )}
-                              </div>
-
-                              {/* Compliance / Authorization Affirmation */}
-                              <div className="pt-2 border-t border-slate-200">
-                                <label className="flex items-start gap-2 cursor-pointer select-none">
-                                  <Checkbox
-                                    checked={complianceAffirmed}
-                                    onCheckedChange={(checked) => setComplianceAffirmed(Boolean(checked))}
-                                    className="mt-0.5"
-                                  />
-                                  <span className="text-[11.5px] text-slate-700 leading-snug">
-                                    I confirm that the customer has formally authorized this service schedule and pricing via the attached proof document (Terms &amp; Conditions accepted).
-                                  </span>
-                                </label>
-                              </div>
+                                  <p className="text-[10.5px] text-slate-500 truncate mt-0.5">
+                                    Physical signed form or scan
+                                  </p>
+                                </div>
+                              </button>
                             </div>
-                          )}
+                          </div>
 
+                          {/* File Upload Dropzone */}
                           <div>
-                            <Label className="text-xs font-semibold text-slate-700 mb-1 block">General Retention Notes</Label>
+                            <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                              Upload Proof Document <span className="text-rose-500">*</span>
+                            </Label>
+                            {acceptanceFile ? (
+                              <div className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200 text-xs">
+                                <div className="flex items-center gap-2 truncate max-w-[80%]">
+                                  <Paperclip className="w-4 h-4 text-emerald-700 shrink-0" />
+                                  <div className="truncate">
+                                    <p className="font-semibold text-emerald-950 truncate">{acceptanceFile.name}</p>
+                                    <p className="text-[10.5px] text-emerald-700">{(acceptanceFile.size / 1024).toFixed(1)} KB • {retentionAcceptanceType === 'email_acceptance' ? 'Email Acceptance' : 'Signed SCF'}</p>
+                                  </div>
+                                </div>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setAcceptanceFile(null)}
+                                  className="h-7 px-2 text-rose-600 hover:bg-rose-50 text-xs"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 mr-1" />
+                                  Change
+                                </Button>
+                              </div>
+                            ) : (
+                              <label className="flex flex-col items-center justify-center border-2 border-dashed border-emerald-300 hover:border-emerald-500 rounded-xl p-4 bg-emerald-50/30 cursor-pointer transition-all">
+                                <UploadCloud className="w-6 h-6 text-emerald-600 mb-1" />
+                                <span className="text-xs font-semibold text-slate-800">
+                                  {retentionAcceptanceType === 'email_acceptance' ? 'Click or drag email proof (.pdf, .eml, .msg, .png, .jpg)' : 'Click or drag signed manual SCF (.pdf, .png, .jpg)'}
+                                </span>
+                                <span className="text-[11px] text-slate-500 mt-0.5">Maximum file size: 30MB</span>
+                                <input
+                                  type="file"
+                                  accept=".pdf,.png,.jpg,.jpeg,.webp,.eml,.msg"
+                                  onChange={handleAcceptanceFileChange}
+                                  className="hidden"
+                                />
+                              </label>
+                            )}
+                          </div>
+
+                          {/* Confirmer Details */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                                Confirmed By (Contact Name) <span className="text-rose-500">*</span>
+                              </Label>
+                              <Input
+                                value={retentionSignerName}
+                                onChange={(e) => setRetentionSignerName(e.target.value)}
+                                placeholder="e.g. Jane Smith"
+                                className="h-8 text-xs bg-white"
+                              />
+                            </div>
+                            <div>
+                              <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                                Confirmed By (Email)
+                              </Label>
+                              <Input
+                                type="email"
+                                value={retentionSignerEmail}
+                                onChange={(e) => setRetentionSignerEmail(e.target.value)}
+                                placeholder="e.g. jane@client.com.au"
+                                className="h-8 text-xs bg-white"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Acceptance Date & Effective Date */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                                Acceptance Date <span className="text-rose-500">*</span>
+                              </Label>
+                              <Input
+                                type="date"
+                                value={retentionAcceptedDate}
+                                onChange={(e) => setRetentionAcceptedDate(e.target.value)}
+                                className="h-8 text-xs bg-white"
+                              />
+                            </div>
+                            <div>
+                              <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                                Effective Date Services Apply
+                              </Label>
+                              <Input
+                                type="date"
+                                value={retentionEffectiveDate}
+                                onChange={(e) => setRetentionEffectiveDate(e.target.value)}
+                                className="h-8 text-xs bg-white"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Email Excerpt / Agreement Summary */}
+                          <div>
+                            <Label className="text-xs font-semibold text-slate-700 mb-1 block">
+                              Email Excerpt / Acceptance Note
+                            </Label>
                             <Textarea
-                              placeholder="Log conversation details or agreement notes with client..."
-                              value={cancelNotes}
-                              onChange={(e) => setCancelNotes(e.target.value)}
+                              value={retentionExcerptNotes}
+                              onChange={(e) => setRetentionExcerptNotes(e.target.value)}
+                              placeholder="Paste confirmation text or summary (e.g. 'Customer confirmed via email 26/10 agreeing to revised $14/day rate across 5 days')..."
                               rows={2}
                               className="text-xs bg-white"
                             />
                           </div>
+
+                          {/* Toggle to Review / Adjust Agreed Services */}
+                          <div className="pt-2 border-t border-slate-200">
+                            <div className="flex items-center justify-between">
+                              <div>
+                                <span className="text-xs font-bold text-slate-800 block">Agreed Services Schedule</span>
+                                <span className="text-[11px] text-slate-500">
+                                  {editServices.length} service(s) configured • Total Est. ${calculateTotalMRR(editServices).toFixed(2)}/mo
+                                </span>
+                              </div>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setShowServiceEditorInRetention(!showServiceEditorInRetention)}
+                                className="h-7 text-xs border-slate-300 font-semibold"
+                              >
+                                {showServiceEditorInRetention ? 'Hide Service Editor' : 'Review / Adjust Services'}
+                              </Button>
+                            </div>
+
+                            {/* Collapsible Service Editor */}
+                            {showServiceEditorInRetention && (
+                              <div className="mt-3 p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-xs font-bold text-[#095c7b]">Adjust Rates &amp; Days of Week</span>
+                                  {!isAddingCustomService && (
+                                    <Select
+                                      value={selectedServiceToAdd}
+                                      onValueChange={(val) => {
+                                        if (val === '__custom__') {
+                                          setIsAddingCustomService(true);
+                                        } else {
+                                          handleAddService(val);
+                                        }
+                                      }}
+                                    >
+                                      <SelectTrigger className="h-7 text-xs bg-white border-dashed border-[#095c7b] text-[#095c7b] px-2.5 font-semibold w-[140px]">
+                                        <Plus className="w-3.5 h-3.5 mr-1" />
+                                        <span>Add Service</span>
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                        {COMMON_SERVICES.filter(cs => !editServices.some(es => es.name.toLowerCase() === cs.toLowerCase())).map((name) => (
+                                          <SelectItem key={name} value={name} className="text-xs">
+                                            + {name}
+                                          </SelectItem>
+                                        ))}
+                                        <SelectItem value="__custom__" className="text-xs text-sky-600 font-semibold border-t">
+                                          + Custom Service Name...
+                                        </SelectItem>
+                                      </SelectContent>
+                                    </Select>
+                                  )}
+                                </div>
+
+                                {/* Custom Service Name Input Box */}
+                                {isAddingCustomService && (
+                                  <div className="p-2.5 rounded-lg border border-sky-200 bg-sky-50 flex items-center gap-2">
+                                    <Input
+                                      type="text"
+                                      placeholder="Enter custom service name"
+                                      value={customServiceName}
+                                      onChange={(e) => setCustomServiceName(e.target.value)}
+                                      className="h-7 text-xs bg-white flex-1"
+                                      autoFocus
+                                    />
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      onClick={() => handleAddService(customServiceName)}
+                                      className="h-7 text-xs bg-[#095c7b] text-white"
+                                    >
+                                      Add
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => setIsAddingCustomService(false)}
+                                      className="h-7 text-xs text-slate-500"
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </div>
+                                )}
+
+                                {/* Service Items */}
+                                <div className="space-y-2">
+                                  {editServices.map((srv, idx) => {
+                                    const currentDays = parseFrequencyDays(srv.frequency);
+                                    const isAdhoc = srv.frequency === 'Adhoc';
+                                    const serviceMonthlyCost = calculateServiceMonthlyCost(srv.rate || 0, srv.frequency);
+                                    return (
+                                      <div key={srv.id || idx} className="p-2.5 rounded-md bg-white border border-slate-200 space-y-2">
+                                        <div className="flex items-center justify-between">
+                                          <div className="flex items-center gap-2">
+                                            <span className="font-bold text-xs text-slate-900 bg-slate-100 px-2 py-0.5 rounded">{srv.name}</span>
+                                            <span className="text-[11px] font-semibold text-[#095c7b]">Est. ${serviceMonthlyCost.toFixed(2)}/mo</span>
+                                          </div>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={() => setEditServices(editServices.filter((_, i) => i !== idx))}
+                                            className="h-6 px-1.5 text-rose-600 hover:bg-rose-50 text-[11px]"
+                                          >
+                                            <Trash2 className="w-3 h-3 mr-1" /> Remove
+                                          </Button>
+                                        </div>
+
+                                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 items-center">
+                                          <div>
+                                            <div className="flex flex-wrap items-center gap-1">
+                                              {DAYS_OF_WEEK.map((day) => {
+                                                const isSelected = !isAdhoc && currentDays.includes(day);
+                                                return (
+                                                  <button
+                                                    key={day}
+                                                    type="button"
+                                                    onClick={() => handleToggleServiceDay(idx, day)}
+                                                    className={`h-6 px-2 text-[11px] font-bold rounded transition-all ${isSelected ? 'bg-[#095c7b] text-white shadow-2xs' : 'bg-slate-50 text-slate-600 border border-slate-200'
+                                                      }`}
+                                                  >
+                                                    {day}
+                                                  </button>
+                                                );
+                                              })}
+                                              <button
+                                                type="button"
+                                                onClick={() => handleSetAllDays(idx)}
+                                                className="h-6 px-1.5 text-[10px] rounded border bg-white text-slate-600 hover:bg-slate-100"
+                                              >
+                                                All (M-F)
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => handleSetAdhoc(idx)}
+                                                className={`h-6 px-1.5 text-[10px] rounded border transition-all ${isAdhoc ? 'bg-amber-100 text-amber-900 border-amber-300 font-bold' : 'bg-white text-slate-600'
+                                                  }`}
+                                              >
+                                                Adhoc
+                                              </button>
+                                            </div>
+                                          </div>
+
+                                          <div className="flex items-center justify-end gap-2">
+                                            <Label className="text-[11px] text-slate-600">Rate ($):</Label>
+                                            <Input
+                                              type="number"
+                                              step="0.01"
+                                              value={srv.rate ?? 0}
+                                              onChange={(e) => {
+                                                const val = parseFloat(e.target.value) || 0;
+                                                const updated = [...editServices];
+                                                updated[idx] = { ...updated[idx], rate: val };
+                                                setEditServices(updated);
+                                              }}
+                                              className="h-7 w-24 text-xs text-right bg-white"
+                                            />
+                                          </div>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Compliance / Authorization Affirmation */}
+                          <div className="pt-2 border-t border-slate-200">
+                            <label className="flex items-start gap-2 cursor-pointer select-none">
+                              <Checkbox
+                                checked={complianceAffirmed}
+                                onCheckedChange={(checked) => setComplianceAffirmed(Boolean(checked))}
+                                className="mt-0.5"
+                              />
+                              <span className="text-[11.5px] text-slate-700 leading-snug">
+                                I confirm that the customer has formally authorized this service schedule and pricing via the attached proof document (Terms &amp; Conditions accepted).
+                              </span>
+                            </label>
+                          </div>
                         </div>
+                      )}
+
+                      <div>
+                        <Label className="text-xs font-semibold text-slate-700 mb-1 block">General Retention Notes</Label>
+                        <Textarea
+                          placeholder="Log conversation details or agreement notes with client..."
+                          value={cancelNotes}
+                          onChange={(e) => setCancelNotes(e.target.value)}
+                          rows={2}
+                          className="text-xs bg-white"
+                        />
+                      </div>
+                    </div>
                   ) : (
                     <div className="space-y-4 p-4 rounded-xl bg-rose-50/50 border border-rose-200">
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -4297,8 +4274,8 @@ export default function CSRequestsDashboard() {
                           <Label className="text-xs font-semibold text-slate-700 mb-1 block">
                             Cancellation Type <span className="text-slate-400 font-normal">(Default: Customer)</span>
                           </Label>
-                          <Select 
-                            value={selectedCancellationType} 
+                          <Select
+                            value={selectedCancellationType}
                             onValueChange={setSelectedCancellationType}
                           >
                             <SelectTrigger className="h-9 text-xs bg-white">
@@ -4620,15 +4597,14 @@ export default function CSRequestsDashboard() {
                   size="sm"
                   onClick={
                     processMode === 'save' &&
-                    ['Change Frequency & Update Price', 'Keep Frequency & Update Price', 'Remove Specific Service Item'].includes(cancelSaveStrategy) &&
-                    retentionAcceptanceMode === 'electronic_scf'
+                      ['Change Frequency & Update Price', 'Keep Frequency & Update Price', 'Remove Specific Service Item'].includes(cancelSaveStrategy) &&
+                      retentionAcceptanceMode === 'electronic_scf'
                       ? handleOpenResellDialog
                       : handleProcessCancellation
                   }
                   disabled={submitting}
-                  className={`font-bold text-white ${
-                    processMode === 'save' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
-                  }`}
+                  className={`font-bold text-white ${processMode === 'save' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
+                    }`}
                 >
                   {submitting ? (
                     <Loader />
@@ -4659,6 +4635,39 @@ export default function CSRequestsDashboard() {
           onSuccess={handleResellSuccess}
         />
       )}
+      {/* Manage Processed Cancellation / Saved Outcome Dialog */}
+      {manageCancelTarget && (
+        <ManageCancellationDialog
+          open={Boolean(manageCancelTarget)}
+          onOpenChange={(open) => {
+            if (!open) setManageCancelTarget(null);
+          }}
+          leadId={manageCancelTarget.leadId}
+          companyName={manageCancelTarget.companyName || 'Customer'}
+          requestId={manageCancelTarget.id}
+          currentStatus={manageCancelTarget.status === 'Saved' ? 'Saved' : 'Cancelled'}
+          initialCancellationDate={
+            manageCancelTarget.trueServiceCancellationDate ||
+            manageCancelTarget.cancellationDate ||
+            undefined
+          }
+          initialThemeId={(manageCancelTarget as any).cancellationThemeId || undefined}
+          initialWhyId={(manageCancelTarget as any).cancellationWhyId || undefined}
+          initialReasonId={(manageCancelTarget as any).cancellationReasonId || undefined}
+          initialCancellationType={manageCancelTarget.cancellationType || undefined}
+          initialNotes={manageCancelTarget.notes || undefined}
+          initialSaveStrategy={(manageCancelTarget as any).saveStrategy || undefined}
+          initialProcessCommission={Boolean(
+            manageCancelTarget.processCommission ?? manageCancelTarget.isEligibleForCommission
+          )}
+          cancellationThemes={cancellationThemes}
+          onSuccess={() => {
+            setManageCancelTarget(null);
+            fetchRequests();
+          }}
+        />
+      )}
+
       <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );

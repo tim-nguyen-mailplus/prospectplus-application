@@ -70,7 +70,8 @@ import {
   Check,
   X,
   ChevronsUpDown,
-  Repeat
+  Repeat,
+  Edit3
 } from 'lucide-react';
 import {
   PieChart,
@@ -89,6 +90,7 @@ import { format, subDays, startOfMonth, endOfMonth, startOfDay, endOfDay, isWith
 import type { DateRange } from 'react-day-picker';
 import type { InvoiceMrrSummary } from '@/lib/cancellation-invoice-calc';
 import { useToast } from '@/hooks/use-toast';
+import { ManageCancellationDialog } from '@/components/customer-success/manage-cancellation-dialog';
 
 export const parseAnyDate = (dateVal: any): Date | null => {
   if (!dateVal) return null;
@@ -753,6 +755,10 @@ export default function CancellationReportingClient() {
 
   // Filters
   const [franchiseeSearch, setFranchiseeSearch] = useState<string>('');
+  const [manageTarget, setManageTarget] = useState<{
+    req: CancellationRequest;
+    status: 'Cancelled' | 'Saved';
+  } | null>(null);
   const {
     draftFilters,
     appliedFilters,
@@ -3511,11 +3517,24 @@ export default function CancellationReportingClient() {
                             />
                           </TableCell>
 
-                          {/* Status */}
+                          {/* Status & Manage */}
                           <TableCell className="text-center">
-                            <Badge className="bg-rose-600 text-white text-[11px]">
-                              {group.status}
-                            </Badge>
+                            <div className="inline-flex items-center gap-1.5">
+                              <Badge className="bg-rose-600 text-white text-[11px]">
+                                {group.status}
+                              </Badge>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => setManageTarget({ req, status: 'Cancelled' })}
+                                title="Edit cancellation date, reason, or mark as Saved"
+                                aria-label={`Manage cancellation for ${group.companyName}`}
+                                className="h-7 w-7 text-slate-500 hover:text-[#095c7b] hover:bg-sky-50"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                            </div>
                           </TableCell>
                         </TableRow>
                       );
@@ -3727,9 +3746,24 @@ export default function CancellationReportingClient() {
                             {r.processedBy || 'CS Team'}
                           </TableCell>
 
-                          {/* Notes */}
-                          <TableCell className="text-xs text-slate-500 max-w-xs truncate" title={r.notes || ''}>
-                            {r.notes || 'No additional notes'}
+                          {/* Notes & Manage */}
+                          <TableCell className="text-xs text-slate-500 max-w-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate" title={r.notes || ''}>
+                                {r.notes || 'No additional notes'}
+                              </span>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => setManageTarget({ req: r, status: 'Saved' })}
+                                title="Switch Saved customer back to Cancelled"
+                                aria-label={`Manage outcome for ${group.companyName}`}
+                                className="h-7 w-7 shrink-0 text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                            </div>
                           </TableCell>
                         </TableRow>
                       );
@@ -4352,6 +4386,36 @@ export default function CancellationReportingClient() {
           </Card>
         </TabsContent>
       </Tabs>
+      {manageTarget && (
+        <ManageCancellationDialog
+          open={Boolean(manageTarget)}
+          onOpenChange={(open) => {
+            if (!open) setManageTarget(null);
+          }}
+          leadId={manageTarget.req.leadId}
+          companyName={manageTarget.req.companyName || 'Customer'}
+          requestId={manageTarget.req.id}
+          currentStatus={manageTarget.status}
+          initialCancellationDate={
+            manageTarget.req.trueServiceCancellationDate ||
+            manageTarget.req.cancellationDate ||
+            undefined
+          }
+          initialThemeId={(manageTarget.req as any).cancellationThemeId || undefined}
+          initialWhyId={(manageTarget.req as any).cancellationWhyId || undefined}
+          initialReasonId={(manageTarget.req as any).cancellationReasonId || undefined}
+          initialCancellationType={manageTarget.req.cancellationType || undefined}
+          initialNotes={manageTarget.req.notes || undefined}
+          initialSaveStrategy={(manageTarget.req as any).saveStrategy || undefined}
+          initialProcessCommission={Boolean(
+            (manageTarget.req as any).processCommission ?? (manageTarget.req as any).isEligibleForCommission
+          )}
+          onSuccess={() => {
+            setManageTarget(null);
+            fetchRequests();
+          }}
+        />
+      )}
       <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );

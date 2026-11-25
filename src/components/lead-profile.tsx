@@ -102,6 +102,7 @@ import {
   ShieldAlert,
   Flame,
   Percent,
+  RotateCcw,
   Lock as LockIcon,
   Video,
 } from 'lucide-react'
@@ -253,6 +254,7 @@ import { checkLpoHierarchyNetSuiteSync, syncLpoHierarchyWithNetSuite } from '@/s
 import { SmsDialog } from '@/components/sms-dialog'
 import { AddToMarketingListDialog } from './leads-client'
 import { MoveToNurtureDialog } from '@/components/marketing/move-to-nurture-dialog'
+import { ManageCancellationDialog, type ManageCancellationMode } from '@/components/customer-success/manage-cancellation-dialog'
 import { canAssignToAm } from '@/lib/leave-utils'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 
@@ -518,6 +520,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   // Cancellation & Loss Details State
   const [cancellationThemes, setCancellationThemes] = useState<any[]>([]);
   const [isEditingLossReason, setIsEditingLossReason] = useState(false);
+  const [isManageCancellationOpen, setIsManageCancellationOpen] = useState(false);
+  const [manageCancellationMode, setManageCancellationMode] = useState<ManageCancellationMode>('edit_date');
   const [editThemeId, setEditThemeId] = useState('');
   const [editWhyId, setEditWhyId] = useState('');
   const [editReasonId, setEditReasonId] = useState('');
@@ -10269,20 +10273,15 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                 </div>
                                 <div className="flex items-center gap-2">
                                   <Badge variant={isScfAccepted ? "outline" : "secondary"} className={isScfAccepted ? "bg-green-100 text-green-700 border-green-200" : ""}>
-                                    {isScfAccepted ? "Accepted" : "Pending"}
-                                  </Badge>
-                                  {!isScfAccepted && !isFranchiseeRole(userProfile) && (
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      onClick={() => {
-                                        setManualScfTargetId(undefined);
-                                        setIsManualScfUploadOpen(true);
-                                      }}
-                                      className="h-7 text-xs border-[#095c7b] text-[#095c7b] hover:bg-slate-50"
+                                    size="sm"
+                                    onClick={() => {
+                                      setManualScfTargetId(undefined);
+                                      setIsManualScfUploadOpen(true);
+                                    }}
+                                    className="h-7 text-xs border-[#095c7b] text-[#095c7b] hover:bg-slate-50"
                                     >
-                                      <Upload className="h-3 w-3 mr-1" /> Upload Manual SCF
-                                    </Button>
+                                    <Upload className="h-3 w-3 mr-1" /> Upload Manual SCF
+                                  </Button>
                                   )}
                                 </div>
                               </div>
@@ -12852,15 +12851,25 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                             variant="outline"
                             size="sm"
                             onClick={() => {
-                              setEditThemeId(resolvedCancellation.raw.themeId);
-                              setEditWhyId(resolvedCancellation.raw.whyId);
-                              setEditReasonId(resolvedCancellation.raw.reasonId);
-                              setIsEditingLossReason(true);
+                              setManageCancellationMode('edit_date');
+                              setIsManageCancellationOpen(true);
                             }}
                             className="h-8 text-xs border-rose-200 hover:bg-rose-100/50 text-rose-900 font-medium"
                           >
-                            <Edit className="w-3.5 h-3.5 mr-1 text-rose-600" />
-                            Edit Reason
+                            <Edit className="w-3.5 h-3.5 mr-1 text-rose-600" aria-hidden="true" />
+                            Edit Date &amp; Details
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setManageCancellationMode('mark_saved');
+                              setIsManageCancellationOpen(true);
+                            }}
+                            className="h-8 text-xs border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 font-semibold"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5 mr-1 text-emerald-700" aria-hidden="true" />
+                            Mark as Saved
                           </Button>
                         </div>
                       </CardHeader>
@@ -15546,6 +15555,38 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Manage Cancellation (Edit Date / Details or Mark as Saved) */}
+      {resolvedCancellation && (resolvedCancellation.isLost || resolvedCancellation.isScheduled) && (
+        <ManageCancellationDialog
+          open={isManageCancellationOpen}
+          onOpenChange={setIsManageCancellationOpen}
+          leadId={lead.id}
+          companyName={lead.companyName || 'Customer'}
+          currentStatus={resolvedCancellation.isScheduled ? 'Scheduled' : 'Cancelled'}
+          initialMode={manageCancellationMode}
+          initialCancellationDate={resolvedCancellation.cancellationDate || undefined}
+          initialThemeId={resolvedCancellation.raw.themeId || undefined}
+          initialWhyId={resolvedCancellation.raw.whyId || undefined}
+          initialReasonId={resolvedCancellation.raw.reasonId || undefined}
+          initialCancellationType={(lead as any).cancellationType || undefined}
+          initialNotes={resolvedCancellation.statusReason || undefined}
+          cancellationThemes={cancellationThemes}
+          onSuccess={async () => {
+            try {
+              const compSnap = await getDoc(doc(firestore, 'companies', lead.id));
+              if (compSnap.exists()) {
+                setLead({ id: compSnap.id, ...compSnap.data() } as Lead);
+              } else {
+                const leadSnap = await getDoc(doc(firestore, 'leads', lead.id));
+                if (leadSnap.exists()) {
+                  setLead({ id: leadSnap.id, ...leadSnap.data() } as Lead);
+                }
+              }
+            } catch { }
+          }}
+        />
+      )}
 
       {/* Edit Loss & Cancellation Reason Dialog */}
       <Dialog open={isEditingLossReason} onOpenChange={setIsEditingLossReason}>

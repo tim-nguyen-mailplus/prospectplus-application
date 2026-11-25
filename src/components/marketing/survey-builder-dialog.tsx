@@ -42,11 +42,13 @@ import {
   SURVEY_QUESTION_TYPE_LABELS,
   SURVEY_PRESET_TEMPLATES,
 } from '@/lib/survey-types';
+import type { ParsedSurveyDraft } from '@/lib/survey-import-parser';
 
 interface SurveyBuilderDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editingSurvey: SurveyDocument | null;
+  initialDraft?: ParsedSurveyDraft | null;
   customTemplates?: SurveyDocument[];
   getAuthHeaders: () => Promise<HeadersInit>;
   onSaved: (survey: SurveyDocument) => void;
@@ -86,6 +88,7 @@ export function SurveyBuilderDialog({
   open,
   onOpenChange,
   editingSurvey,
+  initialDraft,
   customTemplates = [],
   getAuthHeaders,
   onSaved,
@@ -142,6 +145,27 @@ export function SurveyBuilderDialog({
             }))
           : [createBlankQuestion('rating')]
       );
+    } else if (initialDraft) {
+      setTitle(initialDraft.title || '');
+      setDescription(initialDraft.description || '');
+      setTargetAudience(initialDraft.targetAudience || 'customers');
+      setStatus(initialDraft.status || 'active');
+      setThankYouTitle(initialDraft.thankYouTitle || 'Thank you for your feedback!');
+      setThankYouMessage(
+        initialDraft.thankYouMessage ||
+          'Your response has been recorded. We appreciate your time!'
+      );
+      setAllowAnonymous(true);
+      setClosesAt('');
+      setMaxResponses('');
+      setIsTemplate(false);
+      setLogToCrmTimeline(true);
+      setDetractorAlertEmail('');
+      setQuestions(
+        initialDraft.questions?.length
+          ? initialDraft.questions.map((q) => ({ ...q }))
+          : [createBlankQuestion('rating')]
+      );
     } else {
       setTitle('');
       setDescription('');
@@ -157,7 +181,7 @@ export function SurveyBuilderDialog({
       setDetractorAlertEmail('');
       setQuestions([createBlankQuestion('rating')]);
     }
-  }, [open, editingSurvey]);
+  }, [open, editingSurvey, initialDraft]);
 
   const applyPreset = (presetId: string) => {
     const custom = customTemplates.find((t) => t.id === presetId);
