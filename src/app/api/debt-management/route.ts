@@ -21,6 +21,7 @@ import {
 import { sendOverdueInvoicesEmail } from '@/lib/debt-management-email';
 import { DebtManagementPostRequest, DebtAssignedUser } from '@/lib/debt-management-types';
 import { canManageDebtAllocations, canAccessDebtManagement, canFranchiseeAccessLead, isFranchiseeRole } from '@/lib/lead-permissions';
+import { isDebtManagementUser } from '@/lib/debt-management/debt-overview-metrics';
 
 export const dynamic = 'force-dynamic';
 
@@ -229,7 +230,11 @@ export async function GET(req: NextRequest) {
     // 1. Load all overdue accounts & active staff/team members in parallel
     const [loadedAccounts, usersSnap] = await Promise.all([
       loadOverdueDebtAccounts(db, asOfDate, { forceRefresh }),
-      db.collection('users').select('firstName', 'lastName', 'displayName', 'email').get().catch(() => ({ docs: [] } as any)),
+      db
+        .collection('users')
+        .select('firstName', 'lastName', 'displayName', 'email', 'role', 'activeRole', 'defaultRole', 'assignedRoles', 'disabled')
+        .get()
+        .catch(() => ({ docs: [] } as any)),
     ]);
 
     let allAccounts = loadedAccounts;
@@ -241,9 +246,13 @@ export async function GET(req: NextRequest) {
     const teamMembers: DebtAssignedUser[] = [];
     usersSnap.docs.forEach((d: any) => {
       const u = d.data() || {};
+      if (u.disabled === true) return;
+      if (!isDebtManagementUser(u)) return;
+
       const name = `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.displayName || u.email || 'Team Member';
       const email = u.email || '';
-      if (email && !email.includes('test') && !email.includes('bot')) {
+      const lowerEmail = email.toLowerCase();
+      if (email && !lowerEmail.includes('test') && !lowerEmail.includes('bot')) {
         teamMembers.push({
           uid: d.id,
           name,
@@ -726,70 +735,13 @@ export async function POST(req: NextRequest) {
       }
 
       case 'mark_invoice_paid': {
-        const {
-          companyId,
-          invoiceId,
-          invoiceDocumentID,
-          paymentReference,
-          paymentDate,
-          paymentAmount,
-          paymentNotes,
-        } = body;
-        if (!companyId || !invoiceId) {
-          return NextResponse.json(
-            { success: false, message: 'Missing companyId or invoiceId.' },
-            { status: 400 }
-          );
-        }
-
-        const cleanId = String(invoiceDocumentID || invoiceId).trim().replace(/^#/, '');
-        const nowIso = new Date().toISOString();
-        const effectivePaidAt = paymentDate || nowIso;
-        const effectivePaymentRef = paymentReference || `PAY-${cleanId}-${Date.now().toString().slice(-4)}`;
-
-        const patch = {
-          status: 'Paid',
-          invoiceStatus: 'Paid',
-          paidAt: effectivePaidAt,
-          paymentReference: effectivePaymentRef,
-          paymentNotes: paymentNotes || null,
-          updatedAt: nowIso,
-        };
-
-        const compInvRef = db.collection('companies').doc(companyId).collection('invoices').doc(invoiceId);
-        await compInvRef.set(patch, { merge: true });
-
-        // Synchronize linked franchisee bill if exists
-        try {
-          const billRef = db.collection('franchisee_bills').doc(`BILL-${cleanId}`);
-          const billSnap = await billRef.get();
-          if (billSnap.exists) {
-            await billRef.update({
-              status: 'Paid',
-              customerInvoiceStatus: 'Paid',
-              paidAt: effectivePaidAt,
-              paymentReference: effectivePaymentRef,
-              updatedAt: nowIso,
-            });
-          }
-        } catch { }
-
-        // Notify tagged collectors via email & in-app!
-        const notifyRes = await notifyInvoicePaymentWatchers(db, {
-          invoiceId,
-          invoiceDocumentID: cleanId,
-          companyId,
-          amountPaid: paymentAmount,
-          paymentDate: effectivePaidAt,
-          paymentReference: effectivePaymentRef,
-          recordedBy: author.name,
-        });
-
-        return NextResponse.json({
-          success: true,
-          message: `Invoice #${cleanId} marked as Paid. Notified ${notifyRes.notifiedCount} tagged collector(s).`,
-          notifiedCount: notifyRes.notifiedCount,
-        });
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Manual marking of invoices as paid is disabled in Debt Management.',
+          },
+          { status: 403 }
+        );
       }
 
       case 'set_rta_customer_status': {

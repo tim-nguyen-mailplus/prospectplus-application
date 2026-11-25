@@ -4,6 +4,7 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { adminApp } from '@/lib/firebase-admin';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
+import { invalidateDebtAccountsCache } from '@/lib/debt-management-server';
 
 interface ImportRowInput {
   rowNumber?: number;
@@ -172,15 +173,16 @@ export async function POST(req: NextRequest) {
 
     const db = getFirestore(adminApp);
 
-    // 1. Load ProspectPlus users indexed by lowercase email
+    // 1. Load ProspectPlus users indexed by lowercase email (prefer active users)
     const usersSnap = await db
       .collection('users')
-      .select('firstName', 'lastName', 'displayName', 'email')
+      .select('firstName', 'lastName', 'displayName', 'email', 'disabled')
       .get();
 
     const usersByEmail = new Map<string, MatchedUser>();
     usersSnap.docs.forEach((doc) => {
       const data = doc.data() || {};
+      if (data.disabled === true) return;
       const email = String(data.email || '').trim();
       if (!email) return;
       const fullName = `${data.firstName || ''} ${data.lastName || ''}`.trim();
@@ -389,6 +391,8 @@ export async function POST(req: NextRequest) {
       await b.commit();
     }
 
+    invalidateDebtAccountsCache();
+
     const updatedCount = pendingUpdates.size;
     return NextResponse.json({
       success: true,
@@ -398,9 +402,8 @@ export async function POST(req: NextRequest) {
       updatedLeadsCount,
       skippedCount: errors.length,
       errors: errors.slice(0, 200),
-      message: `Updated ${updatedCount} account(s) (${updatedCompaniesCount} companies, ${updatedLeadsCount} leads).${
-        errors.length > 0 ? ` ${errors.length} row(s) skipped.` : ''
-      }`,
+      message: `Updated ${updatedCount} account(s) (${updatedCompaniesCount} companies, ${updatedLeadsCount} leads).${errors.length > 0 ? ` ${errors.length} row(s) skipped.` : ''
+        }`,
     });
   } catch (error: any) {
     console.error('[debt-management/bulk-import] Error:', error);

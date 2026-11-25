@@ -259,56 +259,9 @@ export default function DebtManagementDashboard() {
     return accounts;
   }, [accounts]);
 
-  // Quick Tab Counts computed strictly from visible accounts
-  const tabCounts = useMemo(() => {
-    const actionTodayCount = visibleAccounts.filter(
-      (a) =>
-        (a.nextCallbackDate && a.nextCallbackDate <= todayStr) ||
-        (a.promiseToPayDate && a.promiseToPayDate <= todayStr)
-    ).length;
-
-    const myAccountsCount = visibleAccounts.filter(
-      (a) => a.assignedTo && a.assignedTo.uid === user?.uid
-    ).length;
-
-    const unassignedCount = visibleAccounts.filter((a) => !a.assignedTo).length;
-
-    const criticalCount = visibleAccounts.filter(
-      (a) => a.maxDaysOverdue >= 60 || a.cancellationRequested
-    ).length;
-
-    const contactReviewCount = visibleAccounts.filter(
-      (a) => evaluateContactVerification(a).isReminderDue
-    ).length;
-
-    return {
-      all: visibleAccounts.length,
-      action_today: actionTodayCount,
-      my_accounts: myAccountsCount,
-      unassigned: unassignedCount,
-      critical_60: criticalCount,
-      contact_review: contactReviewCount,
-    };
-  }, [visibleAccounts, todayStr, user?.uid, canDistribute]);
-
-  // Filtered & Sorted accounts
-  const processedAccounts = useMemo(() => {
-    let result = visibleAccounts.filter((acc) => {
-      // Workflow Tab Filter
-      if (activeTab === 'action_today') {
-        const isCallbackDue = acc.nextCallbackDate && acc.nextCallbackDate <= todayStr;
-        const isPromiseDue = acc.promiseToPayDate && acc.promiseToPayDate <= todayStr;
-        if (!isCallbackDue && !isPromiseDue) return false;
-      } else if (activeTab === 'my_accounts') {
-        if (!acc.assignedTo || acc.assignedTo.uid !== user?.uid) return false;
-      } else if (activeTab === 'unassigned') {
-        if (acc.assignedTo) return false;
-      } else if (activeTab === 'critical_60') {
-        if (acc.maxDaysOverdue < 60 && !acc.cancellationRequested) return false;
-      } else if (activeTab === 'contact_review') {
-        if (!evaluateContactVerification(acc).isReminderDue) return false;
-      }
-
+  // Accounts filtered by all applied queue filters (excluding the active workflow tab)
+  const baseFilteredAccounts = useMemo(() => {
+    return visibleAccounts.filter((acc) => {
       // Search Query
       if (appliedFilters.search.trim()) {
         const q = appliedFilters.search.trim().toLowerCase();
@@ -363,6 +316,60 @@ export default function DebtManagementDashboard() {
 
       return true;
     });
+  }, [visibleAccounts, appliedFilters, user?.uid]);
+
+  // Quick Tab Counts computed from accounts matching active filters
+  const tabCounts = useMemo(() => {
+    const actionTodayCount = baseFilteredAccounts.filter(
+      (a) =>
+        (a.nextCallbackDate && a.nextCallbackDate <= todayStr) ||
+        (a.promiseToPayDate && a.promiseToPayDate <= todayStr)
+    ).length;
+
+    const myAccountsCount = baseFilteredAccounts.filter(
+      (a) => a.assignedTo && a.assignedTo.uid === user?.uid
+    ).length;
+
+    const unassignedCount = baseFilteredAccounts.filter((a) => !a.assignedTo).length;
+
+    const criticalCount = baseFilteredAccounts.filter(
+      (a) => a.maxDaysOverdue >= 60 || a.cancellationRequested
+    ).length;
+
+    const contactReviewCount = baseFilteredAccounts.filter(
+      (a) => evaluateContactVerification(a).isReminderDue
+    ).length;
+
+    return {
+      all: baseFilteredAccounts.length,
+      action_today: actionTodayCount,
+      my_accounts: myAccountsCount,
+      unassigned: unassignedCount,
+      critical_60: criticalCount,
+      contact_review: contactReviewCount,
+    };
+  }, [baseFilteredAccounts, todayStr, user?.uid]);
+
+  // Filtered & Sorted accounts
+  const processedAccounts = useMemo(() => {
+    let result = baseFilteredAccounts.filter((acc) => {
+      // Workflow Tab Filter
+      if (activeTab === 'action_today') {
+        const isCallbackDue = acc.nextCallbackDate && acc.nextCallbackDate <= todayStr;
+        const isPromiseDue = acc.promiseToPayDate && acc.promiseToPayDate <= todayStr;
+        if (!isCallbackDue && !isPromiseDue) return false;
+      } else if (activeTab === 'my_accounts') {
+        if (!acc.assignedTo || acc.assignedTo.uid !== user?.uid) return false;
+      } else if (activeTab === 'unassigned') {
+        if (acc.assignedTo) return false;
+      } else if (activeTab === 'critical_60') {
+        if (acc.maxDaysOverdue < 60 && !acc.cancellationRequested) return false;
+      } else if (activeTab === 'contact_review') {
+        if (!evaluateContactVerification(acc).isReminderDue) return false;
+      }
+
+      return true;
+    });
 
     // Sorting
     result.sort((a, b) => {
@@ -393,9 +400,8 @@ export default function DebtManagementDashboard() {
 
     return result;
   }, [
-    visibleAccounts,
+    baseFilteredAccounts,
     activeTab,
-    appliedFilters,
     sortField,
     sortDirection,
     todayStr,

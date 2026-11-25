@@ -73,6 +73,8 @@ import {
 import { useToast } from '@/hooks/use-toast';
 import { DebtCancellationDialog } from './debt-cancellation-dialog';
 import { LogEnquiryDialog } from '@/components/accounts-enquiries/log-enquiry-dialog';
+import { QuickNoteTemplatesSection } from './quick-note-templates-section';
+import { canManageDebtAllocations } from '@/lib/lead-permissions';
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
 import { DebtEmailInvoicesDialog } from './debt-email-invoices-dialog';
 import { InvoicePortalEditor } from './invoice-portal-editor';
@@ -188,9 +190,12 @@ export function DebtActionDrawer({
   onToggleWatch,
 }: DebtActionDrawerProps) {
   const { toast } = useToast();
-  const { user, userProfile } = useAuth();
-
-  const [markingPaidId, setMarkingPaidId] = useState<string | null>(null);
+  const { user, userProfile, isSuperAdmin } = useAuth();
+  const canManageNoteTags = canManageDebtAllocations(
+    userProfile,
+    isSuperAdmin,
+    user?.uid || currentUser?.uid
+  );
 
   // Call Note Form States
   const [outcome, setOutcome] = useState<DebtCallOutcome>('Spoke - Payment Promised');
@@ -656,7 +661,7 @@ export function DebtActionDrawer({
     setIsEmailInvoicesOpen(true);
   };
 
-  const handleApplyTemplate = (tpl: typeof QUICK_NOTE_TEMPLATES[0]) => {
+  const handleApplyTemplate = (tpl: { outcome: DebtCallOutcome; text: string }) => {
     setOutcome(tpl.outcome);
     setNoteText((prev) => (prev ? `${prev}\n${tpl.text}` : tpl.text));
     if (tpl.outcome === 'Spoke - Payment Promised' && !promiseToPayDate) {
@@ -736,8 +741,6 @@ export function DebtActionDrawer({
     if (!account) return;
     setIsSavingPricing(true);
     try {
-      const fuelValueNum = fuelRateDraft !== '' ? parseFloat(fuelRateDraft) : undefined;
-
       const res = await fetch('/api/debt-management', {
         method: 'POST',
         headers: {
@@ -749,8 +752,6 @@ export function DebtActionDrawer({
         body: JSON.stringify({
           action: 'adjust_pricing',
           companyId: account.companyId,
-          serviceFuelSurcharge: fuelValueNum === 0 ? 'No' : 'Yes',
-          serviceFuelSurchargeValue: fuelValueNum !== undefined ? fuelValueNum : undefined,
           accountAdminFeeNotApplicable: adminFeeWaivedDraft ? 'Yes' : 'No',
           customAuditNote: pricingReason.trim() || undefined,
         }),
@@ -758,12 +759,14 @@ export function DebtActionDrawer({
 
       const data = await res.json();
       if (!res.ok || !data.success) {
-        throw new Error(data.message || 'Failed to adjust rates.');
+        throw new Error(data.message || 'Failed to adjust admin fee setting.');
       }
 
       toast({
-        title: 'Rates & Concessions Updated',
-        description: 'Customer fuel surcharge and admin fee settings persisted with audit log.',
+        title: 'Admin Fee Concession Updated',
+        description: adminFeeWaivedDraft
+          ? 'Admin fee waived and IT (mailplusit@mailplus.com.au) has been notified.'
+          : 'Customer admin fee setting persisted with audit log.',
       });
 
       setPricingReason('');
@@ -875,55 +878,6 @@ export function DebtActionDrawer({
       });
     } finally {
       setIsReassigning(false);
-    }
-  };
-
-  const handleMarkPaid = async (inv: DebtInvoice) => {
-    if (!account) return;
-    const confirmed = window.confirm(
-      `Mark invoice #${inv.invoiceDocumentID} as Paid (${formatCurrency(inv.invoiceTotal)})?\n\nThis will record payment, trigger email & in-app alerts to any debt collectors watching this invoice, and remove it from active debt collection.`
-    );
-    if (!confirmed) return;
-
-    setMarkingPaidId(inv.id);
-    try {
-      const res = await fetch('/api/debt-management', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-user-uid': currentUser?.uid || '',
-          'x-user-email': currentUser?.email || '',
-          'x-user-name': currentUser?.name || 'Staff',
-        },
-        body: JSON.stringify({
-          action: 'mark_invoice_paid',
-          companyId: account.companyId,
-          invoiceId: inv.id,
-          invoiceDocumentID: inv.invoiceDocumentID,
-          amountPaid: inv.invoiceTotal,
-          paymentReference: 'Settled via Debt Collection',
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.message || 'Failed to mark invoice as paid');
-      }
-
-      toast({
-        title: 'Invoice Paid',
-        description: data.message || `Invoice #${inv.invoiceDocumentID} marked as paid.`,
-      });
-
-      onUpdated();
-    } catch (err: any) {
-      toast({
-        title: 'Error marking invoice as paid',
-        description: err.message || 'Payment operation failed',
-        variant: 'destructive',
-      });
-    } finally {
-      setMarkingPaidId(null);
     }
   };
 
@@ -1660,23 +1614,6 @@ ${refText}` : refText));
                                 )}
                               </Button>
                             )}
-
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              disabled={markingPaidId === inv.id}
-                              onClick={() => handleMarkPaid(inv)}
-                              className="h-6 px-2 text-[10px] rounded-lg font-bold text-emerald-700 bg-white border-emerald-300 hover:bg-emerald-50 cursor-pointer"
-                              title="Mark invoice paid"
-                            >
-                              {markingPaidId === inv.id ? (
-                                <Loader2 className="w-3 h-3 animate-spin text-emerald-600" />
-                              ) : (
-                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                              )}
-                              <span className="ml-1">Paid</span>
-                            </Button>
                           </div>
                         </div>
                       </div>
@@ -1807,31 +1744,17 @@ ${refText}` : refText));
                     )}
 
                     {/* Quick Note Fill Chips */}
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                          <Zap className="w-3.5 h-3.5 text-amber-500" />
-                          Quick Call Note Templates
-                        </div>
-                        <span className="text-[10px] text-slate-400">Click to pre-fill outcome &amp; details</span>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {QUICK_NOTE_TEMPLATES.map((tpl) => {
-                          const Icon = tpl.icon;
-                          return (
-                            <button
-                              key={tpl.label}
-                              type="button"
-                              onClick={() => handleApplyTemplate(tpl)}
-                              className={`text-xs px-3 py-1.5 rounded-xl border flex items-center gap-1.5 font-medium transition-all cursor-pointer shadow-2xs hover:-translate-y-0.5 active:translate-y-0 ${tpl.chipClass}`}
-                            >
-                              <Icon className={`w-3.5 h-3.5 ${tpl.iconClass}`} />
-                              <span>{tpl.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                    <QuickNoteTemplatesSection
+                      currentUser={{
+                        uid: user?.uid || currentUser?.uid,
+                        name: currentUser?.name || userProfile?.displayName || userProfile?.firstName,
+                        email: currentUser?.email || user?.email || undefined,
+                        role: userProfile?.activeRole || userProfile?.role,
+                      }}
+                      canManageTags={canManageNoteTags}
+                      onSelectTemplate={handleApplyTemplate}
+                      compact
+                    />
 
                     {/* Log Call Form Card */}
                     <div className="p-5 rounded-2xl border border-slate-200/90 bg-slate-50/70 space-y-4 shadow-2xs">
@@ -2377,63 +2300,7 @@ ${refText}` : refText));
                   {/* TAB 4: RATES & CONCESSIONS */}
                   <TabsContent value="concessions" className="space-y-4">
                     <div className="p-3.5 bg-blue-50/80 border border-blue-200 rounded-xl text-xs text-blue-950 leading-relaxed">
-                      <strong>Fee &amp; Surcharge Negotiation:</strong> Debt collectors are authorized to adjust rates or waive administrative fees if needed to overcome price sensitivity and secure overdue invoice payments.
-                    </div>
-
-                    {/* Fuel Surcharge Card */}
-                    <div className="p-4 rounded-xl border border-slate-200/90 bg-slate-50/70 space-y-3 shadow-2xs">
-                      <div>
-                        <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                          <Percent className="w-3.5 h-3.5 text-[#095c7b]" />
-                          Fuel Surcharge Rate
-                        </h4>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          Current Profile Rate: <strong>{account.serviceFuelSurchargeValue ? `${account.serviceFuelSurchargeValue}%` : 'Standard Rate (Active)'}</strong>
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <Label className="text-xs font-semibold text-slate-700">
-                          Target Fuel Surcharge Rate (%)
-                        </Label>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Input
-                            type="number"
-                            step="0.1"
-                            placeholder="e.g. 5.0"
-                            value={fuelRateDraft}
-                            onChange={(e) => setFuelRateDraft(e.target.value)}
-                            className="bg-white text-xs border-slate-200 font-mono w-28 rounded-xl"
-                          />
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setFuelRateDraft('5.0')}
-                            className="text-xs bg-white hover:bg-slate-50 rounded-xl cursor-pointer"
-                          >
-                            Set 5%
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setFuelRateDraft('0')}
-                            className="text-xs bg-white text-rose-600 border-rose-200 hover:bg-rose-50 rounded-xl cursor-pointer"
-                          >
-                            Waive (0%)
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setFuelRateDraft('')}
-                            className="text-xs bg-white text-slate-500 hover:bg-slate-50 rounded-xl cursor-pointer"
-                          >
-                            Reset to Default
-                          </Button>
-                        </div>
-                      </div>
+                      <strong>Admin Fee Concession:</strong> Debt collectors are authorized to waive administrative fees if needed to secure overdue invoice payments. Disabling the Admin Fee will notify <strong>mailplusit@mailplus.com.au</strong>. Fuel Surcharge changes must flow via the <strong>Accounts Enquiry</strong> process.
                     </div>
 
                     {/* Admin Fee Card */}

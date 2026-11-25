@@ -1386,6 +1386,85 @@ export async function applyCustomerPricingAdjustment(
     });
   }
 
+  if (accountAdminFeeNotApplicable === 'Yes') {
+    const companyName = String(compData.companyName || compData.name || companyId);
+    const accountNumber = String(compData.accountNumber || compData.netsuiteAccountNumber || '');
+    const companyProfileUrl = `https://prospect.mailplus.com.au/companies/${encodeURIComponent(companyId)}`;
+    const safeCompany = companyName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const safeAccountNo = accountNumber.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const safeAuthor = (author.name || author.email || 'Debt Management').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const safeReason = (customAuditNote || 'Waived via Debt Management Concessions').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+    const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Fee Disabled Notification</title>
+</head>
+<body style="margin: 0; padding: 0; width: 100% !important; background-color: #f4f7f8; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #f4f7f8; padding: 20px 0;">
+    <tr>
+      <td align="center">
+        <table role="presentation" align="center" width="600" cellspacing="0" cellpadding="0" border="0" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 12px; border: 1px solid #e2e8f0; overflow: hidden;">
+          <tr>
+            <td align="center" style="background-color: #095c7b; padding: 25px 20px; text-align: center;">
+              <img src="https://lh3.googleusercontent.com/d/1hhLMkl8NmyhkhDT9jDg9AYIhbIRsjQQD" alt="MailPlus Logo" width="135" style="display: inline-block; vertical-align: middle; border: 0; outline: none; text-decoration: none; max-height: 42px; width: auto;" />
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 28px 28px 24px; color: #1e293b; font-size: 14px; line-height: 1.6; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+              <h2 style="margin: 0 0 12px; font-size: 18px; font-weight: 700; color: #095c7b;">Action Required: Disable Account Admin Fee</h2>
+              <p style="margin: 0 0 16px;">The Account Admin Fee has been marked as <strong>Waived (Not Applicable)</strong> via Debt Management for the following customer:</p>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 18px;">
+                <tr>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #334155;">
+                    <p style="margin: 0 0 6px;"><strong>Customer:</strong> ${safeCompany}</p>
+                    ${safeAccountNo ? `<p style="margin: 0 0 6px;"><strong>Account #:</strong> ${safeAccountNo}</p>` : ''}
+                    <p style="margin: 0 0 6px;"><strong>Actioned By:</strong> ${safeAuthor}</p>
+                    <p style="margin: 0;"><strong>Reason:</strong> ${safeReason}</p>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin: 0;">
+                <a href="${companyProfileUrl}" style="display: inline-block; background-color: #095c7b; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 13px; padding: 10px 18px; border-radius: 8px;">View Company Profile</a>
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="background-color: #f8fafb; padding: 30px 20px; text-align: center; border-top: 1px solid #edf2f7; font-size: 12px; color: #718096; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+              <p style="margin: 0 0 6px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                <strong style="font-weight: 700; color: #4a5568;">MailPlus</strong> | Business logistics, made simple.
+              </p>
+              <p style="margin: 0 0 15px; font-size: 12px; font-family: 'Inter', system-ui, -apple-system, sans-serif;">
+                Powered by MailPlus Australia
+              </p>
+              <p style="margin: 0; font-size: 11px; color: #a0aec0; font-family: 'Inter', system-ui, -apple-system, sans-serif; line-height: 1.5;">
+                &copy; 2026 MailPlus. All rights reserved.
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+    await sendPhysicalEmail({
+      to: 'mailplusit@mailplus.com.au',
+      cc:
+        author.email && author.email.trim().toLowerCase() !== 'mailplusit@mailplus.com.au'
+          ? author.email.trim()
+          : undefined,
+      subject: `Action Required: Disable Account Admin Fee – ${companyName}`,
+      html,
+      customFrom: 'MailPlus Collections <finance@mailplus.com.au>',
+    }).catch((err) => {
+      console.error('[applyCustomerPricingAdjustment] Failed to email mailplusit@mailplus.com.au:', err);
+    });
+  }
+
   return { success: true, changes: auditChanges };
 }
 
