@@ -924,6 +924,8 @@ export function CreateInvoiceWorkbench({
 
   // Customer-level eligibility for Admin Fee ("Yes" on accountAdminFeeNotApplicable blocks it)
   const isAdminFeeAllowed = useMemo(() => {
+    const companyName = String(company?.companyName ?? (company as any)?.name ?? '').trim().toUpperCase();
+    if (companyName.startsWith('SC -')) return false;
     const notApplicableVal = String(
       liveAdminFeeNotApplicable ?? company?.accountAdminFeeNotApplicable ?? ''
     ).trim().toLowerCase();
@@ -1784,7 +1786,9 @@ export function CreateInvoiceWorkbench({
   // Helper to determine if account administration fee is applicable for this customer
   const isCompanyAccountAdminFeeApplicable = useCallback((comp: any): boolean => {
     // Added only if "accountAdminFeeNotApplicable" is not present or blank.
-    // If set to "Yes", then admin fee should not be added.
+    // If set to "Yes" (or company name starts with "SC -"), then admin fee should not be added.
+    const companyName = String(comp?.companyName ?? comp?.name ?? '').trim().toUpperCase();
+    if (companyName.startsWith('SC -')) return false;
     const notApplicableVal = String(comp?.accountAdminFeeNotApplicable ?? '').trim().toLowerCase();
     if (notApplicableVal === 'yes') return false;
     const legacyAdminFee = String(comp?.accountAdminFee ?? '').trim().toLowerCase();

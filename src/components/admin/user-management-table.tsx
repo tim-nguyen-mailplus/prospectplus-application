@@ -54,6 +54,7 @@ export interface UserManagementQuickFilter {
   franchisee2FAFilter?: 'all' | 'confirmed' | 'unconfirmed' | 'pending' | 'missing';
   twoFactorFilter?: 'all' | 'enabled' | 'disabled' | 'totp' | 'sms' | 'email';
   emailVerifiedFilter?: 'all' | 'verified' | 'unverified';
+  invoicingFilter?: 'all' | 'enabled' | 'disabled';
   timestamp: number;
 }
 
@@ -189,6 +190,7 @@ export function UserManagementTable({
     emailVerifiedFilter: 'all' | 'verified' | 'unverified';
     twoFactorFilter: 'all' | 'enabled' | 'disabled' | 'totp' | 'sms' | 'email';
     franchisee2FAFilter: 'all' | 'confirmed' | 'unconfirmed' | 'pending' | 'missing';
+    invoicingFilter: 'all' | 'enabled' | 'disabled';
     searchTerm: string;
   }>({
     selectedRoles: [],
@@ -197,6 +199,7 @@ export function UserManagementTable({
     emailVerifiedFilter: 'all',
     twoFactorFilter: 'all',
     franchisee2FAFilter: 'all',
+    invoicingFilter: 'all',
     searchTerm: '',
   });
   const [roleSearchTerm, setRoleSearchTerm] = useState('');
@@ -354,6 +357,7 @@ export function UserManagementTable({
         franchisee2FAFilter: quickFilter.franchisee2FAFilter || 'all',
         twoFactorFilter: quickFilter.twoFactorFilter || 'all',
         emailVerifiedFilter: quickFilter.emailVerifiedFilter || 'all',
+        invoicingFilter: quickFilter.invoicingFilter || 'all',
         nameFilter: '',
         emailFilter: '',
         searchTerm: '',
@@ -1341,6 +1345,14 @@ export function UserManagementTable({
       });
     }
 
+    if (appliedFilters.invoicingFilter !== 'all') {
+      result = result.filter(u => {
+        if (!isFranchiseeUser(u)) return false;
+        const hasInvoicing = hasFranchiseeCustomerInvoicingAccess(u);
+        return appliedFilters.invoicingFilter === 'enabled' ? hasInvoicing : !hasInvoicing;
+      });
+    }
+
     if (appliedFilters.searchTerm) {
       const lowerSearch = appliedFilters.searchTerm.toLowerCase();
       result = result.filter(u =>
@@ -1393,6 +1405,7 @@ export function UserManagementTable({
       appliedFilters.emailVerifiedFilter !== 'all' ||
       appliedFilters.twoFactorFilter !== 'all' ||
       appliedFilters.franchisee2FAFilter !== 'all' ||
+      appliedFilters.invoicingFilter !== 'all' ||
       Boolean(appliedFilters.searchTerm.trim())
     );
   }, [appliedFilters]);
@@ -1405,6 +1418,7 @@ export function UserManagementTable({
     if (appliedFilters.emailVerifiedFilter !== 'all') count++;
     if (appliedFilters.twoFactorFilter !== 'all') count++;
     if (appliedFilters.franchisee2FAFilter !== 'all') count++;
+    if (appliedFilters.invoicingFilter !== 'all') count++;
     if (appliedFilters.searchTerm.trim()) count++;
     return count;
   }, [appliedFilters]);
@@ -1919,7 +1933,7 @@ export function UserManagementTable({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-2.5">
               {/* User Name Filter */}
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground font-medium">User Name</Label>
@@ -2180,6 +2194,27 @@ export function UserManagementTable({
                   </SelectContent>
                 </Select>
               </div>
+
+              {/* Customer Invoicing Filter */}
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <Receipt className="h-3.5 w-3.5 text-[#095c7b] dark:text-[#38bdf8]" aria-hidden="true" />
+                  Customer Invoicing
+                </Label>
+                <SearchableSelect
+                  value={draftFilters.invoicingFilter}
+                  onValueChange={(val) => updateDraftFilter('invoicingFilter', (val || 'all') as 'all' | 'enabled' | 'disabled')}
+                  placeholder="All Invoicing"
+                  searchPlaceholder="Search invoicing status..."
+                  sortAlphabetically={false}
+                  triggerClassName="h-9 text-xs sm:text-sm bg-white dark:bg-slate-950"
+                  options={[
+                    { value: 'all', label: 'All Invoicing' },
+                    { value: 'enabled', label: 'Turned On (Allowed)' },
+                    { value: 'disabled', label: 'Turned Off' },
+                  ]}
+                />
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -2247,6 +2282,16 @@ export function UserManagementTable({
                       {appliedFilters.franchisee2FAFilter === 'confirmed' ? 'Confirmed' : appliedFilters.franchisee2FAFilter === 'unconfirmed' ? 'Unconfirmed' : appliedFilters.franchisee2FAFilter === 'pending' ? 'Pending' : 'Missing Info'}
                     </span>
                     <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, franchisee2FAFilter: 'all' })); setSelectedUserIds([]); }} className="hover:text-destructive">
+                      <X className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  </Badge>
+                )}
+                {appliedFilters.invoicingFilter !== 'all' && (
+                  <Badge variant="outline" className="gap-1 text-[11px] font-normal py-0.5 pl-2 pr-1 bg-white dark:bg-slate-950">
+                    Invoicing: <span className="font-semibold text-foreground">
+                      {appliedFilters.invoicingFilter === 'enabled' ? 'Turned On' : 'Turned Off'}
+                    </span>
+                    <button type="button" onClick={() => { applyFilters((prev) => ({ ...prev, invoicingFilter: 'all' })); setSelectedUserIds([]); }} className="hover:text-destructive">
                       <X className="h-3 w-3" aria-hidden="true" />
                     </button>
                   </Badge>

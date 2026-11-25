@@ -617,7 +617,9 @@ export async function POST(req: NextRequest) {
       }
 
       // Determine company-level Admin Fee applicability
+      const companyNameUpper = String(companyData.companyName ?? companyData.name ?? '').trim().toUpperCase();
       const companyAdminNotApplicable =
+        companyNameUpper.startsWith('SC -') ||
         String(companyData.accountAdminFeeNotApplicable ?? '').trim().toLowerCase() === 'yes' ||
         String(companyData.accountAdminFee ?? '').trim().toLowerCase() === 'no';
       const defaultIncludeAdminFee = !companyAdminNotApplicable;

@@ -406,6 +406,7 @@ export async function POST(req: NextRequest) {
       companyName: parentName,
       bucket: parentBucket,
       specialBillingRole: 'Parent Company' as SpecialBillingRole,
+      ...(parentName.trim().toUpperCase().startsWith('SC -') ? { accountAdminFeeNotApplicable: 'Yes' } : {}),
       linkedSpecialAccountId: customerLeadId,
       linkedSpecialAccountCollection: 'leads' as const,
       linkedSpecialAccountName: customerName,
