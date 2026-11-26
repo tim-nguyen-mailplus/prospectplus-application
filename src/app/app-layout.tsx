@@ -3240,6 +3240,7 @@ const getPageNameFromPath = (path: string) => {
   if (path === '/franchisee-leads') return 'All Leads';
   if (path === '/admin/mass-link-customers') return 'Mass Link Customers';
   if (path === '/admin/in-review-leads') return 'In Review Leads';
+  if (path === '/admin/customer-invoicing/complete') return 'Complete Monthly Invoicing';
   if (path === '/admin/customer-invoicing') return 'Customer Invoicing';
   if (path === '/admin/invoicing-completion') return 'Invoicing Completion';
   if (path === '/admin/invoices') return 'Invoices & Credits';

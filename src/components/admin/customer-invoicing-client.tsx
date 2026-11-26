@@ -95,7 +95,6 @@ import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared
 import dynamic from 'next/dynamic';
 import { CreateInvoiceDialog } from '@/components/create-invoice-dialog';
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog';
-import { CompleteMonthlyInvoicingDialog } from '@/components/admin/complete-monthly-invoicing-dialog';
 
 const ImportInvoiceTemplatesDialog = dynamic(
   () => import('@/components/admin/bulk-import-invoice-templates').then(m => m.ImportInvoiceTemplatesDialog),
@@ -414,7 +413,6 @@ export function CustomerInvoicingClient() {
 
   // Monthly completion state
   const [monthCompletion, setMonthCompletion] = useState<any | null>(null);
-  const [isCompleteDialogOpen, setIsCompleteDialogOpen] = useState<boolean>(false);
   const [allMonthCompletions, setAllMonthCompletions] = useState<Record<string, any>>({});
   const [allMonthReminders, setAllMonthReminders] = useState<Record<string, any>>({});
   const [isTrackerExpanded, setIsTrackerExpanded] = useState<boolean>(false);
@@ -1064,12 +1062,31 @@ export function CustomerInvoicingClient() {
     fetchMonthCompletionStatus();
   }, [fetchMonthCompletionStatus]);
 
-  // Auto-open completion modal if `?complete=true` is in URL
-  useEffect(() => {
-    if (!loading && !loadingInvoices && searchParams?.get('complete') === 'true') {
-      setIsCompleteDialogOpen(true);
+  const completeInvoicingUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    params.set('month', selectedMonth);
+    if (!isFranchisee && filters.franchisee !== 'all') {
+      params.set('franchisee', filters.franchisee);
     }
-  }, [loading, loadingInvoices, searchParams]);
+    return `/admin/customer-invoicing/complete?${params.toString()}`;
+  }, [selectedMonth, isFranchisee, filters.franchisee]);
+
+  const navigateToCompleteInvoicing = useCallback(() => {
+    savePersistedInvoicingState({
+      selectedMonth,
+      filters,
+      currentPage,
+      pageSize,
+    });
+    router.push(completeInvoicingUrl);
+  }, [selectedMonth, filters, currentPage, pageSize, router, completeInvoicingUrl]);
+
+  // Auto-redirect to dedicated completion page if `?complete=true` is in URL
+  useEffect(() => {
+    if (searchParams?.get('complete') === 'true') {
+      router.replace(completeInvoicingUrl);
+    }
+  }, [searchParams, router, completeInvoicingUrl]);
 
   // Map of reconciled dispositions (from monthCompletion if already completed)
   const reconciliationByCompanyId = useMemo(() => {
@@ -1986,7 +2003,7 @@ export function CustomerInvoicingClient() {
 
             <Button
               size="sm"
-              onClick={() => setIsCompleteDialogOpen(true)}
+              onClick={navigateToCompleteInvoicing}
               disabled={loading || loadingInvoices || franchiseeScopedCompanies.length === 0}
               className="bg-[#095c7b] hover:bg-[#07465e] text-white font-bold text-xs h-9 px-4 shadow-xs"
             >
@@ -2078,7 +2095,7 @@ export function CustomerInvoicingClient() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setIsCompleteDialogOpen(true)}
+            onClick={navigateToCompleteInvoicing}
             className="border-emerald-300 text-emerald-900 hover:bg-emerald-100 text-xs shrink-0"
           >
             View Summary (Locked)
@@ -2154,7 +2171,7 @@ export function CustomerInvoicingClient() {
 
               <Button
                 size="sm"
-                onClick={() => setIsCompleteDialogOpen(true)}
+                onClick={navigateToCompleteInvoicing}
                 className="bg-[#095c7b] hover:bg-[#074861] text-white font-bold text-xs h-8 px-3.5 shadow-xs"
               >
                 <MailCheck className="h-3.5 w-3.5 mr-1.5 text-[#eaf143]" />
@@ -3709,7 +3726,7 @@ export function CustomerInvoicingClient() {
                 )}
                 <Button
                   size="sm"
-                  onClick={() => setIsCompleteDialogOpen(true)}
+                  onClick={navigateToCompleteInvoicing}
                   className="h-8 text-xs bg-[#eaf143] hover:bg-[#dce336] text-[#095c7b] font-extrabold px-4 shadow-md"
                 >
                   <MailCheck className="h-3.5 w-3.5 mr-1.5" />
@@ -3719,43 +3736,6 @@ export function CustomerInvoicingClient() {
             </div>
           </div>
         )}
-
-      {/* Complete Monthly Invoicing & Uninvoiced Reconciliation Dialog */}
-      {isCompleteDialogOpen && (
-        <CompleteMonthlyInvoicingDialog
-          open={isCompleteDialogOpen}
-          onOpenChange={setIsCompleteDialogOpen}
-          billingMonth={selectedMonth}
-          billingMonthLabel={selectedMonthLabel}
-          franchiseeName={activeFranchiseeName}
-          franchiseeId={(userProfile as any)?.franchiseeId}
-          submittedByUid={userProfile?.uid}
-          submittedByName={
-            userProfile?.displayName ||
-            [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ') ||
-            userProfile?.email ||
-            'Franchisee User'
-          }
-          submittedByEmail={userProfile?.email || undefined}
-          totalSignedCustomers={monthlyStats.totalSigned}
-          invoicedCustomersCount={monthlyStats.invoicedCount}
-          totalInvoicedAmount={monthlyStats.totalInvoicedAmount}
-          uninvoicedCustomers={monthlyStats.uninvoicedList}
-          scopedCompanies={franchiseeScopedCompanies}
-          groupedInvoices={groupedInvoices}
-          mpProductsByCompanyId={mpProductsMonthMap}
-          existingCompletion={monthCompletion}
-          onCompleted={(comp) => {
-            setMonthCompletion(comp);
-            fetchCompanies();
-            fetchMonthCompletionStatus();
-            refreshMonthInvoices();
-          }}
-          onInvoiceCustomer={(company) => {
-            navigateToCustomerInvoiceWorkbench(company, franchiseeScopedCompanies);
-          }}
-        />
-      )}
 
       {/* Invoice Details Dialog */}
       {selectedInvoice && (
