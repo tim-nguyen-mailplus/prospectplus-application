@@ -52,13 +52,13 @@ function getRtaGeneralApiKey(): string | undefined {
 export async function syncUnsyncedInvoicesToRta(
   options: SyncRtaInvoicesOptions = {}
 ): Promise<SyncRtaInvoicesResult> {
-  const limit = Math.max(1, Math.min(2000, options.limit ?? 100));
+  const limit = Math.max(1, Math.min(5000, options.limit ?? 1000));
   const scanLimit =
     options.scanLimit !== undefined && options.scanLimit > 0
-      ? Math.max(limit, Math.min(100000, options.scanLimit))
+      ? Math.max(limit, Math.min(200000, options.scanLimit))
       : Number.POSITIVE_INFINITY;
   const pageSize = Math.max(100, Math.min(2000, options.pageSize ?? 1000));
-  const concurrency = Math.max(1, Math.min(10, options.concurrency ?? 5));
+  const concurrency = Math.max(1, Math.min(25, options.concurrency ?? 15));
   const dryRun = Boolean(options.dryRun);
 
   const apiKey = getRtaGeneralApiKey();

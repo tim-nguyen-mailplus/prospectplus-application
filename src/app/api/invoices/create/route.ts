@@ -567,7 +567,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { invoiceId, lpoInvoiceId, invoiceCustomerId, resolvedCustomerId } = netSuiteRes;
+    const { invoiceId, invoiceTranId, lpoInvoiceId, invoiceCustomerId, resolvedCustomerId } = netSuiteRes;
+    const resolvedInvoiceDocumentId = String(invoiceTranId || invoiceId).trim();
 
     // Calculate total invoice amount (excluding fuel surcharge line item, which is added explicitly below if included)
     const linesTotal = nonFuelLines.reduce((acc: number, l: any) => {
@@ -776,7 +777,7 @@ export async function POST(req: NextRequest) {
     const firestoreInvoiceDoc = {
       id: String(invoiceId),
       documentId: String(invoiceId),
-      invoiceDocumentID: String(invoiceId),
+      invoiceDocumentID: resolvedInvoiceDocumentId,
       invoiceInternalID: String(invoiceId),
       invoiceDate: invoiceDate || periodEndDate || new Date().toISOString(),
       billingMonth: resolvedBillingMonth,
@@ -1152,6 +1153,8 @@ export async function POST(req: NextRequest) {
       success: true,
       invoiceCreated: true,
       invoiceId: String(invoiceId),
+      invoiceTranId: invoiceTranId || null,
+      invoiceDocumentID: resolvedInvoiceDocumentId,
       lpoInvoiceId,
       invoiceCustomerId,
       resolvedCustomerId,

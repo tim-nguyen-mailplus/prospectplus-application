@@ -324,7 +324,7 @@ export const bulkImportInvoices = functions
 
 /**
  * Scheduled Cloud Function that runs daily at 8:30 AM (Australia/Sydney)
- * and triggers the Next.js RTA invoice sync cron endpoint.
+ * and triggers the Next.js RTA invoice sync cron endpoint in batches.
  */
 export const syncRtaInvoicesDaily = functions
   .region('australia-southeast1')
@@ -334,24 +334,50 @@ export const syncRtaInvoicesDaily = functions
   .onRun(async () => {
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://prospectplus.com.au';
     const cronSecret = process.env.CRON_SECRET || 'prospectplus-cron-secret';
-    const targetUrl = `${appUrl}/api/cron/sync-rta-invoices`;
+    const targetUrl = `${appUrl}/api/cron/sync-rta-invoices?limit=1500&concurrency=20`;
+
+    const startedAt = Date.now();
+    const maxBatches = 3;
+    const maxElapsedMs = 330_000;
+    let totalSynced = 0;
 
     functions.logger.info(`Executing scheduled syncRtaInvoicesDaily (8:30 AM Australia/Sydney) -> ${targetUrl}`);
 
-    const response = await fetch(targetUrl, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${cronSecret}`,
-        'Content-Type': 'application/json',
-      },
-    });
+    for (let batch = 1; batch <= maxBatches; batch++) {
+      if (batch > 1 && Date.now() - startedAt > maxElapsedMs) {
+        functions.logger.info(`Stopping after ${batch - 1} batches due to elapsed time budget.`);
+        break;
+      }
 
-    const responseText = await response.text();
-    if (!response.ok) {
-      functions.logger.error(`syncRtaInvoicesDaily failed (${response.status}):`, responseText);
-      throw new Error(`RTA invoice sync cron failed with HTTP ${response.status}: ${responseText}`);
+      const response = await fetch(targetUrl, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cronSecret}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const responseText = await response.text();
+      if (!response.ok) {
+        functions.logger.error(`syncRtaInvoicesDaily batch ${batch} failed (${response.status}):`, responseText);
+        throw new Error(`RTA invoice sync cron failed with HTTP ${response.status}: ${responseText}`);
+      }
+
+      functions.logger.info(`syncRtaInvoicesDaily batch ${batch} completed:`, responseText);
+
+      let parsed: { hasMore?: boolean; synced?: number } = {};
+      try {
+        parsed = JSON.parse(responseText);
+      } catch {
+        break;
+      }
+
+      totalSynced += parsed.synced ?? 0;
+      if (!parsed.hasMore || (parsed.synced ?? 0) === 0) {
+        break;
+      }
     }
 
-    functions.logger.info('syncRtaInvoicesDaily completed:', responseText);
+    functions.logger.info(`syncRtaInvoicesDaily finished. Total synced in this run: ${totalSynced}`);
     return null;
   });

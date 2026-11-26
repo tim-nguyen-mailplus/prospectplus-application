@@ -21,12 +21,13 @@ export async function GET(req: NextRequest) {
     }
 
     const { searchParams } = new URL(req.url);
-    const limit = parseBoundedInt(searchParams.get('limit'), 100, 1, 2000);
+    const limit = parseBoundedInt(searchParams.get('limit'), 1000, 1, 5000);
+    const concurrency = parseBoundedInt(searchParams.get('concurrency'), 15, 1, 25);
     const rawScanLimit = searchParams.get('scanLimit');
-    const scanLimit = rawScanLimit ? parseBoundedInt(rawScanLimit, 2000, 1, 100000) : undefined;
+    const scanLimit = rawScanLimit ? parseBoundedInt(rawScanLimit, 2000, 1, 200000) : undefined;
     const dryRun = searchParams.get('dryRun') === 'true';
 
-    const result = await syncUnsyncedInvoicesToRta({ limit, scanLimit, dryRun });
+    const result = await syncUnsyncedInvoicesToRta({ limit, concurrency, scanLimit, dryRun });
     return NextResponse.json({ success: true, ...result });
   } catch (error: any) {
     console.error('[Cron sync-rta-invoices] Error:', error);

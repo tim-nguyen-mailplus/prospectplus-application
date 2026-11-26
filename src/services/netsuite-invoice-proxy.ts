@@ -39,6 +39,7 @@ export interface NetSuiteInvoiceSuccessResponse {
   success: true;
   invoiceCreated: boolean | string;
   invoiceId: string;
+  invoiceTranId?: string;
   lpoInvoiceId?: string;
   invoiceCustomerId?: string;
   resolvedCustomerId?: string;
@@ -63,6 +64,7 @@ export interface NetSuiteInvoiceUpdateSuccessResponse {
   success: true;
   invoiceUpdated: boolean | string;
   invoiceId: string;
+  invoiceTranId?: string;
   lpoInvoiceUpdated?: boolean | string;
   lpoInvoiceId?: string;
   rawResponse?: any;
@@ -77,6 +79,13 @@ const SCRIPT_ID = '2672';
 const DEPLOY_ID = '1';
 const COMP_ID = '1048144';
 const NS_AT = 'AAEJ7tMQOZXYC6hnoY0E1O9_8yMjK8hIU9WFl4bilpE1Bhbs3a8';
+
+function extractInvoiceTranId(data: any): string | undefined {
+  const raw = data?.invoiceTranId ?? data?.tranId ?? data?.tranid;
+  if (raw === undefined || raw === null) return undefined;
+  const trimmed = String(raw).trim();
+  return trimmed || undefined;
+}
 
 export async function createCustomerInvoiceInNetSuite(
   payload: CreateCustomerInvoicePayload
@@ -186,11 +195,13 @@ export async function createCustomerInvoiceInNetSuite(
     // Validate expected success fields
     const invoiceId = responseData.invoiceId || responseData.id || responseData.internalId;
     if (responseData.invoiceCreated || invoiceId) {
-      console.log(`[NetSuite Invoice Proxy] Invoice successfully created. Invoice ID: ${invoiceId}`);
+      const invoiceTranId = extractInvoiceTranId(responseData);
+      console.log(`[NetSuite Invoice Proxy] Invoice successfully created. Invoice ID: ${invoiceId}${invoiceTranId ? `, Tran ID: ${invoiceTranId}` : ''}`);
       return {
         success: true,
         invoiceCreated: responseData.invoiceCreated ?? true,
         invoiceId: String(invoiceId),
+        invoiceTranId,
         lpoInvoiceId: responseData.lpoInvoiceId ? String(responseData.lpoInvoiceId) : undefined,
         invoiceCustomerId: responseData.invoiceCustomerId ? String(responseData.invoiceCustomerId) : undefined,
         resolvedCustomerId: responseData.resolvedCustomerId ? String(responseData.resolvedCustomerId) : undefined,
@@ -325,11 +336,13 @@ export async function updateCustomerInvoiceInNetSuite(
 
     const updatedId = responseData.invoiceId || responseData.id || responseData.internalId || cleanInvoiceId;
     if (responseData.invoiceUpdated || responseData.invoiceId) {
-      console.log(`[NetSuite Invoice Proxy] Invoice successfully updated. Invoice ID: ${updatedId}`);
+      const invoiceTranId = extractInvoiceTranId(responseData);
+      console.log(`[NetSuite Invoice Proxy] Invoice successfully updated. Invoice ID: ${updatedId}${invoiceTranId ? `, Tran ID: ${invoiceTranId}` : ''}`);
       return {
         success: true,
         invoiceUpdated: responseData.invoiceUpdated ?? true,
         invoiceId: String(updatedId),
+        invoiceTranId,
         lpoInvoiceUpdated: responseData.lpoInvoiceUpdated,
         lpoInvoiceId: responseData.lpoInvoiceId ? String(responseData.lpoInvoiceId) : undefined,
         rawResponse: responseData

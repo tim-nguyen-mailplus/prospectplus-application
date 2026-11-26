@@ -690,6 +690,9 @@ async function handleInvoiceUpdate(req: NextRequest) {
       fuelSurchargeAmount: safeFuelSurchargeAmount,
       syncedWithNetSuite: true,
       invoiceUpdated: netSuiteRes.invoiceUpdated ?? true,
+      ...(netSuiteRes.invoiceTranId
+        ? { invoiceDocumentID: String(netSuiteRes.invoiceTranId) }
+        : {}),
       ...(netSuiteRes.lpoInvoiceUpdated !== undefined
         ? { lpoInvoiceUpdated: netSuiteRes.lpoInvoiceUpdated }
         : {}),
@@ -764,7 +767,7 @@ async function handleInvoiceUpdate(req: NextRequest) {
         {
           id: String(netSuiteRes.invoiceId),
           documentId: String(netSuiteRes.invoiceId),
-          invoiceDocumentID: String(netSuiteRes.invoiceId),
+          invoiceDocumentID: String(netSuiteRes.invoiceTranId || netSuiteRes.invoiceId),
           invoiceInternalID: String(netSuiteRes.invoiceId),
           invoiceStatus: 'Open',
           status: 'Open',
@@ -1075,6 +1078,11 @@ async function handleInvoiceUpdate(req: NextRequest) {
       success: true,
       invoiceUpdated: netSuiteRes.invoiceUpdated ?? true,
       invoiceId: String(netSuiteRes.invoiceId),
+      invoiceTranId: netSuiteRes.invoiceTranId || null,
+      invoiceDocumentID:
+        netSuiteRes.invoiceTranId ||
+        (finalInvoiceData as any).invoiceDocumentID ||
+        String(netSuiteRes.invoiceId),
       lpoInvoiceUpdated: netSuiteRes.lpoInvoiceUpdated,
       lpoInvoiceId: netSuiteRes.lpoInvoiceId,
       companyId: resolvedCompanyDocId,
