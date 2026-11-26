@@ -103,7 +103,7 @@ export const STATUS_METADATA_MAP: Record<AccountsEnquiryStatus, StatusMetadata> 
     rowClass: 'bg-slate-50/70',
   },
   logged_explaining: {
-    label: 'Logged / Explaining',
+    label: 'Waiting on Customer',
     owner: 'Accounts',
     colorCode: 'amber',
     badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
@@ -117,7 +117,7 @@ export const STATUS_METADATA_MAP: Record<AccountsEnquiryStatus, StatusMetadata> 
     rowClass: 'bg-emerald-50/75 hover:bg-emerald-100/60',
   },
   offer_sent: {
-    label: 'Offer Sent',
+    label: 'Waiting on Customer (Offer Sent)',
     owner: 'Accounts',
     colorCode: 'amber',
     badgeClass: 'bg-amber-100 text-amber-900 border-amber-300',
@@ -138,11 +138,11 @@ export const STATUS_METADATA_MAP: Record<AccountsEnquiryStatus, StatusMetadata> 
     rowClass: 'bg-amber-50/40',
   },
   franchisee_followup: {
-    label: 'Franchisee Asks',
+    label: 'Waiting on Franchisee',
     owner: 'Franchisee',
     colorCode: 'amber',
-    badgeClass: 'bg-amber-100 text-amber-800 border-amber-200',
-    rowClass: 'bg-amber-50/40',
+    badgeClass: 'bg-orange-100 text-orange-900 border-orange-300',
+    rowClass: 'bg-orange-50/45',
   },
   sarah_cancellation_risk: {
     label: 'CS Escalated (Pending)',
@@ -208,6 +208,44 @@ export const FINAL_CLOSED_STATUSES: AccountsEnquiryStatus[] = [
 
 export function isOpenEnquiry(enquiry: Pick<AccountsEnquiry, 'status'>): boolean {
   return !FINAL_CLOSED_STATUSES.includes(enquiry.status);
+}
+
+/**
+ * Returns true when the team is waiting on a franchisee to reply/respond,
+ * either as the primary status or via an active Finance franchisee-chase track.
+ */
+export function isWaitingOnFranchisee(
+  enquiry: Pick<AccountsEnquiry, 'status' | 'financeFranchiseeTrack'>
+): boolean {
+  return (
+    enquiry.status === 'franchisee_followup' ||
+    Boolean(
+      enquiry.financeFranchiseeTrack?.enabled &&
+        enquiry.financeFranchiseeTrack.status !== 'resolved'
+    )
+  );
+}
+
+/**
+ * Returns true when the team is waiting on the customer to reply/respond
+ * (e.g. after sending an explanation or fuel surcharge offer).
+ */
+export function isWaitingOnCustomer(
+  enquiry: Pick<AccountsEnquiry, 'status'>
+): boolean {
+  return enquiry.status === 'logged_explaining' || enquiry.status === 'offer_sent';
+}
+
+/**
+ * Returns true when an enquiry is actively shared/handled by both CS and Finance.
+ */
+export function isDualTeamEnquiry(
+  enquiry: Pick<AccountsEnquiry, 'isParallelOwnership' | 'csTrack' | 'financeFranchiseeTrack'>
+): boolean {
+  return Boolean(
+    enquiry.isParallelOwnership ||
+      (enquiry.csTrack?.enabled && enquiry.financeFranchiseeTrack?.enabled)
+  );
 }
 
 /**

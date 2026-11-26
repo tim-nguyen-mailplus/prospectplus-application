@@ -8,8 +8,11 @@ import {
   estimateMonthlyConcessionDollars,
   evaluateStraightToSarah,
   getStatusMetadata,
+  isDualTeamEnquiry,
   isEligibleForThreeDayReminder,
   isOpenEnquiry,
+  isWaitingOnCustomer,
+  isWaitingOnFranchisee,
 } from './accounts-enquiry-helper';
 import { AccountsEnquiry } from './accounts-enquiry-types';
 import { canDeleteAccountsEnquiry } from './lead-permissions';
@@ -278,4 +281,51 @@ test('canDeleteAccountsEnquiry restricts deletion strictly to admins and superad
   assert.equal(canDeleteAccountsEnquiry({ uid: 'u4', role: 'Finance Manager' as any }), false);
   assert.equal(canDeleteAccountsEnquiry({ uid: 'u5', role: 'Account Manager' as any }), false);
   assert.equal(canDeleteAccountsEnquiry(null, false), false);
+});
+
+test('isWaitingOnFranchisee and isDualTeamEnquiry detect franchisee waiting and shared CS + Finance tracks', () => {
+  assert.equal(isWaitingOnFranchisee({ status: 'franchisee_followup' }), true);
+  assert.equal(
+    isWaitingOnFranchisee({
+      status: 'sarah_cancellation_risk',
+      financeFranchiseeTrack: { enabled: true, status: 'chasing_franchisee' },
+    }),
+    true
+  );
+  assert.equal(
+    isWaitingOnFranchisee({
+      status: 'sarah_cancellation_risk',
+      financeFranchiseeTrack: { enabled: true, status: 'resolved' },
+    }),
+    false
+  );
+  assert.equal(isWaitingOnFranchisee({ status: 'logged_explaining' }), false);
+
+  assert.equal(
+    isDualTeamEnquiry({
+      isParallelOwnership: false,
+      csTrack: { enabled: true, status: 'pending' },
+      financeFranchiseeTrack: { enabled: true, status: 'pending_chase' },
+    }),
+    true
+  );
+  assert.equal(
+    isDualTeamEnquiry({
+      isParallelOwnership: true,
+    }),
+    true
+  );
+  assert.equal(
+    isDualTeamEnquiry({
+      isParallelOwnership: false,
+      csTrack: { enabled: true, status: 'pending' },
+    }),
+    false
+  );
+
+  assert.equal(isWaitingOnCustomer({ status: 'logged_explaining' }), true);
+  assert.equal(isWaitingOnCustomer({ status: 'offer_sent' }), true);
+  assert.equal(isWaitingOnCustomer({ status: 'resolved_full_rate' }), false);
+  assert.equal(getStatusMetadata('logged_explaining').label, 'Waiting on Customer');
+  assert.equal(getStatusMetadata('franchisee_followup').label, 'Waiting on Franchisee');
 });

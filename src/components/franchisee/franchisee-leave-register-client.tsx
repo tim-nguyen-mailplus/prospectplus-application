@@ -32,6 +32,7 @@ import {
 import { FranchiseeSwitcher } from '@/components/franchisee-switcher';
 import { AccessDenied } from '@/components/access-denied';
 import { FullScreenLoader } from '@/components/ui/loader';
+import { PageHeader } from '@/components/ui/page-header';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -2656,101 +2657,108 @@ export default function FranchiseeLeaveRegisterClient() {
   return (
     <div className="min-h-screen bg-[#d0dfcd]">
       <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
-        {/* Top Brand Header Banner */}
-        <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pt-1 pb-4 border-b border-[#1A3D33]/10">
-          <div>
-            <div className="mb-1.5 flex flex-wrap items-center gap-2">
-              <Badge className="bg-white text-[#095c7b] border border-[#1A3D33]/10 hover:bg-white font-bold text-xs shadow-2xs">
+        {/* Top Brand Header & Toolbar */}
+        <div className="space-y-3">
+          <PageHeader
+            eyebrow={
+              <Badge className="bg-white text-[#095c7b] border border-[#1A3D33]/10 hover:bg-white font-bold text-xs shadow-2xs whitespace-nowrap">
                 {isFranchiseeUser ? activeFranName : 'NETWORK OPERATIONS & FRANCHISEES'}
               </Badge>
-            </div>
-            <h1 className="text-3xl sm:text-4xl leading-tight font-normal tracking-[-0.02em] text-[#1A3D33]">
-              Franchisee Leave Register
-            </h1>
-            <p className="text-sm text-[#2A4E43] mt-1.5 max-w-2xl leading-relaxed">
-              Planning some well-deserved time off? Register your dates, let us know who is
-              covering your runs, and our Operations, Dispatch, and Customer Service teams
-              will keep your territory running smoothly while you are away.
-            </p>
-          </div>
+            }
+            title="Franchisee Leave Register"
+            description="Planning some well-deserved time off? Register your dates, let us know who is covering your runs, and our Operations, Dispatch, and Customer Service teams will keep your territory running smoothly while you are away."
+            descriptionClassName="leading-relaxed"
+            actions={
+              <>
+                {isAdminOrSuperAdmin && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleOpenShareLinkDialog()}
+                    className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 text-xs font-semibold h-9 cursor-pointer gap-1.5 shadow-xs"
+                  >
+                    <Share2 className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                    Generate Shareable Link
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    resetForm();
+                    formCardRef.current?.scrollIntoView({
+                      behavior: 'smooth',
+                      block: 'start',
+                    });
+                  }}
+                  className="bg-[#095c7b] hover:bg-[#074760] text-white font-bold text-xs h-9 px-4 shadow-xs cursor-pointer"
+                >
+                  <Plus className="h-4 w-4 mr-1.5" aria-hidden="true" />
+                  Register New Time Off
+                </Button>
+              </>
+            }
+          />
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <Button
-              asChild
-              variant="outline"
-              size="sm"
-              className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 text-xs font-semibold h-9 cursor-pointer gap-1.5 shadow-xs"
-            >
-              <Link href="/franchisee/leave-coverage">
-                <ShieldCheck className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                Leave &amp; Coverage Tracker ↗
-              </Link>
-            </Button>
-            {isAdminOrSuperAdmin && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => handleOpenShareLinkDialog()}
-                className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 text-xs font-semibold h-9 cursor-pointer gap-1.5 shadow-xs"
-              >
-                <Share2 className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                Generate Shareable Franchisee Link
-              </Button>
-            )}
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => {
-                resetForm();
-                formCardRef.current?.scrollIntoView({
-                  behavior: 'smooth',
-                  block: 'start',
-                });
-              }}
-              className="bg-[#095c7b] hover:bg-[#074760] text-white font-bold text-xs h-9 shadow-xs cursor-pointer"
-            >
-              <Plus className="h-4 w-4 mr-1.5" aria-hidden="true" />
-              Register New Time Off
-            </Button>
-            {userProfile && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 asChild
                 variant="outline"
                 size="sm"
-                className="bg-white/10 hover:bg-white/20 text-white border-white/20 text-xs font-semibold h-9"
+                className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 text-xs font-semibold h-9 cursor-pointer gap-1.5 shadow-xs"
               >
-                <Link href="/operations/run-schedules">
-                  <Clock className="h-4 w-4 mr-1.5 text-[#eaf143]" aria-hidden="true" />
-                  Customer Run Schedules
+                <Link href="/franchisee/leave-coverage">
+                  <ShieldCheck className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                  Leave &amp; Coverage Tracker
+                  <ExternalLink className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
                 </Link>
               </Button>
-            )}
-            {userProfile && <FranchiseeSwitcher />}
-            {!isFranchiseeUser && allFranchisees.length > 0 && (
-              <div className="w-60">
-                <SearchableSelect
-                  value={formFranchiseeId || (appliedFilters.selectedFranchiseeFilter !== 'ALL' ? appliedFilters.selectedFranchiseeFilter : 'ALL')}
-                  onValueChange={handleFormFranchiseeChange}
-                  placeholder="All Territories (Network)"
-                  searchPlaceholder="Search territory..."
-                  sortAlphabetically={true}
-                  triggerClassName="h-9 bg-white/15 hover:bg-white/20 border-white/25 text-white text-xs font-semibold rounded-lg shadow-xs cursor-pointer focus:ring-1 focus:ring-[#eaf143]"
+              {userProfile && (
+                <Button
+                  asChild
+                  variant="outline"
+                  size="sm"
+                  className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 text-xs font-semibold h-9 cursor-pointer gap-1.5 shadow-xs"
                 >
-                  <SearchableSelectItem value="ALL">All Franchisees (Network)</SearchableSelectItem>
-                  {allFranchisees.map((fran) => {
-                    const franVal = String(fran.internalId || fran.id);
-                    return (
-                      <SearchableSelectItem key={franVal} value={franVal} label={fran.name}>
-                        {fran.name}
-                      </SearchableSelectItem>
-                    );
-                  })}
-                </SearchableSelect>
+                  <Link href="/operations/run-schedules">
+                    <Clock className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                    Customer Run Schedules
+                  </Link>
+                </Button>
+              )}
+            </div>
+
+            {(userProfile || (!isFranchiseeUser && allFranchisees.length > 0)) && (
+              <div className="flex flex-wrap items-center gap-2.5">
+                {userProfile && <FranchiseeSwitcher />}
+                {!isFranchiseeUser && allFranchisees.length > 0 && (
+                  <div className="w-full sm:w-64">
+                    <SearchableSelect
+                      value={formFranchiseeId || (appliedFilters.selectedFranchiseeFilter !== 'ALL' ? appliedFilters.selectedFranchiseeFilter : 'ALL')}
+                      onValueChange={handleFormFranchiseeChange}
+                      placeholder="All Territories (Network)"
+                      searchPlaceholder="Search territory..."
+                      sortAlphabetically={true}
+                      triggerClassName="h-9 bg-white hover:bg-slate-50 border-[#1A3D33]/15 text-[#1A3D33] text-xs font-semibold rounded-lg shadow-xs cursor-pointer focus:ring-1 focus:ring-[#095c7b]"
+                    >
+                      <SearchableSelectItem value="ALL">All Franchisees (Network)</SearchableSelectItem>
+                      {allFranchisees.map((fran) => {
+                        const franVal = String(fran.internalId || fran.id);
+                        return (
+                          <SearchableSelectItem key={franVal} value={franVal} label={fran.name}>
+                            {fran.name}
+                          </SearchableSelectItem>
+                        );
+                      })}
+                    </SearchableSelect>
+                  </div>
+                )}
               </div>
             )}
           </div>
-        </header>
+        </div>
 
         {/* Personalized Franchisee Email Link Verification Banner */}
         {(urlToken || tokenFranchiseeInfo?.isTokenAuthenticated) && (

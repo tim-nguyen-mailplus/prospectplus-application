@@ -24,6 +24,10 @@ import {
   getEnquiryTypeLabel,
   getEnquiryTypes,
   getStatusMetadata,
+  isDualTeamEnquiry,
+  isNotActionedEnquiry,
+  isWaitingOnCustomer,
+  isWaitingOnFranchisee,
   STATUS_METADATA_MAP,
 } from '@/lib/accounts-enquiry-helper';
 import { LogEnquiryDialog } from './log-enquiry-dialog';
@@ -63,6 +67,9 @@ export function AccountsEnquiriesDashboard() {
   const [typeConfigs, setTypeConfigs] = useState<AccountsEnquiryTypeConfig[]>([]);
   const [manageTypesOpen, setManageTypesOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
+  const [statusQuickFilter, setStatusQuickFilter] = useState<
+    'all' | 'not_actioned' | 'waiting_customer' | 'waiting_franchisee' | 'with_cs'
+  >('all');
   const [ownerFilter, setOwnerFilter] = useState('all');
   const [colorFilter, setColorFilter] = useState('all');
   const [queueScope, setQueueScope] = useState<
@@ -167,8 +174,9 @@ export function AccountsEnquiriesDashboard() {
   const ownerOptions = useMemo(
     () => [
       { value: 'all', label: 'All Owners' },
+      { value: 'CS + Finance', label: 'CS + Finance (Shared)' },
       { value: 'Accounts', label: 'Accounts' },
-      { value: 'Sarah', label: 'Sarah' },
+      { value: 'Sarah', label: 'Sarah / CS' },
       { value: 'Franchisee', label: 'Franchisee' },
     ],
     []
@@ -194,14 +202,13 @@ export function AccountsEnquiriesDashboard() {
 
   const colorOptions = useMemo(
     () => [
-      { value: 'all', label: 'All Colours' },
-      { value: 'red', label: 'Red (CS Escalated / Risk)' },
-      { value: 'amber', label: 'Amber (In Progress)' },
-      { value: 'green', label: 'Green (Saved Same Rate)' },
-      { value: 'teal', label: 'Teal (Saved Lower Rate)' },
-      { value: 'blue', label: 'Blue (Saved Service Change)' },
-      { value: 'indigo', label: 'Indigo (Service Change)' },
-      { value: 'slate', label: 'Slate (Not Actioned)' },
+      { value: 'all', label: 'All Outcomes' },
+      { value: 'green', label: 'Saved (Current / Same Rate)' },
+      { value: 'offer_applied', label: 'Saved (Lower Rate)' },
+      { value: 'service_change', label: 'Service Change' },
+      { value: 'closed_credit_issued', label: 'Closed (Credit Issued)' },
+      { value: 'closed_no_change', label: 'Closed (No Change)' },
+      { value: 'cancelled', label: 'Cancelled' },
     ],
     []
   );
@@ -274,8 +281,63 @@ export function AccountsEnquiriesDashboard() {
         if (!enquiryTypeFilter.some((t) => itemTypes.includes(t))) return false;
       }
       if (statusFilter !== 'all' && item.status !== statusFilter) return false;
-      if (ownerFilter !== 'all' && item.owner !== ownerFilter) return false;
-      if (colorFilter !== 'all' && item.colorCode !== colorFilter) return false;
+      if (statusQuickFilter !== 'all') {
+        if (statusQuickFilter === 'not_actioned') {
+          if (!isNotActionedEnquiry(item)) return false;
+        } else if (statusQuickFilter === 'waiting_customer') {
+          if (!isWaitingOnCustomer(item)) return false;
+        } else if (statusQuickFilter === 'waiting_franchisee') {
+          if (!isWaitingOnFranchisee(item)) return false;
+        } else if (statusQuickFilter === 'with_cs') {
+          const withCs =
+            ['sarah_followup', 'sarah_cancellation_risk'].includes(item.status) ||
+            Boolean(item.csTrack?.enabled && item.csTrack.status !== 'resolved');
+          if (!withCs) return false;
+        }
+      }
+      if (ownerFilter !== 'all') {
+        if (ownerFilter === 'CS + Finance') {
+          if (!isDualTeamEnquiry(item)) return false;
+        } else if (ownerFilter === 'Sarah') {
+          const hasCs =
+            item.owner === 'Sarah' ||
+            Boolean(item.csTrack?.enabled && item.csTrack.status !== 'resolved');
+          if (!hasCs) return false;
+        } else if (ownerFilter === 'Accounts') {
+          const hasFinance =
+            item.owner === 'Accounts' ||
+            Boolean(
+              item.financeFranchiseeTrack?.enabled &&
+                item.financeFranchiseeTrack.status !== 'resolved'
+            );
+          if (!hasFinance) return false;
+        } else if (ownerFilter === 'Franchisee') {
+          const hasFranchisee =
+            item.owner === 'Franchisee' || isWaitingOnFranchisee(item);
+          if (!hasFranchisee) return false;
+        } else if (item.owner !== ownerFilter) {
+          return false;
+        }
+      }
+      if (colorFilter !== 'all') {
+        if (colorFilter === 'green') {
+          if (!['resolved_full_rate', 'saved'].includes(item.status)) return false;
+        } else if (colorFilter === 'offer_applied') {
+          if (item.status !== 'offer_applied') return false;
+        } else if (colorFilter === 'service_change') {
+          if (!['saved_service_change', 'service_change_completed'].includes(item.status)) {
+            return false;
+          }
+        } else if (colorFilter === 'closed_credit_issued') {
+          if (item.status !== 'closed_credit_issued') return false;
+        } else if (colorFilter === 'closed_no_change') {
+          if (item.status !== 'closed_no_change') return false;
+        } else if (colorFilter === 'cancelled') {
+          if (item.status !== 'cancelled') return false;
+        } else if (item.colorCode !== colorFilter) {
+          return false;
+        }
+      }
       if (q) {
         const hay = `${item.companyName} ${item.franchisee} ${item.netsuiteId || ''} ${item.summary} ${item.contactName}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -305,7 +367,7 @@ export function AccountsEnquiriesDashboard() {
           return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * dir;
       }
     });
-  }, [enquiries, queueScope, searchTerm, franchiseeFilter, enquiryTypeFilter, statusFilter, ownerFilter, colorFilter, sortField, sortDir, typeLabelMap]);
+  }, [enquiries, queueScope, searchTerm, franchiseeFilter, enquiryTypeFilter, statusFilter, statusQuickFilter, ownerFilter, colorFilter, sortField, sortDir, typeLabelMap]);
 
   const kpis = useMemo(() => {
     const openAccounts = enquiries.filter(
@@ -315,11 +377,11 @@ export function AccountsEnquiriesDashboard() {
     const lowerRateResolved = enquiries.filter((e) => e.colorCode === 'teal').length;
     const greenResolved = sameRateResolved + lowerRateResolved;
     const csFollowUp = enquiries.filter((e) => e.status === 'sarah_followup').length;
-    const franchiseeFollowUp = enquiries.filter(
-      (e) => e.status === 'franchisee_followup'
+    const franchiseeFollowUp = enquiries.filter((e) =>
+      isWaitingOnFranchisee(e)
     ).length;
     const franchiseeChasedCount = enquiries.filter(
-      (e) => e.status === 'franchisee_followup' && (e.franchiseeChaseCount || 0) > 0
+      (e) => isWaitingOnFranchisee(e) && (e.franchiseeChaseCount || 0) > 0
     ).length;
     const redRiskItems = enquiries.filter((e) => e.colorCode === 'red');
     const redRiskMrr = redRiskItems.reduce(
@@ -460,6 +522,52 @@ export function AccountsEnquiriesDashboard() {
         <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span>{labelText}</span>
       </Badge>
+    );
+  };
+
+  const renderDualTrackPills = (item: AccountsEnquiry, compact = false) => {
+    if (!isDualTeamEnquiry(item)) return null;
+    const csStatus = item.csTrack?.status || 'pending';
+    const csLabel =
+      csStatus === 'resolved'
+        ? 'CS: Done'
+        : csStatus === 'in_progress'
+          ? 'CS: In Progress'
+          : 'CS: Pending';
+    const csCls =
+      csStatus === 'resolved'
+        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+        : csStatus === 'in_progress'
+          ? 'bg-amber-50 text-amber-800 border-amber-200'
+          : 'bg-rose-50 text-rose-800 border-rose-200';
+
+    const finStatus = item.financeFranchiseeTrack?.status || 'pending_chase';
+    const finLabel =
+      finStatus === 'resolved'
+        ? 'Finance: Done'
+        : finStatus === 'chasing_franchisee'
+          ? 'Finance: Chasing Franchisee'
+          : finStatus === 'awaiting_adjustment'
+            ? 'Finance: Awaiting Adjustment'
+            : 'Finance: Needs Chase';
+    const finCls =
+      finStatus === 'resolved'
+        ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+        : finStatus === 'chasing_franchisee'
+          ? 'bg-orange-50 text-orange-800 border-orange-200'
+          : finStatus === 'awaiting_adjustment'
+            ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+            : 'bg-amber-50 text-amber-800 border-amber-200';
+
+    return (
+      <div className={`flex flex-wrap items-center gap-1 ${compact ? 'mt-1' : ''}`}>
+        <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium border ${csCls}`}>
+          {csLabel}
+        </span>
+        <span className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium border ${finCls}`}>
+          {finLabel}
+        </span>
+      </div>
     );
   };
 
@@ -617,7 +725,7 @@ export function AccountsEnquiriesDashboard() {
               })}
             </div>
             <span className="text-[11px] text-slate-500 px-2">
-              Once raised to CS, Finance&rsquo;s work is complete.
+              CS-only escalations leave Finance&rsquo;s queue; shared CS + Finance enquiries stay active in both.
             </span>
           </div>
 
@@ -669,19 +777,48 @@ export function AccountsEnquiriesDashboard() {
                 />
               </div>
 
-              {/* Outcome Colour Legend & Quick Filter */}
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+              {/* Status Quick Filter */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+                <span className="text-[11px] font-medium text-slate-600 mr-1">
+                  Statuses:
+                </span>
+                {[
+                  { code: 'all' as const, label: 'All', cls: 'bg-slate-100 text-slate-800 border-slate-300' },
+                  { code: 'not_actioned' as const, label: 'Not Actioned', cls: 'bg-slate-100 text-slate-800 border-slate-300' },
+                  { code: 'waiting_customer' as const, label: 'Waiting on Customer', cls: 'bg-amber-100 text-amber-900 border-amber-300' },
+                  { code: 'waiting_franchisee' as const, label: 'Waiting on Franchisee', cls: 'bg-orange-100 text-orange-900 border-orange-300' },
+                  { code: 'with_cs' as const, label: 'With CS / Escalated', cls: 'bg-rose-100 text-rose-900 border-rose-300' },
+                ].map((pill) => {
+                  const active = statusQuickFilter === pill.code;
+                  return (
+                    <button
+                      key={pill.code}
+                      type="button"
+                      onClick={() => setStatusQuickFilter(pill.code)}
+                      aria-pressed={active}
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] ${
+                        pill.cls
+                      } ${active ? 'ring-2 ring-[#095c7b] ring-offset-1 font-semibold' : 'opacity-80 hover:opacity-100'}`}
+                    >
+                      {pill.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Final Outcome Quick Filter */}
+              <div className="flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-slate-100">
                 <span className="text-[11px] font-medium text-slate-600 mr-1">
                   Outcomes:
                 </span>
                 {[
                   { code: 'all', label: 'All', cls: 'bg-slate-100 text-slate-800 border-slate-300' },
-                  { code: 'slate', label: 'Not Actioned', cls: 'bg-slate-100 text-slate-800 border-slate-300' },
-                  { code: 'amber', label: 'In Progress', cls: 'bg-amber-100 text-amber-900 border-amber-300' },
-                  { code: 'green', label: 'Saved (Current Rate)', cls: 'bg-emerald-100 text-emerald-900 border-emerald-300' },
-                  { code: 'teal', label: 'Saved (Lower Rate)', cls: 'bg-cyan-100 text-cyan-900 border-cyan-300' },
-                  { code: 'blue', label: 'Service Change', cls: 'bg-sky-100 text-sky-900 border-sky-300' },
-                  { code: 'red', label: 'CS Escalated / Risk', cls: 'bg-rose-100 text-rose-900 border-rose-300' },
+                  { code: 'green', label: 'Saved (Current / Same Rate)', cls: 'bg-emerald-100 text-emerald-900 border-emerald-300' },
+                  { code: 'offer_applied', label: 'Saved (Lower Rate)', cls: 'bg-cyan-100 text-cyan-900 border-cyan-300' },
+                  { code: 'service_change', label: 'Service Change', cls: 'bg-sky-100 text-sky-900 border-sky-300' },
+                  { code: 'closed_credit_issued', label: 'Credit Issued', cls: 'bg-teal-100 text-teal-900 border-teal-300' },
+                  { code: 'closed_no_change', label: 'No Change', cls: 'bg-slate-100 text-slate-800 border-slate-300' },
+                  { code: 'cancelled', label: 'Cancelled', cls: 'bg-rose-100 text-rose-900 border-rose-300' },
                 ].map((pill) => {
                   const active = colorFilter === pill.code;
                   return (
@@ -731,8 +868,9 @@ export function AccountsEnquiriesDashboard() {
                         item.sarahFollowUpAttempts?.length || 0
                       );
                       const isActive = item.id === selectedEnquiry.id;
-                      const ownerLabel =
-                        item.owner === 'Sarah' && item.assignedCsUserName
+                      const ownerLabel = isDualTeamEnquiry(item)
+                        ? `CS (${item.csTrack?.assignedToName || item.assignedCsUserName || 'Sarah'}) + Finance`
+                        : item.owner === 'Sarah' && item.assignedCsUserName
                           ? item.assignedCsUserName
                           : meta.owner;
                       return (
@@ -781,6 +919,7 @@ export function AccountsEnquiriesDashboard() {
                               {new Date(item.createdAt).toLocaleDateString('en-AU')}
                             </span>
                           </div>
+                          {renderDualTrackPills(item, true)}
                         </button>
                       );
                     })}
@@ -925,26 +1064,36 @@ export function AccountsEnquiriesDashboard() {
                                 )}
                               </td>
                               <td className="px-4 py-3 font-medium text-slate-800">
-                                <span
-                                  className={
-                                    meta.colorCode === 'red'
-                                      ? 'font-semibold text-rose-800'
-                                      : ''
-                                  }
-                                >
-                                  {item.owner === 'Sarah' && item.assignedCsUserName
-                                    ? item.assignedCsUserName
-                                    : meta.owner}
-                                </span>
+                                {isDualTeamEnquiry(item) ? (
+                                  <div className="flex flex-col items-start gap-1">
+                                    <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold bg-[#095c7b]/10 text-[#095c7b] border border-[#095c7b]/25">
+                                      CS + Finance
+                                    </span>
+                                    <span className="text-xs text-slate-700">
+                                      CS: {item.csTrack?.assignedToName || item.assignedCsUserName || 'Sarah Hart'}
+                                    </span>
+                                    <span className="text-xs text-slate-600">
+                                      Finance: Franchisee Chase
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span
+                                    className={
+                                      meta.colorCode === 'red'
+                                        ? 'font-semibold text-rose-800'
+                                        : ''
+                                    }
+                                  >
+                                    {item.owner === 'Sarah' && item.assignedCsUserName
+                                      ? item.assignedCsUserName
+                                      : meta.owner}
+                                  </span>
+                                )}
                               </td>
                               <td className="px-4 py-3">
                                 <div className="flex flex-col items-start gap-1">
                                   {renderStatusBadge(item)}
-                                  {item.isParallelOwnership && (
-                                    <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-medium bg-indigo-50 text-indigo-800 border border-indigo-200">
-                                      Parallel: CS + Finance
-                                    </span>
-                                  )}
+                                  {renderDualTrackPills(item)}
                                   {(item.status === 'franchisee_followup' ||
                                     item.financeFranchiseeTrack?.enabled) && (
                                     <span
