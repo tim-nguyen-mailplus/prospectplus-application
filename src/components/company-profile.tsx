@@ -1781,7 +1781,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         prospectPlusId: company.id,
         abn: (company as any).abn || '',
         userEmail: user?.email || userProfile?.email || undefined,
-      }).catch(() => {});
+      }).catch(() => { });
 
       setCompany(prev => ({ ...prev, customerServiceEmail: cleaned }));
       setServiceEmailValue(cleaned);
@@ -1818,7 +1818,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         prospectPlusId: company.id,
         abn: (company as any).abn || '',
         userEmail: user?.email || userProfile?.email || undefined,
-      }).catch(() => {});
+      }).catch(() => { });
 
       setCompany(prev => ({ ...prev, customerEmail: cleaned }));
       setAccountsEmailValue(cleaned);
@@ -1864,7 +1864,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
         prospectPlusId: company.id,
         abn: (company as any).abn || '',
         userEmail: user?.email || userProfile?.email || undefined,
-      }).catch(() => {});
+      }).catch(() => { });
 
       setCompany(prev => ({ ...prev, websiteUrl: formattedUrl, website: formattedUrl } as any));
       setWebsiteValue(formattedUrl);
@@ -2181,7 +2181,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
       try {
         const invoicesRef = collection(firestore, 'companies', company.id, 'invoices');
         const invoicesSnapshot = await getDocs(query(invoicesRef));
-        
+
         // Defensive deduplication by Document Number / ID:
         // Consolidates any duplicate documents (e.g. one keyed by internal ID and one by Document Number),
         // prioritizing the document with populated line items and the proper Document Number key.
@@ -4194,12 +4194,12 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                                 {row.rateSource === 'mailplus_website'
                                   ? 'mailplus.com.au/surcharges'
                                   : row.rateSource === 'custom_override'
-                                  ? row.reason || 'Customer Override'
-                                  : row.rateSource === 'invoice_snapshot'
-                                  ? 'Historical Invoice'
-                                  : row.rateSource === 'exempt'
-                                  ? 'Exempt (0%)'
-                                  : 'Website rate unavailable'}
+                                    ? row.reason || 'Customer Override'
+                                    : row.rateSource === 'invoice_snapshot'
+                                      ? 'Historical Invoice'
+                                      : row.rateSource === 'exempt'
+                                        ? 'Exempt (0%)'
+                                        : 'Website rate unavailable'}
                               </td>
                             </tr>
                           ))}
@@ -4541,6 +4541,12 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                     list.sort(compareInvoicesByDateDesc);
                     setInvoices(list);
                   });
+                  getDocs(collection(firestore, 'companies', company.id, 'activity'))
+                    .then(actSnap => {
+                      const activitiesData = actSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Activity));
+                      setCompany(prev => ({ ...prev, activity: activitiesData }));
+                    })
+                    .catch(() => { });
                 }}
               />
             )}
@@ -4698,7 +4704,12 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
                   <TabsContent value="activity" className="space-y-2 pt-4">
                     {sortedActivities.map(a => (
                       <div key={a.id} className="text-xs flex justify-between border-b pb-2 last:border-b-0 gap-4">
-                        <span className="font-medium text-foreground">{a.notes}</span>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-medium text-foreground">{a.notes}</span>
+                          {a.author && (
+                            <span className="text-[11px] text-muted-foreground">Performed by: {a.author}</span>
+                          )}
+                        </div>
                         <span className="text-muted-foreground shrink-0">{safeFormatDate(a.date, 'PPpp')}</span>
                       </div>
                     ))}

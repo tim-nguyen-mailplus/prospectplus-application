@@ -4,6 +4,7 @@ import { adminDb } from '@/services/firebase-server';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
 import { sendCSRequestNotificationEmail } from '@/lib/cancellation-email';
 import { sendCompanyCustomerUpdateToNetSuite, sendContactToNetSuite } from '@/services/netsuite';
+import { syncRecordNoteToNetSuite } from '@/lib/netsuite-note-sync';
 import { recordCustomerFuelSurchargeChange } from '@/lib/fuel-surcharge-history-server';
 import { getFranchiseeInfoForLead } from '@/lib/cancellation-franchisee-email';
 import { evaluateInvoiceUnpaid } from '@/lib/debt-management-server';
@@ -343,6 +344,8 @@ async function appendLeadActivity(
     type?: 'Call' | 'Email' | 'Note' | 'Update';
     targetCollection?: 'companies' | 'leads';
     extra?: Record<string, any>;
+    noteTitle?: string;
+    userEmail?: string;
   }
 ) {
   if (!leadId) return;
@@ -352,17 +355,47 @@ async function appendLeadActivity(
       const compSnap = await adminDb.collection('companies').doc(leadId).get().catch(() => null);
       colName = compSnap?.exists ? 'companies' : 'leads';
     }
+    const nowIso = new Date().toISOString();
     await adminDb
       .collection(colName)
       .doc(leadId)
       .collection('activity')
       .add({
         type: options?.type || 'Update',
-        date: new Date().toISOString(),
+        date: nowIso,
         notes,
         author,
         ...(options?.extra || {}),
       });
+
+    if (options?.type !== 'Email' && notes?.trim()) {
+      const resolvedTitle = options?.noteTitle || `Accounts Enquiry Note - ${author || 'User'}`;
+      await adminDb
+        .collection(colName)
+        .doc(leadId)
+        .collection('notes')
+        .add({
+          content: notes.trim(),
+          author: author || 'Accounts Enquiry',
+          date: nowIso,
+          title: resolvedTitle,
+          source: 'accounts_enquiry',
+          syncedWithNetSuite: true,
+          createdAt: FieldValue.serverTimestamp(),
+          ...(options?.extra || {}),
+        });
+
+      const resolvedUserEmail =
+        options?.userEmail || (author && author.includes('@') ? author.trim() : undefined);
+      await syncRecordNoteToNetSuite({
+        db: adminDb,
+        collectionName: colName,
+        recordId: leadId,
+        noteTitle: resolvedTitle,
+        noteBody: notes.trim(),
+        userEmail: resolvedUserEmail,
+      });
+    }
   } catch (err) {
     console.warn('[AccountsEnquiry] Failed to log customer activity:', err);
   }

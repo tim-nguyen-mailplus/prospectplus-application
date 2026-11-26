@@ -176,7 +176,7 @@ export function LogNoteDialog({ lead, onNoteLogged, isOpen, onOpenChange, collec
         };
         
         const targetCollection = collectionName || (lead.isFromCompaniesCollection ? 'companies' : ((lead as any).type === 'companies' ? 'companies' : ((lead as any).type === 'leads' ? 'leads' : undefined)));
-        await logNoteActivity(lead.id, newNote, targetCollection);
+        await logNoteActivity(lead.id, { ...newNote, userEmail: user.email || undefined }, targetCollection);
         onNoteLogged(newNote);
         
         const endTime = performance.now();

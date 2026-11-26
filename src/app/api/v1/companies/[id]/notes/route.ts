@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { validateExternalApiKey } from '@/lib/external-api-auth';
 import { findLeadByIdOrInternalId } from '@/lib/lead-lookup';
+import { syncRecordNoteToNetSuite } from '@/lib/netsuite-note-sync';
 
 export const dynamic = 'force-dynamic';
 
@@ -102,6 +103,7 @@ export async function POST(
       author,
       date: nowISO,
       type: noteType,
+      syncedWithNetSuite: true,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp()
     };
@@ -115,6 +117,17 @@ export async function POST(
       : parentRef.collection('notes').doc();
 
     await targetNoteRef.set(notePayload, { merge: true });
+
+    // Sync note to NetSuite 1900 (updateCustomer)
+    const userEmail = String(body.userEmail || body.authorEmail || req.headers.get('x-user-email') || '').trim() || undefined;
+    await syncRecordNoteToNetSuite({
+      db,
+      collectionName,
+      recordId: leadId,
+      noteTitle: title || `Note - ${author}`,
+      noteBody: content,
+      userEmail,
+    });
 
     // Update parent metadata for fast indexing & sorting
     await parentRef.update({

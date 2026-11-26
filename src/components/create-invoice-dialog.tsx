@@ -3291,7 +3291,7 @@ export function CreateInvoiceWorkbench({
           fuelSurchargePercent,
           fuelSurchargeAmount,
           requestorUid: user?.uid,
-          requestorName: userProfile?.displayName || userProfile?.name || 'Administrator',
+          requestorName: userProfile?.displayName || userProfile?.name || [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ').trim() || user?.displayName || user?.email || userProfile?.email || 'Administrator',
           requestorRole: userProfile?.activeRole || 'Admin',
           requestorEmail: user?.email || userProfile?.email || '',
         };
@@ -3505,7 +3505,7 @@ export function CreateInvoiceWorkbench({
               })),
             adminFeeRows: [], // Parent account strictly receives only Counter Banking, no admin fee
             requestorUid: user?.uid,
-            requestorName: userProfile?.displayName || userProfile?.name || 'Administrator',
+            requestorName: userProfile?.displayName || userProfile?.name || [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ').trim() || user?.displayName || user?.email || userProfile?.email || 'Administrator',
             requestorRole: userProfile?.activeRole || 'Admin',
             requestorEmail: user?.email || userProfile?.email || ''
           };
@@ -3590,7 +3590,7 @@ export function CreateInvoiceWorkbench({
               ? [{ qty: String(adminFeeQty || 1), rate: Number(adminFeeRate).toFixed(2) }]
               : [],
             requestorUid: user?.uid,
-            requestorName: userProfile?.displayName || userProfile?.name || 'Administrator',
+            requestorName: userProfile?.displayName || userProfile?.name || [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ').trim() || user?.displayName || user?.email || userProfile?.email || 'Administrator',
             requestorRole: userProfile?.activeRole || 'Admin',
             requestorEmail: user?.email || userProfile?.email || ''
           };
@@ -3797,7 +3797,7 @@ export function CreateInvoiceWorkbench({
         fuelSurchargePercent,
         fuelSurchargeAmount,
         requestorUid: user?.uid,
-        requestorName: userProfile?.displayName || userProfile?.name || 'Administrator',
+        requestorName: userProfile?.displayName || userProfile?.name || [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ').trim() || user?.displayName || user?.email || userProfile?.email || 'Administrator',
         requestorRole: userProfile?.activeRole || 'Admin',
         requestorEmail: user?.email || userProfile?.email || ''
       };
@@ -5117,8 +5117,8 @@ export function CreateInvoiceWorkbench({
                       franchiseeName
                         ? `${franchiseeName}${franchiseeId ? ` (${franchiseeId})` : ''}`
                         : franchiseeId
-                        ? `Franchisee ID: ${franchiseeId}`
-                        : 'Assigned Franchisee'
+                          ? `Franchisee ID: ${franchiseeId}`
+                          : 'Assigned Franchisee'
                     }
                     disabled
                     className="h-8 text-xs font-medium bg-slate-100 text-slate-700 cursor-not-allowed pr-7 border-slate-300"
@@ -5708,12 +5708,12 @@ export function CreateInvoiceWorkbench({
                               const q = serviceMenuSearch.trim().toLowerCase();
                               const filtered = q
                                 ? linkedAvailableServices.filter(
-                                    (srv) =>
-                                      srv.itemName.toLowerCase().includes(q) ||
-                                      (srv.description || '').toLowerCase().includes(q) ||
-                                      (srv.code || '').toLowerCase().includes(q) ||
-                                      String(srv.itemId || '').toLowerCase().includes(q)
-                                  )
+                                  (srv) =>
+                                    srv.itemName.toLowerCase().includes(q) ||
+                                    (srv.description || '').toLowerCase().includes(q) ||
+                                    (srv.code || '').toLowerCase().includes(q) ||
+                                    String(srv.itemId || '').toLowerCase().includes(q)
+                                )
                                 : linkedAvailableServices;
                               return (
                                 <>
@@ -5788,12 +5788,12 @@ export function CreateInvoiceWorkbench({
                               const q = extraMenuSearch.trim().toLowerCase();
                               const filtered = q
                                 ? availableExtras.filter(
-                                    (ext) =>
-                                      ext.itemName.toLowerCase().includes(q) ||
-                                      (ext.description || '').toLowerCase().includes(q) ||
-                                      (ext.code || '').toLowerCase().includes(q) ||
-                                      String(ext.itemId || '').toLowerCase().includes(q)
-                                  )
+                                  (ext) =>
+                                    ext.itemName.toLowerCase().includes(q) ||
+                                    (ext.description || '').toLowerCase().includes(q) ||
+                                    (ext.code || '').toLowerCase().includes(q) ||
+                                    String(ext.itemId || '').toLowerCase().includes(q)
+                                )
                                 : availableExtras;
                               return (
                                 <>
@@ -5898,12 +5898,12 @@ export function CreateInvoiceWorkbench({
                             const q = serviceMenuSearch.trim().toLowerCase();
                             const filtered = q
                               ? availableServices.filter(
-                                  (srv) =>
-                                    srv.itemName.toLowerCase().includes(q) ||
-                                    (srv.description || '').toLowerCase().includes(q) ||
-                                    (srv.code || '').toLowerCase().includes(q) ||
-                                    String(srv.itemId || '').toLowerCase().includes(q)
-                                )
+                                (srv) =>
+                                  srv.itemName.toLowerCase().includes(q) ||
+                                  (srv.description || '').toLowerCase().includes(q) ||
+                                  (srv.code || '').toLowerCase().includes(q) ||
+                                  String(srv.itemId || '').toLowerCase().includes(q)
+                              )
                               : availableServices;
                             return (
                               <>
@@ -5978,12 +5978,12 @@ export function CreateInvoiceWorkbench({
                             const q = extraMenuSearch.trim().toLowerCase();
                             const filtered = q
                               ? availableExtras.filter(
-                                  (ext) =>
-                                    ext.itemName.toLowerCase().includes(q) ||
-                                    (ext.description || '').toLowerCase().includes(q) ||
-                                    (ext.code || '').toLowerCase().includes(q) ||
-                                    String(ext.itemId || '').toLowerCase().includes(q)
-                                )
+                                (ext) =>
+                                  ext.itemName.toLowerCase().includes(q) ||
+                                  (ext.description || '').toLowerCase().includes(q) ||
+                                  (ext.code || '').toLowerCase().includes(q) ||
+                                  String(ext.itemId || '').toLowerCase().includes(q)
+                              )
                               : availableExtras;
                             return (
                               <>

@@ -197,13 +197,14 @@ export async function POST(req: NextRequest) {
       (e) => e.toLowerCase().trim() === reqEmail
     );
 
+    let requestorUserData: any = null;
     if (requestorUid) {
       const userDoc = await db.collection('users').doc(requestorUid).get();
       if (userDoc.exists) {
-        const userData = { uid: requestorUid, ...userDoc.data() };
+        requestorUserData = { uid: requestorUid, ...userDoc.data() };
         isAllowedUser =
-          canCreateCustomerInvoice(userData as any) ||
-          canAccessCustomerInvoicing(userData as any);
+          canCreateCustomerInvoice(requestorUserData as any) ||
+          canAccessCustomerInvoicing(requestorUserData as any);
       }
     } else if (normalizedRole !== 'franchisee') {
       isAllowedUser =
@@ -351,8 +352,8 @@ export async function POST(req: NextRequest) {
       );
 
       // Priority: matched.netsuiteItemId -> matched.id -> catalogMatch.netsuiteItemId -> l.itemId
-      const finalItemId = matched?.netsuiteItemId 
-        ? String(matched.netsuiteItemId).trim() 
+      const finalItemId = matched?.netsuiteItemId
+        ? String(matched.netsuiteItemId).trim()
         : matched?.id
           ? String(matched.id).trim()
           : catalogMatch?.netsuiteItemId
@@ -362,8 +363,8 @@ export async function POST(req: NextRequest) {
               : candidateId;
 
       // Priority: matched.netsuiteItemName -> matched.name -> catalogMatch.netsuiteItemName -> l.itemName
-      const finalItemName = matched?.netsuiteItemName 
-        ? String(matched.netsuiteItemName).trim() 
+      const finalItemName = matched?.netsuiteItemName
+        ? String(matched.netsuiteItemName).trim()
         : matched?.name
           ? String(matched.name).trim()
           : catalogMatch?.netsuiteItemName
@@ -484,16 +485,16 @@ export async function POST(req: NextRequest) {
             if (invMonths.includes(resolvedBillingMonth)) {
               const existingInvoiceId = String(
                 (invData as any).invoiceDocumentID ||
-                  (invData as any).documentId ||
-                  docSnap.id
+                (invData as any).documentId ||
+                docSnap.id
               ).trim();
               const [yr, mo] = resolvedBillingMonth.split('-').map(Number);
               const monthLabel =
                 yr && mo
                   ? new Date(yr, mo - 1, 1).toLocaleString('en-AU', {
-                      month: 'long',
-                      year: 'numeric',
-                    })
+                    month: 'long',
+                    year: 'numeric',
+                  })
                   : resolvedBillingMonth;
 
               console.warn(
@@ -556,8 +557,8 @@ export async function POST(req: NextRequest) {
         rawResponse: netSuiteRes.rawResponse
       });
       return NextResponse.json(
-        { 
-          success: false, 
+        {
+          success: false,
           error: netSuiteRes.error || 'NetSuite failed to create customer invoice',
           debugPayload: netSuitePayload,
           rawResponse: netSuiteRes.rawResponse
@@ -637,7 +638,7 @@ export async function POST(req: NextRequest) {
 
     // Append Account Administration Fee to line items in Firestore if included
     if (Array.isArray(adminFeeRows) && adminFeeRows.length > 0) {
-      const adminFeeService = firestoreServices.find((s: any) => 
+      const adminFeeService = firestoreServices.find((s: any) =>
         String(s.code || '').toLowerCase().includes('admin') ||
         String(s.name || '').toLowerCase().includes('admin fee') ||
         String(s.netsuiteItemName || '').toLowerCase().includes('admin fee')
@@ -754,11 +755,22 @@ export async function POST(req: NextRequest) {
 
     const resolvedMaapBankAcctNo = String(
       maapBankAcctNo ||
-        companyData.maapBankAcctNo ||
-        companyData.maap_bank_acct_no ||
-        companyData.maapBankAccountNo ||
-        companyData.accountNo ||
-        ''
+      companyData.maapBankAcctNo ||
+      companyData.maap_bank_acct_no ||
+      companyData.maapBankAccountNo ||
+      companyData.accountNo ||
+      ''
+    ).trim();
+
+    const resolvedAuthorName = String(
+      requestorUserData?.displayName ||
+      requestorUserData?.name ||
+      [requestorUserData?.firstName, requestorUserData?.lastName].filter(Boolean).join(' ').trim() ||
+      (requestorName && String(requestorName).trim().toLowerCase() !== 'administrator' ? requestorName : '') ||
+      requestorUserData?.email ||
+      requestorEmail ||
+      requestorName ||
+      'Administrator'
     ).trim();
 
     const firestoreInvoiceDoc = {
@@ -813,7 +825,7 @@ export async function POST(req: NextRequest) {
       appCreated: true,
       createdByUser: {
         uid: requestorUid || null,
-        name: requestorName || 'Administrator',
+        name: resolvedAuthorName,
         role: requestorRole || 'Admin'
       },
       createdAt: new Date().toISOString(),
@@ -848,14 +860,14 @@ export async function POST(req: NextRequest) {
               ...firestoreInvoiceDoc,
               ...(linkedBillData
                 ? {
-                    linkedBillId: linkedBillData.id,
-                  }
+                  linkedBillId: linkedBillData.id,
+                }
                 : {}),
             },
             { merge: true }
           );
         }
-      } catch {}
+      } catch { }
     }
 
     // 6. Update company's services (and any associated lead's services) in Firestore so future invoices default to the selected frequency & rate
@@ -1089,17 +1101,46 @@ export async function POST(req: NextRequest) {
       console.warn('[Invoice Create API] Failed to update customer services array:', svcUpdateErr);
     }
 
-    // 7. Log activity audit record
+    // 7. Log activity audit record on company profile (and mirror to counterpart lead/company doc if present)
     try {
       const poDesc = finalPoNumber ? ` (PO: ${finalPoNumber})` : '';
-      await companyDocRef.collection('activity').add({
+      const activityPayload = {
         type: 'Update',
         notes: `Created NetSuite Invoice #${invoiceId}${poDesc} for billing period ${periodStartDate} - ${periodEndDate}. Total: $${invoiceTotalNumber.toFixed(2)} (${normalizedItems.length} line item${normalizedItems.length === 1 ? '' : 's'}).`,
-        author: requestorName || 'Administrator',
+        author: resolvedAuthorName,
+        ...(requestorUid ? { authorUid: requestorUid } : {}),
         date: new Date().toISOString(),
         isAutomated: false,
-        source: 'manual_invoice_creation'
-      });
+        source: 'manual_invoice_creation',
+        invoiceId: String(invoiceId),
+      };
+
+      const targetActivityRefs = new Map<string, FirebaseFirestore.DocumentReference>();
+      targetActivityRefs.set(companyDocRef.path, companyDocRef);
+
+      if (resolvedCompanyDocId) {
+        if (!companyDocRef.path.startsWith('leads/')) {
+          const mirrorLeadRef = db.collection('leads').doc(resolvedCompanyDocId);
+          const mirrorLeadSnap = await mirrorLeadRef.get().catch(() => null);
+          if (mirrorLeadSnap?.exists) {
+            targetActivityRefs.set(mirrorLeadRef.path, mirrorLeadRef);
+          }
+        } else {
+          const mirrorCompRef = db.collection('companies').doc(resolvedCompanyDocId);
+          const mirrorCompSnap = await mirrorCompRef.get().catch(() => null);
+          if (mirrorCompSnap?.exists) {
+            targetActivityRefs.set(mirrorCompRef.path, mirrorCompRef);
+          }
+        }
+      }
+
+      await Promise.all(
+        Array.from(targetActivityRefs.values()).map((ref) =>
+          ref.collection('activity').add(activityPayload).catch((err) => {
+            console.warn(`[Invoice Create API] Could not record activity entry on ${ref.path}:`, err);
+          })
+        )
+      );
     } catch (actErr) {
       console.warn('[Invoice Create API] Could not record activity entry:', actErr);
     }

@@ -6,9 +6,23 @@ import {
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
-    const enquiries = await listAccountsEnquiries();
+    const { searchParams } = new URL(req.url);
+    const leadId = searchParams.get('leadId')?.trim();
+    const netsuiteId = searchParams.get('netsuiteId')?.trim();
+
+    let enquiries = await listAccountsEnquiries();
+    if (leadId || netsuiteId) {
+      enquiries = enquiries.filter((e) => {
+        if (leadId && e.leadId === leadId) return true;
+        if (netsuiteId && e.netsuiteId === netsuiteId) return true;
+        if (leadId && e.netsuiteId === leadId) return true;
+        if (netsuiteId && e.leadId === netsuiteId) return true;
+        return false;
+      });
+    }
+
     return NextResponse.json({ success: true, enquiries });
   } catch (error: any) {
     console.error('[GET /api/accounts-enquiries] Error:', error);

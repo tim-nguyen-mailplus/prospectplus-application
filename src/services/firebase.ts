@@ -2668,44 +2668,41 @@ async function logCsCallActivity(
     ]);
 }
 
-async function logNoteActivity(leadId: string, noteData: { content: string; author: string, date: string, title?: string }, collectionName?: 'leads' | 'companies' | string): Promise<void> {
+async function logNoteActivity(leadId: string, noteData: { content: string; author: string; date: string; title?: string; userEmail?: string }, collectionName?: 'leads' | 'companies' | string): Promise<void> {
     const colName = (collectionName === 'companies' || collectionName === 'leads')
         ? collectionName
         : await getLeadOrCompanyCollection(leadId);
 
-    const noteDocRef = await addDoc(collection(firestore, colName, leadId, 'notes'), { ...noteData, syncedWithNetSuite: false });
+    const { userEmail: providedUserEmail, ...firestoreNoteData } = noteData;
+    await addDoc(collection(firestore, colName, leadId, 'notes'), { ...firestoreNoteData, syncedWithNetSuite: true });
     await logActivity(leadId, { type: 'Update', notes: `Note added: ${noteData.content.substring(0, 100)}...`, date: noteData.date }, colName);
 
-    if (colName === 'companies') {
-        try {
-            const compRef = doc(firestore, 'companies', leadId);
-            const compSnap = await getDoc(compRef);
-            if (compSnap.exists()) {
-                const compData = compSnap.data() || {};
-                const netSuiteRes = await sendCompanyCustomerUpdateToNetSuite({
-                    internalId: compData.internalId || compData.netsuiteId || (/^\d+$/.test(String(leadId)) ? String(leadId) : '') || leadId,
-                    companyName: compData.companyName || '',
-                    abn: compData.abn || '',
-                    email: compData.customerServiceEmail || compData.email || '',
-                    serviceEmail: compData.customerServiceEmail || compData.email || '',
-                    accountsEmail: compData.customerEmail || '',
-                    phone: compData.customerPhone || compData.phone || '',
-                    website: compData.websiteUrl || compData.website || '',
-                    industry: compData.industryCategory || '',
-                    franchiseeId: compData.franchisee_id || compData.franchiseeId || '',
-                    prospectPlusId: compData.prospectPlusId || leadId,
-                    noteTitle: noteData.title || `Note - ${noteData.author || 'User'}`,
-                    noteBody: noteData.content || '',
-                    noteAuthorId: '1952193',
-                    userEmail: getAuth(app).currentUser?.email || undefined,
-                });
-                if (netSuiteRes && netSuiteRes.success && noteDocRef?.id) {
-                    await updateDoc(doc(firestore, 'companies', leadId, 'notes', noteDocRef.id), { syncedWithNetSuite: true }).catch(() => { });
-                }
-            }
-        } catch (nsErr) {
-            console.error('[NetSuite Note Sync Error] Failed to sync note to NetSuite for company:', nsErr);
+    try {
+        const recordRef = doc(firestore, colName, leadId);
+        const recordSnap = await getDoc(recordRef);
+        if (recordSnap.exists()) {
+            const recordData = recordSnap.data() || {};
+            const resolvedUserEmail = providedUserEmail || getAuth(app).currentUser?.email || undefined;
+            await sendCompanyCustomerUpdateToNetSuite({
+                internalId: recordData.internalId || recordData.internalid || recordData.netsuiteId || (/^\d+$/.test(String(leadId)) ? String(leadId) : '') || leadId,
+                companyName: recordData.companyName || '',
+                abn: recordData.abn || '',
+                email: recordData.customerServiceEmail || recordData.email || '',
+                serviceEmail: recordData.customerServiceEmail || recordData.email || '',
+                accountsEmail: recordData.customerEmail || '',
+                phone: recordData.customerPhone || recordData.phone || '',
+                website: recordData.websiteUrl || recordData.website || '',
+                industry: recordData.industryCategory || '',
+                franchiseeId: recordData.franchisee_id || recordData.franchiseeId || '',
+                prospectPlusId: recordData.prospectPlusId || leadId,
+                noteTitle: noteData.title || `Note - ${noteData.author || 'User'}`,
+                noteBody: noteData.content || '',
+                noteAuthorId: '1952193',
+                userEmail: resolvedUserEmail,
+            });
         }
+    } catch (nsErr) {
+        console.error(`[NetSuite Note Sync Error] Failed to sync note to NetSuite for ${colName}:`, nsErr);
     }
 
     try {

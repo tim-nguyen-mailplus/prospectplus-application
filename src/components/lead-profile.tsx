@@ -2019,6 +2019,31 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   // Cancellation Request Dialog State
   const [isCancelDialogOpen, setIsCancelDialogOpen] = useState(false);
   const [isLogEnquiryDialogOpen, setIsLogEnquiryDialogOpen] = useState(false);
+  const [linkedAccountsEnquiries, setLinkedAccountsEnquiries] = useState<Array<{ id: string; enquiryType?: string; status?: string; invoiceNumber?: string; summary?: string; createdAt?: string }>>([]);
+
+  const fetchLinkedAccountsEnquiries = useCallback(async () => {
+    if (!isCompanyProfile || !lead?.id) {
+      setLinkedAccountsEnquiries([]);
+      return;
+    }
+    try {
+      const qs = new URLSearchParams({ leadId: lead.id });
+      const nsId = String((lead as any).netsuiteId || (lead as any).internalId || '').trim();
+      if (nsId) qs.set('netsuiteId', nsId);
+      const res = await fetch(`/api/accounts-enquiries?${qs.toString()}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.enquiries)) {
+        setLinkedAccountsEnquiries(data.enquiries);
+      }
+    } catch {
+      // Non-blocking
+    }
+  }, [isCompanyProfile, lead?.id, (lead as any)?.netsuiteId, (lead as any)?.internalId]);
+
+  useEffect(() => {
+    fetchLinkedAccountsEnquiries();
+  }, [fetchLinkedAccountsEnquiries]);
   const [cancelMode, setCancelMode] = useState<'request' | 'cancel'>('request');
   const [isEditNoteOpen, setIsEditNoteOpen] = useState(false);
   const [noteToEdit, setNoteToEdit] = useState<Note | null>(null);
@@ -11575,9 +11600,20 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                         <div key={note.id} className="text-sm border-l-2 pl-4 py-1.5 border-[#095c7b]/40 bg-slate-50/50 rounded-r-lg pr-3 flex justify-between items-start group">
                           <div className="space-y-1 pr-4 flex-1">
                             <p className="whitespace-pre-wrap text-slate-800">{note.content}</p>
-                            <p className="text-xs text-muted-foreground mt-1">
-                              {safeFormatDate(note.date, 'PPpp')} by <span className="font-medium text-slate-700">{note.author}</span>
-                            </p>
+                            <div className="flex flex-wrap items-center gap-2 mt-1">
+                              <p className="text-xs text-muted-foreground">
+                                {safeFormatDate(note.date, 'PPpp')} by <span className="font-medium text-slate-700">{note.author}</span>
+                              </p>
+                              {(note as any).enquiryId && (
+                                <Link
+                                  href={`/admin/accounts-enquiries?enquiryId=${encodeURIComponent(String((note as any).enquiryId))}`}
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#095c7b] hover:underline bg-sky-50 border border-sky-200 rounded px-1.5 py-0.5"
+                                >
+                                  <ExternalLink className="h-3 w-3" />
+                                  View Accounts Enquiry
+                                </Link>
+                              )}
+                            </div>
                           </div>
                           {note.author === user?.displayName && (
                             <Button
@@ -13365,6 +13401,34 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           <Mail className="mr-2 h-3.5 w-3.5 text-[#095c7b]" />Log Accounts Enquiry
                         </Button>
                       )}
+                      {isCompanyProfile && linkedAccountsEnquiries.length > 0 && (
+                        <div className="space-y-1 pt-1">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block px-1">
+                            Linked Accounts Enquiries ({linkedAccountsEnquiries.length})
+                          </span>
+                          <div className="space-y-1 max-h-36 overflow-y-auto pr-0.5">
+                            {linkedAccountsEnquiries.map((enq) => (
+                              <Button
+                                key={enq.id}
+                                variant="outline"
+                                className="w-full justify-between font-medium bg-white hover:bg-sky-50/70 text-slate-700 border-slate-200 hover:border-[#095c7b]/40 h-8 text-xs px-2.5"
+                                onClick={() => router.push(`/admin/accounts-enquiries?enquiryId=${encodeURIComponent(enq.id)}`)}
+                                title={enq.summary || 'Open linked Accounts Enquiry'}
+                              >
+                                <span className="flex items-center gap-1.5 truncate">
+                                  <ExternalLink className="h-3 w-3 text-[#095c7b] shrink-0" />
+                                  <span className="truncate">
+                                    {enq.invoiceNumber ? `Inv ${enq.invoiceNumber}` : (enq.enquiryType || 'Accounts Enquiry')}
+                                  </span>
+                                </span>
+                                <Badge variant="secondary" className="text-[10px] px-1.5 py-0 h-4 shrink-0 capitalize">
+                                  {String(enq.status || 'open').replace(/_/g, ' ')}
+                                </Badge>
+                              </Button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       {activeCsRequest ? (
                         <Button
                           className="w-full justify-between font-semibold bg-amber-50 hover:bg-amber-100 text-amber-900 border-amber-300 hover:border-amber-400 shadow-2xs transition-all h-9 text-xs"
@@ -13968,7 +14032,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       />
       <LogEnquiryDialog
         open={isLogEnquiryDialogOpen}
-        onOpenChange={setIsLogEnquiryDialogOpen}
+        onOpenChange={(open) => {
+          setIsLogEnquiryDialogOpen(open);
+          if (!open) {
+            fetchLinkedAccountsEnquiries();
+          }
+        }}
         source="customer_profile"
         preselectedCustomer={lead ? {
           leadId: lead.id,
@@ -15676,6 +15745,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
           onOpenChange={setIsCreateInvoiceOpen}
           company={lead}
           onInvoiceCreated={() => {
+            const primaryCol = isCompanyProfile ? 'companies' : 'leads';
             const invoicesRef = collection(firestore, 'companies', lead.id, 'invoices');
             getDocs(query(invoicesRef)).then(snapshot => {
               const invoicesData = snapshot.docs.map(doc => ({
@@ -15685,6 +15755,15 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               invoicesData.sort(compareInvoicesByDateDesc);
               setInvoices(invoicesData);
             });
+            getDocs(collection(firestore, primaryCol, lead.id, 'activity'))
+              .then(actSnap => {
+                const activitiesData = actSnap.docs.map(doc => ({
+                  id: doc.id,
+                  ...doc.data()
+                })) as Activity[];
+                setLead(prev => ({ ...prev, activity: activitiesData }));
+              })
+              .catch(() => { });
           }}
         />
       )}

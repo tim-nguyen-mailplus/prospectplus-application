@@ -227,6 +227,7 @@ export function LeadNotesDialog({ isOpen, onClose, lead, onNoteAdded, collection
         content: newNote.trim(),
         author: authorName,
         date: nowStr,
+        userEmail: userProfile?.email || undefined,
       }, colType);
 
       const addedItem: ActivityItem = {

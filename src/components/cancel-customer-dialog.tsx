@@ -12,11 +12,12 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { Loader } from '@/components/ui/loader';
 import { LossReasonPicker } from '@/components/loss-reason-picker';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
-import { logActivity, getPendingItemsForLead, resolvePendingItemsForLead } from '@/services/firebase';
+import { logActivity, logNoteActivity, getPendingItemsForLead, resolvePendingItemsForLead } from '@/services/firebase';
 import { firestore, storage } from '@/lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { collection, doc, getDoc, updateDoc, addDoc, getDocs } from 'firebase/firestore';
@@ -57,6 +58,7 @@ export function CancelCustomerDialog({
   const [selectedThemeId, setSelectedThemeId] = useState('');
   const [selectedWhyId, setSelectedWhyId] = useState('');
   const [selectedReasonId, setSelectedReasonId] = useState('');
+  const [cancellationNotes, setCancellationNotes] = useState('');
   const [proofAttachments, setProofAttachments] = useState<Array<{ name: string; url: string; size?: number; type?: string; uploadedAt?: string }>>([]);
   const [uploadingProofFile, setUploadingProofFile] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -83,6 +85,7 @@ export function CancelCustomerDialog({
       setSelectedThemeId('');
       setSelectedWhyId('');
       setSelectedReasonId('');
+      setCancellationNotes('');
       setProofAttachments([]);
 
       const fetchHierarchy = async () => {
@@ -255,6 +258,11 @@ export function CancelCustomerDialog({
           (/^\d+$/.test(String(lead.id).trim()) ? String(lead.id).trim() : '')
         ).trim();
 
+        const trimmedNotes = cancellationNotes.trim();
+        const cancellationSummaryNote = trimmedNotes
+          ? `Direct cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}. Notes: ${trimmedNotes}`
+          : `Direct cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}.`;
+
         const updates: any = {
           ...(isFutureCancellation
             ? {
@@ -269,7 +277,7 @@ export function CancelCustomerDialog({
                   cancellationThemeId: selectedThemeId || '',
                   cancellationCategory: whyName,
                   cancellationWhyId: selectedWhyId || '',
-                  notes: `Direct cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}.`,
+                  notes: cancellationSummaryNote,
                   processedBy: `${staffName} (${userEmail})`,
                   processedAt: nowIso,
                 },
@@ -289,6 +297,7 @@ export function CancelCustomerDialog({
           cancellationWhyId: selectedWhyId || '',
           cancellationdate: cancellationDate,
           cancellationDate: cancellationDate,
+          ...(trimmedNotes ? { cancellationNotes: trimmedNotes } : {}),
           cancellationProcessedAt: nowIso,
           cancellationProcessedBy: `${staffName} (${userEmail})`,
           serviceCancelledOnDate: nowIso,
@@ -296,8 +305,8 @@ export function CancelCustomerDialog({
         };
 
         const directCancelNotes = isFutureCancellation
-          ? `Direct customer cancellation scheduled by ${staffName} for ${cancellationDate} (customer will be marked as Lost Customer and deactivated in MailPlus on ${cancellationDate}). Requested By (External): ${requestedBy.trim()}. Theme: ${themeName}, Why: ${whyName}, Reason: ${reasonName}.`
-          : `Direct customer cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}. Effective Date: ${cancellationDate}. Theme: ${themeName}, Why: ${whyName}, Reason: ${reasonName}.`;
+          ? `Direct customer cancellation scheduled by ${staffName} for ${cancellationDate} (customer will be marked as Lost Customer and deactivated in MailPlus on ${cancellationDate}). Requested By (External): ${requestedBy.trim()}. Theme: ${themeName}, Why: ${whyName}, Reason: ${reasonName}.${trimmedNotes ? ` Notes: ${trimmedNotes}` : ''}`
+          : `Direct customer cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}. Effective Date: ${cancellationDate}. Theme: ${themeName}, Why: ${whyName}, Reason: ${reasonName}.${trimmedNotes ? ` Notes: ${trimmedNotes}` : ''}`;
 
         if (existsInCompany) {
           await updateDoc(companyRef, updates);
@@ -325,6 +334,30 @@ export function CancelCustomerDialog({
           );
         }
 
+        if (trimmedNotes) {
+          const primaryNoteCollection = existsInCompany ? 'companies' : 'leads';
+          await logNoteActivity(
+            lead.id,
+            {
+              content: trimmedNotes,
+              author: staffName,
+              date: nowIso,
+              title: 'Direct Cancellation Note',
+              userEmail: userEmail !== 'System' ? userEmail : undefined,
+            },
+            primaryNoteCollection
+          );
+          if (existsInCompany && existsInLead) {
+            await addDoc(collection(firestore, 'leads', lead.id, 'notes'), {
+              content: trimmedNotes,
+              author: staffName,
+              date: nowIso,
+              title: 'Direct Cancellation Note',
+              syncedWithNetSuite: true,
+            });
+          }
+        }
+
         const cancelPayload = {
           source: 'company_profile',
           requestType: 'cancellation' as const,
@@ -347,7 +380,9 @@ export function CancelCustomerDialog({
           cancellationCategory: whyName,
           status: 'Cancelled',
           attachments: proofAttachments,
-          notes: `Direct cancellation completed by ${staffName}`,
+          notes: trimmedNotes
+            ? `${trimmedNotes} (Direct cancellation completed by ${staffName})`
+            : `Direct cancellation completed by ${staffName}`,
           originalServices: lead.services || [],
           requestedBy: requestedBy.trim(),
           capturedBy: capturedBy.trim(),
@@ -376,7 +411,7 @@ export function CancelCustomerDialog({
               cancellationReason: reasonName,
               cancellationDate,
               trueServiceCancellationDate: cancellationDate,
-              cancellationNotes: `Direct cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}.`,
+              cancellationNotes: cancellationSummaryNote,
               processedBy: staffName,
               processedByEmail: userEmail,
               customFrom: userEmail ? `${staffName} <${userEmail}>` : undefined,
@@ -406,7 +441,7 @@ export function CancelCustomerDialog({
                 cancellationWhyId: selectedWhyId || '',
                 cancellationReason: reasonName,
                 cancellationReasonId: selectedReasonId || '',
-                cancellationNotes: '',
+                cancellationNotes: trimmedNotes,
                 cancellationDate,
                 trueServiceCancellationDate: cancellationDate,
                 processedBy: `${staffName} (${userEmail})`,
@@ -430,7 +465,7 @@ export function CancelCustomerDialog({
               cancellationReason: reasonName,
               cancellationReasonId: selectedReasonId || '',
               cancellationDate: cancellationDate,
-              cancellationNotes: `Direct cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}.`,
+              cancellationNotes: cancellationSummaryNote,
             });
           } catch (nsErr) {
             console.error("NetSuite outcome sync failed during direct cancellation:", nsErr);
@@ -473,7 +508,23 @@ export function CancelCustomerDialog({
         });
 
         onOpenChange(false);
-        onSuccess?.(updates);
+        onSuccess?.({
+          ...updates,
+          ...(trimmedNotes
+            ? {
+                notes: [
+                  {
+                    id: `temp-${Date.now()}`,
+                    date: nowIso,
+                    author: staffName,
+                    content: trimmedNotes,
+                    syncedWithNetSuite: true,
+                  },
+                  ...(lead.notes || []),
+                ],
+              }
+            : {}),
+        });
       } else {
         // Non-admin or explicit cancellation request
         const updates: any = {
@@ -681,6 +732,25 @@ export function CancelCustomerDialog({
               disabled={isSubmitting}
             />
           </div>
+
+          {isDirectCancel && (
+            <div className="pt-3 border-t border-slate-200 space-y-2">
+              <Label htmlFor="cancellationNotes" className="font-semibold text-slate-900 block">
+                Cancellation Notes <span className="text-slate-500 font-normal">(Optional)</span>
+              </Label>
+              <Textarea
+                id="cancellationNotes"
+                placeholder="Enter any notes about this cancellation (saved under Company Notes)..."
+                value={cancellationNotes}
+                onChange={(e) => setCancellationNotes(e.target.value)}
+                disabled={isSubmitting}
+                rows={3}
+              />
+              <p className="text-[11px] text-slate-500">
+                Any notes entered here will be saved under the Company Notes section.
+              </p>
+            </div>
+          )}
 
           {/* Proof Document Attachments */}
           <div className="pt-3 border-t border-slate-200 space-y-2">

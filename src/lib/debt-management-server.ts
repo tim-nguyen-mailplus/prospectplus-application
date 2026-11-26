@@ -25,8 +25,55 @@ import {
 import { sendCancellationNotificationEmail } from './cancellation-email';
 import { sendPhysicalEmail } from './email-dispatcher';
 import { differenceInCalendarDays, parseISO, isValid, format } from 'date-fns';
-import { Firestore } from 'firebase-admin/firestore';
+import { FieldValue, Firestore } from 'firebase-admin/firestore';
 import { recordCustomerFuelSurchargeChange } from '@/lib/fuel-surcharge-history-server';
+import { syncRecordNoteToNetSuite } from '@/lib/netsuite-note-sync';
+
+/**
+ * Mirrors a Debt Management note into `companies/{companyId}/notes` with
+ * `syncedWithNetSuite: true` and calls NetSuite 1900 `updateCustomer`.
+ */
+async function mirrorDebtNoteToCompanyAndNetSuite(
+  db: Firestore,
+  params: {
+    companyId: string;
+    noteBody: string;
+    noteTitle: string;
+    authorName?: string;
+    authorEmail?: string;
+    createdAt?: string;
+  }
+): Promise<void> {
+  const { companyId, noteBody, noteTitle, authorName, authorEmail, createdAt } = params;
+  if (!companyId || !noteBody?.trim()) return;
+
+  try {
+    await db
+      .collection('companies')
+      .doc(companyId)
+      .collection('notes')
+      .add({
+        content: noteBody.trim(),
+        author: authorName || 'Debt Management',
+        date: createdAt || new Date().toISOString(),
+        title: noteTitle,
+        source: 'debt_management',
+        syncedWithNetSuite: true,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+  } catch (err) {
+    console.warn(`[DebtManagement] Failed to mirror note to companies/${companyId}/notes:`, err);
+  }
+
+  await syncRecordNoteToNetSuite({
+    db,
+    collectionName: 'companies',
+    recordId: companyId,
+    noteTitle,
+    noteBody: noteBody.trim(),
+    userEmail: authorEmail,
+  });
+}
 
 /**
  * Standard date string format: YYYY-MM-DD
@@ -1254,6 +1301,16 @@ export async function recordDebtCallNote(
   batch.set(metaRef, metaUpdates, { merge: true });
 
   await batch.commit();
+
+  await mirrorDebtNoteToCompanyAndNetSuite(db, {
+    companyId,
+    noteBody: note.trim(),
+    noteTitle: `Debt Note (${outcome}) - ${author.name}`,
+    authorName: author.name,
+    authorEmail: author.email,
+    createdAt: nowIso,
+  });
+
   return noteData;
 }
 
@@ -1372,6 +1429,14 @@ export async function applyCustomerPricingAdjustment(
   });
 
   await batch.commit();
+
+  await mirrorDebtNoteToCompanyAndNetSuite(db, {
+    companyId,
+    noteBody: auditText,
+    noteTitle: `Debt Note (Fee Concession Applied) - ${author.name}`,
+    authorName: author.name,
+    authorEmail: author.email,
+  });
 
   if (serviceFuelSurcharge !== undefined || serviceFuelSurchargeValue !== undefined) {
     await recordCustomerFuelSurchargeChange({
@@ -1532,6 +1597,15 @@ export async function updateCustomerInvoicePortalSettings(
   await batch.commit();
   invalidateDebtAccountsCache();
 
+  await mirrorDebtNoteToCompanyAndNetSuite(db, {
+    companyId,
+    noteBody: `[Invoice Portal Updated by ${author.name}]\nPortal Invoice Submission: ${statusText}`,
+    noteTitle: `Debt Note (Invoice Portal Updated) - ${author.name}`,
+    authorName: author.name,
+    authorEmail: author.email,
+    createdAt: nowIso,
+  });
+
   return {
     success: true,
     requiresPortalInvoiceSubmission: Boolean(requiresPortalInvoiceSubmission),
@@ -1608,6 +1682,15 @@ export async function escalateDebtCancellationRequest(
   });
 
   await batch.commit();
+
+  await mirrorDebtNoteToCompanyAndNetSuite(db, {
+    companyId,
+    noteBody: `[Cancellation Escalated to Sarah Hart (Customer Success)]\nReason: ${cancellationReason}\nEffective Date: ${requestedEffectiveDate || 'Immediate'}\nNotes: ${cancellationNotes || 'None'}`,
+    noteTitle: `Debt Note (Escalated to CS) - ${author.name}`,
+    authorName: author.name,
+    authorEmail: author.email,
+    createdAt: nowIso,
+  });
 
   // Send formal email to Sarah Hart (sarah.hart@mailplus.com.au)
   try {
@@ -1913,11 +1996,20 @@ export async function notifyInvoicePaymentWatchers(
   // 3. Log an audit note in the company collection timeline
   if (companyId) {
     try {
+      const paymentNoteBody = `[Payment Received & Alert Dispatched]\nInvoice #${cleanId} marked as Paid (${amountPaidStr}). Automatic email and in-app alerts sent to tagged collectors: ${watchers.map((w) => w.name).join(', ')}.`;
       await db.collection('companies').doc(companyId).collection('debt_notes').add({
         companyId,
-        note: `[Payment Received & Alert Dispatched]\nInvoice #${cleanId} marked as Paid (${amountPaidStr}). Automatic email and in-app alerts sent to tagged collectors: ${watchers.map((w) => w.name).join(', ')}.`,
+        note: paymentNoteBody,
         outcome: 'General Note',
         authorUid: 'system',
+        authorName: 'MailPlus Payment Sentinel',
+        authorEmail: 'system@mailplus.com.au',
+        createdAt: nowIso,
+      });
+      await mirrorDebtNoteToCompanyAndNetSuite(db, {
+        companyId,
+        noteBody: paymentNoteBody,
+        noteTitle: 'Debt Note (Payment Received) - MailPlus Payment Sentinel',
         authorName: 'MailPlus Payment Sentinel',
         authorEmail: 'system@mailplus.com.au',
         createdAt: nowIso,
@@ -1963,13 +2055,22 @@ export async function confirmContactsVerified(
   );
 
   if (note?.trim()) {
+    const verifyNoteBody = `[Contact Verification Confirmed] ${note.trim()}`;
     await db.collection('companies').doc(companyId).collection('debt_notes').add({
       companyId,
-      note: `[Contact Verification Confirmed] ${note.trim()}`,
+      note: verifyNoteBody,
       outcome: 'General Note',
       authorUid: author.uid,
       authorName: author.name,
       authorEmail: author.email || '',
+      createdAt: nowIso,
+    });
+    await mirrorDebtNoteToCompanyAndNetSuite(db, {
+      companyId,
+      noteBody: verifyNoteBody,
+      noteTitle: `Debt Note (Contacts Verified) - ${author.name}`,
+      authorName: author.name,
+      authorEmail: author.email || undefined,
       createdAt: nowIso,
     });
   }
@@ -2053,13 +2154,22 @@ export async function flagContactNeedsUpdate(
   );
 
   const targetLabel = contactName ? ` (${contactName})` : '';
+  const flaggedNoteBody = `[Contact Update Required]${targetLabel} Flagged by ${author.name}: ${cleanReason}`;
   await db.collection('companies').doc(companyId).collection('debt_notes').add({
     companyId,
-    note: `[Contact Update Required]${targetLabel} Flagged by ${author.name}: ${cleanReason}`,
+    note: flaggedNoteBody,
     outcome: 'Contact Left / Wrong Number',
     authorUid: author.uid,
     authorName: author.name,
     authorEmail: author.email || '',
+    createdAt: nowIso,
+  });
+  await mirrorDebtNoteToCompanyAndNetSuite(db, {
+    companyId,
+    noteBody: flaggedNoteBody,
+    noteTitle: `Debt Note (Contact Update Required) - ${author.name}`,
+    authorName: author.name,
+    authorEmail: author.email || undefined,
     createdAt: nowIso,
   });
 
@@ -2168,13 +2278,22 @@ export async function upsertDebtContact(
     { merge: true }
   );
 
+  const upsertNoteBody = `[Contact ${found ? 'Updated' : 'Added'}] ${normalizedContact.name}${normalizedContact.title ? ` (${normalizedContact.title})` : ''} — ${normalizedContact.phone || normalizedContact.mobile || normalizedContact.email || 'Details saved'}`;
   await compRef.collection('debt_notes').add({
     companyId,
-    note: `[Contact ${found ? 'Updated' : 'Added'}] ${normalizedContact.name}${normalizedContact.title ? ` (${normalizedContact.title})` : ''} — ${normalizedContact.phone || normalizedContact.mobile || normalizedContact.email || 'Details saved'}`,
+    note: upsertNoteBody,
     outcome: 'General Note',
     authorUid: author.uid,
     authorName: author.name,
     authorEmail: author.email || '',
+    createdAt: nowIso,
+  });
+  await mirrorDebtNoteToCompanyAndNetSuite(db, {
+    companyId,
+    noteBody: upsertNoteBody,
+    noteTitle: `Debt Note (Contact ${found ? 'Updated' : 'Added'}) - ${author.name}`,
+    authorName: author.name,
+    authorEmail: author.email || undefined,
     createdAt: nowIso,
   });
 
