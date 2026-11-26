@@ -882,6 +882,9 @@ export async function POST(req: NextRequest) {
         );
 
         nonFuelLines.forEach((l: any) => {
+          if (l.isHistoricalSegment === true || l.updateRateMovingForward === false) {
+            return;
+          }
           const catMatch = resolveServiceCatalogItem(
             l.itemCode || l.code || l.itemName || l.service || l.itemId,
             firestoreServices

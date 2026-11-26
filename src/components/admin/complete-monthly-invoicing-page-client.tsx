@@ -291,6 +291,26 @@ export function CompleteMonthlyInvoicingPageClient() {
     loadData(false);
   }, [loadData]);
 
+  // For Admin global view (> 300 companies), fetch monthly invoice summaries for the active billingMonth
+  useEffect(() => {
+    if (loading || isFranchisee || companies.length <= 300 || !billingMonth) return;
+    const controller = new AbortController();
+    fetch(
+      `/api/invoices/customer-invoicing?onlyInvoices=true&billingMonth=${encodeURIComponent(
+        billingMonth
+      )}`,
+      { cache: 'no-store', signal: controller.signal }
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (payload?.success && payload.groupedInvoices) {
+          setGroupedInvoices((prev) => ({ ...prev, ...payload.groupedInvoices }));
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [loading, isFranchisee, companies.length, billingMonth]);
+
   // Alphabetically sorted unique franchisees for Admin selector
   const uniqueFranchisees = useMemo(() => {
     const counts: Record<string, number> = {};

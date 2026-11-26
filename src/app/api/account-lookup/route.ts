@@ -289,7 +289,7 @@ export async function GET(req: NextRequest) {
         ...Array.from(baseSearchStrings).map(s => s.replace(/ /g, '\u00a0')),
         ...Array.from(baseSearchStrings).map(s => s.replace(/\u00a0/g, ' ')),
       ])
-    ).filter(s => Boolean(s) && !s.includes('/'));
+    ).filter(s => Boolean(s) && !s.includes('://'));
 
     const leadPromises: Promise<any>[] = [];
     const companyPromises: Promise<any>[] = [];
@@ -391,6 +391,31 @@ export async function GET(req: NextRequest) {
             .limit(40)
             .get()
         );
+      }
+
+      // Per-term array-contains queries so generic words/bigrams (e.g. "storage", "storage king")
+      // cannot crowd out distinctive words (e.g. "woodville") within the 60-doc array-contains-any limit.
+      if (arrayQueryWords.length > 1 && !isEmailDomain) {
+        const perTermCandidates = Array.from(new Set([
+          ...distinctiveWords.slice(0, 5),
+          ...distinctiveBigrams.slice(0, 2),
+          ...(distinctiveWords.length === 0 ? nonStopWords.slice(0, 4) : []),
+        ])).slice(0, 6);
+
+        for (const term of perTermCandidates) {
+          leadPromises.push(
+            db.collection('leads')
+              .where('searchKeywords', 'array-contains', term)
+              .limit(20)
+              .get()
+          );
+          companyPromises.push(
+            db.collection('companies')
+              .where('searchKeywords', 'array-contains', term)
+              .limit(20)
+              .get()
+          );
+        }
       }
     }
 

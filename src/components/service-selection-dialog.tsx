@@ -2803,7 +2803,12 @@ export function ServiceSelectionDialog({
           }
 
           // 2. Update services & signup metadata AFTER NetSuite API calls complete
-          await updateLeadServices(lead.id, serviceSelections);
+          await updateLeadServices(lead.id, serviceSelections, {
+        effectiveDate: values.startDate ? format(values.startDate, 'yyyy-MM-dd') : undefined,
+        archiveHistory: true,
+        reason: 'Updated via Service Selection Dialog',
+        updatedBy: user?.displayName || 'Staff',
+      });
           await updateLeadDetails(lead.id, lead, {
             ...(values.startDate ? { startDate: values.startDate.toISOString() } : {}),
             ...(scfProducts && scfProducts.length > 0 ? { products: scfProducts } : {}),
@@ -2973,7 +2978,12 @@ export function ServiceSelectionDialog({
         }
       }
 
-      await updateLeadServices(lead.id, serviceSelections);
+      await updateLeadServices(lead.id, serviceSelections, {
+        effectiveDate: values.startDate ? format(values.startDate, 'yyyy-MM-dd') : undefined,
+        archiveHistory: true,
+        reason: 'Updated via Service Selection Dialog',
+        updatedBy: user?.displayName || 'Staff',
+      });
 
       if (selectedBank) {
         const bankLocId = selectedBank.id || selectedBank.internalId || selectedBankId;

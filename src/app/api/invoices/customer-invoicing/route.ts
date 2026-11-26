@@ -707,45 +707,119 @@ export async function GET(request: NextRequest) {
     if (onlyInvoicesParam && !companyIdsParam) {
       const groupedInvoices: Record<string, Invoice[]> = {};
       try {
-        // Use the indexed invoiceDate DESCENDING collectionGroup index with lightweight field projection,
-        // plus any DD/MM/YYYY formatted invoices starting with '0' or '1' (< '2000') that sort below ISO '20xx-' strings
         let cgDocs: FirebaseFirestore.QueryDocumentSnapshot[] = [];
-        try {
-          const [descSnap, ddMmSnap] = await Promise.all([
-            db
+        const seenPaths = new Set<string>();
+        const addDocs = (snap: FirebaseFirestore.QuerySnapshot | null | undefined) => {
+          if (!snap || snap.empty) return;
+          for (const d of snap.docs) {
+            if (!seenPaths.has(d.ref.path)) {
+              seenPaths.add(d.ref.path);
+              cgDocs.push(d);
+            }
+          }
+        };
+
+        if (/^\d{4}-\d{2}$/.test(billingMonthParam)) {
+          // Query exact invoiceDate patterns for the target billing month (and the following month,
+          // since month-end invoices are sometimes dated on the 1st-7th of the next month).
+          // Using exact `in` + ISO range queries on the indexed `invoiceDate` field avoids the
+          // lexicographical DD/MM/YYYY vs YYYY-MM-DD limit(12000) cutoff bug.
+          const [yrStr, moStr] = billingMonthParam.split('-');
+          const yrNum = parseInt(yrStr, 10);
+          const moNum = parseInt(moStr, 10);
+          const nextDate = new Date(yrNum, moNum, 1); // moNum is 1-based, so this is 1st of next month
+          const nextYrStr = String(nextDate.getFullYear());
+          const nextMoStr = String(nextDate.getMonth() + 1).padStart(2, '0');
+
+          const targetYearMonths: Array<{ yr: string; mo: string }> = [
+            { yr: yrStr, mo: moStr },
+            { yr: nextYrStr, mo: nextMoStr },
+          ];
+
+          const queries: Array<Promise<FirebaseFirestore.QuerySnapshot | null>> = [];
+          for (const { yr, mo } of targetYearMonths) {
+            // 1. ISO date strings: YYYY-MM*
+            queries.push(
+              db
+                .collectionGroup('invoices')
+                .select(...INVOICE_SUMMARY_SELECT_FIELDS)
+                .where('invoiceDate', '>=', `${yr}-${mo}`)
+                .where('invoiceDate', '<=', `${yr}-${mo}\uf8ff`)
+                .get()
+                .catch(() => null)
+            );
+
+            // 2. Padded DD/MM/YYYY (01..30 and 31 + unpadded day 1..9)
+            const paddedDays1to30 = Array.from({ length: 30 }, (_, i) =>
+              `${String(i + 1).padStart(2, '0')}/${mo}/${yr}`
+            );
+            const day31AndUnpadded = [
+              `31/${mo}/${yr}`,
+              ...Array.from({ length: 9 }, (_, i) => `${i + 1}/${mo}/${yr}`),
+            ];
+            queries.push(
+              db
+                .collectionGroup('invoices')
+                .select(...INVOICE_SUMMARY_SELECT_FIELDS)
+                .where('invoiceDate', 'in', paddedDays1to30)
+                .get()
+                .catch(() => null),
+              db
+                .collectionGroup('invoices')
+                .select(...INVOICE_SUMMARY_SELECT_FIELDS)
+                .where('invoiceDate', 'in', day31AndUnpadded)
+                .get()
+                .catch(() => null)
+            );
+
+            // 3. Unpadded month M (when mo is 01..09, e.g. 15/5/2026)
+            const unpaddedMo = String(parseInt(mo, 10));
+            if (unpaddedMo !== mo) {
+              const unpaddedMoDays1to30 = Array.from({ length: 30 }, (_, i) =>
+                `${String(i + 1).padStart(2, '0')}/${unpaddedMo}/${yr}`
+              );
+              const unpaddedMoDay31AndUnpadded = [
+                `31/${unpaddedMo}/${yr}`,
+                ...Array.from({ length: 9 }, (_, i) => `${i + 1}/${unpaddedMo}/${yr}`),
+              ];
+              queries.push(
+                db
+                  .collectionGroup('invoices')
+                  .select(...INVOICE_SUMMARY_SELECT_FIELDS)
+                  .where('invoiceDate', 'in', unpaddedMoDays1to30)
+                  .get()
+                  .catch(() => null),
+                db
+                  .collectionGroup('invoices')
+                  .select(...INVOICE_SUMMARY_SELECT_FIELDS)
+                  .where('invoiceDate', 'in', unpaddedMoDay31AndUnpadded)
+                  .get()
+                  .catch(() => null)
+              );
+            }
+          }
+
+          const snaps = await Promise.all(queries);
+          for (const snap of snaps) {
+            addDocs(snap);
+          }
+        } else {
+          try {
+            const descSnap = await db
               .collectionGroup('invoices')
               .select(...INVOICE_SUMMARY_SELECT_FIELDS)
               .orderBy('invoiceDate', 'desc')
-              .limit(12000)
-              .get(),
-            db
+              .limit(5000)
+              .get();
+            addDocs(descSnap);
+          } catch {
+            const fallbackSnap = await db
               .collectionGroup('invoices')
               .select(...INVOICE_SUMMARY_SELECT_FIELDS)
-              .where('invoiceDate', '<', '2000')
-              .limit(2000)
-              .get()
-              .catch(() => null),
-          ]);
-          const seenPaths = new Set<string>();
-          for (const d of descSnap.docs) {
-            seenPaths.add(d.ref.path);
-            cgDocs.push(d);
+              .limit(5000)
+              .get();
+            addDocs(fallbackSnap);
           }
-          if (ddMmSnap) {
-            for (const d of ddMmSnap.docs) {
-              if (!seenPaths.has(d.ref.path)) {
-                seenPaths.add(d.ref.path);
-                cgDocs.push(d);
-              }
-            }
-          }
-        } catch {
-          const fallbackSnap = await db
-            .collectionGroup('invoices')
-            .select(...INVOICE_SUMMARY_SELECT_FIELDS)
-            .limit(12000)
-            .get();
-          cgDocs = fallbackSnap.docs;
         }
 
         const latestByCompany: Record<string, { ts: number; docId: string; rawData: any }> = {};
@@ -759,7 +833,7 @@ export async function GET(request: NextRequest) {
             (rawData.leadId ? String(rawData.leadId) : '');
           if (!parentCompanyId) continue;
 
-          if (isExcludedCustomerInvoicingInvoice(rawData)) continue;
+          if (hasExcludedCustomerInvoicingLineItems(rawData)) continue;
 
           const yms = extractInvoiceYearMonth(rawData);
           const matchesTargetMonth = billingMonthParam ? yms.includes(billingMonthParam) : true;
@@ -771,10 +845,12 @@ export async function GET(request: NextRequest) {
             matchedDocsByCompany[parentCompanyId].push({ docId: docSnap.id, rawData });
           }
 
-          const ts = parseInvoiceTimestamp(rawData);
-          const prevLatest = latestByCompany[parentCompanyId];
-          if (!prevLatest || ts > prevLatest.ts) {
-            latestByCompany[parentCompanyId] = { ts, docId: docSnap.id, rawData };
+          if (!isMpProductsInvoice(rawData)) {
+            const ts = parseInvoiceTimestamp(rawData);
+            const prevLatest = latestByCompany[parentCompanyId];
+            if (!prevLatest || ts > prevLatest.ts) {
+              latestByCompany[parentCompanyId] = { ts, docId: docSnap.id, rawData };
+            }
           }
         }
 

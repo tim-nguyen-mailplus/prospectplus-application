@@ -588,6 +588,7 @@ export interface ServiceSelection {
     trialStartDate?: string;
     trialEndDate?: string;
     startDate?: string;
+    endDate?: string;
     description?: string;
     details?: string;
 }

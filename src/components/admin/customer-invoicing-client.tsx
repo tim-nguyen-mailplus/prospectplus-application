@@ -74,6 +74,7 @@ import {
   type MpProductsMonthSummary,
   extractInvoiceYearMonth,
   hasExcludedCustomerInvoicingLineItems,
+  isExcludedCustomerInvoicingInvoice,
   getAllFranchisees,
   parseInvoiceTimestamp,
 } from '@/services/firebase';
@@ -1372,7 +1373,7 @@ export function CustomerInvoicingClient() {
       const invs = groupedInvoices[c.id] || [];
       const monthInv = invs.find(
         (inv) =>
-          !hasExcludedCustomerInvoicingLineItems(inv) &&
+          !isExcludedCustomerInvoicingInvoice(inv) &&
           extractInvoiceYearMonth(inv).includes(selectedMonth)
       );
       if (monthInv) {
@@ -3796,6 +3797,7 @@ export function CustomerInvoicingClient() {
               title: 'Invoice Created Successfully',
               description: `NetSuite invoice ${invoiceId} has been created for ${createInvoiceCompany.companyName}.`,
             });
+            void fetchInvoicesForCompanyIds([createInvoiceCompany.id], true);
             refreshMonthInvoices();
             setCompanies((prev) =>
               prev.map((c) =>

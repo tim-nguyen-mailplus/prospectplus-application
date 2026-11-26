@@ -803,7 +803,10 @@ async function handleInvoiceUpdate(req: NextRequest) {
             firestoreServices
           );
 
-          activeResolvedLines.forEach((l) => {
+          activeResolvedLines.forEach((l: any) => {
+            if (l.isHistoricalSegment === true || l.updateRateMovingForward === false) {
+              return;
+            }
             const catMatch = resolveServiceCatalogItem(
               l.code || l.itemName || l.itemId,
               firestoreServices

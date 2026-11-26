@@ -45,6 +45,9 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
   const [selectedBank, setSelectedBank] = useState<any | null>(null);
   const [bankSearchQuery, setBankSearchQuery] = useState<string>('');
   const [h2hAddress, setH2hAddress] = useState<any | null>(null);
+  const [effectiveDate, setEffectiveDate] = useState<string>(() =>
+    new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' })
+  );
 
   // Fetch active services
   useEffect(() => {
@@ -251,7 +254,11 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
 
     setSaving(true);
     try {
-      await updateLeadServices(lead.id, configuredServices);
+      await updateLeadServices(lead.id, configuredServices, {
+        effectiveDate,
+        archiveHistory: true,
+        reason: 'Updated via Manage Services',
+      });
 
       if (selectedBank) {
         const bankLocId = selectedBank.id || selectedBank.internalId || selectedBankId;
@@ -571,17 +578,31 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
           )}
         </div>
 
-        <DialogFooter className="border-t pt-4">
-          <Button variant="outline" onClick={() => onOpenChange(false)} className="text-xs h-9">
-            Cancel
-          </Button>
-          <Button
-            onClick={handleSave}
-            disabled={saving || loading}
-            className="bg-[#095c7b] hover:bg-[#053647] text-white text-xs h-9 font-semibold"
-          >
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save Changes'}
-          </Button>
+        <DialogFooter className="border-t pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Label htmlFor="manage-services-effective-date" className="text-xs font-semibold text-slate-700 whitespace-nowrap">
+              Effective Date:
+            </Label>
+            <Input
+              id="manage-services-effective-date"
+              type="date"
+              value={effectiveDate}
+              onChange={(e) => setEffectiveDate(e.target.value)}
+              className="h-8 text-xs w-40 bg-white border-slate-200"
+            />
+          </div>
+          <div className="flex items-center gap-2 justify-end">
+            <Button variant="outline" onClick={() => onOpenChange(false)} className="text-xs h-9">
+              Cancel
+            </Button>
+            <Button
+              onClick={handleSave}
+              disabled={saving || loading}
+              className="bg-[#095c7b] hover:bg-[#053647] text-white text-xs h-9 font-semibold"
+            >
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Save Changes'}
+            </Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

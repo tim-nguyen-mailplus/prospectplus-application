@@ -132,11 +132,13 @@ import {
   calculateFuelSurchargeBaseSubtotal,
   calculateFuelSurchargeAmount
 } from '@/lib/invoice-services-catalog';
+import { resolveSpecialCustomerInfo, cleanSpecialCustomerName, isSpecialCustomer } from '@/lib/special-customer-utils';
 import {
-  resolveSpecialCustomerInfo,
-  cleanSpecialCustomerName,
-  isSpecialCustomer
-} from '@/lib/special-customer-utils';
+  resolveServiceBillingSegments,
+  type ServiceHistorySnapshot,
+  type ScheduledServiceChangeInput,
+  type ServiceSegmentTag,
+} from '@/lib/service-period-proration';
 import { isSignedOrWonCompany, canEditCompanyInvoicingAndFuelRules } from '@/lib/lead-permissions';
 import { format, startOfMonth, endOfMonth, subMonths, addDays } from 'date-fns';
 
@@ -192,6 +194,11 @@ interface InvoiceLineDraft {
   calcBreakdown?: ServiceFrequencyCalculation;
   billingTarget?: 'parent' | 'linked';
   gstApplicable?: 'Yes' | 'No' | boolean;
+  segmentStartDate?: string;
+  segmentEndDate?: string;
+  isHistoricalSegment?: boolean;
+  isFutureScheduled?: boolean;
+  segmentTag?: ServiceSegmentTag;
 }
 
 export interface CustomerQueueItem {
@@ -796,13 +803,21 @@ export function CreateInvoiceWorkbench({
     catalogItemsRef.current = catalogItems;
   }, [catalogItems]);
 
-  // Live company services from Firestore 'companies' collection
+  // Live company services & history from Firestore 'companies' collection
   const [liveCompanyServices, setLiveCompanyServices] = useState<ServiceSelection[]>(
     Array.isArray(company.services) ? company.services : []
+  );
+  const [liveServiceHistory, setLiveServiceHistory] = useState<ServiceHistorySnapshot[]>(
+    Array.isArray((company as any).serviceHistory) ? (company as any).serviceHistory : []
+  );
+  const [liveScheduledServiceChange, setLiveScheduledServiceChange] = useState<ScheduledServiceChangeInput | null>(
+    (company as any).scheduledServiceChange || null
   );
 
   useEffect(() => {
     setLiveCompanyServices(Array.isArray(company.services) ? company.services : []);
+    setLiveServiceHistory(Array.isArray((company as any).serviceHistory) ? (company as any).serviceHistory : []);
+    setLiveScheduledServiceChange((company as any).scheduledServiceChange || null);
   }, [company.id]);
 
   // Role permissions for managing invoice terms (Admin, Super Admin & Finance only; never Franchisee)
@@ -1346,7 +1361,10 @@ export function CreateInvoiceWorkbench({
       const existingIdx = result.findIndex(existing =>
         existing.itemType === 'service' &&
         (existing.billingTarget || 'parent') === (line.billingTarget || 'parent') &&
-        areSameServiceItem(existing, line, catalog)
+        areSameServiceItem(existing, line, catalog) &&
+        (existing.segmentStartDate || '') === (line.segmentStartDate || '') &&
+        (existing.segmentEndDate || '') === (line.segmentEndDate || '') &&
+        ((!existing.segmentStartDate && !line.segmentStartDate) || Number(existing.rate || 0) === Number(line.rate || 0))
       );
       if (existingIdx === -1) {
         result.push(line);
@@ -1669,14 +1687,18 @@ export function CreateInvoiceWorkbench({
     const sourceServices = Array.isArray(liveCompanyServices) && liveCompanyServices.length > 0
       ? liveCompanyServices
       : (company.services || []);
-    const existingServices = deduplicateCompanyServices(sourceServices, activeCatalog);
+    const resolvedSegments = resolveServiceBillingSegments({
+      periodStart: sStart,
+      periodEnd: sEnd,
+      currentServices: sourceServices,
+      serviceHistory: liveServiceHistory,
+      scheduledServiceChange: liveScheduledServiceChange,
+      catalog: activeCatalog,
+    });
 
-    if (existingServices.length > 0) {
-      existingServices.forEach((s: ServiceSelection, idx: number) => {
-        const sName = String(s.name || (s as any).code || (s as any).service || '').trim().toLowerCase();
-        if (sName.includes('fuel surcharge') || sName === 'fuel_surcharge') {
-          return;
-        }
+    if (resolvedSegments.length > 0) {
+      resolvedSegments.forEach((seg, idx: number) => {
+        const s = seg.service;
         const cat = resolveServiceCatalogItem(s, activeCatalog);
         const normFreq = normalizeFrequencyDays(s.frequency);
         const isAdhocFreq = normFreq === 'Adhoc';
@@ -1696,7 +1718,9 @@ export function CreateInvoiceWorkbench({
         const companyRate = s.rate != null && !isNaN(Number(s.rate)) && Number(s.rate) > 0 ? Number(s.rate) : 0;
         const rate = isFixed ? (cat?.defaultRate || 0) : companyRate;
 
-        const calc = (!isExtra && freq && !isAdhocFreq) ? calculateServiceWorkingDays(sStart, sEnd, freq, effectiveState) : undefined;
+        const segStart = seg.segmentStartDate || sStart;
+        const segEnd = seg.segmentEndDate || sEnd;
+        const calc = (!isExtra && freq && !isAdhocFreq) ? calculateServiceWorkingDays(segStart, segEnd, freq, effectiveState) : undefined;
         const computedQty = isExtra ? 1 : (calc ? calc.billableDaysCount : 0);
         const computedAmount = Number((computedQty * rate).toFixed(2));
 
@@ -1731,7 +1755,7 @@ export function CreateInvoiceWorkbench({
           : 'parent';
 
         initialLines.push({
-          id: `line-init-${idx}-${resolvedItemId || resolvedCode}`,
+          id: `line-init-${idx}-${resolvedItemId || resolvedCode}-${seg.segmentStartYmd}`,
           itemId: resolvedItemId,
           itemName: resolvedItemName,
           itemCode: resolvedCode,
@@ -1742,11 +1766,16 @@ export function CreateInvoiceWorkbench({
           qty: computedQty,
           rate: rate,
           amount: computedAmount,
-          itemDetails: '',
+          itemDetails: seg.itemDetailsLabel || '',
           isAutoCalculated: !isExtra && Boolean(freq) && !isAdhocFreq,
           calcBreakdown: calc,
           billingTarget,
-          gstApplicable: cat?.gstApplicable ?? 'Yes'
+          gstApplicable: cat?.gstApplicable ?? 'Yes',
+          segmentStartDate: seg.isProratedSplit ? segStart : undefined,
+          segmentEndDate: seg.isProratedSplit ? segEnd : undefined,
+          isHistoricalSegment: seg.isHistoricalSegment,
+          isFutureScheduled: seg.isFutureScheduled,
+          segmentTag: seg.segmentTag,
         });
       });
     }
@@ -1781,7 +1810,7 @@ export function CreateInvoiceWorkbench({
     }
 
     return deduplicateDraftLines(initialLines, activeCatalog);
-  }, [company, liveCompanyServices, catalogItems, customerState, isSecureCashParent, deduplicateDraftLines, getCompanyServiceRate]);
+  }, [company, liveCompanyServices, liveServiceHistory, liveScheduledServiceChange, catalogItems, customerState, isSecureCashParent, deduplicateDraftLines, getCompanyServiceRate]);
 
   // Helper to determine if account administration fee is applicable for this customer
   const isCompanyAccountAdminFeeApplicable = useCallback((comp: any): boolean => {
@@ -1914,8 +1943,71 @@ export function CreateInvoiceWorkbench({
         };
       });
 
-    setLines(deduplicateDraftLines(mappedLines, activeCatalog));
-  }, [customerState, isSecureCashParent, catalogItems, company, isCompanyAccountAdminFeeApplicable, deduplicateDraftLines, getCompanyServiceRate]);
+    const sourceServices = Array.isArray(liveCompanyServices) && liveCompanyServices.length > 0
+      ? liveCompanyServices
+      : (company.services || []);
+    const proratedSegments = resolveServiceBillingSegments({
+      periodStart: sStart,
+      periodEnd: sEnd,
+      currentServices: sourceServices,
+      serviceHistory: liveServiceHistory,
+      scheduledServiceChange: liveScheduledServiceChange,
+      catalog: activeCatalog,
+    });
+    const hasMidMonthSplit = proratedSegments.some(seg => seg.isProratedSplit);
+
+    if (hasMidMonthSplit && proratedSegments.length > 0) {
+      const extraLines = mappedLines.filter(l => l.itemType === 'extra');
+      const segmentLines: InvoiceLineDraft[] = proratedSegments.map((seg, idx) => {
+        const s = seg.service;
+        const cat = resolveServiceCatalogItem(s, activeCatalog);
+        const normFreq = normalizeFrequencyDays(s.frequency);
+        const isAdhocFreq = normFreq === 'Adhoc';
+        const freq = isAdhocFreq
+          ? 'Adhoc'
+          : (Array.isArray(normFreq) && normFreq.length > 0 ? normFreq.join(',') : String(s.frequency || ''));
+        const rate = s.rate != null && !isNaN(Number(s.rate)) && Number(s.rate) > 0 ? Number(s.rate) : 0;
+        const segStart = seg.segmentStartDate || sStart;
+        const segEnd = seg.segmentEndDate || sEnd;
+        const calc = (freq && !isAdhocFreq)
+          ? calculateServiceWorkingDays(segStart, segEnd, freq, effectiveState)
+          : undefined;
+        const qty = calc ? calc.billableDaysCount : 0;
+        const resolvedItemId = String(cat?.netsuiteItemId || cat?.itemId || (s as any).itemId || '').trim();
+        const resolvedItemName = String(cat?.netsuiteItemName || cat?.itemName || s.name || '').trim();
+        const resolvedCode = String(cat?.code || (s as any).code || s.name || '').trim();
+        const isAllowedOnParent = isSecureCashParentAllowedService(resolvedCode || resolvedItemName);
+        const target: 'parent' | 'linked' = isSecureCashParent ? (isAllowedOnParent ? 'parent' : 'linked') : 'parent';
+
+        return {
+          id: `line-tmpl-seg-${idx}-${resolvedItemId || resolvedCode}-${seg.segmentStartYmd}`,
+          itemId: resolvedItemId,
+          itemName: resolvedItemName,
+          itemCode: resolvedCode,
+          displayName: resolvedItemName,
+          itemType: 'service',
+          isFixedRate: false,
+          frequency: freq,
+          qty,
+          rate,
+          amount: Number((qty * rate).toFixed(2)),
+          itemDetails: seg.itemDetailsLabel || '',
+          isAutoCalculated: Boolean(freq) && !isAdhocFreq,
+          calcBreakdown: calc,
+          billingTarget: target,
+          gstApplicable: cat?.gstApplicable ?? 'Yes',
+          segmentStartDate: seg.isProratedSplit ? segStart : undefined,
+          segmentEndDate: seg.isProratedSplit ? segEnd : undefined,
+          isHistoricalSegment: seg.isHistoricalSegment,
+          isFutureScheduled: seg.isFutureScheduled,
+          segmentTag: seg.segmentTag,
+        };
+      });
+      setLines(deduplicateDraftLines([...segmentLines, ...extraLines], activeCatalog));
+    } else {
+      setLines(deduplicateDraftLines(mappedLines, activeCatalog));
+    }
+  }, [customerState, isSecureCashParent, catalogItems, company, liveCompanyServices, liveServiceHistory, liveScheduledServiceChange, isCompanyAccountAdminFeeApplicable, deduplicateDraftLines, getCompanyServiceRate]);
 
   const initializedDialogKeyRef = useRef<string | null>(null);
   const lastCalcPeriodKeyRef = useRef<string>('');
@@ -1998,6 +2090,12 @@ export function CreateInvoiceWorkbench({
           }
           if (snap.exists()) {
             const liveData = snap.data();
+            if (Array.isArray(liveData?.serviceHistory)) {
+              setLiveServiceHistory(liveData.serviceHistory);
+            }
+            if (liveData?.scheduledServiceChange !== undefined) {
+              setLiveScheduledServiceChange(liveData.scheduledServiceChange || null);
+            }
             if (Array.isArray(liveData?.services)) {
               setLiveCompanyServices(prev => {
                 if (JSON.stringify(prev) === JSON.stringify(liveData.services)) {
@@ -2480,8 +2578,8 @@ export function CreateInvoiceWorkbench({
         if (!line.isAutoCalculated) return line;
 
         const calc = calculateServiceWorkingDays(
-          startDateStr,
-          endDateStr,
+          line.segmentStartDate || startDateStr,
+          line.segmentEndDate || endDateStr,
           line.frequency,
           customerState
         );
@@ -2640,8 +2738,8 @@ export function CreateInvoiceWorkbench({
               const hasFreq = String(value || '').trim().length > 0;
               if (hasFreq) {
                 const calc = calculateServiceWorkingDays(
-                  startDateStr,
-                  endDateStr,
+                  updated.segmentStartDate || startDateStr,
+                  updated.segmentEndDate || endDateStr,
                   value,
                   customerState
                 );
@@ -3271,7 +3369,8 @@ export function CreateInvoiceWorkbench({
             rate: Number(l.rate || 0).toFixed(2),
             itemDetails: l.itemDetails || '',
             frequency: l.frequency || '',
-            updateRateMovingForward: shouldUpdateLineRateMovingForward(l.id),
+            isHistoricalSegment: Boolean(l.isHistoricalSegment),
+            updateRateMovingForward: (l.isHistoricalSegment || l.isFutureScheduled) ? false : shouldUpdateLineRateMovingForward(l.id),
             gstApplicable: l.gstApplicable ?? 'Yes',
           })),
           removedLines: removedLines.map(l => ({
@@ -3500,7 +3599,8 @@ export function CreateInvoiceWorkbench({
                 rate: Number(l.rate || 0).toFixed(2),
                 itemDetails: l.itemDetails || '',
                 frequency: l.frequency || '',
-                updateRateMovingForward: shouldUpdateLineRateMovingForward(l.id),
+                isHistoricalSegment: Boolean(l.isHistoricalSegment),
+                updateRateMovingForward: (l.isHistoricalSegment || l.isFutureScheduled) ? false : shouldUpdateLineRateMovingForward(l.id),
                 gstApplicable: l.gstApplicable ?? 'Yes'
               })),
             adminFeeRows: [], // Parent account strictly receives only Counter Banking, no admin fee
@@ -3583,7 +3683,8 @@ export function CreateInvoiceWorkbench({
                 rate: Number(l.rate || 0).toFixed(2),
                 itemDetails: l.itemDetails || '',
                 frequency: l.frequency || '',
-                updateRateMovingForward: shouldUpdateLineRateMovingForward(l.id),
+                isHistoricalSegment: Boolean(l.isHistoricalSegment),
+                updateRateMovingForward: (l.isHistoricalSegment || l.isFutureScheduled) ? false : shouldUpdateLineRateMovingForward(l.id),
                 gstApplicable: l.gstApplicable ?? 'Yes'
               })),
             adminFeeRows: includeAdminFee
@@ -3787,7 +3888,8 @@ export function CreateInvoiceWorkbench({
             rate: Number(l.rate || 0).toFixed(2),
             itemDetails: l.itemDetails || '',
             frequency: l.frequency || '',
-            updateRateMovingForward: shouldUpdateLineRateMovingForward(l.id),
+            isHistoricalSegment: Boolean(l.isHistoricalSegment),
+            updateRateMovingForward: (l.isHistoricalSegment || l.isFutureScheduled) ? false : shouldUpdateLineRateMovingForward(l.id),
             gstApplicable: l.gstApplicable ?? 'Yes'
           })),
         adminFeeRows: includeAdminFee
@@ -4533,8 +4635,29 @@ export function CreateInvoiceWorkbench({
                   </Popover>
                 </div>
 
-                {/* Top-right actions: Collapsible Memo Toggle + Delete Button */}
-                <div className="flex items-center gap-1 shrink-0 ml-auto">
+                {/* Top-right actions: Split-period Pill + Collapsible Memo Toggle + Delete Button */}
+                <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                  {line.segmentStartDate && line.segmentEndDate && line.segmentTag && (
+                    <Badge
+                      variant="outline"
+                      className={`text-[10px] font-semibold px-2 py-0.5 whitespace-nowrap ${
+                        line.segmentTag === 'previous_rate' || line.segmentTag === 'cancelled'
+                          ? 'bg-amber-50 text-amber-800 border-amber-200'
+                          : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      }`}
+                    >
+                      {line.segmentStartDate.slice(0, 5)}–{line.segmentEndDate.slice(0, 5)} ·{' '}
+                      {line.segmentTag === 'previous_rate'
+                        ? 'Old Rate'
+                        : line.segmentTag === 'new_rate'
+                          ? 'New Rate'
+                          : line.segmentTag === 'added'
+                            ? 'Added'
+                            : line.segmentTag === 'cancelled'
+                              ? 'Ended'
+                              : 'Prorated'}
+                    </Badge>
+                  )}
                   <button
                     type="button"
                     onClick={() =>

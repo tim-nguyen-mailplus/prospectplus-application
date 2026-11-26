@@ -3486,10 +3486,25 @@ function normalizeLeadServices(servicesList: any): ServiceSelection[] {
     });
 }
 
-async function updateLeadServices(id: string, s: ServiceSelection[]): Promise<void> {
+async function updateLeadServices(
+    id: string,
+    s: ServiceSelection[],
+    options?: {
+        effectiveDate?: string;
+        archiveHistory?: boolean;
+        reason?: string;
+        updatedBy?: string;
+    }
+): Promise<void> {
     const colName = await getLeadOrCompanyCollection(id);
     const leadRef = doc(firestore, colName, id);
     const mrr = calculateMonthlyValue({ services: s, customerStatus: 'Won' }, true);
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const todaySydney = now.toLocaleDateString('en-CA', { timeZone: 'Australia/Sydney' });
+    const effectiveDateYmd = options?.effectiveDate && /^\d{4}-\d{2}-\d{2}$/.test(options.effectiveDate.trim())
+        ? options.effectiveDate.trim()
+        : todaySydney;
 
     const sanitizedServices = (s || []).map(svc => {
         const desc = String(svc.description || svc.details || '').trim();
@@ -3509,13 +3524,65 @@ async function updateLeadServices(id: string, s: ServiceSelection[]): Promise<vo
         return cleaned;
     });
 
-    const updatePayload = prepareForFirestore({
-        services: sanitizedServices,
-        monthlyValue: mrr,
-        mrr: mrr,
-        estimatedMrr: mrr,
-        updatedAt: new Date()
-    });
+    let updatePayload: Record<string, any>;
+
+    if (options?.archiveHistory) {
+        const existingSnap = await getDoc(leadRef);
+        const existingData = existingSnap.exists() ? existingSnap.data() : null;
+        const existingServices: any[] = Array.isArray(existingData?.services) ? existingData.services : [];
+        const previousHistory: any[] = Array.isArray(existingData?.serviceHistory) ? existingData.serviceHistory : [];
+        const isFutureDated = effectiveDateYmd > todaySydney && existingServices.length > 0;
+
+        if (isFutureDated) {
+            updatePayload = prepareForFirestore({
+                scheduledServiceChange: {
+                    services: sanitizedServices,
+                    monthlyValue: mrr,
+                    mrr: mrr,
+                    effectiveDate: effectiveDateYmd,
+                    requestedAt: nowIso,
+                    processedBy: options.updatedBy || 'Staff',
+                    notes: options.reason || 'Scheduled Service Update',
+                },
+                updatedAt: now
+            });
+        } else {
+            const historyUpdate = existingServices.length > 0
+                ? {
+                    serviceHistory: [
+                        {
+                            services: existingServices,
+                            replacedAt: nowIso,
+                            replacedBy: options.updatedBy || 'Staff',
+                            reason: options.reason || 'Service Update',
+                            effectiveDate: effectiveDateYmd,
+                        },
+                        ...previousHistory,
+                    ],
+                }
+                : {};
+
+            updatePayload = prepareForFirestore({
+                services: sanitizedServices,
+                monthlyValue: mrr,
+                mrr: mrr,
+                estimatedMrr: mrr,
+                lastServiceChangeDate: nowIso,
+                scheduledServiceChange: null,
+                ...historyUpdate,
+                updatedAt: now
+            });
+        }
+    } else {
+        updatePayload = prepareForFirestore({
+            services: sanitizedServices,
+            monthlyValue: mrr,
+            mrr: mrr,
+            estimatedMrr: mrr,
+            updatedAt: now
+        });
+    }
+
     await updateDoc(leadRef, updatePayload);
 
     const altCol = colName === 'companies' ? 'leads' : 'companies';
