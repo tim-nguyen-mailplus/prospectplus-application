@@ -245,8 +245,8 @@ export function buildOverdueInvoicesEmailHtml(params: OverdueInvoicesEmailParams
     sendMode === 'invoices'
       ? 'Overdue Tax Invoices (PDF Attached)'
       : sendMode === 'both'
-      ? 'Account Statement &amp; Tax Invoices (PDF Attached)'
-      : 'Account Statement (PDF Attached)';
+        ? 'Account Statement &amp; Tax Invoices (PDF Attached)'
+        : 'Account Statement (PDF Attached)';
 
   const effectiveItems: DebtStatementItem[] =
     statementItems && statementItems.length > 0
@@ -296,21 +296,20 @@ export function buildOverdueInvoicesEmailHtml(params: OverdueInvoicesEmailParams
                       Attached PDF Document${attachedFilenames.length > 1 ? 's' : ''} (${attachedFilenames.length})
                     </div>
                     <div style="font-size: 12px; color: #475569; margin-bottom: 6px;">
-                      Please find your ${
-                        includeStatementPdf && includeInvoicesPdfNotice
-                          ? 'account statement and overdue tax invoice(s)'
-                          : includeStatementPdf
-                          ? 'account statement'
-                          : 'overdue tax invoice(s)'
-                      } attached to this email as PDF document${attachedFilenames.length > 1 ? 's' : ''}:
+                      Please find your ${includeStatementPdf && includeInvoicesPdfNotice
+        ? 'account statement and overdue tax invoice(s)'
+        : includeStatementPdf
+          ? 'account statement'
+          : 'overdue tax invoice(s)'
+      } attached to this email as PDF document${attachedFilenames.length > 1 ? 's' : ''}:
                     </div>
                     <div style="font-size: 12px; font-weight: 700; color: #0f172a;">
                       ${attachedFilenames.map((f) => escapeHtml(f)).join(' &bull; ')}
                     </div>
                     <div style="font-size: 12px; color: #334155; margin-top: 8px;">
                       <strong>Total Amount Due:</strong> ${formatStatementCurrency(
-                        includeStatementPdf ? aging.amountDue : selectedInvoicesTotal
-                      )}
+        includeStatementPdf ? aging.amountDue : selectedInvoicesTotal
+      )}
                     </div>
                   </td>
                 </tr>
@@ -502,26 +501,33 @@ export function buildOverdueInvoicesEmailHtml(params: OverdueInvoicesEmailParams
                 <table width="100%" border="0" cellspacing="0" cellpadding="0" style="font-size: 13px; color: #334155; line-height: 1.6;">
                   <tr>
                     <td style="width: 140px; padding: 3px 0; color: #64748b;">Bank:</td>
-                    <td style="padding: 3px 0; font-weight: 600;">National Australia Bank (NAB)</td>
+                    <td style="padding: 3px 0; font-weight: 600;">Commonwealth Bank of Australia</td>
                   </tr>
                   <tr>
                     <td style="padding: 3px 0; color: #64748b;">Account Name:</td>
-                    <td style="padding: 3px 0; font-weight: 600;">MailPlus Australia Pty Ltd</td>
+                    <td style="padding: 3px 0; font-weight: 600;">Mail Plus Pty Ltd</td>
                   </tr>
                   <tr>
                     <td style="padding: 3px 0; color: #64748b;">BSB:</td>
-                    <td style="padding: 3px 0; font-weight: 700; font-family: monospace;">082-057</td>
+                    <td style="padding: 3px 0; font-weight: 700; font-family: monospace;">067-965</td>
                   </tr>
                   <tr>
                     <td style="padding: 3px 0; color: #64748b;">Account Number:</td>
                     <td style="padding: 3px 0; font-weight: 700; font-family: monospace;">
-                      ${escapeHtml(maapBankAcctNo || '18-472-9014')}
+                      ${escapeHtml(maapBankAcctNo || '100157881')}
                     </td>
                   </tr>
                   <tr>
                     <td style="padding: 3px 0; color: #64748b;">Payment Reference:</td>
                     <td style="padding: 3px 0; font-weight: 700; color: #095c7b; font-family: monospace;">
                       ${escapeHtml(accountNumber || companyName)}
+                    </td>
+                  </tr>
+                  <tr>
+                    <td style="padding: 6px 0 3px; color: #64748b; vertical-align: top;">Credit Card:</td>
+                    <td style="padding: 6px 0 3px;">
+                      Pay with credit card online at<br />
+                      <a href="https://www.bpoint.com.au/pay/mailplus" style="color: #095c7b; font-weight: 600; text-decoration: underline;">https://www.bpoint.com.au/pay/mailplus</a>
                     </td>
                   </tr>
                 </table>

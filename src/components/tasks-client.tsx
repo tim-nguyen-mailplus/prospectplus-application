@@ -48,9 +48,10 @@ import {
   CheckSquare,
   ListTodo,
   Download,
+  BellOff,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { updateTaskCompletion, deleteTaskFromLead, getAllUsers, getAllUserTasks } from '@/services/firebase';
+import { updateTaskCompletion, deleteTaskFromLead, getAllUsers, getAllUserTasks, snoozeTaskInLead, clearTaskSnoozeInLead } from '@/services/firebase';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
   format,
@@ -69,6 +70,7 @@ import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { EditTaskDialog } from '@/components/edit-task-dialog';
+import { TaskSnoozePopover, isTaskSnoozed } from '@/components/task-snooze-popover';
 
 type UserTask = Task & { leadId: string; leadName: string };
 
@@ -240,15 +242,18 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
     });
   }, [tasks, appliedFilters.searchQuery]);
 
-  // Categorize into Overdue, Upcoming, Completed
-  const { overdue, upcoming, completed } = useMemo(() => {
+  // Categorize into Overdue, Upcoming, Snoozed, Completed
+  const { overdue, upcoming, snoozed, completed } = useMemo(() => {
     const overdue: UserTask[] = [];
     const upcoming: UserTask[] = [];
+    const snoozed: UserTask[] = [];
     const completed: UserTask[] = [];
 
     filteredTasks.forEach((task) => {
       if (task.isCompleted) {
         completed.push(task);
+      } else if (isTaskSnoozed(task)) {
+        snoozed.push(task);
       } else if (isPast(new Date(task.dueDate)) && !isToday(new Date(task.dueDate))) {
         overdue.push(task);
       } else {
@@ -258,11 +263,16 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
 
     overdue.sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
     upcoming.sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
+    snoozed.sort(
+      (a, b) =>
+        new Date(a.snoozedUntil || a.dueDate).getTime() -
+        new Date(b.snoozedUntil || b.dueDate).getTime()
+    );
     completed.sort(
       (a, b) => new Date(b.completedAt || 0).getTime() - new Date(a.createdAt).getTime()
     );
 
-    return { overdue, upcoming, completed };
+    return { overdue, upcoming, snoozed, completed };
   }, [filteredTasks]);
 
   const exportToCSV = () => {
@@ -294,6 +304,8 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
       let status = 'Upcoming';
       if (t.isCompleted) {
         status = 'Completed';
+      } else if (isTaskSnoozed(t)) {
+        status = `Snoozed until ${format(new Date(t.snoozedUntil!), 'yyyy-MM-dd HH:mm')}`;
       } else if (isPast(new Date(t.dueDate)) && !isToday(new Date(t.dueDate))) {
         status = 'Overdue';
       } else if (isToday(new Date(t.dueDate))) {
@@ -390,6 +402,42 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
     );
   };
 
+  const handleSnoozeTask = async (task: UserTask, snoozedUntil: string) => {
+    try {
+      const meta = await snoozeTaskInLead(task.leadId, task.id, snoozedUntil, currentUserName || undefined);
+      setTasks((prev) =>
+        prev.map((t) => (t.id === task.id ? { ...t, ...meta } : t))
+      );
+      toast({
+        title: 'Task Snoozed',
+        description: `Snoozed "${task.title}" until ${format(new Date(snoozedUntil), 'PP p')}.`,
+      });
+    } catch (error) {
+      console.error('Failed to snooze task:', error);
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to snooze task.' });
+    }
+  };
+
+  const handleClearSnoozeTask = async (task: UserTask) => {
+    try {
+      await clearTaskSnoozeInLead(task.leadId, task.id);
+      setTasks((prev) =>
+        prev.map((t) =>
+          t.id === task.id
+            ? { ...t, snoozedUntil: undefined, snoozedAt: undefined, snoozedBy: undefined }
+            : t
+        )
+      );
+      toast({
+        title: 'Snooze Cleared',
+        description: `Reminder "${task.title}" is active again.`,
+      });
+    } catch (error) {
+      console.error('Failed to clear snooze:', error);
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to clear snooze.' });
+    }
+  };
+
   const renderTaskRow = (task: UserTask) => (
     <TableRow key={task.id} className="hover:bg-slate-50/80 transition-colors">
       <TableCell className="w-12">
@@ -410,26 +458,38 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
         </Button>
       </TableCell>
       <TableCell>
-        <Badge
-          variant={
-            task.isCompleted
-              ? 'outline'
-              : isPast(new Date(task.dueDate)) && !isToday(new Date(task.dueDate))
-                ? 'destructive'
-                : 'secondary'
-          }
-          className={
-            task.isCompleted
-              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-              : isPast(new Date(task.dueDate)) && !isToday(new Date(task.dueDate))
-                ? 'bg-rose-100 text-rose-800 border-rose-200 font-semibold'
-                : isToday(new Date(task.dueDate))
-                  ? 'bg-amber-100 text-amber-900 border-amber-300 font-semibold'
-                  : 'bg-sky-50 text-sky-800 border-sky-200'
-          }
-        >
-          {format(new Date(task.dueDate), 'PP p')}
-        </Badge>
+        <div className="flex flex-col items-start gap-1">
+          <Badge
+            variant={
+              task.isCompleted
+                ? 'outline'
+                : isTaskSnoozed(task)
+                  ? 'secondary'
+                  : isPast(new Date(task.dueDate)) && !isToday(new Date(task.dueDate))
+                    ? 'destructive'
+                    : 'secondary'
+            }
+            className={
+              task.isCompleted
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                : isTaskSnoozed(task)
+                  ? 'bg-amber-50 text-amber-800 border-amber-200 font-medium'
+                  : isPast(new Date(task.dueDate)) && !isToday(new Date(task.dueDate))
+                    ? 'bg-rose-100 text-rose-800 border-rose-200 font-semibold'
+                    : isToday(new Date(task.dueDate))
+                      ? 'bg-amber-100 text-amber-900 border-amber-300 font-semibold'
+                      : 'bg-sky-50 text-sky-800 border-sky-200'
+            }
+          >
+            {format(new Date(task.dueDate), 'PP p')}
+          </Badge>
+          {isTaskSnoozed(task) && task.snoozedUntil && (
+            <span className="text-[11px] font-medium text-amber-700 flex items-center gap-1">
+              <BellOff className="h-3 w-3" />
+              Snoozed until {format(new Date(task.snoozedUntil), 'PP p')}
+            </span>
+          )}
+        </div>
       </TableCell>
       <TableCell>
         <p className="text-xs text-muted-foreground">
@@ -442,6 +502,13 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
       </TableCell>
       <TableCell className="text-right">
         <div className="flex items-center justify-end gap-1">
+          {!task.isCompleted && (
+            <TaskSnoozePopover
+              task={task}
+              onSnooze={(until) => handleSnoozeTask(task, until)}
+              onClearSnooze={() => handleClearSnoozeTask(task)}
+            />
+          )}
           <Button
             variant="ghost"
             size="icon"
@@ -521,6 +588,9 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
           </Badge>
           <Badge variant="outline" className="px-3 py-1 bg-sky-50 text-sky-700 border-sky-200 font-medium">
             Upcoming: <strong className="ml-1 text-sky-900">{upcoming.length}</strong>
+          </Badge>
+          <Badge variant="outline" className="px-3 py-1 bg-amber-50 text-amber-700 border-amber-200 font-medium">
+            Snoozed: <strong className="ml-1 text-amber-900">{snoozed.length}</strong>
           </Badge>
           <Badge variant="outline" className="px-3 py-1 bg-emerald-50 text-emerald-700 border-emerald-200 font-medium">
             Completed: <strong className="ml-1 text-emerald-900">{completed.length}</strong>
@@ -726,6 +796,24 @@ export default function TasksClientPage({ initialTasks, initialUser }: TasksClie
               </AccordionTrigger>
               <AccordionContent className="p-0 border-t border-slate-100">
                 <TaskTable tasksList={upcoming} />
+              </AccordionContent>
+            </AccordionItem>
+          </Card>
+
+          {/* SNOOZED TASKS */}
+          <Card className="border-slate-200 overflow-hidden shadow-sm">
+            <AccordionItem value="snoozed" className="border-b-0">
+              <AccordionTrigger className="px-6 py-4 hover:bg-slate-50/50 hover:no-underline">
+                <CardTitle className="flex items-center gap-3 text-amber-800 text-base font-bold">
+                  <BellOff className="h-5 w-5 text-amber-600" />
+                  <span>Snoozed Tasks & Reminders</span>
+                  <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 font-bold">
+                    {snoozed.length}
+                  </Badge>
+                </CardTitle>
+              </AccordionTrigger>
+              <AccordionContent className="p-0 border-t border-slate-100">
+                <TaskTable tasksList={snoozed} />
               </AccordionContent>
             </AccordionItem>
           </Card>

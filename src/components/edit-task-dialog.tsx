@@ -14,11 +14,12 @@ import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Calendar } from '@/components/ui/calendar'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { CalendarIcon, Clock, CalendarDays } from 'lucide-react'
+import { CalendarIcon, Clock, CalendarDays, BellOff } from 'lucide-react'
 import { format, setHours, setMinutes, parseISO } from 'date-fns'
 import { useToast } from '@/hooks/use-toast'
 import { useAuth } from '@/hooks/use-auth'
-import { updateTaskInLead } from '@/services/firebase'
+import { updateTaskInLead, snoozeTaskInLead, clearTaskSnoozeInLead } from '@/services/firebase'
+import { TaskSnoozePopover, isTaskSnoozed } from '@/components/task-snooze-popover'
 import type { Task } from '@/lib/types'
 
 interface EditTaskDialogProps {
@@ -218,13 +219,56 @@ export function EditTaskDialog({
             </Select>
           </div>
 
-          <DialogFooter className="pt-2">
-            <Button variant="outline" type="button" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={loading}>
-              {loading ? 'Saving...' : 'Save Changes'}
-            </Button>
+          <DialogFooter className="pt-2 flex-wrap gap-2 sm:justify-between">
+            {task && !task.isCompleted && task.leadId ? (
+              <TaskSnoozePopover
+                task={task}
+                size="sm"
+                align="start"
+                onSnooze={async (snoozedUntil) => {
+                  const meta = await snoozeTaskInLead(
+                    task.leadId!,
+                    task.id,
+                    snoozedUntil,
+                    userProfile?.displayName || user?.displayName || undefined
+                  )
+                  toast({
+                    title: 'Task Snoozed',
+                    description: `Snoozed until ${format(new Date(snoozedUntil), 'PP p')}.`,
+                  })
+                  if (onTaskUpdated) {
+                    onTaskUpdated({ ...task, ...meta })
+                  }
+                  onOpenChange(false)
+                }}
+                onClearSnooze={
+                  isTaskSnoozed(task)
+                    ? async () => {
+                        await clearTaskSnoozeInLead(task.leadId!, task.id)
+                        toast({ title: 'Snooze Cleared', description: 'Reminder is active again.' })
+                        if (onTaskUpdated) {
+                          onTaskUpdated({
+                            ...task,
+                            snoozedUntil: undefined,
+                            snoozedAt: undefined,
+                            snoozedBy: undefined,
+                          })
+                        }
+                      }
+                    : undefined
+                }
+              />
+            ) : (
+              <div />
+            )}
+            <div className="flex items-center gap-2">
+              <Button variant="outline" type="button" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={loading}>
+                {loading ? 'Saving...' : 'Save Changes'}
+              </Button>
+            </div>
           </DialogFooter>
         </form>
       </DialogContent>

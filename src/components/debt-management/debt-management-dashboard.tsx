@@ -527,7 +527,11 @@ export default function DebtManagementDashboard() {
   };
 
   const openActionDrawer = (account: DebtAccount) => {
-    router.push(`/admin/debt-management/${encodeURIComponent(account.companyId)}`);
+    window.open(
+      `/admin/debt-management/${encodeURIComponent(account.companyId)}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
   };
 
   // Queue Index & Quick Switcher for Workbench View (Prioritizes assigned accounts)

@@ -9,19 +9,22 @@ import {
 } from '@/components/ui/popover'
 import { Button } from './ui/button'
 import { useEffect, useState } from 'react'
-import type { Task, Lead } from '@/lib/types'
+import type { Task } from '@/lib/types'
 import { useAuth } from '@/hooks/use-auth'
-import { getAllUserTasks } from '@/services/firebase'
+import { clearTaskSnoozeInLead, getAllUserTasks, snoozeTaskInLead } from '@/services/firebase'
 import { Badge } from './ui/badge'
 import { Loader } from './ui/loader'
 import { format, isPast, isToday } from 'date-fns'
 import Link from 'next/link'
 import { cn } from '@/lib/utils'
+import { TaskSnoozePopover, isTaskSnoozed } from './task-snooze-popover'
+import { useToast } from '@/hooks/use-toast'
 
 export function TaskReminderBell() {
   const [tasks, setTasks] = useState<Array<Task & { leadId: string; leadName: string }>>([])
   const [loading, setLoading] = useState(true)
   const { user } = useAuth()
+  const { toast } = useToast()
 
   useEffect(() => {
     const fetchTasks = async () => {
@@ -45,8 +48,36 @@ export function TaskReminderBell() {
   }, [user])
 
   const dueTasks = tasks.filter(
-    (task) => !task.isCompleted && (isPast(new Date(task.dueDate)) || isToday(new Date(task.dueDate)))
+    (task) =>
+      !task.isCompleted &&
+      !isTaskSnoozed(task) &&
+      (isPast(new Date(task.dueDate)) || isToday(new Date(task.dueDate)))
   )
+
+  const handleSnooze = async (task: Task & { leadId: string; leadName: string }, snoozedUntil: string) => {
+    try {
+      const meta = await snoozeTaskInLead(task.leadId, task.id, snoozedUntil, user?.displayName || undefined)
+      setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, ...meta } : t)))
+      toast({
+        title: 'Reminder Snoozed',
+        description: `Snoozed until ${format(new Date(snoozedUntil), 'PP p')}.`,
+      })
+    } catch (error) {
+      console.error('Failed to snooze task:', error)
+      toast({ variant: 'destructive', title: 'Error', description: 'Failed to snooze reminder.' })
+    }
+  }
+
+  const handleClearSnooze = async (task: Task & { leadId: string; leadName: string }) => {
+    try {
+      await clearTaskSnoozeInLead(task.leadId, task.id)
+      setTasks((prev) =>
+        prev.map((t) => (t.id === task.id ? { ...t, snoozedUntil: undefined, snoozedAt: undefined, snoozedBy: undefined } : t))
+      )
+    } catch (error) {
+      console.error('Failed to clear snooze:', error)
+    }
+  }
 
   return (
     <Popover>
@@ -82,20 +113,25 @@ export function TaskReminderBell() {
               </div>
             ) : dueTasks.length > 0 ? (
               dueTasks.map((task) => (
-                <div key={task.id} className="grid grid-cols-[25px_1fr] items-start pb-4 last:mb-0 last:pb-0">
+                <div key={task.id} className="grid grid-cols-[20px_1fr_auto] items-start gap-1 pb-3 border-b border-slate-100 last:border-b-0 last:pb-0">
                   <span className={cn(
-                      "flex h-2 w-2 translate-y-1 rounded-full",
+                      "flex h-2 w-2 translate-y-1.5 rounded-full",
                       isPast(new Date(task.dueDate)) ? 'bg-red-500' : 'bg-yellow-500'
                   )} />
-                  <div className="grid gap-1">
-                    <p className="text-sm font-medium leading-none">
+                  <div className="grid gap-1 min-w-0">
+                    <p className="text-sm font-medium leading-none truncate">
                       <Link href={`/leads/${task.leadId}`} className="hover:underline">
                         {task.leadName}
                       </Link>
                     </p>
                     <p className="text-sm text-muted-foreground">{task.title}</p>
-                    <p className="text-xs text-muted-foreground">Due: {format(new Date(task.dueDate), 'PP')}</p>
+                    <p className="text-xs text-muted-foreground">Due: {format(new Date(task.dueDate), 'PP p')}</p>
                   </div>
+                  <TaskSnoozePopover
+                    task={task}
+                    onSnooze={(until) => handleSnooze(task, until)}
+                    onClearSnooze={() => handleClearSnooze(task)}
+                  />
                 </div>
               ))
             ) : (

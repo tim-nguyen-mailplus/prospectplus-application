@@ -156,6 +156,9 @@ export interface Task {
     dialerAssigned?: string;
     outlookEventId?: string;
     durationMinutes?: number;
+    snoozedUntil?: string;
+    snoozedAt?: string;
+    snoozedBy?: string;
 }
 
 export type AppointmentStatus = 'Completed' | 'Cancelled' | 'No Show' | 'Rescheduled' | 'Pending';

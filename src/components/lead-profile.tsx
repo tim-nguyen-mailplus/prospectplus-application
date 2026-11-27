@@ -115,6 +115,7 @@ import { AccessDenied } from '@/components/access-denied'
 import { checkHasAmpo, checkHasAmStreet, checkHasSofAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order'
 import { Pencil } from 'lucide-react'
 import { EditTaskDialog } from '@/components/edit-task-dialog'
+import { TaskSnoozePopover, isTaskSnoozed } from '@/components/task-snooze-popover'
 import { setHours, setMinutes } from 'date-fns'
 import { RequestAssignmentDialog } from '@/components/request-assignment-dialog'
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
@@ -124,7 +125,7 @@ import { generateNextBestAction } from '@/ai/flows/next-best-action'
 import { gatherCompanyInsights } from '@/ai/flows/gather-company-insights'
 import { initiateOutboundCall, resolveUserTelephonyProvider, buildInitiatedCallActivity } from '@/lib/telephony'
 import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button'
-import { logActivity, updateLeadAvatar, updateLeadStatus, updateLeadDialerRep, getLeadFromFirebase, addTaskToLead, updateTaskInLead, updateTaskCompletion, deleteTaskFromLead, updateLeadDiscoveryData, logCallActivity, deleteLead, getLastNote, getLastActivity, updateLeadFieldSales, updateLeadDetails, updateLeadServices, updateContactInLead, updateLeadNextBestAction, deleteContactFromLead, getScfRecords, updateScfStatus, updateScfPdfUrl, logBucketChange, addCompanyInsight, getAllUsers, setupMultiFranchiseeArchitecture, getSiblingLeads, ensureLeadFranchiseeId, deleteAdditionalAddress, updateNoteActivity, mergeMultipleLeads, dismissDuplicateWarning, getOperatorsForFranchisee, getCompanyFromFirebase, getServices, isLostLeadStatus, getPendingItemsForLead, resolvePendingItemsForLead, getAllFranchisees } from '@/services/firebase'
+import { logActivity, updateLeadAvatar, updateLeadStatus, updateLeadDialerRep, getLeadFromFirebase, addTaskToLead, updateTaskInLead, snoozeTaskInLead, clearTaskSnoozeInLead, updateTaskCompletion, deleteTaskFromLead, updateLeadDiscoveryData, logCallActivity, deleteLead, getLastNote, getLastActivity, updateLeadFieldSales, updateLeadDetails, updateLeadServices, updateContactInLead, updateLeadNextBestAction, deleteContactFromLead, getScfRecords, updateScfStatus, updateScfPdfUrl, logBucketChange, addCompanyInsight, getAllUsers, setupMultiFranchiseeArchitecture, getSiblingLeads, ensureLeadFranchiseeId, deleteAdditionalAddress, updateNoteActivity, mergeMultipleLeads, dismissDuplicateWarning, getOperatorsForFranchisee, getCompanyFromFirebase, getServices, isLostLeadStatus, getPendingItemsForLead, resolvePendingItemsForLead, getAllFranchisees } from '@/services/firebase'
 import { ResolvePendingItemsModal, type AppointmentResolution, type TaskResolution } from '@/components/resolve-pending-items-modal'
 import { evaluateDuplicateScore, extractCoreBrandName, normalizeCompanyName } from '@/lib/duplicate-detector'
 import { isMultiSiteBucket, MULTISITE_ACCOUNT_MANAGER_UID } from '@/lib/constants'
@@ -6168,10 +6169,53 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       const completedAtIso = isCompleted ? new Date().toISOString() : undefined;
       setLead(prev => ({
         ...prev,
-        tasks: prev.tasks?.map(t => t.id === taskId ? { ...t, isCompleted, completedAt: completedAtIso } : t)
+        tasks: prev.tasks?.map(t =>
+          t.id === taskId
+            ? {
+                ...t,
+                isCompleted,
+                completedAt: completedAtIso,
+                ...(isCompleted ? { snoozedUntil: undefined, snoozedAt: undefined, snoozedBy: undefined } : {}),
+              }
+            : t
+        )
       }));
     } catch (error) {
       toast({ variant: 'destructive', title: 'Error', description: 'Could not update task.' });
+    }
+  };
+
+  const handleSnoozeTask = async (taskId: string, snoozedUntil: string) => {
+    try {
+      const actor = userProfile?.displayName || user?.displayName || undefined;
+      const meta = await snoozeTaskInLead(lead.id, taskId, snoozedUntil, actor);
+      setLead(prev => ({
+        ...prev,
+        tasks: prev.tasks?.map(t => (t.id === taskId ? { ...t, ...meta } : t))
+      }));
+      toast({
+        title: 'Task Snoozed',
+        description: `Reminder snoozed until ${format(new Date(snoozedUntil), 'PP p')}.`,
+      });
+    } catch (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Could not snooze task.' });
+    }
+  };
+
+  const handleClearSnoozeTask = async (taskId: string) => {
+    try {
+      await clearTaskSnoozeInLead(lead.id, taskId);
+      setLead(prev => ({
+        ...prev,
+        tasks: prev.tasks?.map(t =>
+          t.id === taskId
+            ? { ...t, snoozedUntil: undefined, snoozedAt: undefined, snoozedBy: undefined }
+            : t
+        )
+      }));
+      toast({ title: 'Snooze Cleared', description: 'Reminder is active again.' });
+    } catch (error) {
+      toast({ variant: 'destructive', title: 'Error', description: 'Could not clear snooze.' });
     }
   };
 
@@ -11382,7 +11426,8 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     ) : (
                       <div className="space-y-3">
                         {tasks.map(t => {
-                          const isOverdue = !!t.dueDate && !t.isCompleted && new Date(t.dueDate).getTime() < Date.now();
+                          const snoozed = isTaskSnoozed(t);
+                          const isOverdue = !!t.dueDate && !t.isCompleted && !snoozed && new Date(t.dueDate).getTime() < Date.now();
 
                           return (
                             <div key={t.id} className="p-3 bg-muted/50 rounded-lg border border-border/60 relative flex flex-col gap-2 transition-all hover:border-border">
@@ -11396,10 +11441,22 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                 <div className="flex items-center gap-1.5 shrink-0">
                                   {t.isCompleted ? (
                                     <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px]">Completed</Badge>
+                                  ) : snoozed ? (
+                                    <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-200 text-[11px]">
+                                      Snoozed until {format(new Date(t.snoozedUntil!), 'PP p')}
+                                    </Badge>
                                   ) : isOverdue ? (
                                     <Badge variant="destructive" className="text-[11px]">Overdue</Badge>
                                   ) : (
                                     <Badge variant="secondary" className="text-[11px]">Pending</Badge>
+                                  )}
+                                  {!t.isCompleted && (
+                                    <TaskSnoozePopover
+                                      task={t}
+                                      onSnooze={(until) => handleSnoozeTask(t.id, until)}
+                                      onClearSnooze={() => handleClearSnoozeTask(t.id)}
+                                      className="h-6 w-6"
+                                    />
                                   )}
                                   <Button
                                     variant="ghost"

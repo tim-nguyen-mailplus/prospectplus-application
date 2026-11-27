@@ -2968,8 +2968,38 @@ async function updateTaskInLead(leadId: string, taskId: string, updates: Partial
     await updateDoc(doc(firestore, 'leads', leadId, 'tasks', taskId), prepareForFirestore(updates));
 }
 
+async function snoozeTaskInLead(
+    leadId: string,
+    taskId: string,
+    snoozedUntil: string,
+    snoozedBy?: string
+): Promise<{ snoozedUntil: string; snoozedAt: string; snoozedBy?: string }> {
+    const snoozedAt = new Date().toISOString();
+    const payload: Record<string, any> = {
+        snoozedUntil,
+        snoozedAt,
+    };
+    if (snoozedBy) {
+        payload.snoozedBy = snoozedBy;
+    }
+    await updateDoc(doc(firestore, 'leads', leadId, 'tasks', taskId), prepareForFirestore(payload));
+    return { snoozedUntil, snoozedAt, ...(snoozedBy ? { snoozedBy } : {}) };
+}
+
+async function clearTaskSnoozeInLead(leadId: string, taskId: string): Promise<void> {
+    await updateDoc(doc(firestore, 'leads', leadId, 'tasks', taskId), {
+        snoozedUntil: null,
+        snoozedAt: null,
+        snoozedBy: null,
+    });
+}
+
 async function updateTaskCompletion(leadId: string, taskId: string, isCompleted: boolean): Promise<void> {
-    await updateDoc(doc(firestore, 'leads', leadId, 'tasks', taskId), { isCompleted, completedAt: isCompleted ? new Date().toISOString() : null });
+    await updateDoc(doc(firestore, 'leads', leadId, 'tasks', taskId), {
+        isCompleted,
+        completedAt: isCompleted ? new Date().toISOString() : null,
+        ...(isCompleted ? { snoozedUntil: null, snoozedAt: null, snoozedBy: null } : {}),
+    });
 }
 
 async function deleteTaskFromLead(leadId: string, taskId: string): Promise<void> {
@@ -4655,7 +4685,7 @@ async function createScfRecord(leadId: string, data: any): Promise<string> {
             const oldDocRef = doc(firestore, colName, leadId, 'scfs', oldScf.id);
             const oldSnap = await getDoc(oldDocRef);
             const oldTargetRef = oldSnap.exists() ? oldDocRef : doc(firestore, colName === 'companies' ? 'leads' : 'companies', leadId, 'scfs', oldScf.id);
-            await updateDoc(oldTargetRef, { supersededByScfId: docRef.id }).catch(() => {});
+            await updateDoc(oldTargetRef, { supersededByScfId: docRef.id }).catch(() => { });
         }
     } catch {
         // Non-blocking audit link update
@@ -5726,6 +5756,8 @@ export {
     getAllTasks,
     addTaskToLead,
     updateTaskInLead,
+    snoozeTaskInLead,
+    clearTaskSnoozeInLead,
     updateTaskCompletion,
     deleteTaskFromLead,
     isLostLeadStatus,

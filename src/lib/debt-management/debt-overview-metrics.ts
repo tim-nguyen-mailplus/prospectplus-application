@@ -285,6 +285,10 @@ export function computeDebtOverviewMetrics({
     if (!Array.isArray(lead.tasks)) continue;
     for (const task of lead.tasks) {
       if (!task.dueDate) continue;
+      if (!task.isCompleted && (task as any).snoozedUntil) {
+        const snoozeTime = new Date((task as any).snoozedUntil).getTime();
+        if (!isNaN(snoozeTime) && snoozeTime > Date.now()) continue;
+      }
       const d = parseToDate(task.dueDate);
       if (!d || getSydneyDateString(d) !== todayKey) continue;
 
