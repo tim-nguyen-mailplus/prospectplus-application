@@ -17,7 +17,7 @@ import { Loader } from '@/components/ui/loader';
 import { LossReasonPicker } from '@/components/loss-reason-picker';
 import { useAuth } from '@/hooks/use-auth';
 import { useToast } from '@/hooks/use-toast';
-import { logActivity, logNoteActivity, getPendingItemsForLead, resolvePendingItemsForLead } from '@/services/firebase';
+import { logActivity, logNoteActivity, getPendingItemsForLead, resolvePendingItemsForLead, getSiblingLeads } from '@/services/firebase';
 import { firestore, storage } from '@/lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { collection, doc, getDoc, updateDoc, addDoc, getDocs } from 'firebase/firestore';
@@ -25,15 +25,17 @@ import { deactivateLocalMileAccessForLead } from '@/services/localmile-deactivat
 import { deactivateMailPlusCustomerForLead } from '@/services/mailplus-customer-deactivation';
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 import { ResolvePendingItemsModal, type AppointmentResolution, type TaskResolution } from '@/components/resolve-pending-items-modal';
-import { isAccountManagerUser } from '@/lib/lead-permissions';
+import { isAccountManagerUser, isLostCustomerOrLead, isSignedCustomer } from '@/lib/lead-permissions';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Badge } from '@/components/ui/badge';
 import type { Lead } from '@/lib/types';
-import { Paperclip, ExternalLink, Trash2, Plus } from 'lucide-react';
+import { Paperclip, ExternalLink, Trash2, Plus, Building2 } from 'lucide-react';
 
 export interface CancelCustomerDialogProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   lead?: Lead | null;
-  mode?: 'request' | 'cancel';
+  mode?: 'request' | 'cancel' | 'children_only';
   onSuccess?: (updatedLeadDetails?: Partial<Lead>) => void;
 }
 
@@ -47,7 +49,8 @@ export function CancelCustomerDialog({
   const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
 
-  const isDirectCancel = mode === 'cancel';
+  const isChildrenOnly = mode === 'children_only';
+  const isDirectCancel = mode === 'cancel' || isChildrenOnly;
 
   const [cancellationThemes, setCancellationThemes] = useState<any[]>([]);
   const [requestedBy, setRequestedBy] = useState('');
@@ -66,6 +69,35 @@ export function CancelCustomerDialog({
   const [pendingAppts, setPendingAppts] = useState<any[]>([]);
   const [pendingTasks, setPendingTasks] = useState<any[]>([]);
   const [pendingConfirmed, setPendingConfirmed] = useState(false);
+
+  const [lpoChildren, setLpoChildren] = useState<Array<{
+    id: string;
+    companyName: string;
+    status: string;
+    franchisee?: string;
+    netsuiteId?: string;
+    isLost: boolean;
+  }>>([]);
+  const [selectedChildIds, setSelectedChildIds] = useState<string[]>([]);
+  const [loadingLpoChildren, setLoadingLpoChildren] = useState(false);
+
+  const leadAnyForLpo = lead as any;
+  const isLpoNetworkAccount = Boolean(
+    lead?.bucket === 'lpo_network' ||
+    (lead?.bucket as string)?.toLowerCase() === 'lpo_network' ||
+    lead?.bucket === 'LPO Network' ||
+    leadAnyForLpo?.isLpoLead ||
+    leadAnyForLpo?.lpoLeadId ||
+    leadAnyForLpo?.linkedLpoLeadId ||
+    leadAnyForLpo?.source === 'LPO Lead Conversion' ||
+    leadAnyForLpo?.leadSource === 'LPO Expressions of Interest' ||
+    leadAnyForLpo?.isParentLead
+  );
+  const isChildLpoAccount = Boolean(
+    leadAnyForLpo?.isChildLead ||
+    (leadAnyForLpo?.parentLeadId && leadAnyForLpo?.parentLeadId !== lead?.id)
+  );
+  const shouldShowLpoChildren = Boolean(isDirectCancel && isLpoNetworkAccount && !isChildLpoAccount && lead?.id);
 
   useEffect(() => {
     if (isOpen) {
@@ -87,6 +119,8 @@ export function CancelCustomerDialog({
       setSelectedReasonId('');
       setCancellationNotes('');
       setProofAttachments([]);
+      setLpoChildren([]);
+      setSelectedChildIds([]);
 
       const fetchHierarchy = async () => {
         try {
@@ -97,8 +131,53 @@ export function CancelCustomerDialog({
         }
       };
       fetchHierarchy();
+
+      if (shouldShowLpoChildren && lead?.id) {
+        setLoadingLpoChildren(true);
+        getSiblingLeads(lead.id)
+          .then((siblings) => {
+            const deduped = new Map<string, {
+              id: string;
+              companyName: string;
+              status: string;
+              franchisee?: string;
+              netsuiteId?: string;
+              isLost: boolean;
+            }>();
+            for (const item of siblings) {
+              if (!item?.id || item.id === lead.id) continue;
+              const existing = deduped.get(item.id);
+              const itemAny = item as any;
+              const statusStr = String(item.customerStatus || item.status || 'New');
+              const isLost = isLostCustomerOrLead(item);
+              const entry = {
+                id: item.id,
+                companyName: item.companyName || existing?.companyName || 'Unknown Account',
+                status: statusStr,
+                franchisee: item.franchisee || existing?.franchisee,
+                netsuiteId: itemAny.netsuiteId || itemAny.internalid || itemAny.internalId || existing?.netsuiteId,
+                isLost: existing ? (existing.isLost && isLost) : isLost,
+              };
+              // Prefer company record status if available
+              if (!existing || itemAny.isFromCompaniesCollection) {
+                deduped.set(item.id, entry);
+              }
+            }
+            const childList = Array.from(deduped.values()).sort((a, b) =>
+              a.companyName.localeCompare(b.companyName, undefined, { numeric: true })
+            );
+            setLpoChildren(childList);
+            setSelectedChildIds(childList.filter((c) => !c.isLost).map((c) => c.id));
+          })
+          .catch((err) => {
+            console.error('Error fetching LPO child accounts:', err);
+          })
+          .finally(() => {
+            setLoadingLpoChildren(false);
+          });
+      }
     }
-  }, [isOpen, lead, userProfile, user]);
+  }, [isOpen, lead, userProfile, user, shouldShowLpoChildren]);
 
   const handleProofFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -241,6 +320,63 @@ export function CancelCustomerDialog({
         return;
       }
 
+      if (isChildrenOnly) {
+        if (selectedChildIds.length === 0) {
+          toast({
+            variant: 'destructive',
+            title: 'No Child Accounts Selected',
+            description: 'Please select at least one active child account to mark as Lost.',
+          });
+          setIsSubmitting(false);
+          return;
+        }
+
+        const leadAny = lead as any;
+        const trimmedNotes = cancellationNotes.trim();
+        const cascadeRes = await fetch('/api/companies/cancel-cascade', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            leadId: lead.id,
+            companyName: lead.companyName || `${leadAny.firstName || ''} ${leadAny.lastName || ''}`.trim(),
+            cancellationReason: reasonName,
+            cancellationReasonId: selectedReasonId || '',
+            cancellationTheme: themeName,
+            cancellationThemeId: selectedThemeId || '',
+            cancellationCategory: whyName,
+            cancellationWhyId: selectedWhyId || '',
+            cancellationDate,
+            notes: trimmedNotes,
+            cancelledBy: staffName,
+            selectedChildIds,
+          }),
+        });
+        const cascadeData = await cascadeRes.json().catch(() => ({}));
+        if (!cascadeRes.ok || cascadeData.success === false) {
+          throw new Error(cascadeData.error || 'Failed to mark selected child accounts as Lost.');
+        }
+
+        const parentCol = existsInCompany ? 'companies' : 'leads';
+        await logActivity(
+          lead.id,
+          {
+            type: 'Update',
+            notes: `Marked ${selectedChildIds.length} linked LPO child account(s) as Lost by ${staffName}. Theme: ${themeName}, Why: ${whyName}, Reason: ${reasonName}.${trimmedNotes ? ` Notes: ${trimmedNotes}` : ''}`,
+            author: staffName,
+          },
+          parentCol
+        ).catch(() => { });
+
+        toast({
+          title: 'Child Accounts Marked Lost',
+          description: `${selectedChildIds.length} child account(s) under ${lead.companyName || 'this LPO'} have been marked as Lost.`,
+        });
+
+        onOpenChange(false);
+        onSuccess?.();
+        return;
+      }
+
       if (isDirectCancel) {
         // Direct cancellation for Admin users
         const leadData = (existsInCompany ? companySnap.data() : leadSnap.data()) || {};
@@ -263,31 +399,35 @@ export function CancelCustomerDialog({
           ? `Direct cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}. Notes: ${trimmedNotes}`
           : `Direct cancellation completed by ${staffName}. Requested By (External): ${requestedBy.trim()}.`;
 
+        const isSignedOrCompany = existsInCompany || isSignedCustomer(lead);
+        const targetLostStatus = isSignedOrCompany ? 'Lost Customer' : 'Lost';
+        const targetNsLostStatus = isSignedOrCompany ? 'Customer - Lost' : 'Lead - Lost';
+
         const updates: any = {
           ...(isFutureCancellation
             ? {
-                scheduledCancellation: {
-                  cancellationDate: normalizedCancelDate,
-                  netsuiteId: resolvedNsId,
-                  companyName: lead.companyName || `${leadAny.firstName || ''} ${leadAny.lastName || ''}`.trim(),
-                  linkedSalesRep: leadData?.salesRepAssigned || (lead as any)?.salesRepAssigned || 'Unassigned',
-                  cancellationReason: reasonName,
-                  cancellationReasonId: selectedReasonId || '',
-                  cancellationTheme: themeName,
-                  cancellationThemeId: selectedThemeId || '',
-                  cancellationCategory: whyName,
-                  cancellationWhyId: selectedWhyId || '',
-                  notes: cancellationSummaryNote,
-                  processedBy: `${staffName} (${userEmail})`,
-                  processedAt: nowIso,
-                },
-              }
+              scheduledCancellation: {
+                cancellationDate: normalizedCancelDate,
+                netsuiteId: resolvedNsId,
+                companyName: lead.companyName || `${leadAny.firstName || ''} ${leadAny.lastName || ''}`.trim(),
+                linkedSalesRep: leadData?.salesRepAssigned || (lead as any)?.salesRepAssigned || 'Unassigned',
+                cancellationReason: reasonName,
+                cancellationReasonId: selectedReasonId || '',
+                cancellationTheme: themeName,
+                cancellationThemeId: selectedThemeId || '',
+                cancellationCategory: whyName,
+                cancellationWhyId: selectedWhyId || '',
+                notes: cancellationSummaryNote,
+                processedBy: `${staffName} (${userEmail})`,
+                processedAt: nowIso,
+              },
+            }
             : {
-                customerStatus: 'Lost Customer',
-                netsuiteLeadStatus: 'Customer - Lost',
-                status: 'Lost Customer',
-                scheduledCancellation: null,
-              }),
+              customerStatus: targetLostStatus,
+              netsuiteLeadStatus: targetNsLostStatus,
+              status: targetLostStatus,
+              scheduledCancellation: null,
+            }),
           cancellationRequested: false,
           cancellationReason: reasonName,
           cancellationReasonId: selectedReasonId || '',
@@ -494,7 +634,15 @@ export function CancelCustomerDialog({
                 leadId: lead.id,
                 companyName: lead.companyName || `${leadAny.firstName || ''} ${leadAny.lastName || ''}`.trim(),
                 cancellationReason: reasonName,
-                cancelledBy: staffName
+                cancellationReasonId: selectedReasonId || '',
+                cancellationTheme: themeName,
+                cancellationThemeId: selectedThemeId || '',
+                cancellationCategory: whyName,
+                cancellationWhyId: selectedWhyId || '',
+                cancellationDate,
+                notes: trimmedNotes,
+                cancelledBy: staffName,
+                ...(shouldShowLpoChildren ? { selectedChildIds } : {}),
               })
             });
           } catch (cascadeErr) {
@@ -512,17 +660,17 @@ export function CancelCustomerDialog({
           ...updates,
           ...(trimmedNotes
             ? {
-                notes: [
-                  {
-                    id: `temp-${Date.now()}`,
-                    date: nowIso,
-                    author: staffName,
-                    content: trimmedNotes,
-                    syncedWithNetSuite: true,
-                  },
-                  ...(lead.notes || []),
-                ],
-              }
+              notes: [
+                {
+                  id: `temp-${Date.now()}`,
+                  date: nowIso,
+                  author: staffName,
+                  content: trimmedNotes,
+                  syncedWithNetSuite: true,
+                },
+                ...(lead.notes || []),
+              ],
+            }
             : {}),
         });
       } else {
@@ -651,211 +799,327 @@ export function CancelCustomerDialog({
 
   return (
     <>
-    <Dialog open={isOpen} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[90vh] flex flex-col p-0 overflow-hidden">
-        <DialogHeader className="p-6 pb-4 border-b border-slate-100 shrink-0">
-          <DialogTitle>
-            {isDirectCancel ? 'Cancel Customer Directly' : 'Request Customer Cancellation'}
-          </DialogTitle>
-          <DialogDescription>
-            {isDirectCancel
-              ? 'Directly cancel this signed customer account and set status to Lost Customer.'
-              : 'Submit a customer cancellation request to be processed by the Customer Success team.'}
-          </DialogDescription>
-        </DialogHeader>
+      <Dialog open={isOpen} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-lg max-h-[90vh] flex flex-col p-0 overflow-hidden">
+          <DialogHeader className="p-6 pb-4 border-b border-slate-100 shrink-0">
+            <DialogTitle>
+              {isChildrenOnly
+                ? 'Mark Active Child Accounts as Lost'
+                : isDirectCancel
+                  ? 'Cancel Customer Directly'
+                  : 'Request Customer Cancellation'}
+            </DialogTitle>
+            <DialogDescription>
+              {isChildrenOnly
+                ? 'Select the remaining active child accounts under this Lost LPO parent to mark them as Lost.'
+                : isDirectCancel
+                  ? 'Directly cancel this signed customer account and set status to Lost Customer.'
+                  : 'Submit a customer cancellation request to be processed by the Customer Success team.'}
+            </DialogDescription>
+          </DialogHeader>
 
-        <div className="space-y-4 p-6 overflow-y-auto flex-1">
-          {/* Section 1: External Contact */}
-          <div className="space-y-2">
-            <Label htmlFor="requestedBy" className="font-semibold text-slate-900 block">
-              Person Requesting / Authorising Cancellation (External Contact)*
-            </Label>
-            <Input
-              id="requestedBy"
-              placeholder="e.g. Customer Contact Name or Representative"
-              value={requestedBy}
-              onChange={(e) => setRequestedBy(e.target.value)}
-              disabled={isSubmitting}
-            />
-          </div>
-
-          {/* Section 2: Internal Staff (Own section & row) */}
-          <div className="pt-3 border-t border-slate-200 space-y-2">
-            <Label htmlFor="capturedBy" className="font-semibold text-slate-900 block">
-              Captured / Submitted By (Internal Staff)*
-            </Label>
-            <Input
-              id="capturedBy"
-              placeholder="e.g. Internal Staff Member Name"
-              value={capturedBy}
-              onChange={(e) => setCapturedBy(e.target.value)}
-              disabled={isSubmitting}
-            />
-            <p className="text-[11px] text-slate-500">
-              Internal MailPlus team member taking or recording this cancellation request.
-            </p>
-          </div>
-
-          {/* Section 3: Cancellation Date */}
-          <div className="pt-3 border-t border-slate-200 space-y-2">
-            <Label htmlFor="cancelDate" className="font-semibold text-slate-900 block">
-              Cancellation Effective Date*
-            </Label>
-            <Input
-              id="cancelDate"
-              type="date"
-              value={cancellationDate}
-              onChange={(e) => setCancellationDate(e.target.value)}
-              disabled={isSubmitting}
-            />
-          </div>
-
-          <div className="pt-3 border-t border-slate-200">
-            <Label className="text-xs font-bold text-slate-800 block mb-2">
-              Reason for Cancellation{' '}
-              {isDirectCancel ? (
-                <span className="text-rose-600 font-bold">* Mandatory</span>
-              ) : (
-                <span className="text-slate-500 font-normal">(Optional - CS will determine if unknown)</span>
-              )}
-            </Label>
-            <LossReasonPicker
-              cancellationThemes={cancellationThemes}
-              selectedThemeId={selectedThemeId}
-              selectedWhyId={selectedWhyId}
-              selectedReasonId={selectedReasonId}
-              onSelect={(tId, wId, rId) => {
-                setSelectedThemeId(tId);
-                setSelectedWhyId(wId);
-                setSelectedReasonId(rId);
-              }}
-              disabled={isSubmitting}
-            />
-          </div>
-
-          {isDirectCancel && (
-            <div className="pt-3 border-t border-slate-200 space-y-2">
-              <Label htmlFor="cancellationNotes" className="font-semibold text-slate-900 block">
-                Cancellation Notes <span className="text-slate-500 font-normal">(Optional)</span>
+          <div className="space-y-4 p-6 overflow-y-auto flex-1">
+            {/* Section 1: External Contact */}
+            <div className="space-y-2">
+              <Label htmlFor="requestedBy" className="font-semibold text-slate-900 block">
+                Person Requesting / Authorising Cancellation (External Contact)*
               </Label>
-              <Textarea
-                id="cancellationNotes"
-                placeholder="Enter any notes about this cancellation (saved under Company Notes)..."
-                value={cancellationNotes}
-                onChange={(e) => setCancellationNotes(e.target.value)}
+              <Input
+                id="requestedBy"
+                placeholder="e.g. Customer Contact Name or Representative"
+                value={requestedBy}
+                onChange={(e) => setRequestedBy(e.target.value)}
                 disabled={isSubmitting}
-                rows={3}
+              />
+            </div>
+
+            {/* Section 2: Internal Staff (Own section & row) */}
+            <div className="pt-3 border-t border-slate-200 space-y-2">
+              <Label htmlFor="capturedBy" className="font-semibold text-slate-900 block">
+                Captured / Submitted By (Internal Staff)*
+              </Label>
+              <Input
+                id="capturedBy"
+                placeholder="e.g. Internal Staff Member Name"
+                value={capturedBy}
+                onChange={(e) => setCapturedBy(e.target.value)}
+                disabled={isSubmitting}
               />
               <p className="text-[11px] text-slate-500">
-                Any notes entered here will be saved under the Company Notes section.
+                Internal MailPlus team member taking or recording this cancellation request.
               </p>
             </div>
-          )}
 
-          {/* Proof Document Attachments */}
-          <div className="pt-3 border-t border-slate-200 space-y-2">
-            <div className="flex items-center justify-between">
-              <Label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                <Paperclip className="w-3.5 h-3.5 text-[#095c7b]" />
-                Attach Proof Documents / Evidence
+            {/* Section 3: Cancellation Date */}
+            <div className="pt-3 border-t border-slate-200 space-y-2">
+              <Label htmlFor="cancelDate" className="font-semibold text-slate-900 block">
+                Cancellation Effective Date*
               </Label>
-              <label className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#095c7b] text-white hover:bg-[#07475f] text-xs font-semibold transition-colors">
-                {uploadingProofFile ? (
-                  <Loader className="w-3 h-3 animate-spin" />
-                ) : (
-                  <Plus className="w-3.5 h-3.5" />
-                )}
-                Attach Document
-                <input
-                  type="file"
-                  multiple
-                  className="hidden"
-                  onChange={handleProofFileUpload}
-                  disabled={uploadingProofFile || isSubmitting}
-                />
-              </label>
+              <Input
+                id="cancelDate"
+                type="date"
+                value={cancellationDate}
+                onChange={(e) => setCancellationDate(e.target.value)}
+                disabled={isSubmitting}
+              />
             </div>
 
-            {proofAttachments.length > 0 ? (
-              <div className="space-y-1.5 mt-2">
-                {proofAttachments.map((att, idx) => (
-                  <div key={idx} className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 text-xs">
-                    <a
-                      href={att.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-[#095c7b] font-medium hover:underline truncate max-w-[80%]"
-                    >
-                      <Paperclip className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate">{att.name}</span>
-                      <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
-                    </a>
+            <div className="pt-3 border-t border-slate-200">
+              <Label className="text-xs font-bold text-slate-800 block mb-2">
+                Reason for Cancellation{' '}
+                {isDirectCancel ? (
+                  <span className="text-rose-600 font-bold">* Mandatory</span>
+                ) : (
+                  <span className="text-slate-500 font-normal">(Optional - CS will determine if unknown)</span>
+                )}
+              </Label>
+              <LossReasonPicker
+                cancellationThemes={cancellationThemes}
+                selectedThemeId={selectedThemeId}
+                selectedWhyId={selectedWhyId}
+                selectedReasonId={selectedReasonId}
+                onSelect={(tId, wId, rId) => {
+                  setSelectedThemeId(tId);
+                  setSelectedWhyId(wId);
+                  setSelectedReasonId(rId);
+                }}
+                disabled={isSubmitting}
+              />
+            </div>
+
+            {isDirectCancel && (
+              <div className="pt-3 border-t border-slate-200 space-y-2">
+                <Label htmlFor="cancellationNotes" className="font-semibold text-slate-900 block">
+                  Cancellation Notes <span className="text-slate-500 font-normal">(Optional)</span>
+                </Label>
+                <Textarea
+                  id="cancellationNotes"
+                  placeholder="Enter any notes about this cancellation (saved under Company Notes)..."
+                  value={cancellationNotes}
+                  onChange={(e) => setCancellationNotes(e.target.value)}
+                  disabled={isSubmitting}
+                  rows={3}
+                />
+                <p className="text-[11px] text-slate-500">
+                  Any notes entered here will be saved under the Company Notes section.
+                </p>
+              </div>
+            )}
+
+            {shouldShowLpoChildren && (loadingLpoChildren || lpoChildren.length > 0) && (
+              <div className="pt-3 border-t border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-[#095c7b]" />
+                    Linked LPO Child Accounts
+                    {!loadingLpoChildren && (
+                      <Badge variant="secondary" className="ml-1 text-[10px] px-1.5 py-0">
+                        {selectedChildIds.length} of {lpoChildren.filter((c) => !c.isLost).length} active selected
+                      </Badge>
+                    )}
+                  </Label>
+                  {!loadingLpoChildren && lpoChildren.some((c) => !c.isLost) && (
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      onClick={() => handleRemoveProofAttachment(idx)}
-                      className="h-6 px-1.5 text-rose-600 hover:bg-rose-50 text-[11px]"
                       disabled={isSubmitting}
+                      onClick={() => {
+                        const activeIds = lpoChildren.filter((c) => !c.isLost).map((c) => c.id);
+                        if (selectedChildIds.length === activeIds.length) {
+                          setSelectedChildIds([]);
+                        } else {
+                          setSelectedChildIds(activeIds);
+                        }
+                      }}
+                      className="h-6 px-2 text-[11px] font-semibold text-[#095c7b] hover:bg-sky-50"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      {selectedChildIds.length === lpoChildren.filter((c) => !c.isLost).length
+                        ? 'Deselect All'
+                        : 'Select All Active'}
                     </Button>
+                  )}
+                </div>
+
+                <p className="text-[11px] text-slate-500">
+                  Checked active child accounts will also be marked as Lost when this parent LPO is cancelled.
+                </p>
+
+                {loadingLpoChildren ? (
+                  <div className="flex items-center gap-2 p-3 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-500">
+                    <Loader />
+                    <span>Loading linked child accounts...</span>
                   </div>
-                ))}
+                ) : (
+                  <div className="max-h-44 overflow-y-auto space-y-1.5 rounded-lg border border-slate-200 bg-slate-50/70 p-2">
+                    {lpoChildren.map((child) => {
+                      const isChecked = selectedChildIds.includes(child.id);
+                      return (
+                        <label
+                          key={child.id}
+                          htmlFor={`lpo-child-${child.id}`}
+                          className={`flex items-start gap-2.5 p-2 rounded-md border text-xs transition-colors ${child.isLost
+                              ? 'bg-slate-100/70 border-slate-200/70 opacity-60 cursor-not-allowed'
+                              : isChecked
+                                ? 'bg-white border-rose-200 shadow-2xs cursor-pointer'
+                                : 'bg-white border-slate-200 hover:bg-slate-50 cursor-pointer'
+                            }`}
+                        >
+                          <Checkbox
+                            id={`lpo-child-${child.id}`}
+                            checked={child.isLost ? false : isChecked}
+                            disabled={child.isLost || isSubmitting}
+                            onCheckedChange={(checked) => {
+                              if (child.isLost) return;
+                              setSelectedChildIds((prev) =>
+                                checked
+                                  ? Array.from(new Set([...prev, child.id]))
+                                  : prev.filter((id) => id !== child.id)
+                              );
+                            }}
+                            className="mt-0.5 focus-visible:ring-2 focus-visible:ring-[#095c7b]"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-900 truncate">
+                                {child.companyName}
+                              </span>
+                              <Badge
+                                variant="outline"
+                                className={`text-[10px] px-1.5 py-0 shrink-0 ${child.isLost
+                                    ? 'bg-slate-100 text-slate-500 border-slate-300'
+                                    : 'bg-sky-50 text-[#095c7b] border-sky-200'
+                                  }`}
+                              >
+                                {child.status}
+                              </Badge>
+                            </div>
+                            {(child.franchisee || child.netsuiteId) && (
+                              <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                                {[
+                                  child.franchisee ? `Franchisee: ${child.franchisee}` : null,
+                                  child.netsuiteId ? `NS ID: ${child.netsuiteId}` : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' • ')}
+                              </p>
+                            )}
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            ) : (
-              <p className="text-[11px] text-slate-400 italic">No proof documents attached yet.</p>
             )}
+
+            {/* Proof Document Attachments */}
+            <div className="pt-3 border-t border-slate-200 space-y-2">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <Paperclip className="w-3.5 h-3.5 text-[#095c7b]" />
+                  Attach Proof Documents / Evidence
+                </Label>
+                <label className="cursor-pointer inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#095c7b] text-white hover:bg-[#07475f] text-xs font-semibold transition-colors">
+                  {uploadingProofFile ? (
+                    <Loader className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5" />
+                  )}
+                  Attach Document
+                  <input
+                    type="file"
+                    multiple
+                    className="hidden"
+                    onChange={handleProofFileUpload}
+                    disabled={uploadingProofFile || isSubmitting}
+                  />
+                </label>
+              </div>
+
+              {proofAttachments.length > 0 ? (
+                <div className="space-y-1.5 mt-2">
+                  {proofAttachments.map((att, idx) => (
+                    <div key={idx} className="flex items-center justify-between p-2 rounded-lg bg-white border border-slate-200 text-xs">
+                      <a
+                        href={att.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-[#095c7b] font-medium hover:underline truncate max-w-[80%]"
+                      >
+                        <Paperclip className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span className="truncate">{att.name}</span>
+                        <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
+                      </a>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleRemoveProofAttachment(idx)}
+                        className="h-6 px-1.5 text-rose-600 hover:bg-rose-50 text-[11px]"
+                        disabled={isSubmitting}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-400 italic">No proof documents attached yet.</p>
+              )}
+            </div>
           </div>
-        </div>
 
-        <DialogFooter className="p-4 border-t border-slate-100 bg-slate-50/50 shrink-0 flex items-center justify-end gap-2">
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={isSubmitting}
-          >
-            Cancel
-          </Button>
-          <Button
-            onClick={handleConfirmCancellation}
-            className="bg-destructive hover:bg-destructive/90 text-white font-bold"
-            disabled={
-              isSubmitting ||
-              !requestedBy.trim() ||
-              !capturedBy.trim() ||
-              !cancellationDate ||
-              (isDirectCancel && (!selectedThemeId || !selectedWhyId || !selectedReasonId))
-            }
-          >
-            {isSubmitting ? (
-              <Loader />
-            ) : isDirectCancel ? (
-              'Cancel Customer Directly'
-            ) : (
-              'Submit Request'
-            )}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <DialogFooter className="p-4 border-t border-slate-100 bg-slate-50/50 shrink-0 flex items-center justify-end gap-2">
+            <Button
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={isSubmitting}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleConfirmCancellation}
+              className="bg-destructive hover:bg-destructive/90 text-white font-bold"
+              disabled={
+                isSubmitting ||
+                !requestedBy.trim() ||
+                !capturedBy.trim() ||
+                !cancellationDate ||
+                (isDirectCancel && (!selectedThemeId || !selectedWhyId || !selectedReasonId)) ||
+                (isChildrenOnly && selectedChildIds.length === 0)
+              }
+            >
+              {isSubmitting ? (
+                <Loader />
+              ) : isChildrenOnly ? (
+                `Mark ${selectedChildIds.length} Child${selectedChildIds.length === 1 ? '' : 'ren'} Lost`
+              ) : isDirectCancel ? (
+                'Cancel Customer Directly'
+              ) : (
+                'Submit Request'
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-    <ResolvePendingItemsModal
-      isOpen={pendingItemsModalOpen}
-      onClose={() => setPendingItemsModalOpen(false)}
-      leadName={lead?.companyName || 'Customer'}
-      targetStatus="Lost Customer"
-      pendingAppointments={pendingAppts}
-      pendingTasks={pendingTasks}
-      onConfirm={async (apptResolutions, taskResolutions) => {
-        if (!lead?.id) return;
-        const staffName = capturedBy.trim() || userProfile?.displayName || user?.displayName || 'Staff';
-        await resolvePendingItemsForLead(lead.id, apptResolutions, taskResolutions, staffName);
-        setPendingItemsModalOpen(false);
-        setPendingConfirmed(true);
-        await handleConfirmCancellation();
-      }}
-    />
+      <ResolvePendingItemsModal
+        isOpen={pendingItemsModalOpen}
+        onClose={() => setPendingItemsModalOpen(false)}
+        leadName={lead?.companyName || 'Customer'}
+        targetStatus="Lost Customer"
+        pendingAppointments={pendingAppts}
+        pendingTasks={pendingTasks}
+        onConfirm={async (apptResolutions, taskResolutions) => {
+          if (!lead?.id) return;
+          const staffName = capturedBy.trim() || userProfile?.displayName || user?.displayName || 'Staff';
+          await resolvePendingItemsForLead(lead.id, apptResolutions, taskResolutions, staffName);
+          setPendingItemsModalOpen(false);
+          setPendingConfirmed(true);
+          await handleConfirmCancellation();
+        }}
+      />
     </>
   );
 }

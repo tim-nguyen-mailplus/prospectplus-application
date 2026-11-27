@@ -111,6 +111,7 @@ import { OrganiseOnboardingDialog } from '@/components/customer-success/organise
 import { ActiveServiceChangeDialog } from '@/components/customer-success/active-service-change-dialog'
 import { encryptLeadId } from '@/lib/localmile-security'
 import { isLeadActionableForUser, canReassignLead, canChangeBucket, isSaleDealsVisible, isAccountManagerUser, canFranchiseeAccessLead, canChangeFranchisee, isSignedCustomer, isLostCustomerOrLead, isSignedOrWonCompany, isFranchiseeRole, isAccountOrSalesManager, isDialerRole, isOutboundLead, canManageCompanyInvoicingRules, canAccessDebtManagement, canAccessAccountingAndFinance, canEditSignedCustomerAddress, canManageRtaCustomerStatus, isMarketingSpecialistRole } from '@/lib/lead-permissions'
+import { isEligibleCustomerForBillingMonth, resolveCompanyCancellationYmd } from '@/lib/service-period-proration'
 import { AccessDenied } from '@/components/access-denied'
 import { checkHasAmpo, checkHasAmStreet, checkHasSofAddress, checkHasStreetAddress, isLpoEntity } from '@/lib/standing-order'
 import { Pencil } from 'lucide-react'
@@ -2045,7 +2046,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   useEffect(() => {
     fetchLinkedAccountsEnquiries();
   }, [fetchLinkedAccountsEnquiries]);
-  const [cancelMode, setCancelMode] = useState<'request' | 'cancel'>('request');
+  const [cancelMode, setCancelMode] = useState<'request' | 'cancel' | 'children_only'>('request');
   const [isEditNoteOpen, setIsEditNoteOpen] = useState(false);
   const [noteToEdit, setNoteToEdit] = useState<Note | null>(null);
 
@@ -2461,7 +2462,13 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [branchSearchQuery, setBranchSearchQuery] = useState('');
   const [branchStateFilter, setBranchStateFilter] = useState<string>('ALL');
   const hasInvoiceRolePermission = canBtn('btnCreateCustomerInvoice') || canCreateInvoiceFromCompanyProfile(userProfile, isSuperAdmin);
-  const canCreateInvoice = hasInvoiceRolePermission && isSignedOrWonCompany(lead);
+  const canCreateInvoice =
+    hasInvoiceRolePermission &&
+    (isSignedOrWonCompany(lead) ||
+      isEligibleCustomerForBillingMonth(
+        lead,
+        resolveCompanyCancellationYmd(lead)?.slice(0, 7)
+      ));
 
   const sortedInvoices = useMemo(() => {
     if (!invoices || invoices.length === 0) return [];
@@ -6172,11 +6179,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
         tasks: prev.tasks?.map(t =>
           t.id === taskId
             ? {
-                ...t,
-                isCompleted,
-                completedAt: completedAtIso,
-                ...(isCompleted ? { snoozedUntil: undefined, snoozedAt: undefined, snoozedBy: undefined } : {}),
-              }
+              ...t,
+              isCompleted,
+              completedAt: completedAtIso,
+              ...(isCompleted ? { snoozedUntil: undefined, snoozedAt: undefined, snoozedBy: undefined } : {}),
+            }
             : t
         )
       }));
@@ -13627,7 +13634,12 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                     lead.status === 'LocalMile Trial Stopped' ||
                     lead.customerStatus === 'LocalMile Trial Stopped'
                   );
-                  const hasSecondaryControls = isLocalMileRelevant || isCompanyProfile || isSignedCustomer(lead) || canReprocessNetSuite1900;
+                  const hasSecondaryControls =
+                    isLocalMileRelevant ||
+                    isCompanyProfile ||
+                    isSignedCustomer(lead) ||
+                    canReprocessNetSuite1900 ||
+                    (isLpoNetworkBucket && canBtn('btnCancelCustomerDirectly'));
 
                   if (!hasSecondaryControls) return null;
 
@@ -13696,11 +13708,11 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                           </div>
                         )}
 
-                        {isCompanyProfile && (
+                        {(isCompanyProfile || isLpoNetworkBucket) && (
                           <div className="pt-1.5 border-t border-slate-100 space-y-1.5">
-                            {lead.status !== 'Lost Customer' ? (
+                            {!isLostCustomerOrLead(lead) ? (
                               <>
-                                {!isLpoNetworkBucket && canBtn('btnRequestCancellation') && (
+                                {isCompanyProfile && !isLpoNetworkBucket && canBtn('btnRequestCancellation') && (
                                   <Button
                                     className="w-full justify-start bg-white hover:bg-amber-50 text-amber-800 border-amber-200 font-medium h-8 text-xs"
                                     variant="outline"
@@ -13723,13 +13735,33 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                                     }}
                                   >
                                     <FileX className="mr-2 h-3.5 w-3.5 text-destructive" />
-                                    Cancel Customer Directly
+                                    {isCompanyProfile || isSignedCustomer(lead) ? 'Cancel Customer Directly' : 'Mark LPO Lead as Lost'}
                                   </Button>
                                 )}
                               </>
                             ) : (
-                              <div className="text-xs text-center py-1.5 px-3 bg-slate-50 rounded-lg text-muted-foreground border border-slate-200/80">
-                                Customer status: Lost Customer
+                              <div className="space-y-1.5">
+                                <div className="text-xs text-center py-1.5 px-3 bg-slate-50 rounded-lg text-muted-foreground border border-slate-200/80">
+                                  Status: {lead.customerStatus || lead.status || 'Lost Customer'}
+                                </div>
+                                {isLpoNetworkBucket &&
+                                  !(lead.isChildLead || (lead.parentLeadId && lead.parentLeadId !== lead.id)) &&
+                                  canBtn('btnCancelCustomerDirectly') &&
+                                  siblingLeads.some((s) => s.id !== lead.id && !isLostCustomerOrLead(s)) && (
+                                    <Button
+                                      className="w-full justify-start bg-white hover:bg-destructive/10 text-destructive border-destructive/20 font-medium h-8 text-xs"
+                                      variant="outline"
+                                      onClick={() => {
+                                        setCancelMode('children_only');
+                                        setIsCancelDialogOpen(true);
+                                      }}
+                                    >
+                                      <FileX className="mr-2 h-3.5 w-3.5 text-destructive shrink-0" />
+                                      <span className="truncate">
+                                        Mark Active Children Lost ({siblingLeads.filter((s) => s.id !== lead.id && !isLostCustomerOrLead(s)).length})
+                                      </span>
+                                    </Button>
+                                  )}
                               </div>
                             )}
                           </div>

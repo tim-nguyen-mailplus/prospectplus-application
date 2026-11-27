@@ -18,6 +18,7 @@ import {
   isFranchiseeRole,
 } from '@/lib/lead-permissions';
 import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog';
+import { isEligibleCustomerForBillingMonth } from '@/lib/service-period-proration';
 import { resolveSpecialCustomerInfo, isEligibleForCustomerInvoicingList, isNpPrefixedCustomer } from '@/lib/special-customer-utils';
 import type { Lead, Invoice } from '@/lib/types';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
@@ -214,7 +215,9 @@ export default function CreateCompanyInvoicePage() {
                     franchisee: targetFranchisee,
                   });
                   if (!isMounted) return;
-                  signed = allComps.filter((c) => isSignedOrWonCompany(c));
+                  signed = allComps.filter((c) =>
+                    isSignedOrWonCompany(c) || isEligibleCustomerForBillingMonth(c, activeMonth)
+                  );
                   if (isFranchiseeRole(userProfile) && !isSuperAdmin) {
                     signed = signed.filter((c) => canFranchiseeAccessLead(c, userProfile));
                   }

@@ -117,6 +117,8 @@ const ImportInvoiceTemplatesDialog = dynamic(
   { ssr: false }
 );
 
+export type InvoiceOriginKey = 'prospectplus_app' | 'imported' | 'netsuite_sync';
+
 export interface FilterState {
   franchisee: string;
   customerId: string;
@@ -125,6 +127,7 @@ export interface FilterState {
   invoiceStatus: 'all' | 'not_invoiced_for_month' | 'invoiced_for_month';
   invoiceType: string;
   partnerProgram: string;
+  invoiceSource: 'all' | InvoiceOriginKey;
 }
 
 const DEFAULT_FILTERS: FilterState = {
@@ -135,7 +138,15 @@ const DEFAULT_FILTERS: FilterState = {
   invoiceStatus: 'all',
   invoiceType: 'all',
   partnerProgram: 'all',
+  invoiceSource: 'all',
 };
+
+const VALID_INVOICE_SOURCES: ReadonlyArray<FilterState['invoiceSource']> = [
+  'all',
+  'prospectplus_app',
+  'imported',
+  'netsuite_sync',
+];
 
 const VALID_INVOICE_STATUSES: ReadonlyArray<FilterState['invoiceStatus']> = [
   'all',
@@ -209,6 +220,13 @@ export function readPersistedInvoicingState(
   const rawPartnerProgram = searchParams?.get('partnerProgram') ?? storedFilters.partnerProgram ?? 'all';
   const partnerProgram = String(rawPartnerProgram || 'all').trim() || 'all';
 
+  const rawInvoiceSource = searchParams?.get('invoiceSource') ?? storedFilters.invoiceSource ?? 'all';
+  const invoiceSource: FilterState['invoiceSource'] = VALID_INVOICE_SOURCES.includes(
+    rawInvoiceSource as FilterState['invoiceSource']
+  )
+    ? (rawInvoiceSource as FilterState['invoiceSource'])
+    : 'all';
+
   const rawPage = Number(searchParams?.get('page') ?? stored?.currentPage ?? 1);
   const currentPage = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
 
@@ -227,6 +245,7 @@ export function readPersistedInvoicingState(
       invoiceStatus,
       invoiceType,
       partnerProgram,
+      invoiceSource,
     },
     currentPage,
     pageSize,
@@ -278,6 +297,9 @@ export function buildCustomerInvoicingQueryString(
     if (filters.partnerProgram && filters.partnerProgram !== 'all') {
       params.set('partnerProgram', filters.partnerProgram);
     }
+    if (filters.invoiceSource && filters.invoiceSource !== 'all') {
+      params.set('invoiceSource', filters.invoiceSource);
+    }
   }
   if (currentPage && currentPage > 1) {
     params.set('page', String(currentPage));
@@ -292,6 +314,48 @@ export function buildCustomerInvoicingQueryString(
 }
 
 const DEFAULT_INVOICE_TYPES = ['Service', 'MP Products', 'Product', 'Adhoc', 'Consumables'] as const;
+
+export function resolveInvoiceOrigin(inv: Invoice | null | undefined): {
+  key: InvoiceOriginKey;
+  label: string;
+  shortLabel: string;
+  tooltip: string;
+  badgeClass: string;
+} {
+  const rawSource = String((inv as any)?.source || '').trim().toLowerCase();
+  if (
+    rawSource === 'prospectplus_app' ||
+    rawSource === 'manual_invoice_creation' ||
+    rawSource === 'manual_invoice_update' ||
+    Boolean(inv?.createdByUser?.uid || inv?.createdByUser?.name || (inv as any)?.createdBy)
+  ) {
+    return {
+      key: 'prospectplus_app',
+      label: 'Created in Prospect+',
+      shortLabel: 'Prospect+ App',
+      tooltip: inv?.createdByUser?.name
+        ? `Created via Customer Invoicing by ${inv.createdByUser.name}`
+        : 'Created via Customer Invoicing in Prospect+',
+      badgeClass: 'bg-sky-50 text-[#095c7b] border-sky-200',
+    };
+  }
+  if (rawSource.includes('csv') || rawSource.includes('import')) {
+    return {
+      key: 'imported',
+      label: 'Imported',
+      shortLabel: 'Imported',
+      tooltip: 'Imported into Prospect+ via CSV / bulk import',
+      badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    };
+  }
+  return {
+    key: 'netsuite_sync',
+    label: 'NetSuite Sync',
+    shortLabel: 'NS Sync',
+    tooltip: 'Synced or auto-generated from NetSuite',
+    badgeClass: 'bg-purple-50 text-purple-800 border-purple-200',
+  };
+}
 
 export function normalizeInvoiceTypeLabel(raw?: string): string {
   const s = String(raw || '').trim();
@@ -441,6 +505,7 @@ export function CustomerInvoicingClient() {
   const [allMonthCompletions, setAllMonthCompletions] = useState<Record<string, any>>({});
   const [allMonthReminders, setAllMonthReminders] = useState<Record<string, any>>({});
   const [isTrackerExpanded, setIsTrackerExpanded] = useState<boolean>(false);
+  const [trackerSearchQuery, setTrackerSearchQuery] = useState<string>('');
   const [remindingFranchiseeKey, setRemindingFranchiseeKey] = useState<string | null>(null);
   const [isBulkReminding, setIsBulkReminding] = useState<boolean>(false);
   const [showStickyCompletionBar, setShowStickyCompletionBar] = useState<boolean>(false);
@@ -1151,8 +1216,37 @@ export function CustomerInvoicingClient() {
     return map;
   }, [monthCompletion]);
 
-  // Companies matching all filters except `invoiceType` and `partnerProgram`
-  const baseFilteredCompanies = useMemo(() => {
+  // Helper to resolve partner program for a company + invoice
+  const resolveInvoicedPartnerProgram = useCallback(
+    (company: Lead, inv: Invoice): CustomerPartnerChannel => {
+      const channel = resolveCustomerPartnerChannel(company, inv);
+      if (isNpPrefixedCustomer(company) && channel === 'Standard (BAU)') {
+        return 'NeoPost';
+      }
+      return channel;
+    },
+    []
+  );
+
+  // Helper to get non-excluded invoices for a company in `selectedMonth`, optionally filtered by `invoiceType`
+  const getMatchingMonthInvoicesForType = useCallback(
+    (companyId: string, invoiceType: string): Invoice[] => {
+      const companyInvs = groupedInvoices[companyId] || [];
+      return companyInvs.filter((inv) => {
+        if (hasExcludedCustomerInvoicingLineItems(inv)) return false;
+        if (!extractInvoiceYearMonth(inv).includes(selectedMonth)) return false;
+        if (invoiceType === 'all') return true;
+        const t = normalizeInvoiceTypeLabel(
+          inv.invoiceType || (inv as any).type || (inv as any).invoice_type
+        );
+        return t === invoiceType;
+      });
+    },
+    [groupedInvoices, selectedMonth]
+  );
+
+  // Companies matching search/customer filters (without `invoiceStatus`, `invoiceType`, or `partnerProgram`)
+  const searchFilteredCompanies = useMemo(() => {
     return visibleFranchiseeScopedCompanies.filter((c) => {
       // 1. Specific Customer selector filter
       if (filters.customerId !== 'all' && c.id !== filters.customerId) {
@@ -1184,48 +1278,26 @@ export function CustomerInvoicingClient() {
         if (!matchesId) return false;
       }
 
-      // 4. Monthly Invoicing status filter for `selectedMonth`
-      if (filters.invoiceStatus !== 'all') {
-        const isInvoicedForMonth = Boolean(monthInvoicesMap[c.id]);
-        if (filters.invoiceStatus === 'invoiced_for_month' && !isInvoicedForMonth) {
-          return false;
-        }
-        if (filters.invoiceStatus === 'not_invoiced_for_month' && isInvoicedForMonth) {
-          return false;
-        }
-      }
-
       return true;
     });
-  }, [visibleFranchiseeScopedCompanies, filters.customerId, filters.companyName, filters.companyId, filters.invoiceStatus, monthInvoicesMap]);
+  }, [visibleFranchiseeScopedCompanies, filters.customerId, filters.companyName, filters.companyId]);
 
-  // Helper to resolve partner program for a company + invoice
-  const resolveInvoicedPartnerProgram = useCallback(
-    (company: Lead, inv: Invoice): CustomerPartnerChannel => {
-      const channel = resolveCustomerPartnerChannel(company, inv);
-      if (isNpPrefixedCustomer(company) && channel === 'Standard (BAU)') {
-        return 'NeoPost';
-      }
-      return channel;
-    },
-    []
-  );
+  // Companies matching all filters except `invoiceType` and `partnerProgram`
+  const baseFilteredCompanies = useMemo(() => {
+    if (filters.invoiceStatus === 'all') return searchFilteredCompanies;
+    return searchFilteredCompanies.filter((c) => {
+      const isInvoicedForMonth = Boolean(monthInvoicesMap[c.id]);
+      if (filters.invoiceStatus === 'invoiced_for_month') return isInvoicedForMonth;
+      if (filters.invoiceStatus === 'not_invoiced_for_month') return !isInvoicedForMonth;
+      return true;
+    });
+  }, [searchFilteredCompanies, filters.invoiceStatus, monthInvoicesMap]);
 
-  // Filtered companies (including optional `invoiceType` and `partnerProgram` filters for the selected month)
-  const filteredCompanies = useMemo(() => {
-    let list = baseFilteredCompanies;
+  // Companies matching all filters except `invoiceStatus` (used for KPI cards & status tab counts)
+  const reportScopedCompanies = useMemo(() => {
+    let list = searchFilteredCompanies;
     if (filters.invoiceType !== 'all') {
-      list = list.filter((c) => {
-        const companyInvs = groupedInvoices[c.id] || [];
-        return companyInvs.some((inv) => {
-          if (hasExcludedCustomerInvoicingLineItems(inv)) return false;
-          if (!extractInvoiceYearMonth(inv).includes(selectedMonth)) return false;
-          const t = normalizeInvoiceTypeLabel(
-            inv.invoiceType || (inv as any).type || (inv as any).invoice_type
-          );
-          return t === filters.invoiceType;
-        });
-      });
+      list = list.filter((c) => getMatchingMonthInvoicesForType(c.id, filters.invoiceType).length > 0);
     }
     if (filters.partnerProgram !== 'all') {
       list = list.filter((c) => {
@@ -1234,16 +1306,39 @@ export function CustomerInvoicingClient() {
         return resolveInvoicedPartnerProgram(c, monthInv) === filters.partnerProgram;
       });
     }
+    if (filters.invoiceSource !== 'all') {
+      list = list.filter((c) => {
+        if (filters.invoiceType !== 'all') {
+          return getMatchingMonthInvoicesForType(c.id, filters.invoiceType).some(
+            (inv) => resolveInvoiceOrigin(inv).key === filters.invoiceSource
+          );
+        }
+        const monthInv = monthInvoicesMap[c.id];
+        if (!monthInv) return false;
+        return resolveInvoiceOrigin(monthInv).key === filters.invoiceSource;
+      });
+    }
     return list;
   }, [
-    baseFilteredCompanies,
+    searchFilteredCompanies,
     filters.invoiceType,
     filters.partnerProgram,
-    groupedInvoices,
-    selectedMonth,
+    filters.invoiceSource,
+    getMatchingMonthInvoicesForType,
     monthInvoicesMap,
     resolveInvoicedPartnerProgram,
   ]);
+
+  // Filtered companies (including `invoiceStatus`, `invoiceType`, and `partnerProgram` filters for the selected month)
+  const filteredCompanies = useMemo(() => {
+    if (filters.invoiceStatus === 'all') return reportScopedCompanies;
+    return reportScopedCompanies.filter((c) => {
+      const isInvoicedForMonth = Boolean(monthInvoicesMap[c.id]);
+      if (filters.invoiceStatus === 'invoiced_for_month') return isInvoicedForMonth;
+      if (filters.invoiceStatus === 'not_invoiced_for_month') return !isInvoicedForMonth;
+      return true;
+    });
+  }, [reportScopedCompanies, filters.invoiceStatus, monthInvoicesMap]);
 
   // Breakdown of invoiced customers by Partner Program for the selectedMonth
   const partnerProgramBreakdown = useMemo(() => {
@@ -1278,8 +1373,15 @@ export function CustomerInvoicingClient() {
     for (const c of baseFilteredCompanies) {
       const monthInv = monthInvoicesMap[c.id];
       if (!monthInv) continue;
+      let amt: number;
+      if (filters.invoiceType !== 'all') {
+        const matchingInvs = getMatchingMonthInvoicesForType(c.id, filters.invoiceType);
+        if (matchingInvs.length === 0) continue;
+        amt = matchingInvs.reduce((sum, inv) => sum + parseInvoiceAmount(inv), 0);
+      } else {
+        amt = parseInvoiceAmount(monthInv);
+      }
       const program = resolveInvoicedPartnerProgram(c, monthInv);
-      const amt = parseInvoiceAmount(monthInv);
       if (!totals[program]) {
         totals[program] = {
           program,
@@ -1315,7 +1417,14 @@ export function CustomerInvoicingClient() {
       activeTotalCount,
       hasDashback: (totals['Dashback']?.count ?? 0) > 0,
     };
-  }, [baseFilteredCompanies, monthInvoicesMap, resolveInvoicedPartnerProgram, filters.partnerProgram]);
+  }, [
+    baseFilteredCompanies,
+    monthInvoicesMap,
+    resolveInvoicedPartnerProgram,
+    filters.partnerProgram,
+    filters.invoiceType,
+    getMatchingMonthInvoicesForType,
+  ]);
 
   // Breakdown of invoice totals by invoiceType for the currently applied filters and selectedMonth
   const invoiceTypeBreakdown = useMemo(() => {
@@ -1327,12 +1436,16 @@ export function CustomerInvoicingClient() {
     let allTypesCount = 0;
     let allTypesTotalAmount = 0;
 
-    // Aggregate across baseFilteredCompanies so each invoice type card shows its total under the active filters
+    // Aggregate across baseFilteredCompanies (and active partnerProgram if set)
     for (const c of baseFilteredCompanies) {
-      const companyInvs = groupedInvoices[c.id] || [];
+      if (filters.partnerProgram !== 'all') {
+        const monthInv = monthInvoicesMap[c.id];
+        if (!monthInv || resolveInvoicedPartnerProgram(c, monthInv) !== filters.partnerProgram) {
+          continue;
+        }
+      }
+      const companyInvs = getMatchingMonthInvoicesForType(c.id, 'all');
       for (const inv of companyInvs) {
-        if (hasExcludedCustomerInvoicingLineItems(inv)) continue;
-        if (!extractInvoiceYearMonth(inv).includes(selectedMonth)) continue;
         const typeLabel = normalizeInvoiceTypeLabel(
           inv.invoiceType || (inv as any).type || (inv as any).invoice_type
         );
@@ -1376,7 +1489,92 @@ export function CustomerInvoicingClient() {
       activeTotalAmount,
       activeTotalCount,
     };
-  }, [baseFilteredCompanies, groupedInvoices, selectedMonth, filters.invoiceType]);
+  }, [
+    baseFilteredCompanies,
+    filters.invoiceType,
+    filters.partnerProgram,
+    monthInvoicesMap,
+    resolveInvoicedPartnerProgram,
+    getMatchingMonthInvoicesForType,
+  ]);
+
+  // Breakdown of invoiced customers by Invoice Origin/Source (Created in Prospect+ vs NetSuite Sync vs Imported)
+  const invoiceSourceBreakdown = useMemo(() => {
+    const sourceOrder: InvoiceOriginKey[] = ['prospectplus_app', 'netsuite_sync', 'imported'];
+    const labels: Record<InvoiceOriginKey, string> = {
+      prospectplus_app: 'Created in Prospect+',
+      netsuite_sync: 'NetSuite Sync',
+      imported: 'Imported',
+    };
+    const totals: Record<
+      InvoiceOriginKey,
+      { source: InvoiceOriginKey; label: string; count: number; totalAmount: number }
+    > = {
+      prospectplus_app: { source: 'prospectplus_app', label: labels.prospectplus_app, count: 0, totalAmount: 0 },
+      netsuite_sync: { source: 'netsuite_sync', label: labels.netsuite_sync, count: 0, totalAmount: 0 },
+      imported: { source: 'imported', label: labels.imported, count: 0, totalAmount: 0 },
+    };
+
+    let allCount = 0;
+    let allTotalAmount = 0;
+
+    for (const c of baseFilteredCompanies) {
+      const monthInv = monthInvoicesMap[c.id];
+      if (!monthInv) continue;
+      if (filters.partnerProgram !== 'all' && resolveInvoicedPartnerProgram(c, monthInv) !== filters.partnerProgram) {
+        continue;
+      }
+
+      if (filters.invoiceType !== 'all') {
+        const matchingInvs = getMatchingMonthInvoicesForType(c.id, filters.invoiceType);
+        if (matchingInvs.length === 0) continue;
+        for (const inv of matchingInvs) {
+          const origin = resolveInvoiceOrigin(inv).key;
+          const amt = parseInvoiceAmount(inv);
+          totals[origin].count += 1;
+          totals[origin].totalAmount += amt;
+          allCount += 1;
+          allTotalAmount += amt;
+        }
+      } else {
+        const origin = resolveInvoiceOrigin(monthInv).key;
+        const amt = parseInvoiceAmount(monthInv);
+        totals[origin].count += 1;
+        totals[origin].totalAmount += amt;
+        allCount += 1;
+        allTotalAmount += amt;
+      }
+    }
+
+    const items = sourceOrder
+      .map((s) => totals[s])
+      .filter((item) => item.count > 0);
+
+    const activeTotalAmount =
+      filters.invoiceSource === 'all'
+        ? allTotalAmount
+        : totals[filters.invoiceSource]?.totalAmount ?? 0;
+    const activeTotalCount =
+      filters.invoiceSource === 'all'
+        ? allCount
+        : totals[filters.invoiceSource]?.count ?? 0;
+
+    return {
+      items,
+      allCount,
+      allTotalAmount,
+      activeTotalAmount,
+      activeTotalCount,
+    };
+  }, [
+    baseFilteredCompanies,
+    monthInvoicesMap,
+    filters.partnerProgram,
+    filters.invoiceType,
+    filters.invoiceSource,
+    resolveInvoicedPartnerProgram,
+    getMatchingMonthInvoicesForType,
+  ]);
 
   // Reset invoiceType filter to 'all' if the selected type has $0 value in the current month/scope
   useEffect(() => {
@@ -1501,6 +1699,43 @@ export function CustomerInvoicingClient() {
       uninvoicedList,
     };
   }, [visibleFranchiseeScopedCompanies, monthInvoicesMap]);
+
+  // Filtered monthly statistics for the KPI cards & filter-region status tabs (respects all active filters except `invoiceStatus`)
+  const filteredMonthlyStats = useMemo(() => {
+    let invoicedCount = 0;
+    let notInvoicedCount = 0;
+    let totalInvoicedAmount = 0;
+
+    for (const c of reportScopedCompanies) {
+      if (filters.invoiceType !== 'all') {
+        const matchingInvs = getMatchingMonthInvoicesForType(c.id, filters.invoiceType);
+        if (matchingInvs.length > 0) {
+          invoicedCount++;
+          for (const inv of matchingInvs) {
+            totalInvoicedAmount += parseInvoiceAmount(inv);
+          }
+        } else {
+          notInvoicedCount++;
+        }
+      } else {
+        const inv = monthInvoicesMap[c.id];
+        if (inv) {
+          invoicedCount++;
+          const amt = Number(inv.invoiceTotal ?? (inv as any).totalAmount ?? 0);
+          if (!isNaN(amt)) totalInvoicedAmount += amt;
+        } else {
+          notInvoicedCount++;
+        }
+      }
+    }
+
+    return {
+      totalSigned: reportScopedCompanies.length,
+      invoicedCount,
+      notInvoicedCount,
+      totalInvoicedAmount,
+    };
+  }, [reportScopedCompanies, filters.invoiceType, getMatchingMonthInvoicesForType, monthInvoicesMap]);
 
   // Admin Territory Completion Tracker Matrix (across all franchisees)
   const adminFranchiseeTrackerList = useMemo(() => {
@@ -1847,6 +2082,7 @@ export function CustomerInvoicingClient() {
         invoiceStatus: 'all',
         invoiceType: 'all',
         partnerProgram: 'all',
+        invoiceSource: 'all',
       },
       trackerStatusFilter: 'pending',
     });
@@ -1860,7 +2096,8 @@ export function CustomerInvoicingClient() {
     filters.companyId.trim() !== '' ||
     filters.invoiceStatus !== 'all' ||
     filters.invoiceType !== 'all' ||
-    filters.partnerProgram !== 'all';
+    filters.partnerProgram !== 'all' ||
+    filters.invoiceSource !== 'all';
 
   const handleExportCsv = useCallback(() => {
     if (filteredCompanies.length === 0) {
@@ -2362,7 +2599,7 @@ export function CustomerInvoicingClient() {
                     Franchisee Completion Tracker — {selectedMonthLabel}
                   </h3>
                   <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100 border-0 text-[10px] font-bold">
-                    {adminTrackerSummary.completed} Completed
+                    {adminTrackerSummary.completed} / {adminTrackerSummary.total} Franchisees Completed
                   </Badge>
                   <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-0 text-[10px] font-bold">
                     {adminTrackerSummary.pending} Pending Completion
@@ -2374,7 +2611,7 @@ export function CustomerInvoicingClient() {
                   )}
                 </div>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Monitor which franchisees have marked {selectedMonthLabel} invoicing as completed and send one-click email &amp; in-app bell reminders.
+                  Per-franchisee customer invoicing counts and completion task status for {selectedMonthLabel}. Click &ldquo;View Territories&rdquo; to inspect each franchisee.
                 </p>
               </div>
             </div>
@@ -2426,37 +2663,58 @@ export function CustomerInvoicingClient() {
           {isTrackerExpanded && (
             <CardContent className="p-4 sm:p-5 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'pending' }))}
-                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'pending'
-                      ? 'bg-white text-amber-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                  >
-                    Pending Completion ({adminTrackerSummary.pending})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'completed' }))}
-                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'completed'
-                      ? 'bg-white text-emerald-800 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                  >
-                    Completed ({adminTrackerSummary.completed})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'all' }))}
-                    className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'all'
-                      ? 'bg-white text-[#095c7b] shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                      }`}
-                  >
-                    All ({adminTrackerSummary.total})
-                  </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <div className="inline-flex items-center bg-slate-100 rounded-lg p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'pending' }))}
+                      className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'pending'
+                        ? 'bg-white text-amber-800 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                    >
+                      Pending Completion ({adminTrackerSummary.pending})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'completed' }))}
+                      className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'completed'
+                        ? 'bg-white text-emerald-800 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                    >
+                      Completed ({adminTrackerSummary.completed})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'all' }))}
+                      className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'all'
+                        ? 'bg-white text-[#095c7b] shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                    >
+                      All ({adminTrackerSummary.total})
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2" />
+                    <Input
+                      value={trackerSearchQuery}
+                      onChange={(e) => setTrackerSearchQuery(e.target.value)}
+                      placeholder="Search franchisee..."
+                      className="h-7.5 w-48 pl-7 pr-6 text-xs bg-white border-slate-200"
+                    />
+                    {trackerSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setTrackerSearchQuery('')}
+                        className="absolute right-2 top-2 text-slate-400 hover:text-slate-600"
+                        aria-label="Clear franchisee search"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <ApplyFiltersButton
                   onApply={() => {
@@ -2474,8 +2732,11 @@ export function CustomerInvoicingClient() {
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[360px] overflow-y-auto pr-1">
                 {adminFranchiseeTrackerList
                   .filter((item) => {
-                    if (trackerStatusFilter === 'pending') return !item.isCompleted;
-                    if (trackerStatusFilter === 'completed') return item.isCompleted;
+                    if (trackerStatusFilter === 'pending' && item.isCompleted) return false;
+                    if (trackerStatusFilter === 'completed' && !item.isCompleted) return false;
+                    if (trackerSearchQuery.trim()) {
+                      return item.name.toLowerCase().includes(trackerSearchQuery.trim().toLowerCase());
+                    }
                     return true;
                   })
                   .map((item) => {
@@ -2632,7 +2893,7 @@ export function CustomerInvoicingClient() {
               <Building2 className="h-4 w-4 text-[#095c7b] shrink-0" aria-hidden="true" />
             </div>
             <div className="text-2xl font-extrabold text-slate-900 mt-1.5 tabular-nums">
-              {loading ? <Skeleton className="h-8 w-16" /> : monthlyStats.totalSigned.toLocaleString()}
+              {loading ? <Skeleton className="h-8 w-16" /> : filteredMonthlyStats.totalSigned.toLocaleString()}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">Active signed accounts</p>
           </button>
@@ -2658,7 +2919,7 @@ export function CustomerInvoicingClient() {
               {loading || loadingInvoices ? (
                 <Skeleton className="h-8 w-16" />
               ) : (
-                monthlyStats.notInvoicedCount.toLocaleString()
+                filteredMonthlyStats.notInvoicedCount.toLocaleString()
               )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">Click to filter pending customers</p>
@@ -2686,12 +2947,12 @@ export function CustomerInvoicingClient() {
                 {loading || loadingInvoices ? (
                   <Skeleton className="h-8 w-16" />
                 ) : (
-                  monthlyStats.invoicedCount.toLocaleString()
+                  filteredMonthlyStats.invoicedCount.toLocaleString()
                 )}
               </span>
-              {!loading && !loadingInvoices && monthlyStats.totalInvoicedAmount > 0 && (
+              {!loading && !loadingInvoices && filteredMonthlyStats.totalInvoicedAmount > 0 && (
                 <span className="text-xs font-semibold text-emerald-700">
-                  (${monthlyStats.totalInvoicedAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+                  (${filteredMonthlyStats.totalInvoicedAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
                 </span>
               )}
             </div>
@@ -2716,14 +2977,14 @@ export function CustomerInvoicingClient() {
                 {loading ? <Skeleton className="h-7 w-24" /> : activeFranchiseeName}
               </div>
               <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                {monthlyStats.totalSigned > 0
+                {filteredMonthlyStats.totalSigned > 0
                   ? `${Math.round(
-                      (monthlyStats.invoicedCount / monthlyStats.totalSigned) * 100
+                      (filteredMonthlyStats.invoicedCount / filteredMonthlyStats.totalSigned) * 100
                     )}% invoiced for ${selectedMonthLabel}`
                   : 'Assigned territory'}
               </p>
             </div>
-            {!loading && !loadingInvoices && monthlyStats.totalSigned > 0 && (
+            {!loading && !loadingInvoices && filteredMonthlyStats.totalSigned > 0 && (
               <div className="mt-3 pt-2.5 border-t border-slate-100">
                 <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
                   <div
@@ -2731,7 +2992,7 @@ export function CustomerInvoicingClient() {
                     style={{
                       width: `${Math.min(
                         100,
-                        Math.round((monthlyStats.invoicedCount / monthlyStats.totalSigned) * 100)
+                        Math.round((filteredMonthlyStats.invoicedCount / filteredMonthlyStats.totalSigned) * 100)
                       )}%`,
                     }}
                   />
@@ -2910,6 +3171,75 @@ export function CustomerInvoicingClient() {
             )}
           </div>
         )}
+
+        {/* Invoice Origin / Source Breakdown Bar */}
+        {invoiceSourceBreakdown.items.length > 0 && (
+          <div className="px-4 py-2.5 bg-sky-50/40 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-[#095c7b] mr-1">
+                {selectedMonthLabel} Invoiced by Source:
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  applyFilters((prev) => ({
+                    ...prev,
+                    filters: { ...prev.filters, invoiceSource: 'all' },
+                  }));
+                  setCurrentPage(1);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
+                  filters.invoiceSource === 'all'
+                    ? 'border-[#095c7b] bg-[#095c7b] text-white'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <span>All Sources</span>
+                <span className="opacity-85">
+                  ${invoiceSourceBreakdown.allTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({invoiceSourceBreakdown.allCount})
+                </span>
+              </button>
+
+              {invoiceSourceBreakdown.items.map((item) => {
+                const isSelected = filters.invoiceSource === item.source;
+                return (
+                  <button
+                    key={item.source}
+                    type="button"
+                    onClick={() => {
+                      applyFilters((prev) => ({
+                        ...prev,
+                        filters: {
+                          ...prev.filters,
+                          invoiceSource: prev.filters.invoiceSource === item.source ? 'all' : item.source,
+                        },
+                      }));
+                      setCurrentPage(1);
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors tabular-nums ${
+                      isSelected
+                        ? 'border-[#095c7b] bg-[#095c7b] text-white'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    <span className="opacity-85">
+                      ${item.totalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ({item.count})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="text-[11px] text-slate-600 tabular-nums">
+              Source Total:{' '}
+              <strong className="text-slate-900">
+                ${invoiceSourceBreakdown.activeTotalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </strong>{' '}
+              ({invoiceSourceBreakdown.activeTotalCount})
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Filter Toolbar */}
@@ -2935,7 +3265,7 @@ export function CustomerInvoicingClient() {
                     : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
-                  All ({monthlyStats.totalSigned})
+                  All ({filteredMonthlyStats.totalSigned})
                 </button>
                 <button
                   type="button"
@@ -2950,7 +3280,7 @@ export function CustomerInvoicingClient() {
                     : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
-                  Needs Invoicing ({monthlyStats.notInvoicedCount})
+                  Needs Invoicing ({filteredMonthlyStats.notInvoicedCount})
                 </button>
                 <button
                   type="button"
@@ -2962,7 +3292,7 @@ export function CustomerInvoicingClient() {
                     : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
-                  Invoiced ({monthlyStats.invoicedCount})
+                  Invoiced ({filteredMonthlyStats.invoicedCount})
                 </button>
               </div>
 
@@ -3197,13 +3527,13 @@ export function CustomerInvoicingClient() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all" className="text-xs">
-                    All Signed Customers ({monthlyStats.totalSigned})
+                    All Signed Customers ({filteredMonthlyStats.totalSigned})
                   </SelectItem>
                   <SelectItem value="not_invoiced_for_month" className="text-xs">
-                    Needs Invoicing for {selectedMonthLabel} ({monthlyStats.notInvoicedCount})
+                    Needs Invoicing for {selectedMonthLabel} ({filteredMonthlyStats.notInvoicedCount})
                   </SelectItem>
                   <SelectItem value="invoiced_for_month" className="text-xs">
-                    Invoiced for {selectedMonthLabel} ({monthlyStats.invoicedCount})
+                    Invoiced for {selectedMonthLabel} ({filteredMonthlyStats.invoicedCount})
                   </SelectItem>
                 </SelectContent>
               </Select>
@@ -3395,6 +3725,35 @@ export function CustomerInvoicingClient() {
                     }}
                     className="hover:bg-emerald-200/60 rounded-full p-0.5"
                     aria-label="Remove partner program filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {filters.invoiceSource !== 'all' && (
+                <Badge
+                  variant="secondary"
+                  className="bg-sky-50 text-[#095c7b] border border-sky-200 text-xs font-medium gap-1.5 pr-1.5"
+                >
+                  <span>
+                    Source:{' '}
+                    {filters.invoiceSource === 'prospectplus_app'
+                      ? 'Created in Prospect+'
+                      : filters.invoiceSource === 'imported'
+                        ? 'Imported'
+                        : 'NetSuite Sync'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyFilters((prev) => ({
+                        ...prev,
+                        filters: { ...prev.filters, invoiceSource: 'all' },
+                      }));
+                      setCurrentPage(1);
+                    }}
+                    className="hover:bg-sky-200/60 rounded-full p-0.5"
+                    aria-label="Remove invoice source filter"
                   >
                     <X className="h-3 w-3" />
                   </button>
@@ -3764,7 +4123,7 @@ export function CustomerInvoicingClient() {
                                 <Lock className="h-3 w-3 text-emerald-700" />
                                 Invoiced ({monthInvoiceDocId})
                               </button>
-                              <div className="flex items-center gap-1.5 pl-1">
+                              <div className="flex items-center flex-wrap gap-1.5 pl-1">
                                 {monthInvoiceTotal !== undefined && (
                                   <span className="text-[11px] font-bold text-emerald-700">
                                     ${parseInvoiceAmount(monthInvoice).toFixed(2)}
@@ -3775,6 +4134,18 @@ export function CustomerInvoicingClient() {
                                     • {monthInvoiceTypeLabel}
                                   </span>
                                 )}
+                                {monthInvoice && (() => {
+                                  const origin = resolveInvoiceOrigin(monthInvoice);
+                                  return (
+                                    <Badge
+                                      variant="outline"
+                                      title={origin.tooltip}
+                                      className={`text-[9.5px] px-1.5 py-0 h-4 font-semibold ${origin.badgeClass}`}
+                                    >
+                                      {origin.shortLabel}
+                                    </Badge>
+                                  );
+                                })()}
                               </div>
                             </div>
                           ) : isCancellationRequested ? (
@@ -3863,6 +4234,18 @@ export function CustomerInvoicingClient() {
                                     {lastInvoiceTypeLabel}
                                   </Badge>
                                 )}
+                                {(() => {
+                                  const origin = resolveInvoiceOrigin(lastInvoice);
+                                  return (
+                                    <Badge
+                                      variant="outline"
+                                      title={origin.tooltip}
+                                      className={`text-[9.5px] px-1.5 py-0 h-4 font-semibold ${origin.badgeClass}`}
+                                    >
+                                      {origin.shortLabel}
+                                    </Badge>
+                                  );
+                                })()}
                               </div>
                               <div className="flex items-center gap-1.5 text-[11px] text-slate-500 tabular-nums">
                                 <span>{safeFormatDate(invoiceDateStr)}</span>

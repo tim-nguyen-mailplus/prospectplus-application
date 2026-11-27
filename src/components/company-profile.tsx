@@ -119,6 +119,7 @@ import { Textarea } from './ui/textarea'
 import { CreateInvoiceDialog } from '@/components/create-invoice-dialog'
 import { InvoiceDetailsDialog } from '@/components/invoice-details-dialog'
 import { canCreateInvoiceFromCompanyProfile } from '@/lib/invoice-services-catalog'
+import { isEligibleCustomerForBillingMonth, resolveCompanyCancellationYmd } from '@/lib/service-period-proration'
 import { Input } from './ui/input'
 import { CompanyScanMetrics } from './company-scan-metrics'
 import { EditAddressDialog } from './edit-address-dialog'
@@ -161,7 +162,13 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const canManageInvoicingRules = canEditCompanyInvoicingAndFuelRules(userProfile, isSuperAdmin);
   const [company, setCompany] = useState<Lead>(initialCompany);
   const hasInvoiceRolePermission = canCreateInvoiceFromCompanyProfile(userProfile, isSuperAdmin);
-  const canCreateInvoice = hasInvoiceRolePermission && isSignedOrWonCompany(company);
+  const canCreateInvoice =
+    hasInvoiceRolePermission &&
+    (isSignedOrWonCompany(company) ||
+      isEligibleCustomerForBillingMonth(
+        company,
+        resolveCompanyCancellationYmd(company)?.slice(0, 7)
+      ));
 
   const [isEditInvoicingRulesOpen, setIsEditInvoicingRulesOpen] = useState(false);
   const [adminFeeNotApplicableDraft, setAdminFeeNotApplicableDraft] = useState('');

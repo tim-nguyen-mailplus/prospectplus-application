@@ -137,6 +137,7 @@ import { resolveSpecialCustomerInfo, cleanSpecialCustomerName, isSpecialCustomer
 import {
   resolveServiceBillingSegments,
   resolveCompanyCancellationYmd,
+  isEligibleCustomerForBillingMonth,
   ymdToDmy,
   type ServiceHistorySnapshot,
   type ScheduledServiceChangeInput,
@@ -4306,7 +4307,15 @@ export function CreateInvoiceWorkbench({
     );
   }
 
-  if (company && !isSignedOrWonCompany(company)) {
+  const canInvoiceCompany =
+    isSignedOrWonCompany(company) ||
+    isEligibleCustomerForBillingMonth(
+      company,
+      initialBillingMonth ||
+        (companyCancellationYmd ? companyCancellationYmd.slice(0, 7) : undefined)
+    );
+
+  if (company && !canInvoiceCompany) {
     if (isStandalonePage) {
       return (
         <div className="min-h-screen bg-[#d0dfcd] flex items-center justify-center p-6">

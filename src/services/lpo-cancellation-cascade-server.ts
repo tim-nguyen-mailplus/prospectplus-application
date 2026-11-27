@@ -7,7 +7,15 @@ export interface LpoCancellationCascadeOptions {
   nsId?: string;
   companyName?: string;
   cancellationReason?: string;
+  cancellationReasonId?: string;
+  cancellationTheme?: string;
+  cancellationThemeId?: string;
+  cancellationCategory?: string;
+  cancellationWhyId?: string;
+  cancellationDate?: string;
+  notes?: string;
   cancelledBy?: string;
+  selectedChildIds?: string[];
 }
 
 /**
@@ -78,7 +86,99 @@ export async function processLpoCancellationCascade(options: LpoCancellationCasc
     qLpo3.docs.forEach(d => lpoLeadIdsToUpdate.add(d.id));
 
     let childCount = 0;
-    // Note: Per policy rules, when a parent or child company is marked lost, child leads and child companies should NOT be marked lost or have their status changed.
+    // Note: Per policy rules, when a parent or child company is marked lost, child leads and child companies are NOT automatically marked lost unless explicitly selected by the user (e.g. LPO Network parent cancellation).
+    const requestedChildIds = Array.isArray(options.selectedChildIds)
+      ? Array.from(new Set(options.selectedChildIds.map((id) => String(id).trim()).filter((id) => id && id !== leadId)))
+      : [];
+
+    if (isLpoContext && requestedChildIds.length > 0) {
+      const allowedChildIds = new Set([...childLeadIds, ...childCompIds]);
+      for (const childId of requestedChildIds) {
+        if (!allowedChildIds.has(childId)) continue;
+        try {
+          const cLeadRef = adminDb.collection('leads').doc(childId);
+          const cCompRef = adminDb.collection('companies').doc(childId);
+          const [cLeadSnap, cCompSnap] = await Promise.all([cLeadRef.get(), cCompRef.get()]);
+
+          if (!cLeadSnap.exists && !cCompSnap.exists) continue;
+
+          const cData = { ...(cCompSnap.exists ? cCompSnap.data() : {}), ...(cLeadSnap.exists ? cLeadSnap.data() : {}) };
+          const isChildCompanyOrSigned = Boolean(
+            cCompSnap.exists ||
+            ['signed', 'signed customer', 'won', 'customer'].includes(String(cData.status || '').toLowerCase().trim()) ||
+            ['signed', 'signed customer', 'won', 'customer'].includes(String(cData.customerStatus || '').toLowerCase().trim())
+          );
+          const targetStatus = isChildCompanyOrSigned ? 'Lost Customer' : 'Lost';
+          const targetNsStatus = isChildCompanyOrSigned ? 'Customer - Lost' : 'Lead - Lost';
+          const childReason = cancellationReason || 'Parent LPO Cancelled';
+          const childUpdate: Record<string, any> = {
+            status: targetStatus,
+            customerStatus: targetStatus,
+            netsuiteLeadStatus: targetNsStatus,
+            statusReason: childReason,
+            cancellationRequested: false,
+            scheduledCancellation: null,
+            cancellationReason: childReason,
+            ...(options.cancellationReasonId ? { cancellationReasonId: options.cancellationReasonId } : {}),
+            ...(options.cancellationTheme ? { cancellationTheme: options.cancellationTheme } : {}),
+            ...(options.cancellationThemeId ? { cancellationThemeId: options.cancellationThemeId } : {}),
+            ...(options.cancellationCategory ? { cancellationCategory: options.cancellationCategory } : {}),
+            ...(options.cancellationWhyId ? { cancellationWhyId: options.cancellationWhyId } : {}),
+            cancellationdate: options.cancellationDate || nowIso.substring(0, 10),
+            cancellationDate: options.cancellationDate || nowIso.substring(0, 10),
+            ...(options.notes ? { cancellationNotes: options.notes } : {}),
+            cancellationProcessedAt: nowIso,
+            cancellationProcessedBy: cancelledBy,
+            serviceCancelledOnDate: nowIso,
+            serviceCancelledBy: cancelledBy,
+            updatedAt: nowIso,
+          };
+
+          const activityEntry = {
+            type: 'StatusChange',
+            notes: `Marked as ${targetStatus} via parent LPO Network cancellation ("${companyName}", ID: ${leadId}) by ${cancelledBy}. Reason: ${childReason}.`,
+            author: cancelledBy,
+            date: nowIso,
+          };
+
+          if (cCompSnap.exists) {
+            await cCompRef.update(childUpdate);
+            await cCompRef.collection('activity').add(activityEntry);
+          }
+          if (cLeadSnap.exists) {
+            await cLeadRef.update(childUpdate);
+            await cLeadRef.collection('activity').add(activityEntry);
+          }
+
+          const childNsId =
+            cData.netsuiteId ||
+            cData.internalid ||
+            cData.internalId ||
+            (/^\d+$/.test(childId) ? childId : undefined);
+          if (childNsId) {
+            await deactivateMailPlusCustomerOnServer({
+              leadId: childId,
+              nsId: String(childNsId),
+              triggeredBy: cancelledBy,
+            }).catch((err) => console.warn(`[processLpoCancellationCascade] Child ${childId} MailPlus deactivation warning:`, err));
+          }
+
+          try {
+            const { deactivateLocalMileScheduledJobs } = await import('@/services/localmile-scheduled-jobs-service');
+            await deactivateLocalMileScheduledJobs(childId, {
+              reason: `LPO Parent Cancellation Cascade: ${childReason}`,
+              deactivatedBy: cancelledBy,
+            });
+          } catch (schedErr) {
+            console.warn(`[processLpoCancellationCascade] Child ${childId} scheduled jobs deactivation warning:`, schedErr);
+          }
+
+          childCount++;
+        } catch (childErr) {
+          console.warn(`[processLpoCancellationCascade] Failed to cancel selected child ${childId}:`, childErr);
+        }
+      }
+    }
 
 
     let lpoCount = 0;

@@ -4,7 +4,20 @@ import { processLpoCancellationCascade } from '@/services/lpo-cancellation-casca
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { leadId, companyName, cancellationReason, cancelledBy } = body;
+    const {
+      leadId,
+      companyName,
+      cancellationReason,
+      cancellationReasonId,
+      cancellationTheme,
+      cancellationThemeId,
+      cancellationCategory,
+      cancellationWhyId,
+      cancellationDate,
+      notes,
+      cancelledBy,
+      selectedChildIds,
+    } = body;
 
     if (!leadId) {
       return NextResponse.json({ success: false, error: 'leadId is required' }, { status: 400 });
@@ -14,7 +27,15 @@ export async function POST(req: NextRequest) {
       leadId,
       companyName,
       cancellationReason: cancellationReason || 'Customer Cancelled',
-      cancelledBy: cancelledBy || 'System User'
+      cancellationReasonId,
+      cancellationTheme,
+      cancellationThemeId,
+      cancellationCategory,
+      cancellationWhyId,
+      cancellationDate,
+      notes,
+      cancelledBy: cancelledBy || 'System User',
+      selectedChildIds: Array.isArray(selectedChildIds) ? selectedChildIds : undefined,
     });
 
     return NextResponse.json(result);
