@@ -74,6 +74,7 @@ const BulkImportBillCredits = dynamic(() => import('@/components/admin/bulk-impo
 const BulkImportJournals = dynamic(() => import('@/components/admin/bulk-import-journals').then(m => m.BulkImportJournals));
 const BulkImportInvoiceTemplates = dynamic(() => import('@/components/admin/bulk-import-invoice-templates').then(m => m.BulkImportInvoiceTemplates));
 const BulkImportDebtAssignments = dynamic(() => import('@/components/admin/bulk-import-debt-assignments').then(m => m.BulkImportDebtAssignments));
+const BulkImportCompanyFeeRules = dynamic(() => import('@/components/admin/bulk-import-company-fee-rules').then(m => m.BulkImportCompanyFeeRules));
 const LeadTagManager = dynamic(() => import('@/components/admin/lead-tag-manager').then(m => m.LeadTagManager));
 const LeadStatusUpdater = dynamic(() => import('@/components/admin/lead-status-updater').then(m => m.LeadStatusUpdater));
 const BulkBucketUpdater = dynamic(() => import('@/components/admin/bulk-bucket-updater').then(m => m.BulkBucketUpdater));
@@ -440,6 +441,28 @@ export default function AdminDataPage() {
 
     if (canAccessFinanceDataTools) {
       list.push(
+        {
+          id: 'bulk-import-company-fee-rules',
+          title: 'Bulk Update Company Admin Fee & FS Surcharge Rate (CSV)',
+          description:
+            'Upload a CSV or Excel file of Company Doc IDs to bulk update Account Admin Fee Not Applicable (Yes/No) and FS Surcharge Rate (custom %, Exempt, or Default).',
+          category: 'import-export',
+          badge: 'Fee & Surcharge Sync',
+          keywords: [
+            'import',
+            'company',
+            'doc id',
+            'admin fee',
+            'accountAdminFeeNotApplicable',
+            'fuel surcharge',
+            'fs surcharge',
+            'rate',
+            'csv',
+            'excel',
+          ],
+          icon: SlidersHorizontal,
+          render: () => <BulkImportCompanyFeeRules />,
+        },
         {
           id: 'bulk-export-invoices',
           title: 'Bulk Export Invoices (CSV)',
