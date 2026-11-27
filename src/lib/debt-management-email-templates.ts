@@ -236,15 +236,17 @@ export function buildOverdueInvoicesEmailHtml(params: OverdueInvoicesEmailParams
     sendMode = 'statement',
   } = params;
 
-  const includeStatement = sendMode === 'statement' || sendMode === 'both';
+  const includeStatementPdf = sendMode === 'statement' || sendMode === 'both';
   const includeInvoicesPdfNotice = sendMode === 'invoices' || sendMode === 'both';
+  // Both Statement and Invoices are now sent as PDF attachments rather than inline body tables
+  const includeStatement = false;
 
   const headerSubBannerLabel =
     sendMode === 'invoices'
       ? 'Overdue Tax Invoices (PDF Attached)'
       : sendMode === 'both'
       ? 'Account Statement &amp; Tax Invoices (PDF Attached)'
-      : 'Account Statement';
+      : 'Account Statement (PDF Attached)';
 
   const effectiveItems: DebtStatementItem[] =
     statementItems && statementItems.length > 0
@@ -269,26 +271,46 @@ export function buildOverdueInvoicesEmailHtml(params: OverdueInvoicesEmailParams
     0
   );
 
+  const safeCompanyFile = String(companyName || 'Customer')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 32);
+
+  const attachedFilenames: string[] = [];
+  if (includeStatementPdf) {
+    attachedFilenames.push(`Statement-${safeCompanyFile}.pdf`);
+  }
+  if (includeInvoicesPdfNotice && invoices.length > 0) {
+    invoices.forEach((inv) => {
+      attachedFilenames.push(`Invoice-${inv.invoiceDocumentID || inv.id}.pdf`);
+    });
+  }
+
   const selectedInvoicesSectionHtml =
-    includeInvoicesPdfNotice && invoices.length > 0
+    attachedFilenames.length > 0
       ? `
-              <!-- Attached PDF Invoices Notice (Invoices sent as PDF attachments, not in email body) -->
+              <!-- Attached PDF Documents Notice (Statement & Invoices sent as PDF attachments) -->
               <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 16px 0 20px; border: 1px solid #cbd5e1; border-radius: 8px; background-color: #f8fafc;">
                 <tr>
                   <td style="padding: 14px 18px; font-size: 13px; color: #1e293b; line-height: 1.6;">
                     <div style="font-weight: 700; color: #095c7b; margin-bottom: 6px;">
-                      Attached Tax Invoice PDF${invoices.length > 1 ? 's' : ''} (${invoices.length})
+                      Attached PDF Document${attachedFilenames.length > 1 ? 's' : ''} (${attachedFilenames.length})
                     </div>
                     <div style="font-size: 12px; color: #475569; margin-bottom: 6px;">
-                      Please find the following overdue tax invoice${invoices.length > 1 ? 's' : ''} attached to this email as PDF document${invoices.length > 1 ? 's' : ''}:
+                      Please find your ${
+                        includeStatementPdf && includeInvoicesPdfNotice
+                          ? 'account statement and overdue tax invoice(s)'
+                          : includeStatementPdf
+                          ? 'account statement'
+                          : 'overdue tax invoice(s)'
+                      } attached to this email as PDF document${attachedFilenames.length > 1 ? 's' : ''}:
                     </div>
                     <div style="font-size: 12px; font-weight: 700; color: #0f172a;">
-                      ${invoices
-                        .map((inv) => escapeHtml(`Invoice-${inv.invoiceDocumentID || inv.id}.pdf`))
-                        .join(' &bull; ')}
+                      ${attachedFilenames.map((f) => escapeHtml(f)).join(' &bull; ')}
                     </div>
                     <div style="font-size: 12px; color: #334155; margin-top: 8px;">
-                      <strong>Total Selected Invoices Due:</strong> ${formatStatementCurrency(selectedInvoicesTotal)}
+                      <strong>Total Amount Due:</strong> ${formatStatementCurrency(
+                        includeStatementPdf ? aging.amountDue : selectedInvoicesTotal
+                      )}
                     </div>
                   </td>
                 </tr>

@@ -24,7 +24,7 @@ import {
   resolveInvoiceDueDate,
 } from '@/lib/debt-management-server';
 import { sendOverdueInvoicesEmail } from '@/lib/debt-management-email';
-import { buildDebtInvoicePdfDataUri } from '@/lib/debt-invoice-pdf';
+import { buildDebtInvoicePdfDataUri, buildDebtStatementPdfDataUri, resolveCompanyAddressForPdf } from '@/lib/debt-invoice-pdf';
 import {
   DebtManagementPostRequest,
   DebtAssignedUser,
@@ -321,16 +321,34 @@ async function fetchCompanyTimelineItems(
       .collection('companies')
       .doc(ref.companyId)
       .collection('notes')
+      .orderBy('date', 'desc')
       .limit(perCollectionLimit)
       .get()
-      .catch(() => ({ docs: [] } as any)),
+      .catch(async () =>
+        firestoreDb
+          .collection('companies')
+          .doc(ref.companyId)
+          .collection('notes')
+          .limit(Math.max(perCollectionLimit, 150))
+          .get()
+          .catch(() => ({ docs: [] } as any))
+      ),
     firestoreDb
       .collection('companies')
       .doc(ref.companyId)
       .collection('activity')
+      .orderBy('date', 'desc')
       .limit(perCollectionLimit)
       .get()
-      .catch(() => ({ docs: [] } as any)),
+      .catch(async () =>
+        firestoreDb
+          .collection('companies')
+          .doc(ref.companyId)
+          .collection('activity')
+          .limit(Math.max(perCollectionLimit, 150))
+          .get()
+          .catch(() => ({ docs: [] } as any))
+      ),
   ]);
 
   const hasMore =
@@ -399,7 +417,7 @@ async function fetchCompanyTimelineItems(
       toIsoTimestamp(data.date || data.timestamp || data.createdAt) ||
       new Date().toISOString();
     const actType = String(data.type || 'activity');
-    const notesText = (data.notes || data.description || data.summary || data.title || '').trim();
+    const notesText = (data.notes || data.description || data.summary || data.message || data.title || '').trim();
     const fallbackLabel =
       actType === 'call'
         ? `${data.direction === 'inbound' ? 'Inbound' : 'Outbound'} call${data.duration ? ` (${data.duration})` : ''}`
@@ -408,7 +426,7 @@ async function fetchCompanyTimelineItems(
     timeline.push({
       id: `act_${ref.companyId}_${d.id}`,
       source: 'activity',
-      authorName: data.author || data.authorName || data.userName || 'System',
+      authorName: data.performedBy || data.author || data.authorName || data.userName || 'System',
       createdAt,
       content: notesText || fallbackLabel,
       companyId: ref.companyId,
@@ -1272,10 +1290,12 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        // Lookup MAAP account number, ABN, and address from company doc
+        // Lookup MAAP account number, ABN, address, franchisee, and terms from company doc
         let maapBankAcctNo = (body as any).maapBankAcctNo;
         let compAbn = '';
-        let compAddress = '';
+        let compAddress: any = '';
+        let compFranchiseeName = '';
+        let compTerms = '';
         const compDoc = await db.collection('companies').doc(companyId).get().catch(() => null);
         if (compDoc && compDoc.exists) {
           const cData = compDoc.data() || {};
@@ -1283,7 +1303,9 @@ export async function POST(req: NextRequest) {
             maapBankAcctNo = cData?.maapBankAcctNo || cData?.maap_bank_acct_no || cData?.accountNumber;
           }
           compAbn = cData?.abn || cData?.companyAbn || '';
-          compAddress = cData?.address || cData?.customerAddress || '';
+          compAddress = resolveCompanyAddressForPdf(cData);
+          compFranchiseeName = cData?.franchiseeName || cData?.franchisee || cData?.assignedFranchisee || '';
+          compTerms = cData?.customerInvoiceTerms || cData?.invoiceTerms || '';
         }
 
         const calculatedTotal =
@@ -1305,6 +1327,18 @@ export async function POST(req: NextRequest) {
           ? attachments.filter((a: any) => a && typeof a.name === 'string' && typeof a.url === 'string')
           : [];
 
+        // Attach Account Statement as PDF when sendMode is 'statement' or 'both'
+        if (sendMode === 'statement' || sendMode === 'both') {
+          const statementPdf = buildDebtStatementPdfDataUri({
+            companyName: companyName || 'Valued Customer',
+            accountNumber: accountNumber || '',
+            abn: compAbn,
+            invoices,
+            statementItems: hasStatementItems ? statementItems : undefined,
+          });
+          validAttachments.push(statementPdf);
+        }
+
         // Attach selected invoices as PDF files when sendMode is 'invoices' or 'both'
         if ((sendMode === 'invoices' || sendMode === 'both') && hasInvoices) {
           const fullInvDocs = await Promise.all(
@@ -1323,11 +1357,17 @@ export async function POST(req: NextRequest) {
             const fullData = fullInvDocs[idx]?.exists ? fullInvDocs[idx]!.data() || {} : {};
             const pdfAtt = buildDebtInvoicePdfDataUri(
               {
+                ...fullData,
                 ...inv,
                 lines: fullData.lines || inv.lines,
-                customerPO: fullData.customerPO || fullData.customerPo || inv.customerPO,
+                customerPO: fullData.customerPO || fullData.customerPo || fullData.poNumber || inv.customerPO,
                 subtotalExGst: inv.subtotalExGst ?? fullData.subtotalExGst,
                 gstTotal: inv.gstTotal ?? fullData.gstTotal,
+                franchiseeName: fullData.franchiseeName || fullData.franchisee || inv.franchiseeName || compFranchiseeName,
+                billingAddress: fullData.billingAddress || fullData.companyAddress,
+                periodStartDate: fullData.periodStartDate || fullData.startDate,
+                periodEndDate: fullData.periodEndDate || fullData.endDate,
+                invoiceTerms: fullData.customerInvoiceTerms || fullData.invoiceTerms || fullData.terms || compTerms,
               },
               {
                 companyName: companyName || 'Valued Customer',
@@ -1335,6 +1375,8 @@ export async function POST(req: NextRequest) {
                 abn: compAbn,
                 address: compAddress,
                 maapBankAcctNo,
+                franchiseeName: compFranchiseeName,
+                customerInvoiceTerms: compTerms,
               }
             );
             validAttachments.push(pdfAtt);

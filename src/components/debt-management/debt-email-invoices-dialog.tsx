@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   Dialog,
   DialogContent,
+  DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -36,8 +37,9 @@ import {
   Check,
   Paperclip,
 } from 'lucide-react';
-import { storage } from '@/lib/firebase';
+import { storage, firestore } from '@/lib/firebase';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { doc, getDoc } from 'firebase/firestore';
 import {
   DebtAccount,
   DebtContact,
@@ -53,6 +55,11 @@ import {
   computeStatementLedger,
   formatStatementNumber,
 } from '@/lib/debt-management-email-templates';
+import {
+  buildDebtInvoicePdfDataUri,
+  buildDebtStatementPdfDataUri,
+  resolveCompanyAddressForPdf,
+} from '@/lib/debt-invoice-pdf';
 import { useToast } from '@/hooks/use-toast';
 
 interface DebtEmailInvoicesDialogProps {
@@ -65,7 +72,7 @@ interface DebtEmailInvoicesDialogProps {
   onSuccess?: () => void;
 }
 
-type DialogTab = 'compose' | 'statement' | 'preview';
+type DialogTab = 'compose' | 'statement' | 'attachments' | 'preview';
 
 function formatSignedCurrency(amount: number): string {
   const abs = Math.abs(amount).toLocaleString('en-AU', {
@@ -88,6 +95,7 @@ export function DebtEmailInvoicesDialog({
 
   const [activeTab, setActiveTab] = useState<DialogTab>('compose');
   const [sendMode, setSendMode] = useState<DebtEmailSendMode>('statement');
+  const [previewAttachmentIdx, setPreviewAttachmentIdx] = useState<number>(0);
   const [selectedTemplateId, setSelectedTemplateId] = useState<DebtEmailTemplateId>('standard');
 
   // Recipients
@@ -116,6 +124,15 @@ export function DebtEmailInvoicesDialog({
   const [attachments, setAttachments] = useState<Array<{ name: string; url: string }>>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [isSending, setIsSending] = useState(false);
+  const [fullInvoicesMap, setFullInvoicesMap] = useState<Record<string, any>>({});
+  const [companyBillingMeta, setCompanyBillingMeta] = useState<{
+    address?: any;
+    maapBankAcctNo?: string;
+    abn?: string;
+    franchiseeName?: string;
+    customerInvoiceTerms?: string;
+  }>({});
+  const [isLoadingPdfData, setIsLoadingPdfData] = useState(false);
 
   // Merge contacts prop + account.contacts and deduplicate by lowercase email
   const availableContacts = useMemo(() => {
@@ -137,6 +154,7 @@ export function DebtEmailInvoicesDialog({
     if (account && open) {
       setActiveTab('compose');
       setSendMode('statement');
+      setPreviewAttachmentIdx(0);
       setSelectedTemplateId('standard');
       setIncludePrimaryEmail(Boolean(account.email));
       setSelectedContactEmails([]);
@@ -178,6 +196,44 @@ export function DebtEmailInvoicesDialog({
           itemCount: preselected.length,
         })
       );
+
+      // Fetch full Firestore invoice line items & company billing address for accurate PDF previews
+      setIsLoadingPdfData(true);
+      Promise.all([
+        getDoc(doc(firestore, 'companies', account.companyId)).catch(() => null),
+        ...account.invoices.map((inv) =>
+          getDoc(doc(firestore, 'companies', account.companyId, 'invoices', inv.id)).catch(() => null)
+        ),
+      ])
+        .then(([compSnap, ...invSnaps]) => {
+          if (compSnap && compSnap.exists()) {
+            const cData = compSnap.data() || {};
+            setCompanyBillingMeta({
+              address: resolveCompanyAddressForPdf(cData),
+              maapBankAcctNo:
+                cData.maapBankAcctNo || cData.maap_bank_acct_no || cData.maapBankAccountNo || '',
+              abn: cData.abn || cData.companyAbn || account.abn || '',
+              franchiseeName:
+                cData.franchiseeName || cData.franchisee || account.franchiseeName || '',
+              customerInvoiceTerms:
+                cData.customerInvoiceTerms || cData.invoiceTerms || account.customerInvoiceTerms || '',
+            });
+          } else {
+            setCompanyBillingMeta({});
+          }
+
+          const nextMap: Record<string, any> = {};
+          account.invoices.forEach((inv, idx) => {
+            const snap = invSnaps[idx];
+            if (snap && snap.exists()) {
+              nextMap[inv.id] = { id: snap.id, ...snap.data() };
+            }
+          });
+          setFullInvoicesMap(nextMap);
+        })
+        .finally(() => {
+          setIsLoadingPdfData(false);
+        });
     }
   }, [account, open, initialSelectedInvoiceIds, currentUser?.email]);
 
@@ -295,6 +351,56 @@ export function DebtEmailInvoicesDialog({
     currentUser?.email,
     sendMode,
   ]);
+
+  const generatedPdfAttachments = useMemo(() => {
+    if (!account || !open) return [];
+    const list: Array<{ name: string; url: string; kind: 'statement' | 'invoice' }> = [];
+    if (sendMode === 'statement' || sendMode === 'both') {
+      const stmtPdf = buildDebtStatementPdfDataUri({
+        companyName: account.companyName,
+        accountNumber: account.accountNumber,
+        abn: account.abn,
+        invoices: selectedInvoices,
+        statementItems,
+      });
+      list.push({ ...stmtPdf, kind: 'statement' });
+    }
+    if ((sendMode === 'invoices' || sendMode === 'both') && selectedInvoices.length > 0) {
+      for (const inv of selectedInvoices) {
+        const fullDoc = fullInvoicesMap[inv.id] || {};
+        const invPdf = buildDebtInvoicePdfDataUri(
+          {
+            ...fullDoc,
+            ...inv,
+            franchiseeName: fullDoc.franchiseeName || fullDoc.franchisee || inv.franchiseeName || companyBillingMeta.franchiseeName || account.franchiseeName,
+            invoiceTerms:
+              fullDoc.customerInvoiceTerms ||
+              fullDoc.invoiceTerms ||
+              fullDoc.terms ||
+              companyBillingMeta.customerInvoiceTerms ||
+              account.customerInvoiceTerms ||
+              account.invoiceTerms,
+            billingAddress: fullDoc.billingAddress || fullDoc.companyAddress,
+            periodStartDate: fullDoc.periodStartDate || fullDoc.startDate,
+            periodEndDate: fullDoc.periodEndDate || fullDoc.endDate,
+            customerPO: fullDoc.customerPO || fullDoc.customerPo || fullDoc.poNumber,
+          },
+          {
+            companyName: account.companyName,
+            accountNumber: account.accountNumber,
+            abn: companyBillingMeta.abn || account.abn,
+            address: companyBillingMeta.address,
+            maapBankAcctNo: companyBillingMeta.maapBankAcctNo,
+            franchiseeName: companyBillingMeta.franchiseeName || account.franchiseeName,
+            customerInvoiceTerms:
+              companyBillingMeta.customerInvoiceTerms || account.customerInvoiceTerms || account.invoiceTerms,
+          }
+        );
+        list.push({ ...invPdf, kind: 'invoice' });
+      }
+    }
+    return list;
+  }, [account, open, sendMode, selectedInvoices, statementItems, fullInvoicesMap, companyBillingMeta]);
 
   const handleSelectTemplate = (tplId: DebtEmailTemplateId) => {
     setSelectedTemplateId(tplId);
@@ -648,9 +754,9 @@ export function DebtEmailInvoicesDialog({
               <span className="w-8 h-8 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center text-white shrink-0">
                 <Mail className="w-4 h-4" />
               </span>
-              <h2 className="text-lg font-bold tracking-tight text-white">
+              <DialogTitle className="text-lg font-bold tracking-tight text-white">
                 Email Invoices &amp; Account Statement
-              </h2>
+              </DialogTitle>
             </div>
             <p className="text-xs text-white/80 pl-10">
               Select a template, manage recipients or contacts, customize the statement, and preview before sending.
@@ -688,6 +794,20 @@ export function DebtEmailInvoicesDialog({
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
               View Statement ({statementItems.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPreviewAttachmentIdx(0);
+                setActiveTab('attachments');
+              }}
+              className={`px-3.5 py-2 text-xs font-bold rounded-t-lg border-b-2 transition-all flex items-center gap-1.5 cursor-pointer ${activeTab === 'attachments'
+                ? 'border-[#095c7b] text-[#095c7b] bg-white'
+                : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+            >
+              <Paperclip className="w-3.5 h-3.5" />
+              Preview PDFs ({generatedPdfAttachments.length})
             </button>
             <button
               type="button"
@@ -735,8 +855,8 @@ export function DebtEmailInvoicesDialog({
                     [
                       {
                         id: 'statement' as const,
-                        label: 'Account Statement',
-                        desc: 'Full NetSuite-style ledger & aging in email body',
+                        label: 'Account Statement (PDF)',
+                        desc: 'Attach Statement PDF — not in email body',
                       },
                       {
                         id: 'invoices' as const,
@@ -745,8 +865,8 @@ export function DebtEmailInvoicesDialog({
                       },
                       {
                         id: 'both' as const,
-                        label: 'Both (Statement + PDFs)',
-                        desc: 'Statement in body + selected invoice PDFs attached',
+                        label: 'Both (Statement + Invoice PDFs)',
+                        desc: 'Attach Statement PDF & selected invoice PDFs',
                       },
                     ]
                   ).map((opt) => {
@@ -1360,6 +1480,76 @@ export function DebtEmailInvoicesDialog({
             </div>
           )}
 
+          {activeTab === 'attachments' && (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                    <Paperclip className="w-3.5 h-3.5 text-[#095c7b]" />
+                    <span>PDF Attachments Preview ({generatedPdfAttachments.length})</span>
+                  </h4>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Select any generated PDF below to verify its layout and figures before sending.
+                  </p>
+                </div>
+                {generatedPdfAttachments[previewAttachmentIdx] && (
+                  <a
+                    href={generatedPdfAttachments[previewAttachmentIdx].url}
+                    download={generatedPdfAttachments[previewAttachmentIdx].name}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-xs font-semibold text-[#095c7b] cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Download {generatedPdfAttachments[previewAttachmentIdx].name}</span>
+                  </a>
+                )}
+              </div>
+
+              {isLoadingPdfData ? (
+                <div className="p-10 rounded-xl border border-slate-200 bg-slate-50 text-center text-xs text-slate-500 flex flex-col items-center gap-2">
+                  <Loader2 className="w-5 h-5 animate-spin text-[#095c7b]" />
+                  <span>Loading full invoice line items for PDF preview...</span>
+                </div>
+              ) : generatedPdfAttachments.length === 0 ? (
+                <div className="p-8 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
+                  No PDF attachments generated for the current selection.
+                </div>
+              ) : (
+                <>
+                  <div className="flex flex-wrap gap-2">
+                    {generatedPdfAttachments.map((pdf, idx) => {
+                      const isActive = previewAttachmentIdx === idx;
+                      return (
+                        <button
+                          key={`${pdf.name}-${idx}`}
+                          type="button"
+                          onClick={() => setPreviewAttachmentIdx(idx)}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                            isActive
+                              ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-2xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                          }`}
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>{pdf.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {generatedPdfAttachments[previewAttachmentIdx] && (
+                    <div className="border border-slate-200 rounded-xl overflow-hidden bg-slate-100">
+                      <iframe
+                        title={generatedPdfAttachments[previewAttachmentIdx].name}
+                        src={generatedPdfAttachments[previewAttachmentIdx].url}
+                        className="w-full h-[520px] border-0"
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
           {activeTab === 'preview' && (
             <div className="space-y-3">
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs">
@@ -1381,10 +1571,25 @@ export function DebtEmailInvoicesDialog({
                   <span className="font-bold text-slate-500 w-16 inline-block">Subject:</span>
                   <span className="font-semibold text-slate-900">{subject}</span>
                 </div>
-                {attachments.length > 0 && (
+                {(generatedPdfAttachments.length > 0 || attachments.length > 0) && (
                   <div className="flex items-start gap-1 pt-0.5">
-                    <span className="font-bold text-slate-500 w-16 shrink-0">Files:</span>
+                    <span className="font-bold text-slate-500 w-16 shrink-0">PDFs:</span>
                     <div className="flex flex-wrap gap-1.5">
+                      {generatedPdfAttachments.map((pdf, idx) => (
+                        <button
+                          key={`${pdf.name}-${idx}`}
+                          type="button"
+                          onClick={() => {
+                            setPreviewAttachmentIdx(idx);
+                            setActiveTab('attachments');
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white border border-[#095c7b]/30 hover:bg-[#095c7b]/5 text-[11px] font-semibold text-[#095c7b] cursor-pointer"
+                          title="Click to preview this PDF attachment"
+                        >
+                          <Paperclip className="w-3 h-3 text-[#095c7b]" />
+                          {pdf.name}
+                        </button>
+                      ))}
                       {attachments.map((att) => (
                         <span
                           key={att.url}

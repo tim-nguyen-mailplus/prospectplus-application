@@ -703,8 +703,16 @@ export function DebtActionWorkbench({
 
     try {
       const res = await fetch(
-        `/api/debt-management?notesForCompany=${encodeURIComponent(companyId)}&limit=${reqLimit}${includeLinked ? '&includeLinked=1' : ''
-        }`
+        `/api/debt-management?notesForCompany=${encodeURIComponent(companyId)}&limit=${reqLimit}${
+          includeLinked ? '&includeLinked=1' : ''
+        }`,
+        {
+          headers: {
+            'x-user-uid': user?.uid || currentUser?.uid || '',
+            'x-user-role': userProfile?.activeRole || userProfile?.role || '',
+            'x-user-email': user?.email || currentUser?.email || '',
+          },
+        }
       );
       if (res.ok) {
         const data = await res.json();
