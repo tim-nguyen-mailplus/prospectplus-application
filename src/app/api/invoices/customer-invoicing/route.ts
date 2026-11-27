@@ -8,6 +8,7 @@ import {
   canFranchiseeAccessLead,
 } from '@/lib/lead-permissions';
 import { isEligibleOrNpCustomerForInvoicing } from '@/lib/special-customer-utils';
+import { isEligibleCustomerForBillingMonth } from '@/lib/service-period-proration';
 import { getInvoiceLineItems } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -186,6 +187,14 @@ const COMPANY_INVOICING_SELECT_FIELDS = [
   'serviceFuelSurchargeValue',
   'hasInvoiceTemplate',
   'cancellationRequested',
+  'cancellationDate',
+  'cancellationdate',
+  'trueServiceCancellationDate',
+  'serviceCancelledOnDate',
+  'cancellationProcessedAt',
+  'scheduledCancellation',
+  'serviceHistory',
+  'scheduledServiceChange',
   'pricingNotes',
   'pricing_notes',
   'multiSiteLocations',
@@ -337,6 +346,11 @@ function mapDocToCompanyLead(id: string, rawDocData: any, fullSanitize = false):
     cancellationReasonId: rawData.cancellationReasonId,
     cancellationdate: fullSanitize ? (rawData.cancellationdate || rawData.cancellationDate) : sanitizeData(rawData.cancellationdate || rawData.cancellationDate),
     cancellationDate: fullSanitize ? (rawData.cancellationDate || rawData.cancellationdate) : sanitizeData(rawData.cancellationDate || rawData.cancellationdate),
+    trueServiceCancellationDate: fullSanitize ? rawData.trueServiceCancellationDate : sanitizeData(rawData.trueServiceCancellationDate),
+    cancellationProcessedAt: fullSanitize ? rawData.cancellationProcessedAt : sanitizeData(rawData.cancellationProcessedAt),
+    scheduledCancellation: fullSanitize ? rawData.scheduledCancellation : sanitizeData(rawData.scheduledCancellation),
+    serviceHistory: fullSanitize ? rawData.serviceHistory : sanitizeData(rawData.serviceHistory),
+    scheduledServiceChange: fullSanitize ? rawData.scheduledServiceChange : sanitizeData(rawData.scheduledServiceChange),
     serviceCancelledOnDate: fullSanitize ? rawData.serviceCancelledOnDate : sanitizeData(rawData.serviceCancelledOnDate),
     serviceCancelledBy: rawData.serviceCancelledBy,
     territoryAudit: fullSanitize ? rawData.territoryAudit : sanitizeData(rawData.territoryAudit),
@@ -1215,19 +1229,27 @@ export async function GET(request: NextRequest) {
         .filter(Boolean)
     );
 
+    // Compute earliest selectable billing month (12 months ago) when billingMonthParam is omitted
+    const nowSydney = new Date(new Date().toLocaleString('en-US', { timeZone: 'Australia/Sydney' }));
+    const lookbackDate = new Date(nowSydney.getFullYear(), nowSydney.getMonth() - 12, 1);
+    const lookbackYm = `${lookbackDate.getFullYear()}-${String(lookbackDate.getMonth() + 1).padStart(2, '0')}`;
+
     // Transform & filter companies
     let signedCompanies: Lead[] = [];
     for (const [docId, rawData] of companyDocsMap.entries()) {
       const rawStatus = rawData?.customerStatus || rawData?.status;
-      if (
-        !isSignedOrWonCompany({
-          status: safeGetStatus(rawStatus),
-          customerStatus: rawStatus,
-        })
-      ) {
+      const mapped = mapDocToCompanyLead(docId, rawData);
+      const isSigned = isSignedOrWonCompany({
+        status: safeGetStatus(rawStatus),
+        customerStatus: rawStatus,
+      });
+      const isEligibleForMonth = billingMonthParam
+        ? isEligibleCustomerForBillingMonth(mapped, billingMonthParam)
+        : isSigned || isEligibleCustomerForBillingMonth(mapped, lookbackYm);
+
+      if (!isEligibleForMonth) {
         continue;
       }
-      const mapped = mapDocToCompanyLead(docId, rawData);
       if (effectiveIsFranchisee) {
         if (!canFranchiseeAccessLead(mapped, effectiveProfile)) {
           continue;

@@ -80,10 +80,16 @@ import {
 } from '@/services/firebase';
 import {
   isSignedOrWonCompany,
+  isLostCustomerOrLead,
   isFranchiseeRole,
   canFranchiseeAccessLead,
   canManageInvoiceTemplatesImport,
 } from '@/lib/lead-permissions';
+import {
+  isEligibleCustomerForBillingMonth,
+  resolveCompanyCancellationYmd,
+  ymdToDmy,
+} from '@/lib/service-period-proration';
 import {
   resolveSpecialCustomerInfo,
   isEligibleForCustomerInvoicingList,
@@ -798,7 +804,10 @@ export function CustomerInvoicingClient() {
           franchisee: franchiseeQuery || undefined,
         });
 
-        let signedWonOnly = data.filter((c) => isSignedOrWonCompany(c));
+        const lookbackYm = format(subMonths(new Date(), 12), 'yyyy-MM');
+        let signedWonOnly = data.filter(
+          (c) => isSignedOrWonCompany(c) || isEligibleCustomerForBillingMonth(c, lookbackYm)
+        );
 
         if (isFranchisee) {
           const activeFranName = (franchiseeQuery || userFranchisee || '').trim();
@@ -972,13 +981,16 @@ export function CustomerInvoicingClient() {
     return 'All Territories';
   }, [isFranchisee, userFranchisee, userProfile, resolvedFranchiseeName, uniqueFranchisees, filters.franchisee]);
 
-  // Scope companies by selected franchisee (for accurate franchisee-level completion & customer selector)
+  // Scope companies by selectedMonth eligibility + selected franchisee (for accurate franchisee-level completion & customer selector)
   const franchiseeScopedCompanies = useMemo(() => {
+    const monthEligible = companies.filter((c) =>
+      isEligibleCustomerForBillingMonth(c, selectedMonth)
+    );
     if (isFranchisee) {
       const targetName = (userFranchisee || resolvedFranchiseeName || '').trim().toLowerCase();
       const targetId = String(userFranchiseeId || '').trim().toLowerCase();
-      if (!targetName && !targetId) return companies;
-      return companies.filter((c) => {
+      if (!targetName && !targetId) return monthEligible;
+      return monthEligible.filter((c) => {
         const cName = String(c.franchisee || '').trim().toLowerCase();
         const cId = String(
           c.franchisee_id || (c as any).franchiseeId || (c as any).franchiseeInternalId || ''
@@ -994,11 +1006,11 @@ export function CustomerInvoicingClient() {
         return targetName ? cName === targetName : true;
       });
     }
-    if (filters.franchisee === 'all') return companies;
-    return companies.filter((c) =>
+    if (filters.franchisee === 'all') return monthEligible;
+    return monthEligible.filter((c) =>
       franchiseeLookup.matchesFilter(c as any, [filters.franchisee])
     );
-  }, [companies, filters.franchisee, franchiseeLookup, isFranchisee, userFranchisee, resolvedFranchiseeName, userFranchiseeId]);
+  }, [companies, selectedMonth, filters.franchisee, franchiseeLookup, isFranchisee, userFranchisee, resolvedFranchiseeName, userFranchiseeId]);
 
   // Synchronously derive monthly invoice status & last invoice maps from in-memory `groupedInvoices`
   const { monthInvoicesMap, lastInvoicesMap, mpProductsMonthMap } = useMemo(() => {
@@ -3696,6 +3708,27 @@ export function CustomerInvoicingClient() {
                                 );
                               }
                               return null;
+                            })()}
+                            {(() => {
+                              const cancelYmd = resolveCompanyCancellationYmd(company);
+                              const isLostCancelled =
+                                isLostCustomerOrLead(company) &&
+                                Boolean(cancelYmd) &&
+                                cancelYmd!.startsWith(selectedMonth);
+                              if (!isLostCancelled || !cancelYmd) return null;
+                              return (
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                  <Badge className="bg-rose-50 text-rose-800 border-rose-200 text-[10px] py-0 h-4 font-semibold gap-1">
+                                    <CalendarOff className="w-2.5 h-2.5 text-rose-600" />
+                                    Cancelled · Last Day {ymdToDmy(cancelYmd)}
+                                  </Badge>
+                                  {!isInvoicedForMonth && (
+                                    <Badge className="bg-amber-50 text-amber-800 border-amber-200 text-[10px] py-0 h-4 font-semibold">
+                                      Final Invoice Due
+                                    </Badge>
+                                  )}
+                                </div>
+                              );
                             })()}
                           </div>
                         </TableCell>

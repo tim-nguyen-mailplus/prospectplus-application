@@ -17,7 +17,7 @@ import {
   calculateFuelSurchargeAmount,
 } from '@/lib/invoice-services-catalog';
 import { calculateMonthlyValue } from '@/lib/mrr';
-import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
+import { canAccessCustomerInvoicing, isLostCustomerOrLead } from '@/lib/lead-permissions';
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 
 export const dynamic = 'force-dynamic';
@@ -993,6 +993,9 @@ async function handleInvoiceUpdate(req: NextRequest) {
 
         for (const [, compSnap] of companySnapsMap.entries()) {
           const compData = compSnap.data() || {};
+          if (isLostCustomerOrLead(compData as any)) {
+            continue;
+          }
           const updatedCompServices = mergeInvoiceLinesIntoServices(compData.services);
           if (updatedCompServices.length > 0) {
             updatedCompanyServicesFallback = updatedCompServices;
@@ -1012,6 +1015,9 @@ async function handleInvoiceUpdate(req: NextRequest) {
 
         for (const [, leadSnap] of leadSnapsMap.entries()) {
           const leadData = leadSnap.data() || {};
+          if (isLostCustomerOrLead(leadData as any)) {
+            continue;
+          }
           const baseLeadServices =
             Array.isArray(leadData.services) && leadData.services.length > 0
               ? leadData.services

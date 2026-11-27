@@ -29,6 +29,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { Lead, Invoice, Franchisee } from '@/lib/types';
 import { isFranchiseeRole, isSignedOrWonCompany, canFranchiseeAccessLead } from '@/lib/lead-permissions';
+import { isEligibleCustomerForBillingMonth } from '@/lib/service-period-proration';
 import { isEligibleForCustomerInvoicingList } from '@/lib/special-customer-utils';
 import { buildFranchiseeLookup, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import {
@@ -240,7 +241,9 @@ export function CompleteMonthlyInvoicingPageClient() {
             skipCoordinateCheck: true,
             franchisee: isFranchisee ? userFranchisee || undefined : undefined,
           });
-          let signedWonOnly = data.filter((c) => isSignedOrWonCompany(c));
+          let signedWonOnly = data.filter(
+            (c) => isSignedOrWonCompany(c) || isEligibleCustomerForBillingMonth(c, billingMonth)
+          );
           if (isFranchisee) {
             signedWonOnly = signedWonOnly.filter((c) => canFranchiseeAccessLead(c, userProfile));
           }

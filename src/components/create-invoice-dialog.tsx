@@ -44,6 +44,7 @@ import {
 } from '@/components/ui/select';
 import {
   Calendar,
+  CalendarOff,
   Plus,
   Trash2,
   Loader2,
@@ -135,6 +136,8 @@ import {
 import { resolveSpecialCustomerInfo, cleanSpecialCustomerName, isSpecialCustomer } from '@/lib/special-customer-utils';
 import {
   resolveServiceBillingSegments,
+  resolveCompanyCancellationYmd,
+  ymdToDmy,
   type ServiceHistorySnapshot,
   type ScheduledServiceChangeInput,
   type ServiceSegmentTag,
@@ -1679,6 +1682,11 @@ export function CreateInvoiceWorkbench({
     return null;
   }, [liveCompanyServices, company.services, linkedCompany?.services, catalogItems]);
 
+  const companyCancellationYmd = useMemo(
+    () => resolveCompanyCancellationYmd(company),
+    [company]
+  );
+
   // Helper to build standard line items from company services
   const buildDefaultCompanyLines = useCallback((sStart: string, sEnd: string, stateOverride?: string): InvoiceLineDraft[] => {
     const effectiveState = stateOverride ? normalizeState(stateOverride) : customerState;
@@ -1694,6 +1702,7 @@ export function CreateInvoiceWorkbench({
       serviceHistory: liveServiceHistory,
       scheduledServiceChange: liveScheduledServiceChange,
       catalog: activeCatalog,
+      cancellationDate: companyCancellationYmd,
     });
 
     if (resolvedSegments.length > 0) {
@@ -1953,6 +1962,7 @@ export function CreateInvoiceWorkbench({
       serviceHistory: liveServiceHistory,
       scheduledServiceChange: liveScheduledServiceChange,
       catalog: activeCatalog,
+      cancellationDate: companyCancellationYmd,
     });
     const hasMidMonthSplit = proratedSegments.some(seg => seg.isProratedSplit);
 
@@ -2252,9 +2262,19 @@ export function CreateInvoiceWorkbench({
       }
     }
 
+    const targetStartYmd = format(startOfMonth(targetMonth), 'yyyy-MM-dd');
+    const targetEndYmd = format(endOfMonth(targetMonth), 'yyyy-MM-dd');
+    const isCancelledInTargetMonth = Boolean(
+      companyCancellationYmd &&
+      companyCancellationYmd >= targetStartYmd &&
+      companyCancellationYmd < targetEndYmd
+    );
+
     sStart = format(startOfMonth(targetMonth), 'dd/MM/yyyy');
-    sEnd = format(endOfMonth(targetMonth), 'dd/MM/yyyy');
-    invDate = format(endOfMonth(targetMonth), 'dd/MM/yyyy');
+    sEnd = isCancelledInTargetMonth && companyCancellationYmd
+      ? ymdToDmy(companyCancellationYmd)
+      : format(endOfMonth(targetMonth), 'dd/MM/yyyy');
+    invDate = sEnd;
     const resolvedState = normalizeState(initState || 'NSW');
     lastCalcPeriodKeyRef.current = '';
     setPeriodPreset(isFirstTwoWeeks ? 'lastMonth' : 'thisMonth');
@@ -5586,6 +5606,17 @@ export function CreateInvoiceWorkbench({
                 </div>
               )}
             </div>
+
+            {companyCancellationYmd && (
+              <div className="mb-3 rounded-lg border border-rose-200 bg-rose-50/80 px-3 py-2 text-xs text-rose-900 flex items-center gap-2">
+                <CalendarOff className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>
+                  <strong>Cancelled Customer</strong> — Last Day of Service:{' '}
+                  <strong>{ymdToDmy(companyCancellationYmd)}</strong>. Service quantities are
+                  prorated up to their final day of service.
+                </span>
+              </div>
+            )}
 
             <div className={`grid grid-cols-1 sm:grid-cols-2 ${isFranchiseeRole ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} gap-3`}>
               <div>

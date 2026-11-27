@@ -1,4 +1,4 @@
-import type { ServiceSelection } from '@/lib/types';
+import type { Lead, ServiceSelection } from '@/lib/types';
 import {
   areSameServiceItem,
   deduplicateCompanyServices,
@@ -6,6 +6,7 @@ import {
   type ServiceCatalogItem,
 } from '@/lib/invoice-services-catalog';
 import { normalizeFrequencyDays } from '@/lib/australian-state-holidays';
+import { isLostCustomerOrLead, isSignedOrWonCompany } from '@/lib/lead-permissions';
 
 export interface ServiceHistorySnapshot {
   services?: ServiceSelection[];
@@ -28,6 +29,7 @@ export interface ResolveServiceSegmentsInput {
   serviceHistory?: ServiceHistorySnapshot[];
   scheduledServiceChange?: ScheduledServiceChangeInput | null;
   catalog?: ServiceCatalogItem[];
+  cancellationDate?: string | null;
 }
 
 export type ServiceSegmentTag =
@@ -202,6 +204,19 @@ export function resolveServiceBillingSegments(
 
   const catalog = input.catalog || [];
   const currentServices = Array.isArray(input.currentServices) ? input.currentServices : [];
+  const cancellationYmd = input.cancellationDate
+    ? normalizeDateToYmd(input.cancellationDate)
+    : null;
+
+  if (cancellationYmd && cancellationYmd < periodStartYmd) {
+    return [];
+  }
+
+  const effectivePeriodEndYmd =
+    cancellationYmd && cancellationYmd < periodEndYmd ? cancellationYmd : periodEndYmd;
+  const isCancelledBeforePeriodEnd = Boolean(
+    cancellationYmd && cancellationYmd < periodEndYmd
+  );
 
   // 1. Collect valid history transitions sorted chronologically (oldest -> newest)
   const historyTransitions = (Array.isArray(input.serviceHistory) ? input.serviceHistory : [])
@@ -287,13 +302,14 @@ export function resolveServiceBillingSegments(
     });
   }
 
-  // 3. Intersect windows with [periodStartYmd, periodEndYmd] and extract per-service slices
+  // 3. Intersect windows with [periodStartYmd, effectivePeriodEndYmd] and extract per-service slices
   const slicesByService = new Map<string, RawSlice[]>();
   const serviceOrder: string[] = [];
 
   for (const win of windows) {
     const overlapStart = win.startYmd > periodStartYmd ? win.startYmd : periodStartYmd;
-    const overlapEnd = win.endYmd < periodEndYmd ? win.endYmd : periodEndYmd;
+    const overlapEnd =
+      win.endYmd < effectivePeriodEndYmd ? win.endYmd : effectivePeriodEndYmd;
 
     if (overlapStart > overlapEnd) continue;
 
@@ -387,6 +403,18 @@ export function resolveServiceBillingSegments(
         itemDetailsLabel = `${dmyStart} - ${dmyEnd} (${
           rateChanged ? 'Previous Rate' : 'Previous Schedule'
         })`;
+      } else if (isCancelledBeforePeriodEnd && cancellationYmd && seg.endYmd === cancellationYmd) {
+        segmentTag = 'cancelled';
+        if (hasPrevSegment) {
+          const prevSeg = merged[idx - 1];
+          const rateChanged =
+            Number(seg.service.rate || 0) !== Number(prevSeg.service.rate || 0);
+          itemDetailsLabel = `${dmyStart} - ${dmyEnd} (${
+            rateChanged ? 'New Rate' : 'Updated Schedule'
+          } · Last Day ${dmyEnd})`;
+        } else {
+          itemDetailsLabel = `${dmyStart} - ${dmyEnd} (Cancelled · Last Day ${dmyEnd})`;
+        }
       } else if (hasPrevSegment) {
         const prevSeg = merged[idx - 1];
         const rateChanged =
@@ -407,7 +435,9 @@ export function resolveServiceBillingSegments(
       }
 
       const isHistoricalSegment =
-        hasNextSegment || (endedBeforePeriodEnd && !seg.isFutureScheduled);
+        hasNextSegment ||
+        (isCancelledBeforePeriodEnd && cancellationYmd === seg.endYmd) ||
+        (endedBeforePeriodEnd && !seg.isFutureScheduled);
 
       results.push({
         service: seg.service,
@@ -437,4 +467,88 @@ export function isSameCanonicalService(
   catalog: ServiceCatalogItem[] = []
 ): boolean {
   return areSameServiceItem(a, b, catalog);
+}
+
+/**
+ * Resolves a customer's effective last day of service (YYYY-MM-DD in Australia/Sydney)
+ * from cancellation metadata on the company/lead document.
+ */
+export function resolveCompanyCancellationYmd(
+  company?: Partial<Lead> | Record<string, any> | null
+): string | null {
+  if (!company) return null;
+  const raw = company as Record<string, any>;
+
+  const explicitCandidates = [
+    raw.trueServiceCancellationDate,
+    raw.scheduledCancellation?.cancellationDate,
+    raw.cancellationDate,
+    raw.cancellationdate,
+    raw.serviceCancelledOnDate,
+  ];
+
+  for (const candidate of explicitCandidates) {
+    const ymd = normalizeDateToYmd(candidate);
+    if (ymd) return ymd;
+  }
+
+  if (isLostCustomerOrLead(company as Partial<Lead>)) {
+    const processedYmd = normalizeDateToYmd(raw.cancellationProcessedAt);
+    if (processedYmd) return processedYmd;
+  }
+
+  return null;
+}
+
+/**
+ * Determines whether a company should appear in the Customer Invoicing list
+ * for a given billing month (`YYYY-MM`).
+ *
+ * - Active (`Signed` / `Won`) customers are always eligible.
+ * - Cancelled (`Lost` / `Lost Customer`) customers are eligible for `billingMonth`
+ *   if they were an active customer (not a cold outbound `Lost` prospect) and their
+ *   last day of service falls on or after the 1st of `billingMonth`.
+ */
+export function isEligibleCustomerForBillingMonth(
+  company: Partial<Lead> | Record<string, any> | null | undefined,
+  billingMonth?: string | null
+): boolean {
+  if (!company) return false;
+  if (isSignedOrWonCompany(company as Partial<Lead>)) return true;
+
+  if (!billingMonth || !/^\d{4}-\d{2}$/.test(billingMonth.trim())) {
+    return false;
+  }
+
+  if (!isLostCustomerOrLead(company as Partial<Lead>)) {
+    return false;
+  }
+
+  const raw = company as Record<string, any>;
+  const statusStr = String(raw.status || '').toLowerCase().trim();
+  const customerStatusStr = String(raw.customerStatus || '').toLowerCase().trim();
+  const hasServices = Array.isArray(raw.services) && raw.services.length > 0;
+  const hasServiceHistory =
+    Array.isArray(raw.serviceHistory) && raw.serviceHistory.length > 0;
+  const isExplicitLostCustomer =
+    customerStatusStr === 'lost customer' ||
+    statusStr === 'lost customer' ||
+    customerStatusStr === 'customer lost' ||
+    statusStr === 'customer lost';
+  const hasCancellationProcessing = Boolean(
+    raw.trueServiceCancellationDate ||
+      raw.cancellationProcessedAt ||
+      raw.serviceCancelledOnDate
+  );
+
+  // Exclude cold outbound prospects (e.g. Unqualified / Email Brush Off / Lost without ever signing)
+  if (!hasServices && !hasServiceHistory && !isExplicitLostCustomer && !hasCancellationProcessing) {
+    return false;
+  }
+
+  const cancellationYmd = resolveCompanyCancellationYmd(company);
+  if (!cancellationYmd) return false;
+
+  const monthStartYmd = `${billingMonth.trim()}-01`;
+  return cancellationYmd >= monthStartYmd;
 }
