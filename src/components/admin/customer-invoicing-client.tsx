@@ -2010,7 +2010,7 @@ export function CustomerInvoicingClient() {
             ? parseInvoiceAmount(primaryMonthInvoice).toFixed(2)
             : '';
 
-      const lastInvoice = monthInvoice || lastInvoicesMap[company.id] || null;
+      const lastInvoice = lastInvoicesMap[company.id] || null;
       const lastInvoiceDocId = lastInvoice
         ? String(
           lastInvoice.invoiceDocumentID ||
@@ -3540,10 +3540,7 @@ export function CustomerInvoicingClient() {
                       .join(', ');
 
                     const monthInvoice = monthInvoicesMap[company.id];
-                    const lastInvoice =
-                      monthInvoice ||
-                      lastInvoicesMap[company.id] ||
-                      null;
+                    const lastInvoice = lastInvoicesMap[company.id] || null;
                     const isInvoicedForMonth = Boolean(monthInvoice);
                     const reconciledDisposition = reconciliationByCompanyId[company.id];
                     const isCancellationRequested =

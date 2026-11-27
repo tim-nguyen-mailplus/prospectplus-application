@@ -656,12 +656,19 @@ export async function GET(request: NextRequest) {
       const eligibleInvoices = allInvoices.filter(
         (inv) => !isExcludedCustomerInvoicingInvoice(inv)
       );
-      const lastInvoice = eligibleInvoices[0] || null;
       const monthInvoice = billingMonthParam
         ? eligibleInvoices.find((inv) =>
             extractInvoiceYearMonth(inv).includes(billingMonthParam)
           ) || null
         : null;
+      const lastInvoice = billingMonthParam
+        ? eligibleInvoices.find((inv) => {
+            if (inv === monthInvoice) return false;
+            const yms = extractInvoiceYearMonth(inv);
+            if (yms.includes(billingMonthParam)) return false;
+            return yms.length === 0 || yms.some((ym) => ym < billingMonthParam);
+          }) || null
+        : eligibleInvoices[0] || null;
 
       return NextResponse.json({
         success: true,

@@ -5369,6 +5369,27 @@ async function getCompanyInvoicesByIdsFromFirebase(companyIds: string[]): Promis
     return grouped;
 }
 
+/**
+ * Resolves the invoice for `yearMonth` and the most recent eligible invoice
+ * from a month strictly prior to `yearMonth`.
+ */
+function resolveMonthAndPriorInvoice(
+    docsList: Invoice[],
+    yearMonth: string
+): { monthInvoice: Invoice | null; lastInvoice: Invoice | null } {
+    const monthInvoice =
+        docsList.find((inv) => extractInvoiceYearMonth(inv).includes(yearMonth)) || null;
+    const lastInvoice =
+        docsList.find((inv) => {
+            if (inv === monthInvoice) return false;
+            const yms = extractInvoiceYearMonth(inv);
+            if (yms.includes(yearMonth)) return false;
+            return yms.length === 0 || yms.some((ym) => ym < yearMonth);
+        }) || null;
+
+    return { monthInvoice, lastInvoice };
+}
+
 function resolveInvoicesForMonthFromGrouped(
     groupedInvoices: Record<string, Invoice[]>,
     companyIds: string[],
@@ -5384,12 +5405,7 @@ function resolveInvoicesForMonthFromGrouped(
         const docsList = (groupedInvoices[companyId] || []).filter(
             (inv) => !isExcludedCustomerInvoicingInvoice(inv)
         );
-        const lastInvoice = docsList[0] || null;
-        const monthInvoice =
-            docsList.find((inv) => {
-                const yms = extractInvoiceYearMonth(inv);
-                return yms.includes(yearMonth);
-            }) || null;
+        const { monthInvoice, lastInvoice } = resolveMonthAndPriorInvoice(docsList, yearMonth);
 
         monthInvoicesMap[companyId] = monthInvoice;
         lastInvoicesMap[companyId] = lastInvoice;
@@ -5454,13 +5470,7 @@ async function getInvoiceForCompanyByMonth(companyId: string, yearMonth: string)
                 return String(b.id || '').localeCompare(String(a.id || ''));
             });
 
-        const lastInvoice = docsList[0] || null;
-        const monthInvoice = docsList.find(inv => {
-            const yms = extractInvoiceYearMonth(inv);
-            return yms.includes(yearMonth);
-        }) || null;
-
-        return { monthInvoice, lastInvoice };
+        return resolveMonthAndPriorInvoice(docsList, yearMonth);
     } catch (error) {
         console.error(`Failed to fetch invoices for company ${companyId} (${yearMonth}):`, error);
         return { monthInvoice: null, lastInvoice: null };
