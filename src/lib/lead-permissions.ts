@@ -1861,70 +1861,58 @@ const SUPERADMIN_ROLE_TOKENS = [
 
 const ADMIN_ROLE_TOKENS = ['admin'];
 
+const MANAGER_ROLE_TOKENS = [
+  'marketing manager',
+  'sales manager',
+  'finance manager',
+  'finanace manager',
+  'operations manager',
+];
+
+const UNRESTRICTED_EXPORT_ROLES = [
+  ...ADMIN_ROLE_TOKENS,
+  ...SUPERADMIN_ROLE_TOKENS,
+  ...MANAGER_ROLE_TOKENS,
+];
+
 export const EXPORT_DOMAIN_ALLOWED_ROLES: Record<ExportDomain, string[]> = {
   finance_invoicing_debt: [
-    ...ADMIN_ROLE_TOKENS,
-    ...SUPERADMIN_ROLE_TOKENS,
-    'marketing manager',
-    'sales manager',
+    ...UNRESTRICTED_EXPORT_ROLES,
     'franchisee',
-    'finance manager',
-    'finanace manager',
   ],
-  sales_leads_reporting: [
-    ...ADMIN_ROLE_TOKENS,
-    ...SUPERADMIN_ROLE_TOKENS,
-    'sales manager',
-    'finance manager',
-    'finanace manager',
-    'marketing manager',
-  ],
-  marketing_scans: [
-    ...ADMIN_ROLE_TOKENS,
-    ...SUPERADMIN_ROLE_TOKENS,
-    'marketing manager',
-  ],
+  sales_leads_reporting: [...UNRESTRICTED_EXPORT_ROLES],
+  marketing_scans: [...UNRESTRICTED_EXPORT_ROLES],
   tickets: [
-    ...ADMIN_ROLE_TOKENS,
-    ...SUPERADMIN_ROLE_TOKENS,
-    'marketing manager',
+    ...UNRESTRICTED_EXPORT_ROLES,
     'customer service',
   ],
   franchisee_operations_directory: [
-    ...ADMIN_ROLE_TOKENS,
-    ...SUPERADMIN_ROLE_TOKENS,
-    'marketing manager',
+    ...UNRESTRICTED_EXPORT_ROLES,
     'operations',
   ],
-  admin_users_login_report: [...SUPERADMIN_ROLE_TOKENS],
+  admin_users_login_report: [...UNRESTRICTED_EXPORT_ROLES],
   run_schedules: [
-    ...SUPERADMIN_ROLE_TOKENS,
-    ...ADMIN_ROLE_TOKENS,
+    ...UNRESTRICTED_EXPORT_ROLES,
     'operations',
   ],
-  tasks: [...SUPERADMIN_ROLE_TOKENS, ...ADMIN_ROLE_TOKENS],
-  account_management_customer_success: [
-    ...ADMIN_ROLE_TOKENS,
-    ...SUPERADMIN_ROLE_TOKENS,
-    'marketing manager',
-    'sales manager',
-  ],
+  tasks: [...UNRESTRICTED_EXPORT_ROLES],
+  account_management_customer_success: [...UNRESTRICTED_EXPORT_ROLES],
 };
 
 export const EXPORT_DOMAIN_LABELS: Record<ExportDomain, string> = {
   finance_invoicing_debt:
-    'Admins, SuperAdmins, Marketing Managers, Sales Managers, Franchisees, and Finance Managers',
+    'Admins, SuperAdmins, Managers, and Franchisees',
   sales_leads_reporting:
-    'Admins, SuperAdmins, Sales Managers, Finance Managers, and Marketing Managers',
-  marketing_scans: 'Admins, SuperAdmins, and Marketing Managers',
-  tickets: 'Admins, SuperAdmins, Marketing Managers, and Customer Service',
+    'Admins, SuperAdmins, and Managers',
+  marketing_scans: 'Admins, SuperAdmins, and Managers',
+  tickets: 'Admins, SuperAdmins, Managers, and Customer Service',
   franchisee_operations_directory:
-    'Admins, SuperAdmins, Marketing Managers, and Operations',
-  admin_users_login_report: 'SuperAdmins only',
-  run_schedules: 'SuperAdmins, Admins, and Operations',
-  tasks: 'SuperAdmins and Admins',
+    'Admins, SuperAdmins, Managers, and Operations',
+  admin_users_login_report: 'Admins, SuperAdmins, and Managers',
+  run_schedules: 'Admins, SuperAdmins, Managers, and Operations',
+  tasks: 'Admins, SuperAdmins, and Managers',
   account_management_customer_success:
-    'Admins, SuperAdmins, Marketing Managers, and Sales Managers',
+    'Admins, SuperAdmins, and Managers',
 };
 
 /**
