@@ -33,7 +33,8 @@ function Calendar({
   return (
     <DayPicker
       showOutsideDays={showOutsideDays}
-      className={cn("p-3 select-none bg-white", className)}
+      weekStartsOn={1}
+      className={cn("p-2 select-none bg-white", className)}
       captionLayout={captionLayout}
       startMonth={startMonth || new Date(2018, 0)}
       endMonth={endMonth || new Date(2035, 11)}
@@ -42,43 +43,51 @@ function Calendar({
           "flex flex-col sm:flex-row gap-4 sm:gap-6",
           defaultClassNames.months
         ),
-        month: cn("flex flex-col gap-3 max-w-full", defaultClassNames.month),
+        month: cn("relative flex flex-col gap-2.5 max-w-full", defaultClassNames.month),
         month_caption: cn(
-          "flex justify-center pt-1 relative items-center h-9",
+          "flex justify-center items-center h-8 px-8 relative",
           defaultClassNames.month_caption
         ),
         caption_label: cn(
-          "text-sm font-bold text-[#095c7b]",
+          "inline-flex items-center gap-1 select-none pointer-events-none",
+          captionLayout === "dropdown" || captionLayout === "dropdown-months" || captionLayout === "dropdown-years"
+            ? "text-xs font-semibold text-[#095c7b]"
+            : "text-sm font-bold text-[#095c7b]",
           defaultClassNames.caption_label
         ),
         dropdowns: cn("flex justify-center items-center gap-1.5 z-10"),
-        dropdown: cn(
-          "appearance-none bg-white text-xs font-semibold py-1 px-2.5 pr-6 border border-slate-200 rounded-lg shadow-xs text-[#095c7b] cursor-pointer hover:border-[#095c7b]/40 focus:outline-none focus:ring-1 focus:ring-[#095c7b] transition-colors"
+        dropdown_root: cn(
+          "relative inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1 shadow-2xs hover:border-[#095c7b]/40 hover:bg-slate-50/70 focus-within:ring-1 focus-within:ring-[#095c7b] transition-colors cursor-pointer"
         ),
-        dropdown_root: cn("relative inline-block"),
+        dropdown: cn(
+          "absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+        ),
         months_dropdown: cn(""),
         years_dropdown: cn(""),
         nav: cn(
-          "flex items-center gap-1",
+          "flex items-center justify-between",
           defaultClassNames.nav
         ),
         button_previous: cn(
           buttonVariants({ variant: "outline", size: "icon" }),
-          "h-7 w-7 bg-white p-0 text-slate-600 hover:text-[#095c7b] hover:border-[#095c7b]/40 absolute left-1 top-1 z-20 shadow-xs",
+          "h-7 w-7 bg-white p-0 text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/5 hover:border-[#095c7b]/40 rounded-lg absolute left-0 top-0.5 z-20 shadow-2xs transition-colors",
           defaultClassNames.button_previous
         ),
         button_next: cn(
           buttonVariants({ variant: "outline", size: "icon" }),
-          "h-7 w-7 bg-white p-0 text-slate-600 hover:text-[#095c7b] hover:border-[#095c7b]/40 absolute right-1 top-1 z-20 shadow-xs",
+          "h-7 w-7 bg-white p-0 text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/5 hover:border-[#095c7b]/40 rounded-lg absolute right-0 top-0.5 z-20 shadow-2xs transition-colors",
           defaultClassNames.button_next
         ),
-        table: "w-full border-collapse space-y-1",
-        weekdays: cn("flex justify-between border-b border-slate-100 pb-1 mb-1", defaultClassNames.weekdays),
+        table: "w-full border-collapse",
+        weekdays: cn(
+          "grid grid-cols-7 border-b border-slate-100 pb-1.5 mb-1",
+          defaultClassNames.weekdays
+        ),
         weekday: cn(
-          "h-8 w-8 sm:h-9 sm:w-9 flex items-center justify-center rounded-md text-[0.75rem] font-bold text-slate-400 uppercase tracking-wider select-none",
+          "h-8 w-8 sm:h-9 sm:w-9 flex items-center justify-center rounded-md text-[11px] font-bold text-slate-400 uppercase tracking-wider select-none",
           defaultClassNames.weekday
         ),
-        week: cn("mt-1 flex w-full justify-between", defaultClassNames.week),
+        week: cn("mt-1 grid grid-cols-7", defaultClassNames.week),
         week_number_header: cn(
           "w-8 sm:w-9 select-none",
           defaultClassNames.week_number_header

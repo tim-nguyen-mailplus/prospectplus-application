@@ -47,6 +47,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { DatePicker } from '@/components/ui/date-picker';
+import { parseFlexibleDate } from '@/lib/date-parser';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -196,9 +197,8 @@ function createOperatorLeaveFromTerritory(
   op: Operator,
   isOwner = false
 ): OperatorLeaveCoverage {
-  const fullName = `${op.title ? `${op.title} ` : ''}${op.givenNames || ''} ${
-    op.surname || ''
-  }`.trim();
+  const fullName = `${op.title ? `${op.title} ` : ''}${op.givenNames || ''} ${op.surname || ''
+    }`.trim();
   return {
     id: `op_leave_${op.internalId || Date.now()}`,
     operatorId: op.internalId,
@@ -355,9 +355,7 @@ export default function FranchiseeLeaveRegisterClient() {
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
   const [leaveType, setLeaveType] = useState<string>('Annual / Holiday Leave');
-  const [operatorsOnLeave, setOperatorsOnLeave] = useState<OperatorLeaveCoverage[]>([
-    createDefaultOwnerOperatorLeave(),
-  ]);
+  const [operatorsOnLeave, setOperatorsOnLeave] = useState<OperatorLeaveCoverage[]>([]);
   const [isAddingCustomOp, setIsAddingCustomOp] = useState<boolean>(false);
   const [customOpName, setCustomOpName] = useState<string>('');
   const [customOpPhone, setCustomOpPhone] = useState<string>('');
@@ -419,10 +417,10 @@ export default function FranchiseeLeaveRegisterClient() {
       : [];
     return String(
       userProfile.activeFranchiseeId ||
-        userProfile.franchiseeId ||
-        userProfile.franchiseeInternalId ||
-        linked[0]?.franchiseeId ||
-        ''
+      userProfile.franchiseeId ||
+      userProfile.franchiseeInternalId ||
+      linked[0]?.franchiseeId ||
+      ''
     ).trim();
   }, [tokenFranchiseeInfo, userProfile]);
 
@@ -666,7 +664,7 @@ export default function FranchiseeLeaveRegisterClient() {
         } else if (urlToken && !res.ok) {
           setTokenError(
             data.message ||
-              'This unique franchisee leave register link is invalid or has expired.'
+            'This unique franchisee leave register link is invalid or has expired.'
           );
         }
       } catch (err) {
@@ -762,7 +760,7 @@ export default function FranchiseeLeaveRegisterClient() {
       setFormFranchiseeId('');
       setFormFranchiseeName('');
       applyFilters((prev) => ({ ...prev, selectedFranchiseeFilter: 'ALL' }));
-      setOperatorsOnLeave([createDefaultOwnerOperatorLeave()]);
+      setOperatorsOnLeave([]);
       setTerritoryOperators([]);
       return;
     }
@@ -909,11 +907,7 @@ export default function FranchiseeLeaveRegisterClient() {
     setStartDate('');
     setEndDate('');
     setLeaveType('Annual / Holiday Leave');
-    const defaultOwner = createDefaultOwnerOperatorLeave(
-      isFranchiseeUser ? activeFranName : '',
-      String(userProfile?.mobileNumber || userProfile?.phoneNumber || '')
-    );
-    setOperatorsOnLeave([defaultOwner]);
+    setOperatorsOnLeave([]);
     setIsAddingCustomOp(false);
     setCustomOpName('');
     setCustomOpPhone('');
@@ -1010,7 +1004,7 @@ export default function FranchiseeLeaveRegisterClient() {
     if (entry.isOnlyPublicHolidays) {
       setAdditionalLeaveChoice(
         (entry.publicHolidayWarningAnswer as any) ||
-          (entry.isTakingAdditionalLeave ? 'Yes' : 'No')
+        (entry.isTakingAdditionalLeave ? 'Yes' : 'No')
       );
       setAdditionalLeaveNotesInput(entry.additionalLeaveNotes || '');
     } else {
@@ -1031,9 +1025,8 @@ export default function FranchiseeLeaveRegisterClient() {
 
   // Quick-fill from an existing territory operator
   const handleApplyTerritoryOperator = (op: Operator) => {
-    const fullName = `${op.title ? `${op.title} ` : ''}${op.givenNames || ''} ${
-      op.surname || ''
-    }`.trim();
+    const fullName = `${op.title ? `${op.title} ` : ''}${op.givenNames || ''} ${op.surname || ''
+      }`.trim();
     const phone = op.contactPhone || '';
     const email = op.contactEmail || '';
 
@@ -1312,8 +1305,7 @@ export default function FranchiseeLeaveRegisterClient() {
   ) => {
     const fullName =
       'givenNames' in reliefSource
-        ? `${reliefSource.title ? `${reliefSource.title} ` : ''}${reliefSource.givenNames || ''} ${
-            reliefSource.surname || ''
+        ? `${reliefSource.title ? `${reliefSource.title} ` : ''}${reliefSource.givenNames || ''} ${reliefSource.surname || ''
           }`.trim()
         : reliefSource.name;
     const phone =
@@ -1329,12 +1321,12 @@ export default function FranchiseeLeaveRegisterClient() {
       prev.map((op) =>
         op.id === targetOpLeaveId
           ? {
-              ...op,
-              hasReliefDriver: true,
-              reliefDriverName: fullName,
-              reliefDriverPhone: phone,
-              reliefDriverEmail: email,
-            }
+            ...op,
+            hasReliefDriver: true,
+            reliefDriverName: fullName,
+            reliefDriverPhone: phone,
+            reliefDriverEmail: email,
+          }
           : op
       )
     );
@@ -1832,8 +1824,7 @@ export default function FranchiseeLeaveRegisterClient() {
         const opsOnLeaveText = (entry.operatorsOnLeave || [])
           .map(
             (o) =>
-              `${o.operatorName} ${o.operatorPhone || ''} ${o.reliefDriverName || ''} ${
-                o.reliefDriverPhone || ''
+              `${o.operatorName} ${o.operatorPhone || ''} ${o.reliefDriverName || ''} ${o.reliefDriverPhone || ''
               } ${o.reliefDriverEmail || ''}`
           )
           .join(' ')
@@ -1842,11 +1833,9 @@ export default function FranchiseeLeaveRegisterClient() {
           .map((o) => `${o.name} ${o.phone} ${o.email || ''}`)
           .join(' ')
           .toLowerCase();
-        const hay = `${entry.franchiseeName} ${entry.leaveType || ''} ${
-          entry.submittedByName
-        } ${opsOnLeaveText} ${opsText} ${entry.customerNotificationNotes || ''} ${
-          entry.handoverNotes || ''
-        }`.toLowerCase();
+        const hay = `${entry.franchiseeName} ${entry.leaveType || ''} ${entry.submittedByName
+          } ${opsOnLeaveText} ${opsText} ${entry.customerNotificationNotes || ''} ${entry.handoverNotes || ''
+          }`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -2017,12 +2006,12 @@ export default function FranchiseeLeaveRegisterClient() {
           notes: notesOverride !== undefined ? notesOverride : noLeaveNotes,
           source:
             urlAction === 'no_leave' ||
-            urlAction === 'not_taking_leave' ||
-            isFromEmailActionRef.current
+              urlAction === 'not_taking_leave' ||
+              isFromEmailActionRef.current
               ? 'email_button'
               : isInternalStaff
-              ? 'admin_manual'
-              : 'portal_button',
+                ? 'admin_manual'
+                : 'portal_button',
           token: urlToken || undefined,
         }),
       });
@@ -2263,9 +2252,8 @@ export default function FranchiseeLeaveRegisterClient() {
           await navigator.clipboard.writeText(cleanLeaveLink);
           toast({
             title: 'Shareable Leave Link Copied!',
-            description: `Copied Leave Register link for ${
-              data.franchiseeName || matchedFran?.name || 'Franchisee'
-            } to clipboard. (Same link as the email button)`,
+            description: `Copied Leave Register link for ${data.franchiseeName || matchedFran?.name || 'Franchisee'
+              } to clipboard. (Same link as the email button)`,
           });
         }
         return cleanLeaveLink;
@@ -2359,9 +2347,8 @@ export default function FranchiseeLeaveRegisterClient() {
           : 'Unique Franchisee Link Copied',
         description: sendEmail
           ? data.message
-          : `Copied unique Leave Register link for ${
-              data.franchiseeName || matchedFran?.name || 'Franchisee'
-            } to clipboard.`,
+          : `Copied unique Leave Register link for ${data.franchiseeName || matchedFran?.name || 'Franchisee'
+          } to clipboard.`,
       });
     } catch (err: any) {
       toast({
@@ -3417,8 +3404,8 @@ export default function FranchiseeLeaveRegisterClient() {
                         )}
                       >
                         {operatorsOnLeave.length > 0 &&
-                        !errors.operatorsOnLeave &&
-                        !errors.operatorLeaveFields ? (
+                          !errors.operatorsOnLeave &&
+                          !errors.operatorLeaveFields ? (
                           <Check className="h-4 w-4 stroke-[3]" />
                         ) : (
                           '2'
@@ -3479,1451 +3466,1459 @@ export default function FranchiseeLeaveRegisterClient() {
                 {wizardStep === 1 && (
                   <div className="space-y-6">
                     {/* SECTION 1: START DATE TO END DATE & LEAVE TYPE */}
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#095c7b] text-white text-xs font-bold">
-                        1
-                      </span>
-                      <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">
-                        1. When will you be away?
-                      </h3>
-                    </div>
-
-                    {liveDuration.calendarDays > 0 && (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <div className="inline-flex items-center gap-2 rounded-full bg-[#095c7b]/10 border border-[#095c7b]/25 px-3 py-1 text-xs font-bold text-[#095c7b]">
-                          <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>
-                            {liveDuration.calendarDays} Calendar Day
-                            {liveDuration.calendarDays === 1 ? '' : 's'} (
-                            {liveDuration.businessDays} Business Day
-                            {liveDuration.businessDays === 1 ? '' : 's'})
-                          </span>
-                        </div>
-                        {publicHolidayEval.isOnlyPublicHolidays && (
-                          <Badge className="bg-amber-600 hover:bg-amber-600 text-white text-[11px] font-bold">
-                            Public Holidays Only ({publicHolidayEval.state})
-                          </Badge>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Quick Preset Buttons */}
-                  <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                    <span className="text-xs text-slate-600 font-semibold flex items-center gap-1.5">
-                      <Sparkles className="h-3.5 w-3.5 text-[#095c7b]" />
-                      Quick Presets:
-                    </span>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleApplyPreset('nextWeek')}
-                      className="h-7 text-xs px-2.5 font-medium bg-white hover:bg-slate-100 border-slate-300 text-slate-700 cursor-pointer shadow-2xs"
-                    >
-                      Next Week (Mon–Fri)
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleApplyPreset('twoWeeks')}
-                      className="h-7 text-xs px-2.5 font-medium bg-white hover:bg-slate-100 border-slate-300 text-slate-700 cursor-pointer shadow-2xs"
-                    >
-                      2 Weeks
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleApplyPreset('christmas')}
-                      className="h-7 text-xs px-2.5 font-medium bg-white hover:bg-slate-100 border-slate-300 text-slate-700 cursor-pointer shadow-2xs"
-                    >
-                      Christmas / New Year
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleApplyPreset('easter')}
-                      className="h-7 text-xs px-2.5 font-medium bg-white hover:bg-slate-100 border-slate-300 text-slate-700 cursor-pointer shadow-2xs"
-                    >
-                      Easter Break
-                    </Button>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    {/* Start Date */}
-                    <div className="space-y-1.5">
-                      <Label
-                        htmlFor="leave-start-date"
-                        className="text-xs font-semibold text-slate-800"
-                      >
-                        Leave Start Date <span className="text-red-600">*</span>
-                      </Label>
-                      <Input
-                        id="leave-start-date"
-                        type="date"
-                        value={startDate}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setStartDate(val);
-                          if (val && (!endDate || endDate < val)) {
-                            setEndDate(val);
-                          }
-                          setErrors((prev) => ({
-                            ...prev,
-                            startDate: undefined,
-                            endDate: undefined,
-                          }));
-                        }}
-                        onBlur={() => {
-                          if (!startDate) {
-                            setErrors((prev) => ({
-                              ...prev,
-                              startDate: 'Please select your leave start date.',
-                            }));
-                          }
-                        }}
-                        aria-invalid={Boolean(errors.startDate)}
-                        aria-describedby={
-                          errors.startDate ? 'leave-start-date-error' : undefined
-                        }
-                        className="h-10 bg-white text-sm"
-                      />
-                      {errors.startDate && (
-                        <p
-                          id="leave-start-date-error"
-                          className="text-xs font-medium text-red-600"
-                        >
-                          {errors.startDate}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* End Date */}
-                    <div className="space-y-1.5">
-                      <Label
-                        htmlFor="leave-end-date"
-                        className="text-xs font-semibold text-slate-800"
-                      >
-                        Leave End Date (Inclusive) <span className="text-red-600">*</span>
-                      </Label>
-                      <DatePicker
-                        id="leave-end-date"
-                        value={endDate}
-                        minDate={startDate ? new Date(startDate) : undefined}
-                        onChange={(_date, dateStr) => {
-                          setEndDate(dateStr);
-                          setErrors((prev) => ({ ...prev, endDate: undefined }));
-                        }}
-                        placeholder="DD/MM/YYYY"
-                        inputClassName="h-10 bg-white text-sm"
-                      />
-                      {errors.endDate && (
-                        <p
-                          id="leave-end-date-error"
-                          className="text-xs font-medium text-red-600"
-                        >
-                          {errors.endDate}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Leave Type */}
-                    <div className="space-y-1.5">
-                      <Label
-                        htmlFor="leave-type-select"
-                        className="text-xs font-semibold text-slate-800"
-                      >
-                        Leave Category
-                      </Label>
-                      <Select value={leaveType} onValueChange={setLeaveType}>
-                        <SelectTrigger
-                          id="leave-type-select"
-                          className="h-10 bg-white text-sm"
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {LEAVE_TYPE_OPTIONS.map((opt) => (
-                            <SelectItem key={opt} value={opt}>
-                              {opt}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-
-                    {/* Emergency Contact While Away */}
-                    <div className="space-y-1.5">
-                      <Label
-                        htmlFor="leave-emergency-phone"
-                        className="text-xs font-semibold text-slate-800"
-                      >
-                        Your Emergency Contact Mobile
-                      </Label>
-                      <Input
-                        id="leave-emergency-phone"
-                        type="tel"
-                        placeholder="e.g. 0400 000 000"
-                        value={emergencyContactPhone}
-                        onChange={(e) => setEmergencyContactPhone(e.target.value)}
-                        className="h-10 bg-white text-sm"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Public Holiday Detection Flag Banner based on Franchisee State */}
-                  {publicHolidayEval.isOnlyPublicHolidays && (
-                    <div className="rounded-xl border-2 border-amber-300 bg-amber-50/90 p-4 shadow-sm animate-in fade-in slide-in-from-top-1 duration-200">
-                      <div className="flex items-start gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500 text-white shadow-sm">
-                          <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-                        </div>
-                        <div className="flex-1 space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Badge className="bg-amber-600 hover:bg-amber-600 text-white text-[11px] font-bold uppercase tracking-wider">
-                              Public Holidays Only ({publicHolidayEval.state})
-                            </Badge>
-                            <span className="text-xs font-bold text-amber-900">
-                              {publicHolidayEval.publicHolidayNames.join(' & ')}
-                            </span>
-                          </div>
-                          <p className="text-xs font-semibold text-amber-950 leading-snug">
-                            Good news: your selected dates fall entirely on gazetted public holidays in {publicHolidayEval.state}.
-                          </p>
-                          <p className="text-xs text-amber-800 leading-relaxed">
-                            MailPlus standard network operations are already non-operational on these days. On submission, we will simply confirm: <span className="font-bold underline">&ldquo;These dates are public holidays. Are you taking additional leave?&rdquo;</span>
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {!publicHolidayEval.isOnlyPublicHolidays && publicHolidayEval.hasPublicHolidays && (
-                    <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 shadow-sm animate-in fade-in slide-in-from-top-1 duration-200">
-                      <div className="flex items-start gap-2.5">
-                        <CalendarCheck className="h-4 w-4 text-[#095c7b] shrink-0 mt-0.5" aria-hidden="true" />
-                        <div className="text-xs text-slate-700 space-y-0.5">
-                          <p className="font-semibold text-slate-900">
-                            Public Holiday(s) within selected leave ({publicHolidayEval.state}):{' '}
-                            <span className="text-[#095c7b]">{publicHolidayEval.publicHolidayNames.join(', ')}</span>
-                          </p>
-                          <p className="text-[11px] text-slate-600">
-                            Includes {publicHolidayEval.nonHolidayBusinessDays} regular working day{publicHolidayEval.nonHolidayBusinessDays === 1 ? '' : 's'} and {publicHolidayEval.publicHolidays.length} official public holiday{publicHolidayEval.publicHolidays.length === 1 ? '' : 's'}.
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Duplicate / Overlapping Leave Detection Banner */}
-                  {overlappingLeaveEval.hasOverlap && !dismissedOverlapWarning && !editingEntryId && (
-                    <div className="rounded-xl border-2 border-amber-400 bg-amber-50/95 p-4 shadow-sm animate-in fade-in slide-in-from-top-1 duration-200">
-                      <div className="flex items-start gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500 text-white shadow-xs">
-                          <CalendarClock className="h-5 w-5" aria-hidden="true" />
-                        </div>
-                        <div className="flex-1 space-y-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Badge className="bg-amber-600 hover:bg-amber-600 text-white text-[11px] font-bold uppercase tracking-wider">
-                              Leave Already Submitted For These Dates
-                            </Badge>
-                            <span className="text-xs font-bold text-amber-950">
-                              {formatAusDateDisplay(overlappingLeaveEval.primaryConflict?.startDate || '')} &ndash;{' '}
-                              {formatAusDateDisplay(overlappingLeaveEval.primaryConflict?.endDate || '')}
-                            </span>
-                          </div>
-                          <p className="text-xs font-medium text-amber-950 leading-relaxed">
-                            A leave registration is already on record for{' '}
-                            <strong>{activeFranName || formFranchiseeName}</strong> covering this period
-                            {overlappingLeaveEval.matchingOperatorNames.length > 0 && (
-                              <>
-                                {' '}(
-                                <strong>{overlappingLeaveEval.matchingOperatorNames.join(', ')}</strong>)
-                              </>
-                            )}
-                            .
-                          </p>
-                          <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                            {overlappingLeaveEval.primaryConflict && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                onClick={() => handleStartEdit(overlappingLeaveEval.primaryConflict!)}
-                                className="h-8 bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold px-3 cursor-pointer shadow-2xs"
-                              >
-                                <Edit3 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                                Edit Existing Leave Instead (Recommended)
-                              </Button>
-                            )}
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setDismissedOverlapWarning(true)}
-                              className="h-8 bg-white hover:bg-amber-100/70 border-amber-300 text-amber-900 text-xs font-semibold px-3 cursor-pointer shadow-2xs"
-                            >
-                              Continue as Additional Leave
-                            </Button>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {/* Step 1 Navigation Footer */}
-                <div className="flex justify-end pt-4 border-t border-slate-200">
-                  <Button
-                    type="button"
-                    onClick={handleNextToStep2}
-                    className="bg-[#095c7b] hover:bg-[#074760] text-white font-bold h-10 px-6 gap-2 cursor-pointer shadow-sm"
-                  >
-                    <span>Continue to Drivers &amp; Coverage</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            )}
-
-                {/* STEP 2: OPERATOR / DRIVER LEAVE & RELIEF COVERAGE */}
-                {wizardStep === 2 && (
-                  <div className="space-y-6">
-                    {/* SECTION 2: OPERATOR / DRIVER LEAVE & RELIEF COVERAGE */}
-                <div className="space-y-5">
-                  <div className="border-b border-slate-200 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#095c7b] text-white text-xs font-bold">
-                        2
-                      </span>
-                      <div>
-                        <h3
-                          id="coverage-section-heading"
-                          tabIndex={-1}
-                          className="text-sm font-bold uppercase tracking-wider text-slate-800"
-                        >
-                          2. Who is taking leave &amp; who is covering?
-                        </h3>
-                        <p className="text-xs text-slate-500 mt-0.5">
-                          Pick the team members heading on break, and tell us who will be driving in their place.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge className="bg-[#095c7b] text-white text-xs font-semibold">
-                        {operatorsOnLeave.length} On Leave
-                      </Badge>
-                      <Badge
-                        variant="outline"
-                        className={cn(
-                          'text-xs font-semibold',
-                          operatorsOnLeave.filter((o) => o.hasReliefDriver).length ===
-                            operatorsOnLeave.length && operatorsOnLeave.length > 0
-                            ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
-                            : 'bg-amber-50 text-amber-800 border-amber-300'
-                        )}
-                      >
-                        {operatorsOnLeave.filter((o) => o.hasReliefDriver).length} Covered
-                        {operatorsOnLeave.some((o) => !o.hasReliefDriver) &&
-                          ` (${
-                            operatorsOnLeave.filter((o) => !o.hasReliefDriver).length
-                          } Uncovered)`}
-                      </Badge>
-                    </div>
-                  </div>
-
-                  {/* PART 2A: SELECT OPERATOR(S) LINKED TO THIS FRANCHISEE */}
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div>
-                        <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                          <Users className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                          Who is heading on break?{' '}
-                          <span className="text-red-600">*</span>
-                        </h4>
-                        <p className="text-xs text-slate-600 mt-0.5">
-                          Click each person who will be taking time off during these dates.
-                        </p>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={handleSelectOwnerOnly}
-                          className="h-8 text-xs font-medium bg-white hover:bg-slate-100 cursor-pointer"
-                        >
-                          Just Me (Franchisee Owner)
-                        </Button>
-                        {territoryOperators.length > 0 && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={handleSelectAllOperators}
-                            className="h-8 text-xs font-medium border-[#095c7b] text-[#095c7b] bg-white hover:bg-[#095c7b]/10 cursor-pointer"
-                          >
-                            The Whole Team ({1 + territoryOperators.length})
-                          </Button>
-                        )}
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setIsAddingCustomOp((prev) => !prev)}
-                          className="h-8 text-xs font-medium border-slate-300 bg-white hover:bg-slate-100 cursor-pointer"
-                        >
-                          <Plus className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-                          {isAddingCustomOp ? 'Cancel Adding Driver' : '+ Add Another Driver'}
-                        </Button>
-                      </div>
-                    </div>
-
-                    {/* Inline Form to Add Unlisted / Custom Driver */}
-                    {isAddingCustomOp && (
-                      <div className="rounded-lg border border-sky-300 bg-sky-50/80 p-3.5 space-y-3 animate-in fade-in duration-200">
-                        <p className="text-xs font-bold text-[#095c7b]">
-                          Add Another Driver to Leave List
-                        </p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div className="space-y-1">
-                            <Label htmlFor="custom-op-name" className="text-xs font-semibold text-slate-700">
-                              Driver Full Name <span className="text-red-600">*</span>
-                            </Label>
-                            <Input
-                              id="custom-op-name"
-                              type="text"
-                              placeholder="e.g. Michael Smith"
-                              value={customOpName}
-                              onChange={(e) => setCustomOpName(e.target.value)}
-                              className="h-8 text-xs bg-white"
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <Label htmlFor="custom-op-phone" className="text-xs font-semibold text-slate-700">
-                              Driver Phone / Mobile
-                            </Label>
-                            <Input
-                              id="custom-op-phone"
-                              type="tel"
-                              placeholder="e.g. 0400 123 456"
-                              value={customOpPhone}
-                              onChange={(e) => setCustomOpPhone(e.target.value)}
-                              className="h-8 text-xs bg-white"
-                            />
-                          </div>
-                        </div>
-                        <div className="flex justify-end gap-2 pt-1">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => {
-                              setIsAddingCustomOp(false);
-                              setCustomOpName('');
-                              setCustomOpPhone('');
-                            }}
-                            className="h-7 text-xs"
-                          >
-                            Cancel
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => handleAddCustomOperatorOnLeave(customOpName, customOpPhone)}
-                            disabled={!customOpName.trim()}
-                            className="h-7 text-xs bg-[#095c7b] text-white hover:bg-[#07475f]"
-                          >
-                            Add to Leave List
-                          </Button>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Operator Selection Cards Grid */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                      {/* 1. Franchisee Owner Card */}
-                      {(() => {
-                        const isOwnerSelected = operatorsOnLeave.some(
-                          (o) => o.isOwner || o.operatorId === 'franchisee_owner'
-                        );
-                        const isOwnerAlreadyBooked = Boolean(
-                          overlappingLeaveEval.hasOverlap &&
-                            overlappingLeaveEval.primaryConflict?.operatorsOnLeave?.some(
-                              (o) => o.isOwner || o.operatorId === 'franchisee_owner'
-                            )
-                        );
-                        const ownerName =
-                          formFranchiseeName || activeFranName || 'Franchisee Owner';
-                        return (
-                          <button
-                            key="owner-card"
-                            type="button"
-                            role="checkbox"
-                            aria-checked={isOwnerSelected}
-                            onClick={handleToggleOwnerOnLeave}
-                            className={cn(
-                              'relative flex items-start gap-3 p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
-                              isOwnerSelected
-                                ? 'border-[#095c7b] bg-white shadow-xs'
-                                : 'border-slate-200 bg-white/70 hover:border-slate-300 opacity-75'
-                            )}
-                          >
-                            <div className="pt-0.5 shrink-0">
-                              <div
-                                className={cn(
-                                  'flex h-4 w-4 items-center justify-center rounded border transition-colors',
-                                  isOwnerSelected
-                                    ? 'bg-[#095c7b] border-[#095c7b] text-white'
-                                    : 'border-slate-300 bg-white'
-                                )}
-                                aria-hidden="true"
-                              >
-                                {isOwnerSelected && (
-                                  <Check className="h-3 w-3 stroke-[3]" />
-                                )}
-                              </div>
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="font-bold text-sm text-slate-900 truncate">
-                                  {ownerName}
-                                </span>
-                                <Badge className="bg-[#095c7b] text-white text-[10px] px-1.5 py-0 h-4">
-                                  Franchisee Owner
-                                </Badge>
-                                {isOwnerAlreadyBooked && (
-                                  <Badge className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] px-1.5 py-0 h-4 font-bold flex items-center gap-1">
-                                    <AlertTriangle className="h-2.5 w-2.5 text-amber-600" />
-                                    Leave Already Registered
-                                  </Badge>
-                                )}
-                              </div>
-                              <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-                                <Phone className="h-3 w-3 text-slate-400" />
-                                {emergencyContactPhone || tokenFranchiseeInfo?.mobile || 'Primary Contact & Franchise Owner'}
-                              </p>
-                            </div>
-                          </button>
-                        );
-                      })()}
-
-                      {/* 2. Registered Territory Operators */}
-                      {territoryOperators.map((op) => {
-                        const fullName = `${op.title ? `${op.title} ` : ''}${op.givenNames || ''} ${
-                          op.surname || ''
-                        }`.trim() || op.internalId;
-                        const isSelected = operatorsOnLeave.some(
-                          (item) => item.operatorId === op.internalId
-                        );
-                        const isOpAlreadyBooked = Boolean(
-                          overlappingLeaveEval.hasOverlap &&
-                            overlappingLeaveEval.primaryConflict?.operatorsOnLeave?.some(
-                              (o) =>
-                                o.operatorId === op.internalId ||
-                                (o.operatorName &&
-                                  o.operatorName.trim().toLowerCase() ===
-                                    fullName.trim().toLowerCase())
-                            )
-                        );
-
-                        return (
-                          <button
-                            key={`territory-op-${op.internalId}`}
-                            type="button"
-                            role="checkbox"
-                            aria-checked={isSelected}
-                            onClick={() => handleToggleTerritoryOperatorOnLeave(op)}
-                            className={cn(
-                              'relative flex items-start gap-3 p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
-                              isSelected
-                                ? 'border-[#095c7b] bg-white shadow-xs'
-                                : 'border-slate-200 bg-white/70 hover:border-slate-300 opacity-75'
-                            )}
-                          >
-                            <div className="pt-0.5 shrink-0">
-                              <div
-                                className={cn(
-                                  'flex h-4 w-4 items-center justify-center rounded border transition-colors',
-                                  isSelected
-                                    ? 'bg-[#095c7b] border-[#095c7b] text-white'
-                                    : 'border-slate-300 bg-white'
-                                )}
-                                aria-hidden="true"
-                              >
-                                {isSelected && (
-                                  <Check className="h-3 w-3 stroke-[3]" />
-                                )}
-                              </div>
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="font-bold text-sm text-slate-900 truncate">
-                                  {fullName}
-                                </span>
-                                <Badge
-                                  variant="outline"
-                                  className="border-emerald-300 bg-emerald-50 text-emerald-800 text-[10px] px-1.5 py-0 h-4"
-                                >
-                                  {op.employment || 'Registered Driver'}
-                                </Badge>
-                                {isOpAlreadyBooked && (
-                                  <Badge className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] px-1.5 py-0 h-4 font-bold flex items-center gap-1">
-                                    <AlertTriangle className="h-2.5 w-2.5 text-amber-600" />
-                                    Leave Already Registered
-                                  </Badge>
-                                )}
-                              </div>
-                              <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-                                <Phone className="h-3 w-3 text-slate-400" />
-                                {op.contactPhone || 'No phone recorded'}
-                              </p>
-                            </div>
-                          </button>
-                        );
-                      })}
-
-                      {/* 3. Custom unlisted operators added */}
-                      {operatorsOnLeave
-                        .filter(
-                          (o) =>
-                            !o.isOwner &&
-                            o.operatorId !== 'franchisee_owner' &&
-                            !territoryOperators.some((t) => t.internalId === o.operatorId)
-                        )
-                        .map((customOp) => (
-                          <div
-                            key={`custom-card-${customOp.id}`}
-                            className="relative flex items-start justify-between gap-3 p-3.5 rounded-xl border-2 border-[#095c7b] bg-white shadow-xs"
-                          >
-                            <div className="flex items-start gap-2.5">
-                              <div className="p-1 rounded-md bg-sky-100 text-[#095c7b]">
-                                <Truck className="h-4 w-4" />
-                              </div>
-                              <div>
-                                <div className="flex items-center gap-1.5">
-                                  <span className="font-bold text-sm text-slate-900">
-                                    {customOp.operatorName}
-                                  </span>
-                                  <Badge className="bg-sky-600 text-white text-[10px] px-1.5 py-0 h-4">
-                                    New / Temporary Driver
-                                  </Badge>
-                                </div>
-                                {customOp.operatorPhone && (
-                                  <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
-                                    <Phone className="h-3 w-3 text-slate-400" />
-                                    {customOp.operatorPhone}
-                                  </p>
-                                )}
-                              </div>
-                            </div>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleRemoveOperatorFromLeave(customOp.id);
-                              }}
-                              className="h-6 w-6 p-0 text-slate-400 hover:text-red-600 cursor-pointer"
-                            >
-                              <XCircle className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        ))}
-                    </div>
-
-                    {errors.operatorsOnLeave && (
-                      <p className="text-xs font-semibold text-red-600 mt-1">
-                        {errors.operatorsOnLeave}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* PART 2B: RELIEF DRIVER & COVERAGE PER PERSON ON LEAVE */}
-                  <div className="space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div>
-                        <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                          <Truck className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                          Who is covering the runs for each person on leave?
-                        </h4>
-                        <p className="text-xs text-slate-600 mt-0.5">
-                          For each driver taking time off, let us know who is covering their runs so customer pickups and deliveries continue seamlessly.
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Operator Leave Detail Cards */}
                     <div className="space-y-4">
-                      {operatorsOnLeave.map((op, idx) => {
-                        const fieldErr = errors.operatorLeaveFields?.[op.id];
-                        // Other registered operators available to quick-fill
-                        const availableReliefSources = territoryOperators.filter(
-                          (t) => t.internalId !== op.operatorId
-                        );
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+                        <div className="flex items-center gap-2">
+                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#095c7b] text-white text-xs font-bold">
+                            1
+                          </span>
+                          <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">
+                            1. When will you be away?
+                          </h3>
+                        </div>
 
-                        return (
-                          <div
-                            key={op.id}
-                            className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs space-y-4 transition-all"
-                          >
-                            {/* Card Header */}
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                              <div className="flex items-center gap-2">
-                                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#095c7b]/10 text-[#095c7b] text-xs font-bold">
-                                  #{idx + 1}
-                                </span>
-                                <span className="font-bold text-sm text-slate-900">
-                                  {op.operatorName}
-                                </span>
-                                <Badge
-                                  className={cn(
-                                    'text-[10px] px-2 py-0.5 font-semibold',
-                                    op.isOwner
-                                      ? 'bg-[#095c7b] text-white'
-                                      : 'bg-slate-100 text-slate-700'
-                                  )}
-                                >
-                                  {op.isOwner ? 'Franchisee Owner' : op.roleOrTitle || 'Operator'}
-                                </Badge>
-                                {op.operatorPhone && (
-                                  <span className="text-xs text-slate-500 hidden sm:inline">
-                                    • {op.operatorPhone}
-                                  </span>
-                                )}
-                              </div>
-
-                              {operatorsOnLeave.length > 1 && (
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => handleRemoveOperatorFromLeave(op.id)}
-                                  className="h-7 px-2 text-xs text-red-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-                                  Remove
-                                </Button>
-                              )}
+                        {liveDuration.calendarDays > 0 && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="inline-flex items-center gap-2 rounded-full bg-[#095c7b]/10 border border-[#095c7b]/25 px-3 py-1 text-xs font-bold text-[#095c7b]">
+                              <CalendarRange className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>
+                                {liveDuration.calendarDays} Calendar Day
+                                {liveDuration.calendarDays === 1 ? '' : 's'} (
+                                {liveDuration.businessDays} Business Day
+                                {liveDuration.businessDays === 1 ? '' : 's'})
+                              </span>
                             </div>
-
-                            {/* Toggle: Relief Driver Covering vs No Cover */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                              <button
-                                type="button"
-                                role="radio"
-                                aria-checked={op.hasReliefDriver}
-                                onClick={() => handleUpdateOperatorLeaveField(op.id, 'hasReliefDriver', true)}
-                                className={cn(
-                                  'flex items-center gap-3 p-3 rounded-xl border-2 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
-                                  op.hasReliefDriver
-                                    ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-2xs'
-                                    : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
-                                )}
-                              >
-                                <div
-                                  className={cn(
-                                    'p-1.5 rounded-lg shrink-0',
-                                    op.hasReliefDriver
-                                      ? 'bg-[#095c7b] text-white'
-                                      : 'bg-slate-100 text-slate-500'
-                                  )}
-                                >
-                                  <UserCheck className="h-4 w-4" aria-hidden="true" />
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-xs font-bold text-slate-900">
-                                      ✓ Relief Driver Arranged
-                                    </span>
-                                    {op.hasReliefDriver && (
-                                      <CheckCircle2 className="h-4 w-4 text-[#095c7b]" />
-                                    )}
-                                  </div>
-                                  <p className="text-[11px] text-slate-600 mt-0.5">
-                                    A driver is stepping in to keep this territory running smoothly.
-                                  </p>
-                                </div>
-                              </button>
-
-                              <button
-                                type="button"
-                                role="radio"
-                                aria-checked={!op.hasReliefDriver}
-                                onClick={() =>
-                                  handleUpdateOperatorLeaveField(op.id, 'hasReliefDriver', false)
-                                }
-                                className={cn(
-                                  'flex items-center gap-3 p-3 rounded-xl border-2 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
-                                  !op.hasReliefDriver
-                                    ? 'border-amber-600 bg-amber-50/70 shadow-2xs'
-                                    : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
-                                )}
-                              >
-                                <div
-                                  className={cn(
-                                    'p-1.5 rounded-lg shrink-0',
-                                    !op.hasReliefDriver
-                                      ? 'bg-amber-600 text-white'
-                                      : 'bg-slate-100 text-slate-500'
-                                  )}
-                                >
-                                  <UserX className="h-4 w-4" aria-hidden="true" />
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex items-center justify-between">
-                                    <span className="text-xs font-bold text-slate-900">
-                                      ⚠ No Relief Driver (Runs Paused or Shared)
-                                    </span>
-                                    {!op.hasReliefDriver && (
-                                      <AlertTriangle className="h-4 w-4 text-amber-600" />
-                                    )}
-                                  </div>
-                                  <p className="text-[11px] text-slate-600 mt-0.5">
-                                    Runs are paused, merged across the team, or handled locally.
-                                  </p>
-                                </div>
-                              </button>
-                            </div>
-
-                            {/* CONDITIONAL SUB-PANEL WHEN RELIEF DRIVER IS ASSIGNED */}
-                            {op.hasReliefDriver ? (
-                              <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-4 space-y-4">
-                                {/* Quick-Assign Pills from Registered Team Members */}
-                                {availableReliefSources.length > 0 && (
-                                  <div className="space-y-1.5">
-                                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#095c7b]">
-                                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                                      <span>Quick-assign another team driver as relief:</span>
-                                    </div>
-                                    <div className="flex flex-wrap gap-2">
-                                      {availableReliefSources.map((avail) => {
-                                        const availName = `${avail.title ? avail.title + ' ' : ''}${
-                                          avail.givenNames || ''
-                                        } ${avail.surname || ''}`.trim();
-                                        const isAlreadyAssigned =
-                                          op.reliefDriverName?.toLowerCase() ===
-                                          availName.toLowerCase();
-                                        return (
-                                          <button
-                                            key={`quick-avail-${avail.internalId}`}
-                                            type="button"
-                                            onClick={() =>
-                                              handleQuickFillReliefForOperator(op.id, avail)
-                                            }
-                                            className={cn(
-                                              'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-all cursor-pointer',
-                                              isAlreadyAssigned
-                                                ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
-                                                : 'border-slate-200 bg-white hover:border-[#095c7b] hover:bg-[#095c7b]/10 text-slate-800'
-                                            )}
-                                          >
-                                            {isAlreadyAssigned ? (
-                                              <Check className="h-3 w-3 text-emerald-600" />
-                                            ) : (
-                                              <Plus className="h-3 w-3 text-[#095c7b]" />
-                                            )}
-                                            <span>{availName}</span>
-                                            {avail.contactPhone && (
-                                              <span className="text-[10px] text-slate-500">
-                                                ({avail.contactPhone})
-                                              </span>
-                                            )}
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                )}
-
-                                {/* Relief Driver Form Inputs */}
-                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                                  {/* Relief Driver Name */}
-                                  <div className="space-y-1">
-                                    <Label
-                                      htmlFor={`relief-driver-name-${op.id}`}
-                                      className="text-xs font-semibold text-slate-800"
-                                    >
-                                      Relief Driver&apos;s Name <span className="text-red-600">*</span>
-                                    </Label>
-                                    <Input
-                                      id={`relief-driver-name-${op.id}`}
-                                      type="text"
-                                      placeholder="e.g. John Citizen"
-                                      value={op.reliefDriverName || ''}
-                                      onChange={(e) =>
-                                        handleUpdateOperatorLeaveField(
-                                          op.id,
-                                          'reliefDriverName',
-                                          e.target.value
-                                        )
-                                      }
-                                      aria-invalid={Boolean(fieldErr?.reliefDriverName)}
-                                      className="h-9 text-sm bg-white"
-                                    />
-                                    {fieldErr?.reliefDriverName && (
-                                      <p className="text-xs font-medium text-red-600">
-                                        {fieldErr.reliefDriverName}
-                                      </p>
-                                    )}
-                                  </div>
-
-                                  {/* Relief Driver Phone */}
-                                  <div className="space-y-1">
-                                    <Label
-                                      htmlFor={`relief-driver-phone-${op.id}`}
-                                      className="text-xs font-semibold text-slate-800"
-                                    >
-                                      Relief Driver&apos;s Mobile Number <span className="text-red-600">*</span>
-                                    </Label>
-                                    <Input
-                                      id={`relief-driver-phone-${op.id}`}
-                                      type="tel"
-                                      placeholder="e.g. 0412 345 678"
-                                      value={op.reliefDriverPhone || ''}
-                                      onChange={(e) =>
-                                        handleUpdateOperatorLeaveField(
-                                          op.id,
-                                          'reliefDriverPhone',
-                                          e.target.value
-                                        )
-                                      }
-                                      aria-invalid={Boolean(fieldErr?.reliefDriverPhone)}
-                                      className="h-9 text-sm bg-white"
-                                    />
-                                    {fieldErr?.reliefDriverPhone && (
-                                      <p className="text-xs font-medium text-red-600">
-                                        {fieldErr.reliefDriverPhone}
-                                      </p>
-                                    )}
-                                  </div>
-
-                                  {/* Relief Driver Email */}
-                                  <div className="space-y-1">
-                                    <Label
-                                      htmlFor={`relief-driver-email-${op.id}`}
-                                      className="text-xs font-semibold text-slate-800 flex items-center justify-between"
-                                    >
-                                      <span>
-                                        Relief Driver Email <span className="text-red-500">*</span>
-                                      </span>
-                                      <span className="text-[10px] text-slate-400 font-normal">
-                                        Required
-                                      </span>
-                                    </Label>
-                                    <Input
-                                      id={`relief-driver-email-${op.id}`}
-                                      type="email"
-                                      required
-                                      placeholder="e.g. driver@example.com.au"
-                                      value={op.reliefDriverEmail || ''}
-                                      onChange={(e) =>
-                                        handleUpdateOperatorLeaveField(
-                                          op.id,
-                                          'reliefDriverEmail',
-                                          e.target.value
-                                        )
-                                      }
-                                      aria-invalid={Boolean(fieldErr?.reliefDriverEmail)}
-                                      className="h-9 text-sm bg-white"
-                                    />
-                                    {fieldErr?.reliefDriverEmail && (
-                                      <p className="text-xs font-medium text-red-600">
-                                        {fieldErr.reliefDriverEmail}
-                                      </p>
-                                    )}
-                                  </div>
-
-                                  {/* Shift Scope */}
-                                  <div className="space-y-1">
-                                    <Label
-                                      htmlFor={`relief-scope-${op.id}`}
-                                      className="text-xs font-semibold text-slate-800"
-                                    >
-                                      Which runs are they covering?
-                                    </Label>
-                                    <Select
-                                      value={op.shiftScope}
-                                      onValueChange={(val: CoverageShiftScope) =>
-                                        handleUpdateOperatorLeaveField(op.id, 'shiftScope', val)
-                                      }
-                                    >
-                                      <SelectTrigger
-                                        id={`relief-scope-${op.id}`}
-                                        className="h-9 text-sm bg-white"
-                                      >
-                                        <SelectValue />
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        {SHIFT_SCOPE_OPTIONS.map((scopeOpt) => (
-                                          <SelectItem key={scopeOpt} value={scopeOpt}>
-                                            {scopeOpt}
-                                          </SelectItem>
-                                        ))}
-                                      </SelectContent>
-                                    </Select>
-                                  </div>
-
-                                  {/* Specific Run Notes for this Driver */}
-                                  <div className="space-y-1 sm:col-span-2">
-                                    <Label
-                                      htmlFor={`relief-notes-${op.id}`}
-                                      className="text-xs font-semibold text-slate-800"
-                                    >
-                                      Run Details &amp; Handover Notes (e.g. key locations, runs covered)
-                                    </Label>
-                                    <Input
-                                      id={`relief-notes-${op.id}`}
-                                      type="text"
-                                      placeholder="e.g. Covering AM StarTrack clearance and PM runs 102 &amp; 104"
-                                      value={op.coverageNotes || ''}
-                                      onChange={(e) =>
-                                        handleUpdateOperatorLeaveField(
-                                          op.id,
-                                          'coverageNotes',
-                                          e.target.value
-                                        )
-                                      }
-                                      className="h-9 text-sm bg-white"
-                                    />
-                                  </div>
-                                </div>
-                              </div>
-                            ) : (
-                              /* CONDITIONAL SUB-PANEL WHEN NO RELIEF DRIVER IS ASSIGNED FOR THIS OPERATOR */
-                              <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-3.5 space-y-2">
-                                <div className="flex items-start gap-2.5">
-                                  <AlertTriangle
-                                    className="h-4 w-4 text-amber-600 shrink-0 mt-0.5"
-                                    aria-hidden="true"
-                                  />
-                                  <div className="space-y-0.5">
-                                    <h5 className="text-xs font-bold text-amber-950">
-                                      No relief driver arranged for {op.operatorName}
-                                    </h5>
-                                    <p className="text-[11px] text-amber-900 leading-snug">
-                                      Operations and Dispatch will be notified that this driver&apos;s runs do not have direct relief coverage.
-                                    </p>
-                                  </div>
-                                </div>
-                                <div className="space-y-1 pt-1">
-                                  <Label
-                                    htmlFor={`no-relief-plan-${op.id}`}
-                                    className="text-xs font-semibold text-amber-950"
-                                  >
-                                    What is the plan for {op.operatorName}&apos;s runs while they are away?
-                                  </Label>
-                                  <Textarea
-                                    id={`no-relief-plan-${op.id}`}
-                                    rows={2}
-                                    placeholder="e.g. Daily pickups merged with John, or customers notified that service is temporarily paused..."
-                                    value={op.noReliefPlan || ''}
-                                    onChange={(e) =>
-                                      handleUpdateOperatorLeaveField(
-                                        op.id,
-                                        'noReliefPlan',
-                                        e.target.value
-                                      )
-                                    }
-                                    className="bg-white text-xs"
-                                  />
-                                </div>
-                              </div>
+                            {publicHolidayEval.isOnlyPublicHolidays && (
+                              <Badge className="bg-amber-600 hover:bg-amber-600 text-white text-[11px] font-bold">
+                                Public Holidays Only ({publicHolidayEval.state})
+                              </Badge>
                             )}
                           </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Step 2 Navigation Footer */}
-                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-200">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setWizardStep(1);
-                      formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                    }}
-                    className="h-10 px-5 text-xs font-semibold cursor-pointer gap-2"
-                  >
-                    <ArrowLeft className="h-4 w-4" />
-                    <span>Back to Dates</span>
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={handleNextToStep3}
-                    className="bg-[#095c7b] hover:bg-[#074760] text-white font-bold h-10 px-6 gap-2 cursor-pointer shadow-sm"
-                  >
-                    <span>Continue to Customer Notice &amp; Review</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            )}
-
-                {/* STEP 3: CUSTOMER NOTICE & SUMMARY REVIEW */}
-                {wizardStep === 3 && (
-                  <div className="space-y-6">
-                    {/* SECTION 3: DO YOUR CUSTOMERS KNOW ABOUT YOUR TIME OFF? */}
-                <div className="space-y-4">
-                  <div className="border-b border-slate-200 pb-2.5">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#095c7b] text-white text-xs font-bold">
-                        3
-                      </span>
-                      <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">
-                        3. Have your customers been told?
-                      </h3>
-                    </div>
-                  </div>
-
-                  <fieldset className="space-y-3">
-                    <legend className="text-xs font-semibold text-slate-700 mb-2">
-                      Do your customers know about this upcoming break?{' '}
-                      <span className="text-red-600">*</span>
-                    </legend>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      {/* Customers Informed = YES */}
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={customersInformed}
-                        onClick={() => setCustomersInformed(true)}
-                        className={cn(
-                          'flex items-start gap-3.5 p-4 rounded-xl border-2 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
-                          customersInformed
-                            ? 'border-emerald-600 bg-emerald-50/60 shadow-xs'
-                            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
                         )}
-                      >
-                        <div
-                          className={cn(
-                            'p-2 rounded-lg shrink-0 mt-0.5',
-                            customersInformed
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-slate-100 text-slate-500'
-                          )}
-                        >
-                          <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-bold text-slate-900">
-                              Yes, our customers know
-                            </span>
-                            {customersInformed && (
-                              <CheckCircle2
-                                className="h-4 w-4 text-emerald-600 shrink-0"
-                                aria-hidden="true"
-                              />
-                            )}
-                          </div>
-                          <p className="text-xs text-slate-600 mt-1">
-                            Customers have been notified of our leave dates and any relief arrangements.
-                          </p>
-                        </div>
-                      </button>
+                      </div>
 
-                      {/* Customers Informed = NO */}
-                      <button
-                        type="button"
-                        role="radio"
-                        aria-checked={!customersInformed}
-                        onClick={() => setCustomersInformed(false)}
-                        className={cn(
-                          'flex items-start gap-3.5 p-4 rounded-xl border-2 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
-                          !customersInformed
-                            ? 'border-amber-600 bg-amber-50/70 shadow-xs'
-                            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
-                        )}
-                      >
-                        <div
-                          className={cn(
-                            'p-2 rounded-lg shrink-0 mt-0.5',
-                            !customersInformed
-                              ? 'bg-amber-600 text-white'
-                              : 'bg-slate-100 text-slate-500'
-                          )}
+                      {/* Quick Preset Buttons */}
+                      <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                        <span className="text-xs text-slate-600 font-semibold flex items-center gap-1.5">
+                          <Sparkles className="h-3.5 w-3.5 text-[#095c7b]" />
+                          Quick Presets:
+                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleApplyPreset('nextWeek')}
+                          className="h-7 text-xs px-2.5 font-medium bg-white hover:bg-slate-100 border-slate-300 text-slate-700 cursor-pointer shadow-2xs"
                         >
-                          <BellRing className="h-5 w-5" aria-hidden="true" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-bold text-slate-900">
-                              Not yet — still to be informed
-                            </span>
-                            {!customersInformed && (
-                              <AlertTriangle
-                                className="h-4 w-4 text-amber-600 shrink-0"
-                                aria-hidden="true"
-                              />
-                            )}
-                          </div>
-                          <p className="text-xs text-slate-600 mt-1">
-                            Customers still need to be notified, or you would like Head Office to help out.
-                          </p>
-                        </div>
-                      </button>
-                    </div>
-                  </fieldset>
+                          Next Week (Mon–Fri)
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleApplyPreset('twoWeeks')}
+                          className="h-7 text-xs px-2.5 font-medium bg-white hover:bg-slate-100 border-slate-300 text-slate-700 cursor-pointer shadow-2xs"
+                        >
+                          2 Weeks
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleApplyPreset('christmas')}
+                          className="h-7 text-xs px-2.5 font-medium bg-white hover:bg-slate-100 border-slate-300 text-slate-700 cursor-pointer shadow-2xs"
+                        >
+                          Christmas / New Year
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleApplyPreset('easter')}
+                          className="h-7 text-xs px-2.5 font-medium bg-white hover:bg-slate-100 border-slate-300 text-slate-700 cursor-pointer shadow-2xs"
+                        >
+                          Easter Break
+                        </Button>
+                      </div>
 
-                  {/* Conditional Follow-up Fields for Customer Notification */}
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
-                    {customersInformed ? (
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        {/* Start Date */}
                         <div className="space-y-1.5">
                           <Label
-                            htmlFor="customer-notification-method"
+                            htmlFor="leave-start-date"
                             className="text-xs font-semibold text-slate-800"
                           >
-                            How were customers notified?
+                            Leave Start Date <span className="text-red-600">*</span>
                           </Label>
-                          <Select
-                            value={customerNotificationMethod}
-                            onValueChange={setCustomerNotificationMethod}
+                          <DatePicker
+                            id="leave-start-date"
+                            value={startDate}
+                            onChange={(_date, val) => {
+                              setStartDate(val);
+                              if (val && (!endDate || endDate < val)) {
+                                setEndDate(val);
+                              }
+                              setErrors((prev) => ({
+                                ...prev,
+                                startDate: undefined,
+                                endDate: undefined,
+                              }));
+                            }}
+                            onBlur={() => {
+                              if (!startDate) {
+                                setErrors((prev) => ({
+                                  ...prev,
+                                  startDate: 'Please select your leave start date.',
+                                }));
+                              }
+                            }}
+                            aria-invalid={Boolean(errors.startDate)}
+                            aria-describedby={
+                              errors.startDate ? 'leave-start-date-error' : undefined
+                            }
+                            placeholder="DD/MM/YYYY"
+                            inputClassName="h-10 bg-white text-sm"
+                          />
+                          {errors.startDate && (
+                            <p
+                              id="leave-start-date-error"
+                              className="text-xs font-medium text-red-600"
+                            >
+                              {errors.startDate}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* End Date */}
+                        <div className="space-y-1.5">
+                          <Label
+                            htmlFor="leave-end-date"
+                            className="text-xs font-semibold text-slate-800"
                           >
+                            Leave End Date (Inclusive) <span className="text-red-600">*</span>
+                          </Label>
+                          <DatePicker
+                            id="leave-end-date"
+                            value={endDate}
+                            minDate={startDate ? parseFlexibleDate(startDate) ?? undefined : undefined}
+                            onChange={(_date, dateStr) => {
+                              setEndDate(dateStr);
+                              setErrors((prev) => ({ ...prev, endDate: undefined }));
+                            }}
+                            onBlur={() => {
+                              if (!endDate) {
+                                setErrors((prev) => ({
+                                  ...prev,
+                                  endDate: 'Please select your leave end date.',
+                                }));
+                              }
+                            }}
+                            aria-invalid={Boolean(errors.endDate)}
+                            aria-describedby={
+                              errors.endDate ? 'leave-end-date-error' : undefined
+                            }
+                            placeholder="DD/MM/YYYY"
+                            inputClassName="h-10 bg-white text-sm"
+                          />
+                          {errors.endDate && (
+                            <p
+                              id="leave-end-date-error"
+                              className="text-xs font-medium text-red-600"
+                            >
+                              {errors.endDate}
+                            </p>
+                          )}
+                        </div>
+
+                        {/* Leave Type */}
+                        <div className="space-y-1.5">
+                          <Label
+                            htmlFor="leave-type-select"
+                            className="text-xs font-semibold text-slate-800"
+                          >
+                            Leave Category
+                          </Label>
+                          <Select value={leaveType} onValueChange={setLeaveType}>
                             <SelectTrigger
-                              id="customer-notification-method"
-                              className="h-9 bg-white text-sm"
+                              id="leave-type-select"
+                              className="h-10 bg-white text-sm"
                             >
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              {NOTIFICATION_METHOD_OPTIONS.map((method) => (
-                                <SelectItem key={method} value={method}>
-                                  {method}
+                              {LEAVE_TYPE_OPTIONS.map((opt) => (
+                                <SelectItem key={opt} value={opt}>
+                                  {opt}
                                 </SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
                         </div>
 
-                        <div className="md:col-span-2 space-y-1.5">
+                        {/* Emergency Contact While Away */}
+                        <div className="space-y-1.5">
                           <Label
-                            htmlFor="customer-notification-notes"
+                            htmlFor="leave-emergency-phone"
                             className="text-xs font-semibold text-slate-800"
                           >
-                            Customer Communication / Special Run Notes (Optional)
+                            Your Emergency Contact Mobile
                           </Label>
                           <Input
-                            id="customer-notification-notes"
-                            type="text"
-                            placeholder="e.g. All daily pickup customers introduced to relief driver; key/alarm codes handed over"
-                            value={customerNotificationNotes}
-                            onChange={(e) =>
-                              setCustomerNotificationNotes(e.target.value)
-                            }
-                            className="h-9 bg-white text-sm"
+                            id="leave-emergency-phone"
+                            type="tel"
+                            placeholder="e.g. 0400 000 000"
+                            value={emergencyContactPhone}
+                            onChange={(e) => setEmergencyContactPhone(e.target.value)}
+                            className="h-10 bg-white text-sm"
                           />
                         </div>
                       </div>
-                    ) : (
-                      <div className="space-y-4">
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                          <div className="space-y-1.5">
-                            <Label
-                              htmlFor="planned-notification-date"
-                              className="text-xs font-semibold text-slate-800"
-                            >
-                              Planned Date to Notify Customers
-                            </Label>
-                            <Input
-                              id="planned-notification-date"
-                              type="date"
-                              max={startDate || undefined}
-                              value={plannedNotificationDate}
-                              onChange={(e) =>
-                                setPlannedNotificationDate(e.target.value)
-                              }
-                              className="h-9 bg-white text-sm"
-                            />
-                          </div>
 
-                          <div className="md:col-span-2 space-y-1.5">
-                            <Label
-                              htmlFor="customer-uninformed-notes"
-                              className="text-xs font-semibold text-slate-800"
-                            >
-                              Customer Communication Notes / Special Instructions
-                            </Label>
-                            <Input
-                              id="customer-uninformed-notes"
-                              type="text"
-                              placeholder="e.g. Will notify customers on Monday run, or seamless relief cover so run times are unchanged"
-                              value={customerNotificationNotes}
-                              onChange={(e) =>
-                                setCustomerNotificationNotes(e.target.value)
-                              }
-                              className="h-9 bg-white text-sm"
-                            />
+                      {/* Public Holiday Detection Flag Banner based on Franchisee State */}
+                      {publicHolidayEval.isOnlyPublicHolidays && (
+                        <div className="rounded-xl border-2 border-amber-300 bg-amber-50/90 p-4 shadow-sm animate-in fade-in slide-in-from-top-1 duration-200">
+                          <div className="flex items-start gap-3">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500 text-white shadow-sm">
+                              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                            </div>
+                            <div className="flex-1 space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Badge className="bg-amber-600 hover:bg-amber-600 text-white text-[11px] font-bold uppercase tracking-wider">
+                                  Public Holidays Only ({publicHolidayEval.state})
+                                </Badge>
+                                <span className="text-xs font-bold text-amber-900">
+                                  {publicHolidayEval.publicHolidayNames.join(' & ')}
+                                </span>
+                              </div>
+                              <p className="text-xs font-semibold text-amber-950 leading-snug">
+                                Good news: your selected dates fall entirely on gazetted public holidays in {publicHolidayEval.state}.
+                              </p>
+                              <p className="text-xs text-amber-800 leading-relaxed">
+                                MailPlus standard network operations are already non-operational on these days. On submission, we will simply confirm: <span className="font-bold underline">&ldquo;These dates are public holidays. Are you taking additional leave?&rdquo;</span>
+                              </p>
+                            </div>
                           </div>
                         </div>
-
-                        <label
-                          htmlFor="needs-ho-assistance"
-                          className="flex items-center gap-2.5 p-3 rounded-lg bg-white border border-amber-200 cursor-pointer hover:bg-amber-50/40 transition-colors"
-                        >
-                          <Checkbox
-                            id="needs-ho-assistance"
-                            checked={needsHeadOfficeAssistance}
-                            onCheckedChange={(checked) =>
-                              setNeedsHeadOfficeAssistance(Boolean(checked))
-                            }
-                          />
-                          <span className="text-xs font-semibold text-slate-800">
-                            I would love a hand from Head Office / Customer Service to notify our customers
-                          </span>
-                        </label>
-                      </div>
-                    )}
-
-                    {/* General Handover / Access Notes */}
-                    <div className="space-y-1.5 pt-2 border-t border-slate-200/80">
-                      <Label
-                        htmlFor="leave-handover-notes"
-                        className="text-xs font-semibold text-slate-800"
-                      >
-                        Depot &amp; Handover Notes (Keys, PO Box, scanners, or depot access)
-                      </Label>
-                      <Textarea
-                        id="leave-handover-notes"
-                        rows={2}
-                        placeholder="Any extra details for the team — key handovers, PO Box keys, scanner codes, or special client instructions..."
-                        value={handoverNotes}
-                        onChange={(e) => setHandoverNotes(e.target.value)}
-                        className="bg-white text-sm"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Executive Booking Summary Review Card */}
-                <div className="rounded-xl border-2 border-[#095c7b]/30 bg-[#095c7b]/5 p-4 sm:p-5 space-y-3">
-                  <div className="flex items-center justify-between border-b border-[#095c7b]/20 pb-2.5">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="h-4 w-4 text-[#095c7b]" />
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-[#095c7b]">
-                        Leave Registration Summary Review
-                      </h4>
-                    </div>
-                    <Badge className="bg-[#095c7b] text-white text-[11px] font-bold">
-                      {formFranchiseeName || activeFranName}
-                    </Badge>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                    <div className="space-y-0.5">
-                      <span className="text-slate-500 font-medium">Leave Period:</span>
-                      <p className="font-bold text-slate-900">
-                        {startDate && endDate ? `${formatAusDateDisplay(startDate)} – ${formatAusDateDisplay(endDate)}` : 'Dates not set'}
-                      </p>
-                      <p className="text-[11px] text-slate-600">
-                        {liveDuration.calendarDays} cal days • {liveDuration.businessDays} business days
-                      </p>
-                    </div>
-
-                    <div className="space-y-0.5">
-                      <span className="text-slate-500 font-medium">Leave Category:</span>
-                      <p className="font-bold text-slate-900">{leaveType}</p>
-                      <p className="text-[11px] text-slate-600">
-                        Emergency: {emergencyContactPhone || 'Not specified'}
-                      </p>
-                    </div>
-
-                    <div className="space-y-0.5">
-                      <span className="text-slate-500 font-medium">Team Taking Leave:</span>
-                      <p className="font-bold text-slate-900">
-                        {operatorsOnLeave.map((o) => o.operatorName).join(', ') || 'None selected'}
-                      </p>
-                      <p className="text-[11px] text-slate-600">
-                        {operatorsOnLeave.filter((o) => o.hasReliefDriver).length} of {operatorsOnLeave.length} relief arranged
-                      </p>
-                    </div>
-
-                    <div className="space-y-0.5">
-                      <span className="text-slate-500 font-medium">Customer Notice:</span>
-                      <p className="font-bold text-slate-900">
-                        {customersInformed ? `Informed (${customerNotificationMethod})` : 'Pending / Needs Assistance'}
-                      </p>
-                      <p className="text-[11px] text-slate-600">
-                        {needsHeadOfficeAssistance ? 'Head Office help requested' : 'Territory managed'}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Form Submit Footer */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-slate-200">
-                  <div className="flex items-center gap-2 text-xs text-slate-600">
-                    <Mail className="h-4 w-4 text-[#095c7b] shrink-0" aria-hidden="true" />
-                    <span>
-                      Submitting automatically emails{' '}
-                      <strong className="text-slate-800">operations@mailplus.com.au</strong>,{' '}
-                      <strong className="text-slate-800">dispatcher@mailplus.com.au</strong> &amp;{' '}
-                      <strong className="text-slate-800">customerservice@mailplus.com.au</strong>.
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-end gap-3 shrink-0">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => {
-                        setWizardStep(2);
-                        formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }}
-                      className="h-10 px-4 text-xs font-semibold cursor-pointer gap-1.5"
-                    >
-                      <ArrowLeft className="h-4 w-4" />
-                      <span>Back to Relief</span>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={resetForm}
-                      disabled={submitting}
-                      className="h-10 px-4 text-xs font-semibold cursor-pointer"
-                    >
-                      {editingEntryId ? 'Discard Changes' : 'Reset Form'}
-                    </Button>
-                    <Button
-                      type="submit"
-                      disabled={submitting}
-                      className="h-10 px-6 bg-[#095c7b] hover:bg-[#074760] text-white font-bold text-xs shadow-sm cursor-pointer"
-                    >
-                      {submitting ? (
-                        <>
-                          <RefreshCw
-                            className="h-4 w-4 mr-2 animate-spin"
-                            aria-hidden="true"
-                          />
-                          Saving &amp; Notifying Teams...
-                        </>
-                      ) : editingEntryId ? (
-                        <>
-                          <CheckCircle2 className="h-4 w-4 mr-2" aria-hidden="true" />
-                          Save Updated Leave Details
-                        </>
-                      ) : (
-                        <>
-                          <CalendarCheck className="h-4 w-4 mr-2" aria-hidden="true" />
-                          Submit Leave Registration
-                        </>
                       )}
-                    </Button>
+
+                      {!publicHolidayEval.isOnlyPublicHolidays && publicHolidayEval.hasPublicHolidays && (
+                        <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-3 shadow-sm animate-in fade-in slide-in-from-top-1 duration-200">
+                          <div className="flex items-start gap-2.5">
+                            <CalendarCheck className="h-4 w-4 text-[#095c7b] shrink-0 mt-0.5" aria-hidden="true" />
+                            <div className="text-xs text-slate-700 space-y-0.5">
+                              <p className="font-semibold text-slate-900">
+                                Public Holiday(s) within selected leave ({publicHolidayEval.state}):{' '}
+                                <span className="text-[#095c7b]">{publicHolidayEval.publicHolidayNames.join(', ')}</span>
+                              </p>
+                              <p className="text-[11px] text-slate-600">
+                                Includes {publicHolidayEval.nonHolidayBusinessDays} regular working day{publicHolidayEval.nonHolidayBusinessDays === 1 ? '' : 's'} and {publicHolidayEval.publicHolidays.length} official public holiday{publicHolidayEval.publicHolidays.length === 1 ? '' : 's'}.
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Duplicate / Overlapping Leave Detection Banner */}
+                      {overlappingLeaveEval.hasOverlap && !dismissedOverlapWarning && !editingEntryId && (
+                        <div className="rounded-xl border-2 border-amber-400 bg-amber-50/95 p-4 shadow-sm animate-in fade-in slide-in-from-top-1 duration-200">
+                          <div className="flex items-start gap-3">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500 text-white shadow-xs">
+                              <CalendarClock className="h-5 w-5" aria-hidden="true" />
+                            </div>
+                            <div className="flex-1 space-y-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Badge className="bg-amber-600 hover:bg-amber-600 text-white text-[11px] font-bold uppercase tracking-wider">
+                                  Leave Already Submitted For These Dates
+                                </Badge>
+                                <span className="text-xs font-bold text-amber-950">
+                                  {formatAusDateDisplay(overlappingLeaveEval.primaryConflict?.startDate || '')} &ndash;{' '}
+                                  {formatAusDateDisplay(overlappingLeaveEval.primaryConflict?.endDate || '')}
+                                </span>
+                              </div>
+                              <p className="text-xs font-medium text-amber-950 leading-relaxed">
+                                A leave registration is already on record for{' '}
+                                <strong>{activeFranName || formFranchiseeName}</strong> covering this period
+                                {overlappingLeaveEval.matchingOperatorNames.length > 0 && (
+                                  <>
+                                    {' '}(
+                                    <strong>{overlappingLeaveEval.matchingOperatorNames.join(', ')}</strong>)
+                                  </>
+                                )}
+                                .
+                              </p>
+                              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                                {overlappingLeaveEval.primaryConflict && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => handleStartEdit(overlappingLeaveEval.primaryConflict!)}
+                                    className="h-8 bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold px-3 cursor-pointer shadow-2xs"
+                                  >
+                                    <Edit3 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                                    Edit Existing Leave Instead (Recommended)
+                                  </Button>
+                                )}
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => setDismissedOverlapWarning(true)}
+                                  className="h-8 bg-white hover:bg-amber-100/70 border-amber-300 text-amber-900 text-xs font-semibold px-3 cursor-pointer shadow-2xs"
+                                >
+                                  Continue as Additional Leave
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Step 1 Navigation Footer */}
+                    <div className="flex justify-end pt-4 border-t border-slate-200">
+                      <Button
+                        type="button"
+                        onClick={handleNextToStep2}
+                        className="bg-[#095c7b] hover:bg-[#074760] text-white font-bold h-10 px-6 gap-2 cursor-pointer shadow-sm"
+                      >
+                        <span>Continue to Drivers &amp; Coverage</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              </div>
-            )}
-          </form>
+                )}
+
+                {/* STEP 2: OPERATOR / DRIVER LEAVE & RELIEF COVERAGE */}
+                {wizardStep === 2 && (
+                  <div className="space-y-6">
+                    {/* SECTION 2: OPERATOR / DRIVER LEAVE & RELIEF COVERAGE */}
+                    <div className="space-y-5">
+                      <div className="border-b border-slate-200 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2">
+                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#095c7b] text-white text-xs font-bold">
+                            2
+                          </span>
+                          <div>
+                            <h3
+                              id="coverage-section-heading"
+                              tabIndex={-1}
+                              className="text-sm font-bold uppercase tracking-wider text-slate-800"
+                            >
+                              2. Who is taking leave &amp; who is covering?
+                            </h3>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              Pick the team members heading on break, and tell us who will be driving in their place.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge className="bg-[#095c7b] text-white text-xs font-semibold">
+                            {operatorsOnLeave.length} On Leave
+                          </Badge>
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              'text-xs font-semibold',
+                              operatorsOnLeave.filter((o) => o.hasReliefDriver).length ===
+                                operatorsOnLeave.length && operatorsOnLeave.length > 0
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                : 'bg-amber-50 text-amber-800 border-amber-300'
+                            )}
+                          >
+                            {operatorsOnLeave.filter((o) => o.hasReliefDriver).length} Covered
+                            {operatorsOnLeave.some((o) => !o.hasReliefDriver) &&
+                              ` (${operatorsOnLeave.filter((o) => !o.hasReliefDriver).length
+                              } Uncovered)`}
+                          </Badge>
+                        </div>
+                      </div>
+
+                      {/* PART 2A: SELECT OPERATOR(S) LINKED TO THIS FRANCHISEE */}
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div>
+                            <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                              <Users className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                              Who is heading on break?{' '}
+                              <span className="text-red-600">*</span>
+                            </h4>
+                            <p className="text-xs text-slate-600 mt-0.5">
+                              Click each person who will be taking time off during these dates.
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={handleSelectOwnerOnly}
+                              className="h-8 text-xs font-medium bg-white hover:bg-slate-100 cursor-pointer"
+                            >
+                              Just Me (Franchisee Owner)
+                            </Button>
+                            {territoryOperators.length > 0 && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={handleSelectAllOperators}
+                                className="h-8 text-xs font-medium border-[#095c7b] text-[#095c7b] bg-white hover:bg-[#095c7b]/10 cursor-pointer"
+                              >
+                                The Whole Team ({1 + territoryOperators.length})
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setIsAddingCustomOp((prev) => !prev)}
+                              className="h-8 text-xs font-medium border-slate-300 bg-white hover:bg-slate-100 cursor-pointer"
+                            >
+                              <Plus className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                              {isAddingCustomOp ? 'Cancel Adding Driver' : '+ Add Another Driver'}
+                            </Button>
+                          </div>
+                        </div>
+
+                        {/* Inline Form to Add Unlisted / Custom Driver */}
+                        {isAddingCustomOp && (
+                          <div className="rounded-lg border border-sky-300 bg-sky-50/80 p-3.5 space-y-3 animate-in fade-in duration-200">
+                            <p className="text-xs font-bold text-[#095c7b]">
+                              Add Another Driver to Leave List
+                            </p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div className="space-y-1">
+                                <Label htmlFor="custom-op-name" className="text-xs font-semibold text-slate-700">
+                                  Driver Full Name <span className="text-red-600">*</span>
+                                </Label>
+                                <Input
+                                  id="custom-op-name"
+                                  type="text"
+                                  placeholder="e.g. Michael Smith"
+                                  value={customOpName}
+                                  onChange={(e) => setCustomOpName(e.target.value)}
+                                  className="h-8 text-xs bg-white"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label htmlFor="custom-op-phone" className="text-xs font-semibold text-slate-700">
+                                  Driver Phone / Mobile
+                                </Label>
+                                <Input
+                                  id="custom-op-phone"
+                                  type="tel"
+                                  placeholder="e.g. 0400 123 456"
+                                  value={customOpPhone}
+                                  onChange={(e) => setCustomOpPhone(e.target.value)}
+                                  className="h-8 text-xs bg-white"
+                                />
+                              </div>
+                            </div>
+                            <div className="flex justify-end gap-2 pt-1">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => {
+                                  setIsAddingCustomOp(false);
+                                  setCustomOpName('');
+                                  setCustomOpPhone('');
+                                }}
+                                className="h-7 text-xs"
+                              >
+                                Cancel
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => handleAddCustomOperatorOnLeave(customOpName, customOpPhone)}
+                                disabled={!customOpName.trim()}
+                                className="h-7 text-xs bg-[#095c7b] text-white hover:bg-[#07475f]"
+                              >
+                                Add to Leave List
+                              </Button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Operator Selection Cards Grid */}
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                          {/* 1. Franchisee Owner Card */}
+                          {(() => {
+                            const isOwnerSelected = operatorsOnLeave.some(
+                              (o) => o.isOwner || o.operatorId === 'franchisee_owner'
+                            );
+                            const isOwnerAlreadyBooked = Boolean(
+                              overlappingLeaveEval.hasOverlap &&
+                              overlappingLeaveEval.primaryConflict?.operatorsOnLeave?.some(
+                                (o) => o.isOwner || o.operatorId === 'franchisee_owner'
+                              )
+                            );
+                            const ownerName =
+                              formFranchiseeName || activeFranName || 'Franchisee Owner';
+                            return (
+                              <button
+                                key="owner-card"
+                                type="button"
+                                role="checkbox"
+                                aria-checked={isOwnerSelected}
+                                onClick={handleToggleOwnerOnLeave}
+                                className={cn(
+                                  'relative flex items-start gap-3 p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+                                  isOwnerSelected
+                                    ? 'border-[#095c7b] bg-white shadow-xs'
+                                    : 'border-slate-200 bg-white/70 hover:border-slate-300 opacity-75'
+                                )}
+                              >
+                                <div className="pt-0.5 shrink-0">
+                                  <div
+                                    className={cn(
+                                      'flex h-4 w-4 items-center justify-center rounded border transition-colors',
+                                      isOwnerSelected
+                                        ? 'bg-[#095c7b] border-[#095c7b] text-white'
+                                        : 'border-slate-300 bg-white'
+                                    )}
+                                    aria-hidden="true"
+                                  >
+                                    {isOwnerSelected && (
+                                      <Check className="h-3 w-3 stroke-[3]" />
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-bold text-sm text-slate-900 truncate">
+                                      {ownerName}
+                                    </span>
+                                    <Badge className="bg-[#095c7b] text-white text-[10px] px-1.5 py-0 h-4">
+                                      Franchisee Owner
+                                    </Badge>
+                                    {isOwnerAlreadyBooked && (
+                                      <Badge className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] px-1.5 py-0 h-4 font-bold flex items-center gap-1">
+                                        <AlertTriangle className="h-2.5 w-2.5 text-amber-600" />
+                                        Leave Already Registered
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
+                                    <Phone className="h-3 w-3 text-slate-400" />
+                                    {emergencyContactPhone || tokenFranchiseeInfo?.mobile || 'Primary Contact & Franchise Owner'}
+                                  </p>
+                                </div>
+                              </button>
+                            );
+                          })()}
+
+                          {/* 2. Registered Territory Operators */}
+                          {territoryOperators.map((op) => {
+                            const fullName = `${op.title ? `${op.title} ` : ''}${op.givenNames || ''} ${op.surname || ''
+                              }`.trim() || op.internalId;
+                            const isSelected = operatorsOnLeave.some(
+                              (item) => item.operatorId === op.internalId
+                            );
+                            const isOpAlreadyBooked = Boolean(
+                              overlappingLeaveEval.hasOverlap &&
+                              overlappingLeaveEval.primaryConflict?.operatorsOnLeave?.some(
+                                (o) =>
+                                  o.operatorId === op.internalId ||
+                                  (o.operatorName &&
+                                    o.operatorName.trim().toLowerCase() ===
+                                    fullName.trim().toLowerCase())
+                              )
+                            );
+
+                            return (
+                              <button
+                                key={`territory-op-${op.internalId}`}
+                                type="button"
+                                role="checkbox"
+                                aria-checked={isSelected}
+                                onClick={() => handleToggleTerritoryOperatorOnLeave(op)}
+                                className={cn(
+                                  'relative flex items-start gap-3 p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+                                  isSelected
+                                    ? 'border-[#095c7b] bg-white shadow-xs'
+                                    : 'border-slate-200 bg-white/70 hover:border-slate-300 opacity-75'
+                                )}
+                              >
+                                <div className="pt-0.5 shrink-0">
+                                  <div
+                                    className={cn(
+                                      'flex h-4 w-4 items-center justify-center rounded border transition-colors',
+                                      isSelected
+                                        ? 'bg-[#095c7b] border-[#095c7b] text-white'
+                                        : 'border-slate-300 bg-white'
+                                    )}
+                                    aria-hidden="true"
+                                  >
+                                    {isSelected && (
+                                      <Check className="h-3 w-3 stroke-[3]" />
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-bold text-sm text-slate-900 truncate">
+                                      {fullName}
+                                    </span>
+                                    <Badge
+                                      variant="outline"
+                                      className="border-emerald-300 bg-emerald-50 text-emerald-800 text-[10px] px-1.5 py-0 h-4"
+                                    >
+                                      {op.employment || 'Registered Driver'}
+                                    </Badge>
+                                    {isOpAlreadyBooked && (
+                                      <Badge className="bg-amber-100 text-amber-900 border border-amber-300 text-[10px] px-1.5 py-0 h-4 font-bold flex items-center gap-1">
+                                        <AlertTriangle className="h-2.5 w-2.5 text-amber-600" />
+                                        Leave Already Registered
+                                      </Badge>
+                                    )}
+                                  </div>
+                                  <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
+                                    <Phone className="h-3 w-3 text-slate-400" />
+                                    {op.contactPhone || 'No phone recorded'}
+                                  </p>
+                                </div>
+                              </button>
+                            );
+                          })}
+
+                          {/* 3. Custom unlisted operators added */}
+                          {operatorsOnLeave
+                            .filter(
+                              (o) =>
+                                !o.isOwner &&
+                                o.operatorId !== 'franchisee_owner' &&
+                                !territoryOperators.some((t) => t.internalId === o.operatorId)
+                            )
+                            .map((customOp) => (
+                              <div
+                                key={`custom-card-${customOp.id}`}
+                                className="relative flex items-start justify-between gap-3 p-3.5 rounded-xl border-2 border-[#095c7b] bg-white shadow-xs"
+                              >
+                                <div className="flex items-start gap-2.5">
+                                  <div className="p-1 rounded-md bg-sky-100 text-[#095c7b]">
+                                    <Truck className="h-4 w-4" />
+                                  </div>
+                                  <div>
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-bold text-sm text-slate-900">
+                                        {customOp.operatorName}
+                                      </span>
+                                      <Badge className="bg-sky-600 text-white text-[10px] px-1.5 py-0 h-4">
+                                        New / Temporary Driver
+                                      </Badge>
+                                    </div>
+                                    {customOp.operatorPhone && (
+                                      <p className="text-xs text-slate-500 mt-1 flex items-center gap-1">
+                                        <Phone className="h-3 w-3 text-slate-400" />
+                                        {customOp.operatorPhone}
+                                      </p>
+                                    )}
+                                  </div>
+                                </div>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRemoveOperatorFromLeave(customOp.id);
+                                  }}
+                                  className="h-6 w-6 p-0 text-slate-400 hover:text-red-600 cursor-pointer"
+                                >
+                                  <XCircle className="h-4 w-4" />
+                                </Button>
+                              </div>
+                            ))}
+                        </div>
+
+                        {errors.operatorsOnLeave && (
+                          <p className="text-xs font-semibold text-red-600 mt-1">
+                            {errors.operatorsOnLeave}
+                          </p>
+                        )}
+                      </div>
+
+                      {/* PART 2B: RELIEF DRIVER & COVERAGE PER PERSON ON LEAVE */}
+                      <div className="space-y-4">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div>
+                            <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                              <Truck className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                              Who is covering the runs for each person on leave?
+                            </h4>
+                            <p className="text-xs text-slate-600 mt-0.5">
+                              For each driver taking time off, let us know who is covering their runs so customer pickups and deliveries continue seamlessly.
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Operator Leave Detail Cards */}
+                        <div className="space-y-4">
+                          {operatorsOnLeave.map((op, idx) => {
+                            const fieldErr = errors.operatorLeaveFields?.[op.id];
+                            // Other registered operators available to quick-fill
+                            const availableReliefSources = territoryOperators.filter(
+                              (t) => t.internalId !== op.operatorId
+                            );
+
+                            return (
+                              <div
+                                key={op.id}
+                                className="rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs space-y-4 transition-all"
+                              >
+                                {/* Card Header */}
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                                  <div className="flex items-center gap-2">
+                                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#095c7b]/10 text-[#095c7b] text-xs font-bold">
+                                      #{idx + 1}
+                                    </span>
+                                    <span className="font-bold text-sm text-slate-900">
+                                      {op.operatorName}
+                                    </span>
+                                    <Badge
+                                      className={cn(
+                                        'text-[10px] px-2 py-0.5 font-semibold',
+                                        op.isOwner
+                                          ? 'bg-[#095c7b] text-white'
+                                          : 'bg-slate-100 text-slate-700'
+                                      )}
+                                    >
+                                      {op.isOwner ? 'Franchisee Owner' : op.roleOrTitle || 'Operator'}
+                                    </Badge>
+                                    {op.operatorPhone && (
+                                      <span className="text-xs text-slate-500 hidden sm:inline">
+                                        • {op.operatorPhone}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  {operatorsOnLeave.length > 1 && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => handleRemoveOperatorFromLeave(op.id)}
+                                      className="h-7 px-2 text-xs text-red-600 hover:text-red-700 hover:bg-red-50 cursor-pointer"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                                      Remove
+                                    </Button>
+                                  )}
+                                </div>
+
+                                {/* Toggle: Relief Driver Covering vs No Cover */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <button
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={op.hasReliefDriver}
+                                    onClick={() => handleUpdateOperatorLeaveField(op.id, 'hasReliefDriver', true)}
+                                    className={cn(
+                                      'flex items-center gap-3 p-3 rounded-xl border-2 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+                                      op.hasReliefDriver
+                                        ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-2xs'
+                                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                                    )}
+                                  >
+                                    <div
+                                      className={cn(
+                                        'p-1.5 rounded-lg shrink-0',
+                                        op.hasReliefDriver
+                                          ? 'bg-[#095c7b] text-white'
+                                          : 'bg-slate-100 text-slate-500'
+                                      )}
+                                    >
+                                      <UserCheck className="h-4 w-4" aria-hidden="true" />
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex items-center justify-between">
+                                        <span className="text-xs font-bold text-slate-900">
+                                          ✓ Relief Driver Arranged
+                                        </span>
+                                        {op.hasReliefDriver && (
+                                          <CheckCircle2 className="h-4 w-4 text-[#095c7b]" />
+                                        )}
+                                      </div>
+                                      <p className="text-[11px] text-slate-600 mt-0.5">
+                                        A driver is stepping in to keep this territory running smoothly.
+                                      </p>
+                                    </div>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={!op.hasReliefDriver}
+                                    onClick={() =>
+                                      handleUpdateOperatorLeaveField(op.id, 'hasReliefDriver', false)
+                                    }
+                                    className={cn(
+                                      'flex items-center gap-3 p-3 rounded-xl border-2 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+                                      !op.hasReliefDriver
+                                        ? 'border-amber-600 bg-amber-50/70 shadow-2xs'
+                                        : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                                    )}
+                                  >
+                                    <div
+                                      className={cn(
+                                        'p-1.5 rounded-lg shrink-0',
+                                        !op.hasReliefDriver
+                                          ? 'bg-amber-600 text-white'
+                                          : 'bg-slate-100 text-slate-500'
+                                      )}
+                                    >
+                                      <UserX className="h-4 w-4" aria-hidden="true" />
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex items-center justify-between">
+                                        <span className="text-xs font-bold text-slate-900">
+                                          ⚠ No Relief Driver (Runs Paused or Shared)
+                                        </span>
+                                        {!op.hasReliefDriver && (
+                                          <AlertTriangle className="h-4 w-4 text-amber-600" />
+                                        )}
+                                      </div>
+                                      <p className="text-[11px] text-slate-600 mt-0.5">
+                                        Runs are paused, merged across the team, or handled locally.
+                                      </p>
+                                    </div>
+                                  </button>
+                                </div>
+
+                                {/* CONDITIONAL SUB-PANEL WHEN RELIEF DRIVER IS ASSIGNED */}
+                                {op.hasReliefDriver ? (
+                                  <div className="rounded-xl border border-sky-200 bg-sky-50/40 p-4 space-y-4">
+                                    {/* Quick-Assign Pills from Registered Team Members */}
+                                    {availableReliefSources.length > 0 && (
+                                      <div className="space-y-1.5">
+                                        <div className="flex items-center gap-1.5 text-xs font-bold text-[#095c7b]">
+                                          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                                          <span>Quick-assign another team driver as relief:</span>
+                                        </div>
+                                        <div className="flex flex-wrap gap-2">
+                                          {availableReliefSources.map((avail) => {
+                                            const availName = `${avail.title ? avail.title + ' ' : ''}${avail.givenNames || ''
+                                              } ${avail.surname || ''}`.trim();
+                                            const isAlreadyAssigned =
+                                              op.reliefDriverName?.toLowerCase() ===
+                                              availName.toLowerCase();
+                                            return (
+                                              <button
+                                                key={`quick-avail-${avail.internalId}`}
+                                                type="button"
+                                                onClick={() =>
+                                                  handleQuickFillReliefForOperator(op.id, avail)
+                                                }
+                                                className={cn(
+                                                  'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-all cursor-pointer',
+                                                  isAlreadyAssigned
+                                                    ? 'border-emerald-600 bg-emerald-50 text-emerald-900'
+                                                    : 'border-slate-200 bg-white hover:border-[#095c7b] hover:bg-[#095c7b]/10 text-slate-800'
+                                                )}
+                                              >
+                                                {isAlreadyAssigned ? (
+                                                  <Check className="h-3 w-3 text-emerald-600" />
+                                                ) : (
+                                                  <Plus className="h-3 w-3 text-[#095c7b]" />
+                                                )}
+                                                <span>{availName}</span>
+                                                {avail.contactPhone && (
+                                                  <span className="text-[10px] text-slate-500">
+                                                    ({avail.contactPhone})
+                                                  </span>
+                                                )}
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    )}
+
+                                    {/* Relief Driver Form Inputs */}
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                                      {/* Relief Driver Name */}
+                                      <div className="space-y-1">
+                                        <Label
+                                          htmlFor={`relief-driver-name-${op.id}`}
+                                          className="text-xs font-semibold text-slate-800"
+                                        >
+                                          Relief Driver&apos;s Name <span className="text-red-600">*</span>
+                                        </Label>
+                                        <Input
+                                          id={`relief-driver-name-${op.id}`}
+                                          type="text"
+                                          placeholder="e.g. John Citizen"
+                                          value={op.reliefDriverName || ''}
+                                          onChange={(e) =>
+                                            handleUpdateOperatorLeaveField(
+                                              op.id,
+                                              'reliefDriverName',
+                                              e.target.value
+                                            )
+                                          }
+                                          aria-invalid={Boolean(fieldErr?.reliefDriverName)}
+                                          className="h-9 text-sm bg-white"
+                                        />
+                                        {fieldErr?.reliefDriverName && (
+                                          <p className="text-xs font-medium text-red-600">
+                                            {fieldErr.reliefDriverName}
+                                          </p>
+                                        )}
+                                      </div>
+
+                                      {/* Relief Driver Phone */}
+                                      <div className="space-y-1">
+                                        <Label
+                                          htmlFor={`relief-driver-phone-${op.id}`}
+                                          className="text-xs font-semibold text-slate-800"
+                                        >
+                                          Relief Driver&apos;s Mobile Number <span className="text-red-600">*</span>
+                                        </Label>
+                                        <Input
+                                          id={`relief-driver-phone-${op.id}`}
+                                          type="tel"
+                                          placeholder="e.g. 0412 345 678"
+                                          value={op.reliefDriverPhone || ''}
+                                          onChange={(e) =>
+                                            handleUpdateOperatorLeaveField(
+                                              op.id,
+                                              'reliefDriverPhone',
+                                              e.target.value
+                                            )
+                                          }
+                                          aria-invalid={Boolean(fieldErr?.reliefDriverPhone)}
+                                          className="h-9 text-sm bg-white"
+                                        />
+                                        {fieldErr?.reliefDriverPhone && (
+                                          <p className="text-xs font-medium text-red-600">
+                                            {fieldErr.reliefDriverPhone}
+                                          </p>
+                                        )}
+                                      </div>
+
+                                      {/* Relief Driver Email */}
+                                      <div className="space-y-1">
+                                        <Label
+                                          htmlFor={`relief-driver-email-${op.id}`}
+                                          className="text-xs font-semibold text-slate-800 flex items-center justify-between"
+                                        >
+                                          <span>
+                                            Relief Driver Email <span className="text-red-500">*</span>
+                                          </span>
+                                          <span className="text-[10px] text-slate-400 font-normal">
+                                            Required
+                                          </span>
+                                        </Label>
+                                        <Input
+                                          id={`relief-driver-email-${op.id}`}
+                                          type="email"
+                                          required
+                                          placeholder="e.g. driver@example.com.au"
+                                          value={op.reliefDriverEmail || ''}
+                                          onChange={(e) =>
+                                            handleUpdateOperatorLeaveField(
+                                              op.id,
+                                              'reliefDriverEmail',
+                                              e.target.value
+                                            )
+                                          }
+                                          aria-invalid={Boolean(fieldErr?.reliefDriverEmail)}
+                                          className="h-9 text-sm bg-white"
+                                        />
+                                        {fieldErr?.reliefDriverEmail && (
+                                          <p className="text-xs font-medium text-red-600">
+                                            {fieldErr.reliefDriverEmail}
+                                          </p>
+                                        )}
+                                      </div>
+
+                                      {/* Shift Scope */}
+                                      <div className="space-y-1">
+                                        <Label
+                                          htmlFor={`relief-scope-${op.id}`}
+                                          className="text-xs font-semibold text-slate-800"
+                                        >
+                                          Which runs are they covering?
+                                        </Label>
+                                        <Select
+                                          value={op.shiftScope}
+                                          onValueChange={(val: CoverageShiftScope) =>
+                                            handleUpdateOperatorLeaveField(op.id, 'shiftScope', val)
+                                          }
+                                        >
+                                          <SelectTrigger
+                                            id={`relief-scope-${op.id}`}
+                                            className="h-9 text-sm bg-white"
+                                          >
+                                            <SelectValue />
+                                          </SelectTrigger>
+                                          <SelectContent>
+                                            {SHIFT_SCOPE_OPTIONS.map((scopeOpt) => (
+                                              <SelectItem key={scopeOpt} value={scopeOpt}>
+                                                {scopeOpt}
+                                              </SelectItem>
+                                            ))}
+                                          </SelectContent>
+                                        </Select>
+                                      </div>
+
+                                      {/* Specific Run Notes for this Driver */}
+                                      <div className="space-y-1 sm:col-span-2">
+                                        <Label
+                                          htmlFor={`relief-notes-${op.id}`}
+                                          className="text-xs font-semibold text-slate-800"
+                                        >
+                                          Run Details &amp; Handover Notes (e.g. key locations, runs covered)
+                                        </Label>
+                                        <Input
+                                          id={`relief-notes-${op.id}`}
+                                          type="text"
+                                          placeholder="e.g. Covering AM StarTrack clearance and PM runs 102 &amp; 104"
+                                          value={op.coverageNotes || ''}
+                                          onChange={(e) =>
+                                            handleUpdateOperatorLeaveField(
+                                              op.id,
+                                              'coverageNotes',
+                                              e.target.value
+                                            )
+                                          }
+                                          className="h-9 text-sm bg-white"
+                                        />
+                                      </div>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  /* CONDITIONAL SUB-PANEL WHEN NO RELIEF DRIVER IS ASSIGNED FOR THIS OPERATOR */
+                                  <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-3.5 space-y-2">
+                                    <div className="flex items-start gap-2.5">
+                                      <AlertTriangle
+                                        className="h-4 w-4 text-amber-600 shrink-0 mt-0.5"
+                                        aria-hidden="true"
+                                      />
+                                      <div className="space-y-0.5">
+                                        <h5 className="text-xs font-bold text-amber-950">
+                                          No relief driver arranged for {op.operatorName}
+                                        </h5>
+                                        <p className="text-[11px] text-amber-900 leading-snug">
+                                          Operations and Dispatch will be notified that this driver&apos;s runs do not have direct relief coverage.
+                                        </p>
+                                      </div>
+                                    </div>
+                                    <div className="space-y-1 pt-1">
+                                      <Label
+                                        htmlFor={`no-relief-plan-${op.id}`}
+                                        className="text-xs font-semibold text-amber-950"
+                                      >
+                                        What is the plan for {op.operatorName}&apos;s runs while they are away?
+                                      </Label>
+                                      <Textarea
+                                        id={`no-relief-plan-${op.id}`}
+                                        rows={2}
+                                        placeholder="e.g. Daily pickups merged with John, or customers notified that service is temporarily paused..."
+                                        value={op.noReliefPlan || ''}
+                                        onChange={(e) =>
+                                          handleUpdateOperatorLeaveField(
+                                            op.id,
+                                            'noReliefPlan',
+                                            e.target.value
+                                          )
+                                        }
+                                        className="bg-white text-xs"
+                                      />
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Step 2 Navigation Footer */}
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-200">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => {
+                          setWizardStep(1);
+                          formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }}
+                        className="h-10 px-5 text-xs font-semibold cursor-pointer gap-2"
+                      >
+                        <ArrowLeft className="h-4 w-4" />
+                        <span>Back to Dates</span>
+                      </Button>
+                      <Button
+                        type="button"
+                        onClick={handleNextToStep3}
+                        className="bg-[#095c7b] hover:bg-[#074760] text-white font-bold h-10 px-6 gap-2 cursor-pointer shadow-sm"
+                      >
+                        <span>Continue to Customer Notice &amp; Review</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {/* STEP 3: CUSTOMER NOTICE & SUMMARY REVIEW */}
+                {wizardStep === 3 && (
+                  <div className="space-y-6">
+                    {/* SECTION 3: DO YOUR CUSTOMERS KNOW ABOUT YOUR TIME OFF? */}
+                    <div className="space-y-4">
+                      <div className="border-b border-slate-200 pb-2.5">
+                        <div className="flex items-center gap-2">
+                          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#095c7b] text-white text-xs font-bold">
+                            3
+                          </span>
+                          <h3 className="text-sm font-bold uppercase tracking-wider text-slate-800">
+                            3. Have your customers been told?
+                          </h3>
+                        </div>
+                      </div>
+
+                      <fieldset className="space-y-3">
+                        <legend className="text-xs font-semibold text-slate-700 mb-2">
+                          Do your customers know about this upcoming break?{' '}
+                          <span className="text-red-600">*</span>
+                        </legend>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          {/* Customers Informed = YES */}
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={customersInformed}
+                            onClick={() => setCustomersInformed(true)}
+                            className={cn(
+                              'flex items-start gap-3.5 p-4 rounded-xl border-2 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+                              customersInformed
+                                ? 'border-emerald-600 bg-emerald-50/60 shadow-xs'
+                                : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                            )}
+                          >
+                            <div
+                              className={cn(
+                                'p-2 rounded-lg shrink-0 mt-0.5',
+                                customersInformed
+                                  ? 'bg-emerald-600 text-white'
+                                  : 'bg-slate-100 text-slate-500'
+                              )}
+                            >
+                              <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-sm font-bold text-slate-900">
+                                  Yes, our customers know
+                                </span>
+                                {customersInformed && (
+                                  <CheckCircle2
+                                    className="h-4 w-4 text-emerald-600 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-600 mt-1">
+                                Customers have been notified of our leave dates and any relief arrangements.
+                              </p>
+                            </div>
+                          </button>
+
+                          {/* Customers Informed = NO */}
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={!customersInformed}
+                            onClick={() => setCustomersInformed(false)}
+                            className={cn(
+                              'flex items-start gap-3.5 p-4 rounded-xl border-2 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b]',
+                              !customersInformed
+                                ? 'border-amber-600 bg-amber-50/70 shadow-xs'
+                                : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/60'
+                            )}
+                          >
+                            <div
+                              className={cn(
+                                'p-2 rounded-lg shrink-0 mt-0.5',
+                                !customersInformed
+                                  ? 'bg-amber-600 text-white'
+                                  : 'bg-slate-100 text-slate-500'
+                              )}
+                            >
+                              <BellRing className="h-5 w-5" aria-hidden="true" />
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-sm font-bold text-slate-900">
+                                  Not yet — still to be informed
+                                </span>
+                                {!customersInformed && (
+                                  <AlertTriangle
+                                    className="h-4 w-4 text-amber-600 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </div>
+                              <p className="text-xs text-slate-600 mt-1">
+                                Customers still need to be notified, or you would like Head Office to help out.
+                              </p>
+                            </div>
+                          </button>
+                        </div>
+                      </fieldset>
+
+                      {/* Conditional Follow-up Fields for Customer Notification */}
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4">
+                        {customersInformed ? (
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div className="space-y-1.5">
+                              <Label
+                                htmlFor="customer-notification-method"
+                                className="text-xs font-semibold text-slate-800"
+                              >
+                                How were customers notified?
+                              </Label>
+                              <Select
+                                value={customerNotificationMethod}
+                                onValueChange={setCustomerNotificationMethod}
+                              >
+                                <SelectTrigger
+                                  id="customer-notification-method"
+                                  className="h-9 bg-white text-sm"
+                                >
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {NOTIFICATION_METHOD_OPTIONS.map((method) => (
+                                    <SelectItem key={method} value={method}>
+                                      {method}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+
+                            <div className="md:col-span-2 space-y-1.5">
+                              <Label
+                                htmlFor="customer-notification-notes"
+                                className="text-xs font-semibold text-slate-800"
+                              >
+                                Customer Communication / Special Run Notes (Optional)
+                              </Label>
+                              <Input
+                                id="customer-notification-notes"
+                                type="text"
+                                placeholder="e.g. All daily pickup customers introduced to relief driver; key/alarm codes handed over"
+                                value={customerNotificationNotes}
+                                onChange={(e) =>
+                                  setCustomerNotificationNotes(e.target.value)
+                                }
+                                className="h-9 bg-white text-sm"
+                              />
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="space-y-4">
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                              <div className="space-y-1.5">
+                                <Label
+                                  htmlFor="planned-notification-date"
+                                  className="text-xs font-semibold text-slate-800"
+                                >
+                                  Planned Date to Notify Customers
+                                </Label>
+                                <Input
+                                  id="planned-notification-date"
+                                  type="date"
+                                  max={startDate || undefined}
+                                  value={plannedNotificationDate}
+                                  onChange={(e) =>
+                                    setPlannedNotificationDate(e.target.value)
+                                  }
+                                  className="h-9 bg-white text-sm"
+                                />
+                              </div>
+
+                              <div className="md:col-span-2 space-y-1.5">
+                                <Label
+                                  htmlFor="customer-uninformed-notes"
+                                  className="text-xs font-semibold text-slate-800"
+                                >
+                                  Customer Communication Notes / Special Instructions
+                                </Label>
+                                <Input
+                                  id="customer-uninformed-notes"
+                                  type="text"
+                                  placeholder="e.g. Will notify customers on Monday run, or seamless relief cover so run times are unchanged"
+                                  value={customerNotificationNotes}
+                                  onChange={(e) =>
+                                    setCustomerNotificationNotes(e.target.value)
+                                  }
+                                  className="h-9 bg-white text-sm"
+                                />
+                              </div>
+                            </div>
+
+                            <label
+                              htmlFor="needs-ho-assistance"
+                              className="flex items-center gap-2.5 p-3 rounded-lg bg-white border border-amber-200 cursor-pointer hover:bg-amber-50/40 transition-colors"
+                            >
+                              <Checkbox
+                                id="needs-ho-assistance"
+                                checked={needsHeadOfficeAssistance}
+                                onCheckedChange={(checked) =>
+                                  setNeedsHeadOfficeAssistance(Boolean(checked))
+                                }
+                              />
+                              <span className="text-xs font-semibold text-slate-800">
+                                I would love a hand from Head Office / Customer Service to notify our customers
+                              </span>
+                            </label>
+                          </div>
+                        )}
+
+                        {/* General Handover / Access Notes */}
+                        <div className="space-y-1.5 pt-2 border-t border-slate-200/80">
+                          <Label
+                            htmlFor="leave-handover-notes"
+                            className="text-xs font-semibold text-slate-800"
+                          >
+                            Depot &amp; Handover Notes (Keys, PO Box, scanners, or depot access)
+                          </Label>
+                          <Textarea
+                            id="leave-handover-notes"
+                            rows={2}
+                            placeholder="Any extra details for the team — key handovers, PO Box keys, scanner codes, or special client instructions..."
+                            value={handoverNotes}
+                            onChange={(e) => setHandoverNotes(e.target.value)}
+                            className="bg-white text-sm"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Executive Booking Summary Review Card */}
+                    <div className="rounded-xl border-2 border-[#095c7b]/30 bg-[#095c7b]/5 p-4 sm:p-5 space-y-3">
+                      <div className="flex items-center justify-between border-b border-[#095c7b]/20 pb-2.5">
+                        <div className="flex items-center gap-2">
+                          <Sparkles className="h-4 w-4 text-[#095c7b]" />
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-[#095c7b]">
+                            Leave Registration Summary Review
+                          </h4>
+                        </div>
+                        <Badge className="bg-[#095c7b] text-white text-[11px] font-bold">
+                          {formFranchiseeName || activeFranName}
+                        </Badge>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                        <div className="space-y-0.5">
+                          <span className="text-slate-500 font-medium">Leave Period:</span>
+                          <p className="font-bold text-slate-900">
+                            {startDate && endDate ? `${formatAusDateDisplay(startDate)} – ${formatAusDateDisplay(endDate)}` : 'Dates not set'}
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            {liveDuration.calendarDays} cal days • {liveDuration.businessDays} business days
+                          </p>
+                        </div>
+
+                        <div className="space-y-0.5">
+                          <span className="text-slate-500 font-medium">Leave Category:</span>
+                          <p className="font-bold text-slate-900">{leaveType}</p>
+                          <p className="text-[11px] text-slate-600">
+                            Emergency: {emergencyContactPhone || 'Not specified'}
+                          </p>
+                        </div>
+
+                        <div className="space-y-0.5">
+                          <span className="text-slate-500 font-medium">Team Taking Leave:</span>
+                          <p className="font-bold text-slate-900">
+                            {operatorsOnLeave.map((o) => o.operatorName).join(', ') || 'None selected'}
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            {operatorsOnLeave.filter((o) => o.hasReliefDriver).length} of {operatorsOnLeave.length} relief arranged
+                          </p>
+                        </div>
+
+                        <div className="space-y-0.5">
+                          <span className="text-slate-500 font-medium">Customer Notice:</span>
+                          <p className="font-bold text-slate-900">
+                            {customersInformed ? `Informed (${customerNotificationMethod})` : 'Pending / Needs Assistance'}
+                          </p>
+                          <p className="text-[11px] text-slate-600">
+                            {needsHeadOfficeAssistance ? 'Head Office help requested' : 'Territory managed'}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Form Submit Footer */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-4 border-t border-slate-200">
+                      <div className="flex items-center gap-2 text-xs text-slate-600">
+                        <Mail className="h-4 w-4 text-[#095c7b] shrink-0" aria-hidden="true" />
+                        <span>
+                          Submitting automatically emails{' '}
+                          <strong className="text-slate-800">operations@mailplus.com.au</strong>,{' '}
+                          <strong className="text-slate-800">dispatcher@mailplus.com.au</strong> &amp;{' '}
+                          <strong className="text-slate-800">customerservice@mailplus.com.au</strong>.
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-end gap-3 shrink-0">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            setWizardStep(2);
+                            formCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                          }}
+                          className="h-10 px-4 text-xs font-semibold cursor-pointer gap-1.5"
+                        >
+                          <ArrowLeft className="h-4 w-4" />
+                          <span>Back to Relief</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={resetForm}
+                          disabled={submitting}
+                          className="h-10 px-4 text-xs font-semibold cursor-pointer"
+                        >
+                          {editingEntryId ? 'Discard Changes' : 'Reset Form'}
+                        </Button>
+                        <Button
+                          type="submit"
+                          disabled={submitting}
+                          className="h-10 px-6 bg-[#095c7b] hover:bg-[#074760] text-white font-bold text-xs shadow-sm cursor-pointer"
+                        >
+                          {submitting ? (
+                            <>
+                              <RefreshCw
+                                className="h-4 w-4 mr-2 animate-spin"
+                                aria-hidden="true"
+                              />
+                              Saving &amp; Notifying Teams...
+                            </>
+                          ) : editingEntryId ? (
+                            <>
+                              <CheckCircle2 className="h-4 w-4 mr-2" aria-hidden="true" />
+                              Save Updated Leave Details
+                            </>
+                          ) : (
+                            <>
+                              <CalendarCheck className="h-4 w-4 mr-2" aria-hidden="true" />
+                              Submit Leave Registration
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </form>
             </CardContent>
           </Card>
 
@@ -5006,11 +5001,10 @@ export default function FranchiseeLeaveRegisterClient() {
                         </CardTitle>
                         <CardDescription className="text-xs text-slate-600 mt-0.5">
                           {isFranchiseeUser
-                            ? `View and manage registered leave periods and relief driver coverage for ${
-                                formFranchiseeName ||
-                                tokenFranchiseeInfo?.franchiseeName ||
-                                'your franchise territory'
-                              }.`
+                            ? `View and manage registered leave periods and relief driver coverage for ${formFranchiseeName ||
+                            tokenFranchiseeInfo?.franchiseeName ||
+                            'your franchise territory'
+                            }.`
                             : 'View, update, or manage all submitted franchisee leave periods, covering operator details, and customer notification statuses.'}
                         </CardDescription>
                       </div>
@@ -5229,2234 +5223,2227 @@ export default function FranchiseeLeaveRegisterClient() {
 
               <TabsContent value="leaves" className="m-0 p-0 focus:outline-none">
                 <CardContent className="p-0">
-              {filteredEntries.length === 0 ? (
-                <div className="p-12 text-center space-y-3">
-                  <div className="mx-auto w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
-                    <CalendarOff className="h-6 w-6" aria-hidden="true" />
-                  </div>
-                  <div className="space-y-1">
-                    <p className="text-sm font-bold text-slate-800">
-                      No Leave Registrations Found
-                    </p>
-                    <p className="text-xs text-slate-500 max-w-md mx-auto">
-                      {hasActiveTableFilters
-                        ? 'No leave entries match your current filter selection. Try clearing your filters.'
-                        : 'You have not registered any upcoming or past time off yet. Use the form above to log your leave dates and covering operator details.'}
-                    </p>
-                  </div>
-                  {hasActiveTableFilters && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={clearTableFilters}
-                      className="text-xs font-semibold cursor-pointer"
-                    >
-                      Reset Filters
-                    </Button>
-                  )}
-                </div>
-              ) : (
-                <TooltipProvider delayDuration={150}>
-                  <div className="overflow-x-auto">
-                    <Table className="min-w-[1080px]">
-                      <TableHeader className="bg-slate-50/90">
-                        <TableRow>
-                          {!isFranchiseeUser && (
-                            <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[150px] w-[170px]">
-                              Franchisee
-                            </TableHead>
-                          )}
-                          <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[190px] w-[210px]">
-                            Start Date – End Date
-                          </TableHead>
-                          <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[95px] w-[105px]">
-                            Status
-                          </TableHead>
-                          <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[140px] w-[150px]">
-                            Operator / Driver Covering?
-                          </TableHead>
-                          <TableHead className="text-xs font-bold text-slate-700 min-w-[260px]">
-                            Covering Driver Details
-                          </TableHead>
-                          <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[140px] w-[155px]">
-                            Customers Know?
-                          </TableHead>
-                          <TableHead className="text-xs font-bold text-slate-700 text-right whitespace-nowrap w-[150px] min-w-[150px]">
-                            Actions
-                          </TableHead>
-                        </TableRow>
-                      </TableHeader>
-                    <TableBody>
-                      {filteredEntries.map((entry) => {
-                        const isCancelled = entry.status === 'Cancelled';
-                        return (
-                          <TableRow
-                            key={entry.id}
-                            className={cn(
-                              'hover:bg-slate-50/80 transition-colors',
-                              isCancelled && 'opacity-60 bg-slate-50/40'
-                            )}
-                          >
-                            {!isFranchiseeUser && (
-                              <TableCell className="align-top py-3.5">
-                                <div className="font-bold text-xs text-[#095c7b]">
-                                  {entry.franchiseeName || entry.franchiseeId}
-                                </div>
-                                <div className="text-[11px] text-slate-500">
-                                  By {entry.submittedByName}
-                                </div>
-                              </TableCell>
-                            )}
-
-                            {/* Dates & Duration */}
-                            <TableCell className="align-top py-3.5 min-w-[190px] w-[210px]">
-                              <div className="font-bold text-xs text-slate-900 whitespace-nowrap flex items-center gap-1.5">
-                                <CalendarRange
-                                  className="h-3.5 w-3.5 text-[#095c7b] shrink-0"
-                                  aria-hidden="true"
-                                />
-                                <span>
-                                  {formatAusDateDisplay(entry.startDate)} –{' '}
-                                  {formatAusDateDisplay(entry.endDate)}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                                <Badge
-                                  variant="outline"
-                                  className="text-[10px] font-semibold bg-slate-50 text-slate-700 border-slate-200 whitespace-nowrap px-1.5 py-0"
+                  {filteredEntries.length === 0 ? (
+                    <div className="p-12 text-center space-y-3">
+                      <div className="mx-auto w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center text-slate-400">
+                        <CalendarOff className="h-6 w-6" aria-hidden="true" />
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-sm font-bold text-slate-800">
+                          No Leave Registrations Found
+                        </p>
+                        <p className="text-xs text-slate-500 max-w-md mx-auto">
+                          {hasActiveTableFilters
+                            ? 'No leave entries match your current filter selection. Try clearing your filters.'
+                            : 'You have not registered any upcoming or past time off yet. Use the form above to log your leave dates and covering operator details.'}
+                        </p>
+                      </div>
+                      {hasActiveTableFilters && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={clearTableFilters}
+                          className="text-xs font-semibold cursor-pointer"
+                        >
+                          Reset Filters
+                        </Button>
+                      )}
+                    </div>
+                  ) : (
+                    <TooltipProvider delayDuration={150}>
+                      <div className="overflow-x-auto">
+                        <Table className="min-w-[1080px]">
+                          <TableHeader className="bg-slate-50/90">
+                            <TableRow>
+                              {!isFranchiseeUser && (
+                                <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[150px] w-[170px]">
+                                  Franchisee
+                                </TableHead>
+                              )}
+                              <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[190px] w-[210px]">
+                                Start Date – End Date
+                              </TableHead>
+                              <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[95px] w-[105px]">
+                                Status
+                              </TableHead>
+                              <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[140px] w-[150px]">
+                                Operator / Driver Covering?
+                              </TableHead>
+                              <TableHead className="text-xs font-bold text-slate-700 min-w-[260px]">
+                                Covering Driver Details
+                              </TableHead>
+                              <TableHead className="text-xs font-bold text-slate-700 whitespace-nowrap min-w-[140px] w-[155px]">
+                                Customers Know?
+                              </TableHead>
+                              <TableHead className="text-xs font-bold text-slate-700 text-right whitespace-nowrap w-[150px] min-w-[150px]">
+                                Actions
+                              </TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {filteredEntries.map((entry) => {
+                              const isCancelled = entry.status === 'Cancelled';
+                              return (
+                                <TableRow
+                                  key={entry.id}
+                                  className={cn(
+                                    'hover:bg-slate-50/80 transition-colors',
+                                    isCancelled && 'opacity-60 bg-slate-50/40'
+                                  )}
                                 >
-                                  {entry.totalCalendarDays} cal day
-                                  {entry.totalCalendarDays === 1 ? '' : 's'} (
-                                  {entry.totalBusinessDays} bus)
-                                </Badge>
-                                {entry.leaveType && (
-                                  <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap">
-                                    {entry.leaveType}
-                                  </span>
-                                )}
-                              </div>
-                              {entry.isOnlyPublicHolidays && (
-                                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                  {!isFranchiseeUser && (
+                                    <TableCell className="align-top py-3.5">
+                                      <div className="font-bold text-xs text-[#095c7b]">
+                                        {entry.franchiseeName || entry.franchiseeId}
+                                      </div>
+                                      <div className="text-[11px] text-slate-500">
+                                        By {entry.submittedByName}
+                                      </div>
+                                    </TableCell>
+                                  )}
+
+                                  {/* Dates & Duration */}
+                                  <TableCell className="align-top py-3.5 min-w-[190px] w-[210px]">
+                                    <div className="font-bold text-xs text-slate-900 whitespace-nowrap flex items-center gap-1.5">
+                                      <CalendarRange
+                                        className="h-3.5 w-3.5 text-[#095c7b] shrink-0"
+                                        aria-hidden="true"
+                                      />
+                                      <span>
+                                        {formatAusDateDisplay(entry.startDate)} –{' '}
+                                        {formatAusDateDisplay(entry.endDate)}
+                                      </span>
+                                    </div>
+                                    <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                      <Badge
+                                        variant="outline"
+                                        className="text-[10px] font-semibold bg-slate-50 text-slate-700 border-slate-200 whitespace-nowrap px-1.5 py-0"
+                                      >
+                                        {entry.totalCalendarDays} cal day
+                                        {entry.totalCalendarDays === 1 ? '' : 's'} (
+                                        {entry.totalBusinessDays} bus)
+                                      </Badge>
+                                      {entry.leaveType && (
+                                        <span className="text-[11px] text-slate-500 font-medium whitespace-nowrap">
+                                          {entry.leaveType}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {entry.isOnlyPublicHolidays && (
+                                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                        <Badge
+                                          variant="outline"
+                                          className="text-[10px] font-bold bg-amber-50 text-amber-900 border-amber-300 whitespace-nowrap"
+                                          title={entry.detectedPublicHolidays?.join(', ')}
+                                        >
+                                          Public Holidays Only ({entry.franchiseeState || 'AU'})
+                                        </Badge>
+                                        {entry.publicHolidayWarningAnswer && (
+                                          <Badge
+                                            variant="outline"
+                                            className={`text-[10px] font-semibold whitespace-nowrap ${entry.publicHolidayWarningAnswer === 'Yes'
+                                              ? 'bg-blue-50 text-blue-800 border-blue-200'
+                                              : 'bg-slate-100 text-slate-700 border-slate-200'
+                                              }`}
+                                          >
+                                            Addl Leave: {entry.publicHolidayWarningAnswer}
+                                          </Badge>
+                                        )}
+                                      </div>
+                                    )}
+                                  </TableCell>
+
+                                  {/* Status Badge */}
+                                  <TableCell className="align-top py-3.5 min-w-[95px] w-[105px]">
+                                    {entry.status === 'Active' && (
+                                      <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[11px] font-bold whitespace-nowrap">
+                                        Active Now
+                                      </Badge>
+                                    )}
+                                    {entry.status === 'Upcoming' && (
+                                      <Badge className="bg-[#095c7b] hover:bg-[#095c7b] text-white text-[11px] font-bold whitespace-nowrap">
+                                        Upcoming
+                                      </Badge>
+                                    )}
+                                    {entry.status === 'Completed' && (
+                                      <Badge
+                                        variant="outline"
+                                        className="bg-slate-100 text-slate-700 border-slate-300 text-[11px] font-semibold whitespace-nowrap"
+                                      >
+                                        Completed
+                                      </Badge>
+                                    )}
+                                    {entry.status === 'Cancelled' && (
+                                      <Badge
+                                        variant="outline"
+                                        className="bg-rose-50 text-rose-700 border-rose-200 text-[11px] font-semibold whitespace-nowrap"
+                                      >
+                                        Cancelled
+                                      </Badge>
+                                    )}
+                                  </TableCell>
+
+                                  {/* Has Operator Covering? */}
+                                  <TableCell className="align-top py-3.5 min-w-[140px] w-[150px]">
+                                    {(() => {
+                                      const entryOps = normalizeOperatorsOnLeave(
+                                        entry.operatorsOnLeave,
+                                        entry.coveringOperators,
+                                        entry.franchiseeName,
+                                        entry.hasOperatorCovering,
+                                        entry.noCoveragePlan
+                                      );
+                                      const allCovered =
+                                        entryOps.length > 0 &&
+                                        entryOps.every((o) => o.hasReliefDriver);
+                                      const anyCovered = entryOps.some((o) => o.hasReliefDriver);
+                                      const coveredCount = entryOps.filter(
+                                        (o) => o.hasReliefDriver
+                                      ).length;
+
+                                      if (allCovered) {
+                                        return (
+                                          <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
+                                            <CheckCircle2
+                                              className="h-3 w-3 text-emerald-600"
+                                              aria-hidden="true"
+                                            />
+                                            All Covered ({coveredCount}/{entryOps.length})
+                                          </Badge>
+                                        );
+                                      }
+                                      if (anyCovered) {
+                                        return (
+                                          <Badge className="bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
+                                            <CheckCircle2
+                                              className="h-3 w-3 text-sky-600"
+                                              aria-hidden="true"
+                                            />
+                                            Partial ({coveredCount}/{entryOps.length})
+                                          </Badge>
+                                        );
+                                      }
+                                      return (
+                                        <Badge className="bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
+                                          <AlertTriangle
+                                            className="h-3 w-3 text-amber-600"
+                                            aria-hidden="true"
+                                          />
+                                          No Cover
+                                        </Badge>
+                                      );
+                                    })()}
+                                  </TableCell>
+
+                                  {/* Operators on Leave & Relief Coverage */}
+                                  <TableCell className="align-top py-3.5 min-w-[260px]">
+                                    {(() => {
+                                      const entryOps = normalizeOperatorsOnLeave(
+                                        entry.operatorsOnLeave,
+                                        entry.coveringOperators,
+                                        entry.franchiseeName,
+                                        entry.hasOperatorCovering,
+                                        entry.noCoveragePlan
+                                      );
+
+                                      if (entryOps.length > 0) {
+                                        return (
+                                          <div className="space-y-2">
+                                            {entryOps.map((op, opIdx) => (
+                                              <div
+                                                key={op.id || `table-op-${opIdx}`}
+                                                className="rounded-lg border border-slate-200/90 bg-slate-50/70 p-2 text-xs space-y-1"
+                                              >
+                                                <div className="font-bold text-slate-900 flex items-center justify-between gap-1">
+                                                  <div className="flex items-center gap-1.5 truncate">
+                                                    <span className="truncate">
+                                                      {op.operatorName}
+                                                    </span>
+                                                    {op.isOwner && (
+                                                      <Badge className="bg-[#095c7b] text-white text-[10px] px-1 py-0 h-3.5">
+                                                        Owner
+                                                      </Badge>
+                                                    )}
+                                                  </div>
+                                                  {op.hasReliefDriver ? (
+                                                    <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap">
+                                                      {op.shiftScope || 'Covered'}
+                                                    </span>
+                                                  ) : (
+                                                    <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap">
+                                                      No Relief
+                                                    </span>
+                                                  )}
+                                                </div>
+
+                                                {op.hasReliefDriver ? (
+                                                  <div className="text-[11px] text-slate-700 space-y-0.5 pt-0.5">
+                                                    <div className="font-medium text-[#095c7b] flex items-center gap-1">
+                                                      <UserCheck className="h-3 w-3 shrink-0" />
+                                                      <span>
+                                                        Relief: {op.reliefDriverName || 'Assigned'}
+                                                      </span>
+                                                    </div>
+                                                    {op.reliefDriverPhone && (
+                                                      <div className="flex items-center gap-1 text-slate-600">
+                                                        <Phone className="h-3 w-3 text-slate-400 shrink-0" />
+                                                        <span>{op.reliefDriverPhone}</span>
+                                                      </div>
+                                                    )}
+                                                    {op.coverageNotes && (
+                                                      <p className="text-[10px] text-slate-500 italic">
+                                                        &ldquo;{op.coverageNotes}&rdquo;
+                                                      </p>
+                                                    )}
+                                                  </div>
+                                                ) : (
+                                                  <p className="text-[11px] text-amber-800 italic pt-0.5">
+                                                    {op.noReliefPlan ||
+                                                      entry.noCoveragePlan ||
+                                                      'No relief driver assigned'}
+                                                  </p>
+                                                )}
+                                              </div>
+                                            ))}
+                                          </div>
+                                        );
+                                      }
+
+                                      return (
+                                        <span className="text-xs text-slate-500 italic">
+                                          {entry.noCoveragePlan || 'No covering driver listed'}
+                                        </span>
+                                      );
+                                    })()}
+                                  </TableCell>
+
+                                  {/* Do Customers Know? */}
+                                  <TableCell className="align-top py-3.5 min-w-[140px] w-[155px]">
+                                    <div className="space-y-1.5">
+                                      {entry.customersInformed ? (
+                                        <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
+                                          <CheckCircle2
+                                            className="h-3 w-3 text-emerald-600"
+                                            aria-hidden="true"
+                                          />
+                                          Yes — Informed
+                                        </Badge>
+                                      ) : (
+                                        <Badge className="bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
+                                          <BellRing
+                                            className="h-3 w-3 text-amber-600"
+                                            aria-hidden="true"
+                                          />
+                                          Not Yet Informed
+                                        </Badge>
+                                      )}
+
+                                      {entry.customersInformed &&
+                                        entry.customerNotificationMethod && (
+                                          <div className="text-[11px] text-slate-500">
+                                            Via {entry.customerNotificationMethod}
+                                          </div>
+                                        )}
+
+                                      {!entry.customersInformed &&
+                                        entry.needsHeadOfficeAssistance && (
+                                          <div className="text-[10px] font-bold text-amber-800 bg-amber-100/80 px-1.5 py-0.5 rounded inline-block whitespace-nowrap">
+                                            Requested HO Help
+                                          </div>
+                                        )}
+
+                                      {!entry.customersInformed && !isCancelled && (
+                                        <div>
+                                          <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            disabled={markingInformedId === entry.id}
+                                            onClick={() =>
+                                              handleQuickMarkCustomersInformed(entry)
+                                            }
+                                            className="h-6 px-2 text-[10px] font-semibold border-emerald-300 text-emerald-800 hover:bg-emerald-50 cursor-pointer whitespace-nowrap"
+                                          >
+                                            <Check
+                                              className="h-3 w-3 mr-1"
+                                              aria-hidden="true"
+                                            />
+                                            {markingInformedId === entry.id
+                                              ? 'Updating...'
+                                              : 'Mark Informed'}
+                                          </Button>
+                                        </div>
+                                      )}
+                                    </div>
+                                  </TableCell>
+
+                                  {/* Actions */}
+                                  <TableCell className="align-top py-3.5 text-right whitespace-nowrap w-[150px] min-w-[150px]">
+                                    <div className="inline-flex items-center justify-end gap-1">
+                                      {isAdminOrSuperAdmin && (
+                                        <Tooltip>
+                                          <TooltipTrigger asChild>
+                                            <Button
+                                              type="button"
+                                              variant="ghost"
+                                              size="icon"
+                                              onClick={() =>
+                                                handleGenerateLinkForFranchiseeId(
+                                                  entry.franchiseeId,
+                                                  true
+                                                )
+                                              }
+                                              aria-label={`Copy shareable leave register link for ${entry.franchiseeName || entry.franchiseeId
+                                                }`}
+                                              className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-sky-50 transition-colors cursor-pointer"
+                                            >
+                                              <Share2
+                                                className="h-4 w-4"
+                                                aria-hidden="true"
+                                              />
+                                            </Button>
+                                          </TooltipTrigger>
+                                          <TooltipContent side="top">
+                                            <p className="text-xs font-medium">
+                                              Share leave register link
+                                            </p>
+                                          </TooltipContent>
+                                        </Tooltip>
+                                      )}
+
+                                      <Tooltip>
+                                        <TooltipTrigger asChild>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            onClick={() => setSelectedDetailEntry(entry)}
+                                            aria-label="View full leave details"
+                                            className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-sky-50 transition-colors cursor-pointer"
+                                          >
+                                            <Eye className="h-4 w-4" aria-hidden="true" />
+                                          </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="top">
+                                          <p className="text-xs font-medium">
+                                            View leave details
+                                          </p>
+                                        </TooltipContent>
+                                      </Tooltip>
+
+                                      <Tooltip>
+                                        <TooltipTrigger asChild>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            onClick={() => handleStartEdit(entry)}
+                                            aria-label="Edit leave entry"
+                                            className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-amber-50/70 transition-colors cursor-pointer"
+                                          >
+                                            <Edit3
+                                              className="h-4 w-4"
+                                              aria-hidden="true"
+                                            />
+                                          </Button>
+                                        </TooltipTrigger>
+                                        <TooltipContent side="top">
+                                          <p className="text-xs font-medium">
+                                            Edit leave entry
+                                          </p>
+                                        </TooltipContent>
+                                      </Tooltip>
+
+                                      {(entry.status === 'Upcoming' ||
+                                        entry.status === 'Active') && (
+                                          <Tooltip>
+                                            <TooltipTrigger asChild>
+                                              <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="icon"
+                                                disabled={cancellingId === entry.id}
+                                                onClick={() =>
+                                                  handleCancelLeaveEntry(entry)
+                                                }
+                                                aria-label="Cancel leave period"
+                                                className="h-8 w-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                                              >
+                                                {cancellingId === entry.id ? (
+                                                  <Loader2
+                                                    className="h-4 w-4 animate-spin"
+                                                    aria-hidden="true"
+                                                  />
+                                                ) : (
+                                                  <XCircle
+                                                    className="h-4 w-4"
+                                                    aria-hidden="true"
+                                                  />
+                                                )}
+                                              </Button>
+                                            </TooltipTrigger>
+                                            <TooltipContent side="top">
+                                              <p className="text-xs font-medium">
+                                                Cancel leave period
+                                              </p>
+                                            </TooltipContent>
+                                          </Tooltip>
+                                        )}
+
+                                      {isAdminOrSuperAdmin && (
+                                        <Tooltip>
+                                          <TooltipTrigger asChild>
+                                            <Button
+                                              type="button"
+                                              variant="ghost"
+                                              size="icon"
+                                              disabled={
+                                                isDeletingEntry &&
+                                                deletingEntry?.id === entry.id
+                                              }
+                                              onClick={() => setDeletingEntry(entry)}
+                                              aria-label="Permanently delete leave register (Admin only)"
+                                              className="h-8 w-8 text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                                            >
+                                              <Trash2
+                                                className="h-4 w-4"
+                                                aria-hidden="true"
+                                              />
+                                            </Button>
+                                          </TooltipTrigger>
+                                          <TooltipContent side="top">
+                                            <p className="text-xs font-medium">
+                                              Permanently delete record
+                                            </p>
+                                          </TooltipContent>
+                                        </Tooltip>
+                                      )}
+                                    </div>
+                                  </TableCell>
+                                </TableRow>
+                              );
+                            })}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    </TooltipProvider>
+                  )}
+                </CardContent>
+              </TabsContent>
+
+              {/* TAB 2: FRANCHISEES WORKING AS NORMAL (NO LEAVE) */}
+              <TabsContent value="no_leave" className="m-0 p-0 focus:outline-none">
+                <CardContent className="p-0">
+                  {filteredNoLeaveRecords.length === 0 ? (
+                    <div className="p-12 text-center space-y-3">
+                      <div className="mx-auto w-12 h-12 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-600">
+                        <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
+                      </div>
+                      <div className="space-y-1">
+                        <p className="text-sm font-semibold text-slate-800">
+                          No &ldquo;Working As Normal&rdquo; Declarations Found
+                        </p>
+                        <p className="text-xs text-slate-500 max-w-md mx-auto">
+                          {appliedFilters.searchQuery ||
+                            (!isFranchiseeUser && appliedFilters.selectedFranchiseeFilter !== 'ALL')
+                            ? 'No declarations matched your search/filter.'
+                            : 'When franchisees click "No" in their leave email or confirm that they are not taking leave, their confirmed status will be tracked here.'}
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <TooltipProvider delayDuration={150}>
+                      <div className="overflow-x-auto">
+                        <Table className="min-w-[1050px]">
+                          <TableHeader className="bg-slate-50/90">
+                            <TableRow className="border-b border-slate-200">
+                              <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[150px] w-[170px]">
+                                Franchise Territory
+                              </TableHead>
+                              <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[150px] w-[170px]">
+                                Operational Cycle / Period
+                              </TableHead>
+                              <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[110px] w-[125px]">
+                                Status
+                              </TableHead>
+                              <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[140px] w-[160px]">
+                                Confirmed By
+                              </TableHead>
+                              <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[140px] w-[150px]">
+                                Date &amp; Time Confirmed
+                              </TableHead>
+                              <TableHead className="text-xs font-bold text-slate-700 py-3 min-w-[200px]">
+                                Operational Notes
+                              </TableHead>
+                              <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[130px] w-[145px]">
+                                Response Channel
+                              </TableHead>
+                              <TableHead className="text-xs font-bold text-slate-700 py-3 text-right whitespace-nowrap w-[90px] min-w-[90px]">
+                                Actions
+                              </TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {filteredNoLeaveRecords.map((rec) => (
+                              <TableRow
+                                key={rec.id}
+                                className="border-b border-slate-100 hover:bg-slate-50/70"
+                              >
+                                <TableCell className="py-3">
+                                  <div className="font-bold text-xs text-slate-900">
+                                    {rec.franchiseeName}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 font-mono">
+                                    ID: {rec.franchiseeId}
+                                  </div>
+                                </TableCell>
+                                <TableCell className="py-3">
+                                  <div className="font-bold text-xs text-slate-900">
+                                    {rec.periodName || 'General Cycle'}
+                                  </div>
+                                  {rec.validUntil && (
+                                    <div className="text-[10px] text-slate-500">
+                                      Expires: {formatAusDateDisplay(rec.validUntil.slice(0, 10))}
+                                    </div>
+                                  )}
+                                </TableCell>
+                                <TableCell className="py-3">
                                   <Badge
                                     variant="outline"
-                                    className="text-[10px] font-bold bg-amber-50 text-amber-900 border-amber-300 whitespace-nowrap"
-                                    title={entry.detectedPublicHolidays?.join(', ')}
+                                    className={cn(
+                                      'text-[10px] font-semibold',
+                                      rec.status === 'active'
+                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                        : rec.status === 'superseded'
+                                          ? 'border-amber-300 bg-amber-50 text-amber-800'
+                                          : rec.status === 'expired'
+                                            ? 'border-slate-300 bg-slate-100 text-slate-600'
+                                            : 'border-slate-200 bg-slate-50 text-slate-500'
+                                    )}
                                   >
-                                    Public Holidays Only ({entry.franchiseeState || 'AU'})
+                                    {rec.status === 'active'
+                                      ? 'Active (Working)'
+                                      : rec.status === 'superseded'
+                                        ? 'Superseded (Leave)'
+                                        : rec.status === 'expired'
+                                          ? 'Expired Cycle'
+                                          : 'Archived'}
                                   </Badge>
-                                  {entry.publicHolidayWarningAnswer && (
-                                    <Badge
-                                      variant="outline"
-                                      className={`text-[10px] font-semibold whitespace-nowrap ${
-                                        entry.publicHolidayWarningAnswer === 'Yes'
-                                          ? 'bg-blue-50 text-blue-800 border-blue-200'
-                                          : 'bg-slate-100 text-slate-700 border-slate-200'
-                                      }`}
-                                    >
-                                      Addl Leave: {entry.publicHolidayWarningAnswer}
-                                    </Badge>
-                                  )}
-                                </div>
-                              )}
-                            </TableCell>
-
-                            {/* Status Badge */}
-                            <TableCell className="align-top py-3.5 min-w-[95px] w-[105px]">
-                              {entry.status === 'Active' && (
-                                <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white text-[11px] font-bold whitespace-nowrap">
-                                  Active Now
-                                </Badge>
-                              )}
-                              {entry.status === 'Upcoming' && (
-                                <Badge className="bg-[#095c7b] hover:bg-[#095c7b] text-white text-[11px] font-bold whitespace-nowrap">
-                                  Upcoming
-                                </Badge>
-                              )}
-                              {entry.status === 'Completed' && (
-                                <Badge
-                                  variant="outline"
-                                  className="bg-slate-100 text-slate-700 border-slate-300 text-[11px] font-semibold whitespace-nowrap"
-                                >
-                                  Completed
-                                </Badge>
-                              )}
-                              {entry.status === 'Cancelled' && (
-                                <Badge
-                                  variant="outline"
-                                  className="bg-rose-50 text-rose-700 border-rose-200 text-[11px] font-semibold whitespace-nowrap"
-                                >
-                                  Cancelled
-                                </Badge>
-                              )}
-                            </TableCell>
-
-                            {/* Has Operator Covering? */}
-                            <TableCell className="align-top py-3.5 min-w-[140px] w-[150px]">
-                              {(() => {
-                                const entryOps = normalizeOperatorsOnLeave(
-                                  entry.operatorsOnLeave,
-                                  entry.coveringOperators,
-                                  entry.franchiseeName,
-                                  entry.hasOperatorCovering,
-                                  entry.noCoveragePlan
-                                );
-                                const allCovered =
-                                  entryOps.length > 0 &&
-                                  entryOps.every((o) => o.hasReliefDriver);
-                                const anyCovered = entryOps.some((o) => o.hasReliefDriver);
-                                const coveredCount = entryOps.filter(
-                                  (o) => o.hasReliefDriver
-                                ).length;
-
-                                if (allCovered) {
-                                  return (
-                                    <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
-                                      <CheckCircle2
-                                        className="h-3 w-3 text-emerald-600"
-                                        aria-hidden="true"
-                                      />
-                                      All Covered ({coveredCount}/{entryOps.length})
-                                    </Badge>
-                                  );
-                                }
-                                if (anyCovered) {
-                                  return (
-                                    <Badge className="bg-sky-50 text-sky-800 border border-sky-200 hover:bg-sky-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
-                                      <CheckCircle2
-                                        className="h-3 w-3 text-sky-600"
-                                        aria-hidden="true"
-                                      />
-                                      Partial ({coveredCount}/{entryOps.length})
-                                    </Badge>
-                                  );
-                                }
-                                return (
-                                  <Badge className="bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
-                                    <AlertTriangle
-                                      className="h-3 w-3 text-amber-600"
-                                      aria-hidden="true"
-                                    />
-                                    No Cover
-                                  </Badge>
-                                );
-                              })()}
-                            </TableCell>
-
-                            {/* Operators on Leave & Relief Coverage */}
-                            <TableCell className="align-top py-3.5 min-w-[260px]">
-                              {(() => {
-                                const entryOps = normalizeOperatorsOnLeave(
-                                  entry.operatorsOnLeave,
-                                  entry.coveringOperators,
-                                  entry.franchiseeName,
-                                  entry.hasOperatorCovering,
-                                  entry.noCoveragePlan
-                                );
-
-                                if (entryOps.length > 0) {
-                                  return (
-                                    <div className="space-y-2">
-                                      {entryOps.map((op, opIdx) => (
-                                        <div
-                                          key={op.id || `table-op-${opIdx}`}
-                                          className="rounded-lg border border-slate-200/90 bg-slate-50/70 p-2 text-xs space-y-1"
-                                        >
-                                          <div className="font-bold text-slate-900 flex items-center justify-between gap-1">
-                                            <div className="flex items-center gap-1.5 truncate">
-                                              <span className="truncate">
-                                                {op.operatorName}
-                                              </span>
-                                              {op.isOwner && (
-                                                <Badge className="bg-[#095c7b] text-white text-[10px] px-1 py-0 h-3.5">
-                                                  Owner
-                                                </Badge>
-                                              )}
-                                            </div>
-                                            {op.hasReliefDriver ? (
-                                              <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap">
-                                                {op.shiftScope || 'Covered'}
-                                              </span>
-                                            ) : (
-                                              <span className="text-[10px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded shrink-0 whitespace-nowrap">
-                                                No Relief
-                                              </span>
-                                            )}
-                                          </div>
-
-                                          {op.hasReliefDriver ? (
-                                            <div className="text-[11px] text-slate-700 space-y-0.5 pt-0.5">
-                                              <div className="font-medium text-[#095c7b] flex items-center gap-1">
-                                                <UserCheck className="h-3 w-3 shrink-0" />
-                                                <span>
-                                                  Relief: {op.reliefDriverName || 'Assigned'}
-                                                </span>
-                                              </div>
-                                              {op.reliefDriverPhone && (
-                                                <div className="flex items-center gap-1 text-slate-600">
-                                                  <Phone className="h-3 w-3 text-slate-400 shrink-0" />
-                                                  <span>{op.reliefDriverPhone}</span>
-                                                </div>
-                                              )}
-                                              {op.coverageNotes && (
-                                                <p className="text-[10px] text-slate-500 italic">
-                                                  &ldquo;{op.coverageNotes}&rdquo;
-                                                </p>
-                                              )}
-                                            </div>
-                                          ) : (
-                                            <p className="text-[11px] text-amber-800 italic pt-0.5">
-                                              {op.noReliefPlan ||
-                                                entry.noCoveragePlan ||
-                                                'No relief driver assigned'}
-                                            </p>
-                                          )}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  );
-                                }
-
-                                return (
-                                  <span className="text-xs text-slate-500 italic">
-                                    {entry.noCoveragePlan || 'No covering driver listed'}
-                                  </span>
-                                );
-                              })()}
-                            </TableCell>
-
-                            {/* Do Customers Know? */}
-                            <TableCell className="align-top py-3.5 min-w-[140px] w-[155px]">
-                              <div className="space-y-1.5">
-                                {entry.customersInformed ? (
-                                  <Badge className="bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
-                                    <CheckCircle2
-                                      className="h-3 w-3 text-emerald-600"
-                                      aria-hidden="true"
-                                    />
-                                    Yes — Informed
-                                  </Badge>
-                                ) : (
-                                  <Badge className="bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-50 text-[11px] font-semibold gap-1 whitespace-nowrap">
-                                    <BellRing
-                                      className="h-3 w-3 text-amber-600"
-                                      aria-hidden="true"
-                                    />
-                                    Not Yet Informed
-                                  </Badge>
-                                )}
-
-                                {entry.customersInformed &&
-                                  entry.customerNotificationMethod && (
-                                    <div className="text-[11px] text-slate-500">
-                                      Via {entry.customerNotificationMethod}
-                                    </div>
-                                  )}
-
-                                {!entry.customersInformed &&
-                                  entry.needsHeadOfficeAssistance && (
-                                    <div className="text-[10px] font-bold text-amber-800 bg-amber-100/80 px-1.5 py-0.5 rounded inline-block whitespace-nowrap">
-                                      Requested HO Help
-                                    </div>
-                                  )}
-
-                                {!entry.customersInformed && !isCancelled && (
-                                  <div>
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      size="sm"
-                                      disabled={markingInformedId === entry.id}
-                                      onClick={() =>
-                                        handleQuickMarkCustomersInformed(entry)
-                                      }
-                                      className="h-6 px-2 text-[10px] font-semibold border-emerald-300 text-emerald-800 hover:bg-emerald-50 cursor-pointer whitespace-nowrap"
-                                    >
-                                      <Check
-                                        className="h-3 w-3 mr-1"
-                                        aria-hidden="true"
-                                      />
-                                      {markingInformedId === entry.id
-                                        ? 'Updating...'
-                                        : 'Mark Informed'}
-                                    </Button>
+                                </TableCell>
+                                <TableCell className="py-3">
+                                  <div className="text-xs font-medium text-slate-800">
+                                    {rec.confirmedByName}
                                   </div>
-                                )}
-                              </div>
-                            </TableCell>
-
-                            {/* Actions */}
-                            <TableCell className="align-top py-3.5 text-right whitespace-nowrap w-[150px] min-w-[150px]">
-                              <div className="inline-flex items-center justify-end gap-1">
-                                {isAdminOrSuperAdmin && (
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        onClick={() =>
-                                          handleGenerateLinkForFranchiseeId(
-                                            entry.franchiseeId,
-                                            true
-                                          )
-                                        }
-                                        aria-label={`Copy shareable leave register link for ${
-                                          entry.franchiseeName || entry.franchiseeId
-                                        }`}
-                                        className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-sky-50 transition-colors cursor-pointer"
-                                      >
-                                        <Share2
-                                          className="h-4 w-4"
-                                          aria-hidden="true"
-                                        />
-                                      </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent side="top">
-                                      <p className="text-xs font-medium">
-                                        Share leave register link
-                                      </p>
-                                    </TooltipContent>
-                                  </Tooltip>
-                                )}
-
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      onClick={() => setSelectedDetailEntry(entry)}
-                                      aria-label="View full leave details"
-                                      className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-sky-50 transition-colors cursor-pointer"
-                                    >
-                                      <Eye className="h-4 w-4" aria-hidden="true" />
-                                    </Button>
-                                  </TooltipTrigger>
-                                  <TooltipContent side="top">
-                                    <p className="text-xs font-medium">
-                                      View leave details
+                                  {rec.confirmedByEmail && (
+                                    <div className="text-[11px] text-slate-500">
+                                      {rec.confirmedByEmail}
+                                    </div>
+                                  )}
+                                </TableCell>
+                                <TableCell className="py-3">
+                                  <div className="text-xs font-semibold text-slate-800">
+                                    {new Date(rec.confirmedAt).toLocaleDateString(
+                                      'en-AU',
+                                      {
+                                        day: 'numeric',
+                                        month: 'short',
+                                        year: 'numeric',
+                                      }
+                                    )}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">
+                                    {new Date(rec.confirmedAt).toLocaleTimeString(
+                                      'en-AU',
+                                      {
+                                        hour: '2-digit',
+                                        minute: '2-digit',
+                                        timeZone: 'Australia/Sydney',
+                                      }
+                                    )}{' '}
+                                    AEST
+                                  </div>
+                                </TableCell>
+                                <TableCell className="py-3 max-w-xs">
+                                  {rec.notes ? (
+                                    <p className="text-xs text-slate-700 line-clamp-2">
+                                      {rec.notes}
                                     </p>
-                                  </TooltipContent>
-                                </Tooltip>
-
-                                <Tooltip>
-                                  <TooltipTrigger asChild>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      onClick={() => handleStartEdit(entry)}
-                                      aria-label="Edit leave entry"
-                                      className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-amber-50/70 transition-colors cursor-pointer"
-                                    >
-                                      <Edit3
-                                        className="h-4 w-4"
-                                        aria-hidden="true"
-                                      />
-                                    </Button>
-                                  </TooltipTrigger>
-                                  <TooltipContent side="top">
-                                    <p className="text-xs font-medium">
-                                      Edit leave entry
-                                    </p>
-                                  </TooltipContent>
-                                </Tooltip>
-
-                                {(entry.status === 'Upcoming' ||
-                                  entry.status === 'Active') && (
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        disabled={cancellingId === entry.id}
-                                        onClick={() =>
-                                          handleCancelLeaveEntry(entry)
-                                        }
-                                        aria-label="Cancel leave period"
-                                        className="h-8 w-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
-                                      >
-                                        {cancellingId === entry.id ? (
-                                          <Loader2
-                                            className="h-4 w-4 animate-spin"
-                                            aria-hidden="true"
-                                          />
-                                        ) : (
-                                          <XCircle
-                                            className="h-4 w-4"
-                                            aria-hidden="true"
-                                          />
-                                        )}
-                                      </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent side="top">
-                                      <p className="text-xs font-medium">
-                                        Cancel leave period
-                                      </p>
-                                    </TooltipContent>
-                                  </Tooltip>
-                                )}
-
-                                {isAdminOrSuperAdmin && (
-                                  <Tooltip>
-                                    <TooltipTrigger asChild>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        disabled={
-                                          isDeletingEntry &&
-                                          deletingEntry?.id === entry.id
-                                        }
-                                        onClick={() => setDeletingEntry(entry)}
-                                        aria-label="Permanently delete leave register (Admin only)"
-                                        className="h-8 w-8 text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
-                                      >
-                                        <Trash2
-                                          className="h-4 w-4"
-                                          aria-hidden="true"
-                                        />
-                                      </Button>
-                                    </TooltipTrigger>
-                                    <TooltipContent side="top">
-                                      <p className="text-xs font-medium">
-                                        Permanently delete record
-                                      </p>
-                                    </TooltipContent>
-                                  </Tooltip>
-                                )}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        );
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
-              </TooltipProvider>
-              )}
-            </CardContent>
-          </TabsContent>
-
-          {/* TAB 2: FRANCHISEES WORKING AS NORMAL (NO LEAVE) */}
-          <TabsContent value="no_leave" className="m-0 p-0 focus:outline-none">
-            <CardContent className="p-0">
-              {filteredNoLeaveRecords.length === 0 ? (
-                <div className="p-12 text-center space-y-3">
-                  <div className="mx-auto w-12 h-12 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-600">
-                    <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
-                  </div>
-                  <div className="space-y-1">
-                    <p className="text-sm font-semibold text-slate-800">
-                      No &ldquo;Working As Normal&rdquo; Declarations Found
-                    </p>
-                    <p className="text-xs text-slate-500 max-w-md mx-auto">
-                      {appliedFilters.searchQuery ||
-                      (!isFranchiseeUser && appliedFilters.selectedFranchiseeFilter !== 'ALL')
-                        ? 'No declarations matched your search/filter.'
-                        : 'When franchisees click "No" in their leave email or confirm that they are not taking leave, their confirmed status will be tracked here.'}
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <TooltipProvider delayDuration={150}>
-                  <div className="overflow-x-auto">
-                    <Table className="min-w-[1050px]">
-                      <TableHeader className="bg-slate-50/90">
-                        <TableRow className="border-b border-slate-200">
-                          <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[150px] w-[170px]">
-                            Franchise Territory
-                          </TableHead>
-                          <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[150px] w-[170px]">
-                            Operational Cycle / Period
-                          </TableHead>
-                          <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[110px] w-[125px]">
-                            Status
-                          </TableHead>
-                          <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[140px] w-[160px]">
-                            Confirmed By
-                          </TableHead>
-                          <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[140px] w-[150px]">
-                            Date &amp; Time Confirmed
-                          </TableHead>
-                          <TableHead className="text-xs font-bold text-slate-700 py-3 min-w-[200px]">
-                            Operational Notes
-                          </TableHead>
-                          <TableHead className="text-xs font-bold text-slate-700 py-3 whitespace-nowrap min-w-[130px] w-[145px]">
-                            Response Channel
-                          </TableHead>
-                          <TableHead className="text-xs font-bold text-slate-700 py-3 text-right whitespace-nowrap w-[90px] min-w-[90px]">
-                            Actions
-                          </TableHead>
-                        </TableRow>
-                      </TableHeader>
-                    <TableBody>
-                      {filteredNoLeaveRecords.map((rec) => (
-                        <TableRow
-                          key={rec.id}
-                          className="border-b border-slate-100 hover:bg-slate-50/70"
-                        >
-                          <TableCell className="py-3">
-                            <div className="font-bold text-xs text-slate-900">
-                              {rec.franchiseeName}
-                            </div>
-                            <div className="text-[11px] text-slate-500 font-mono">
-                              ID: {rec.franchiseeId}
-                            </div>
-                          </TableCell>
-                          <TableCell className="py-3">
-                            <div className="font-bold text-xs text-slate-900">
-                              {rec.periodName || 'General Cycle'}
-                            </div>
-                            {rec.validUntil && (
-                              <div className="text-[10px] text-slate-500">
-                                Expires: {formatAusDateDisplay(rec.validUntil.slice(0, 10))}
-                              </div>
-                            )}
-                          </TableCell>
-                          <TableCell className="py-3">
-                            <Badge
-                              variant="outline"
-                              className={cn(
-                                'text-[10px] font-semibold',
-                                rec.status === 'active'
-                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                                  : rec.status === 'superseded'
-                                  ? 'border-amber-300 bg-amber-50 text-amber-800'
-                                  : rec.status === 'expired'
-                                  ? 'border-slate-300 bg-slate-100 text-slate-600'
-                                  : 'border-slate-200 bg-slate-50 text-slate-500'
-                              )}
-                            >
-                              {rec.status === 'active'
-                                ? 'Active (Working)'
-                                : rec.status === 'superseded'
-                                ? 'Superseded (Leave)'
-                                : rec.status === 'expired'
-                                ? 'Expired Cycle'
-                                : 'Archived'}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="py-3">
-                            <div className="text-xs font-medium text-slate-800">
-                              {rec.confirmedByName}
-                            </div>
-                            {rec.confirmedByEmail && (
-                              <div className="text-[11px] text-slate-500">
-                                {rec.confirmedByEmail}
-                              </div>
-                            )}
-                          </TableCell>
-                          <TableCell className="py-3">
-                            <div className="text-xs font-semibold text-slate-800">
-                              {new Date(rec.confirmedAt).toLocaleDateString(
-                                'en-AU',
-                                {
-                                  day: 'numeric',
-                                  month: 'short',
-                                  year: 'numeric',
-                                }
-                              )}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {new Date(rec.confirmedAt).toLocaleTimeString(
-                                'en-AU',
-                                {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                  timeZone: 'Australia/Sydney',
-                                }
-                              )}{' '}
-                              AEST
-                            </div>
-                          </TableCell>
-                          <TableCell className="py-3 max-w-xs">
-                            {rec.notes ? (
-                              <p className="text-xs text-slate-700 line-clamp-2">
-                                {rec.notes}
-                              </p>
-                            ) : (
-                              <span className="text-xs text-slate-400 italic">
-                                Operating normal schedules; no relief driver
-                                required.
-                              </span>
-                            )}
-                          </TableCell>
-                          <TableCell className="py-3">
-                            <Badge
-                              variant="outline"
-                              className={cn(
-                                'text-[10px] font-semibold',
-                                rec.source === 'email_button'
-                                  ? 'border-blue-300 bg-blue-50 text-blue-800'
-                                  : rec.source === 'admin_manual'
-                                  ? 'border-purple-300 bg-purple-50 text-purple-800'
-                                  : 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                              )}
-                            >
-                              {rec.source === 'email_button'
-                                ? 'Email "No" Button'
-                                : rec.source === 'admin_manual'
-                                ? 'Head Office Admin'
-                                : 'Franchisee Portal'}
-                            </Badge>
-                          </TableCell>
-                          <TableCell className="py-3 text-right whitespace-nowrap w-[90px] min-w-[90px]">
-                            <div className="inline-flex items-center justify-end gap-1">
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() => {
-                                      setNoLeaveConfirmedSuccess(false);
-                                      setFormFranchiseeId(rec.franchiseeId);
-                                      setFormFranchiseeName(rec.franchiseeName);
-                                      setNoLeaveNotes(rec.notes || '');
-                                      setIsNoLeaveModalOpen(true);
-                                    }}
-                                    aria-label="Edit operational notes"
-                                    className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-sky-50 transition-colors cursor-pointer"
+                                  ) : (
+                                    <span className="text-xs text-slate-400 italic">
+                                      Operating normal schedules; no relief driver
+                                      required.
+                                    </span>
+                                  )}
+                                </TableCell>
+                                <TableCell className="py-3">
+                                  <Badge
+                                    variant="outline"
+                                    className={cn(
+                                      'text-[10px] font-semibold',
+                                      rec.source === 'email_button'
+                                        ? 'border-blue-300 bg-blue-50 text-blue-800'
+                                        : rec.source === 'admin_manual'
+                                          ? 'border-purple-300 bg-purple-50 text-purple-800'
+                                          : 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                    )}
                                   >
-                                    <Edit3 className="h-4 w-4" aria-hidden="true" />
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent side="top">
-                                  <p className="text-xs font-medium">Edit notes</p>
-                                </TooltipContent>
-                              </Tooltip>
+                                    {rec.source === 'email_button'
+                                      ? 'Email "No" Button'
+                                      : rec.source === 'admin_manual'
+                                        ? 'Head Office Admin'
+                                        : 'Franchisee Portal'}
+                                  </Badge>
+                                </TableCell>
+                                <TableCell className="py-3 text-right whitespace-nowrap w-[90px] min-w-[90px]">
+                                  <div className="inline-flex items-center justify-end gap-1">
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          onClick={() => {
+                                            setNoLeaveConfirmedSuccess(false);
+                                            setFormFranchiseeId(rec.franchiseeId);
+                                            setFormFranchiseeName(rec.franchiseeName);
+                                            setNoLeaveNotes(rec.notes || '');
+                                            setIsNoLeaveModalOpen(true);
+                                          }}
+                                          aria-label="Edit operational notes"
+                                          className="h-8 w-8 text-slate-600 hover:text-[#095c7b] hover:bg-sky-50 transition-colors cursor-pointer"
+                                        >
+                                          <Edit3 className="h-4 w-4" aria-hidden="true" />
+                                        </Button>
+                                      </TooltipTrigger>
+                                      <TooltipContent side="top">
+                                        <p className="text-xs font-medium">Edit notes</p>
+                                      </TooltipContent>
+                                    </Tooltip>
 
-                              <Tooltip>
-                                <TooltipTrigger asChild>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon"
-                                    onClick={() =>
-                                      handleDeleteNoLeave(
-                                        rec.franchiseeId,
-                                        rec.franchiseeName
-                                      )
-                                    }
-                                    aria-label="Clear declaration"
-                                    className="h-8 w-8 text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
-                                  >
-                                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                  </Button>
-                                </TooltipTrigger>
-                                <TooltipContent side="top">
-                                  <p className="text-xs font-medium">Clear declaration</p>
-                                </TooltipContent>
-                              </Tooltip>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              </TooltipProvider>
-              )}
-            </CardContent>
-          </TabsContent>
-        </Tabs>
-      </Card>
-    </div>
-
-      {/* LEAVE ENTRY DETAIL DIALOG */}
-      <Dialog
-        open={Boolean(selectedDetailEntry)}
-        onOpenChange={(open) => {
-          if (!open) setSelectedDetailEntry(null);
-        }}
-      >
-        <DialogContent className="max-w-2xl bg-white max-h-[88vh] overflow-y-auto">
-          {selectedDetailEntry && (
-            <>
-              <DialogHeader>
-                <div className="flex flex-wrap items-center gap-2">
-                  <DialogTitle className="text-lg font-bold text-slate-900">
-                    Leave Registration Details
-                  </DialogTitle>
-                  <Badge className="bg-[#095c7b] text-white text-xs">
-                    {selectedDetailEntry.status}
-                  </Badge>
-                </div>
-                <DialogDescription className="text-xs text-slate-600">
-                  {selectedDetailEntry.franchiseeName} • Submitted by{' '}
-                  {selectedDetailEntry.submittedByName}
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="space-y-4 py-2 text-sm">
-                {/* Admin Shareable Link Box */}
-                {isAdminOrSuperAdmin && (
-                  <div className="rounded-xl border border-sky-200 bg-sky-50/80 p-3.5 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Share2 className="h-4 w-4 text-[#095c7b]" />
-                        <span className="text-xs font-bold text-sky-950">
-                          Shareable Leave Register Link (Email Button Link)
-                        </span>
+                                    <Tooltip>
+                                      <TooltipTrigger asChild>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          onClick={() =>
+                                            handleDeleteNoLeave(
+                                              rec.franchiseeId,
+                                              rec.franchiseeName
+                                            )
+                                          }
+                                          aria-label="Clear declaration"
+                                          className="h-8 w-8 text-slate-400 hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer"
+                                        >
+                                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                                        </Button>
+                                      </TooltipTrigger>
+                                      <TooltipContent side="top">
+                                        <p className="text-xs font-medium">Clear declaration</p>
+                                      </TooltipContent>
+                                    </Tooltip>
+                                  </div>
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleGenerateLinkForFranchiseeId(selectedDetailEntry.franchiseeId, true)}
-                          className="h-7 text-xs bg-white border-sky-300 text-sky-900 font-semibold cursor-pointer gap-1"
-                        >
-                          <Copy className="h-3 w-3" />
-                          Copy Link
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => handleOpenShareLinkDialog(selectedDetailEntry.franchiseeId)}
-                          className="h-7 text-xs text-sky-900 font-semibold cursor-pointer gap-1"
-                        >
-                          <ExternalLink className="h-3 w-3" />
-                          Open Generator Dialog
-                        </Button>
+                    </TooltipProvider>
+                  )}
+                </CardContent>
+              </TabsContent>
+            </Tabs>
+          </Card>
+        </div>
+
+        {/* LEAVE ENTRY DETAIL DIALOG */}
+        <Dialog
+          open={Boolean(selectedDetailEntry)}
+          onOpenChange={(open) => {
+            if (!open) setSelectedDetailEntry(null);
+          }}
+        >
+          <DialogContent className="max-w-2xl bg-white max-h-[88vh] overflow-y-auto">
+            {selectedDetailEntry && (
+              <>
+                <DialogHeader>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <DialogTitle className="text-lg font-bold text-slate-900">
+                      Leave Registration Details
+                    </DialogTitle>
+                    <Badge className="bg-[#095c7b] text-white text-xs">
+                      {selectedDetailEntry.status}
+                    </Badge>
+                  </div>
+                  <DialogDescription className="text-xs text-slate-600">
+                    {selectedDetailEntry.franchiseeName} • Submitted by{' '}
+                    {selectedDetailEntry.submittedByName}
+                  </DialogDescription>
+                </DialogHeader>
+
+                <div className="space-y-4 py-2 text-sm">
+                  {/* Admin Shareable Link Box */}
+                  {isAdminOrSuperAdmin && (
+                    <div className="rounded-xl border border-sky-200 bg-sky-50/80 p-3.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Share2 className="h-4 w-4 text-[#095c7b]" />
+                          <span className="text-xs font-bold text-sky-950">
+                            Shareable Leave Register Link (Email Button Link)
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleGenerateLinkForFranchiseeId(selectedDetailEntry.franchiseeId, true)}
+                            className="h-7 text-xs bg-white border-sky-300 text-sky-900 font-semibold cursor-pointer gap-1"
+                          >
+                            <Copy className="h-3 w-3" />
+                            Copy Link
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleOpenShareLinkDialog(selectedDetailEntry.franchiseeId)}
+                            className="h-7 text-xs text-sky-900 font-semibold cursor-pointer gap-1"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            Open Generator Dialog
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                    <p className="text-[11px] text-sky-800 leading-relaxed">
-                      This is the exact tokenized link generated for <strong>{selectedDetailEntry.franchiseeName}</strong>. You can share it directly with the franchise owner or relief drivers.
-                    </p>
-                  </div>
-                )}
-
-                {/* Dates Summary Box */}
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase text-slate-400 block">
-                      Leave Period
-                    </span>
-                    <span className="font-bold text-slate-900 text-xs">
-                      {formatAusDateDisplay(selectedDetailEntry.startDate)} –{' '}
-                      {formatAusDateDisplay(selectedDetailEntry.endDate)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-bold uppercase text-slate-400 block">
-                      Total Duration
-                    </span>
-                    <span className="font-bold text-[#095c7b] text-xs">
-                      {selectedDetailEntry.totalCalendarDays} Calendar Days (
-                      {selectedDetailEntry.totalBusinessDays} Business Days)
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-bold uppercase text-slate-400 block">
-                      Emergency Phone
-                    </span>
-                    <span className="font-medium text-slate-800 text-xs">
-                      {selectedDetailEntry.emergencyContactPhone || 'Not provided'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Public Holiday & Additional Leave Evaluation Box */}
-                {selectedDetailEntry.isOnlyPublicHolidays && (
-                  <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-4 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <h4 className="text-xs font-bold uppercase tracking-wider text-amber-950 flex items-center gap-1.5">
-                        <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
-                        Public Holiday Leave Verification
-                      </h4>
-                      <Badge className="bg-amber-600 text-white text-[10px] font-bold">
-                        Public Holidays Only ({selectedDetailEntry.franchiseeState || 'AU'})
-                      </Badge>
-                    </div>
-                    <div className="text-xs text-amber-950 space-y-1.5 pt-1">
-                      <p>
-                        <strong className="text-amber-900">Detected Public Holidays:</strong>{' '}
-                        {selectedDetailEntry.detectedPublicHolidays &&
-                        selectedDetailEntry.detectedPublicHolidays.length > 0
-                          ? selectedDetailEntry.detectedPublicHolidays.join(', ')
-                          : 'Official Public Holidays'}
+                      <p className="text-[11px] text-sky-800 leading-relaxed">
+                        This is the exact tokenized link generated for <strong>{selectedDetailEntry.franchiseeName}</strong>. You can share it directly with the franchise owner or relief drivers.
                       </p>
-                      <p>
-                        <strong className="text-amber-900">Warning Prompt:</strong>{' '}
-                        &ldquo;{selectedDetailEntry.publicHolidayWarningPrompt || 'These dates are public holidays. Are you taking additional leave?'}&rdquo;
-                      </p>
-                      <div className="flex items-center gap-2 pt-0.5">
-                        <strong className="text-amber-900">Taking Additional Leave:</strong>
-                        <Badge
-                          className={`text-xs font-bold ${
-                            selectedDetailEntry.publicHolidayWarningAnswer === 'Yes' ||
-                            selectedDetailEntry.isTakingAdditionalLeave
+                    </div>
+                  )}
+
+                  {/* Dates Summary Box */}
+                  <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                        Leave Period
+                      </span>
+                      <span className="font-bold text-slate-900 text-xs">
+                        {formatAusDateDisplay(selectedDetailEntry.startDate)} –{' '}
+                        {formatAusDateDisplay(selectedDetailEntry.endDate)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                        Total Duration
+                      </span>
+                      <span className="font-bold text-[#095c7b] text-xs">
+                        {selectedDetailEntry.totalCalendarDays} Calendar Days (
+                        {selectedDetailEntry.totalBusinessDays} Business Days)
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-bold uppercase text-slate-400 block">
+                        Emergency Phone
+                      </span>
+                      <span className="font-medium text-slate-800 text-xs">
+                        {selectedDetailEntry.emergencyContactPhone || 'Not provided'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Public Holiday & Additional Leave Evaluation Box */}
+                  {selectedDetailEntry.isOnlyPublicHolidays && (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50/90 p-4 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-amber-950 flex items-center gap-1.5">
+                          <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden="true" />
+                          Public Holiday Leave Verification
+                        </h4>
+                        <Badge className="bg-amber-600 text-white text-[10px] font-bold">
+                          Public Holidays Only ({selectedDetailEntry.franchiseeState || 'AU'})
+                        </Badge>
+                      </div>
+                      <div className="text-xs text-amber-950 space-y-1.5 pt-1">
+                        <p>
+                          <strong className="text-amber-900">Detected Public Holidays:</strong>{' '}
+                          {selectedDetailEntry.detectedPublicHolidays &&
+                            selectedDetailEntry.detectedPublicHolidays.length > 0
+                            ? selectedDetailEntry.detectedPublicHolidays.join(', ')
+                            : 'Official Public Holidays'}
+                        </p>
+                        <p>
+                          <strong className="text-amber-900">Warning Prompt:</strong>{' '}
+                          &ldquo;{selectedDetailEntry.publicHolidayWarningPrompt || 'These dates are public holidays. Are you taking additional leave?'}&rdquo;
+                        </p>
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <strong className="text-amber-900">Taking Additional Leave:</strong>
+                          <Badge
+                            className={`text-xs font-bold ${selectedDetailEntry.publicHolidayWarningAnswer === 'Yes' ||
+                              selectedDetailEntry.isTakingAdditionalLeave
                               ? 'bg-blue-600 text-white'
                               : 'bg-slate-700 text-white'
-                          }`}
-                        >
-                          {selectedDetailEntry.publicHolidayWarningAnswer ||
-                            (selectedDetailEntry.isTakingAdditionalLeave ? 'Yes' : 'No')}
-                        </Badge>
-                        {selectedDetailEntry.additionalLeaveNotes && (
-                          <span className="text-slate-600 italic">
-                            ({selectedDetailEntry.additionalLeaveNotes})
-                          </span>
-                        )}
+                              }`}
+                          >
+                            {selectedDetailEntry.publicHolidayWarningAnswer ||
+                              (selectedDetailEntry.isTakingAdditionalLeave ? 'Yes' : 'No')}
+                          </Badge>
+                          {selectedDetailEntry.additionalLeaveNotes && (
+                            <span className="text-slate-600 italic">
+                              ({selectedDetailEntry.additionalLeaveNotes})
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {/* Operators on Leave & Relief Coverage Section */}
-                {(() => {
-                  const detailOps = normalizeOperatorsOnLeave(
-                    selectedDetailEntry.operatorsOnLeave,
-                    selectedDetailEntry.coveringOperators,
-                    selectedDetailEntry.franchiseeName,
-                    selectedDetailEntry.hasOperatorCovering,
-                    selectedDetailEntry.noCoveragePlan
-                  );
-                  const allDetailCovered =
-                    detailOps.length > 0 &&
-                    detailOps.every((o) => o.hasReliefDriver);
-                  const coveredCount = detailOps.filter(
-                    (o) => o.hasReliefDriver
-                  ).length;
+                  {/* Operators on Leave & Relief Coverage Section */}
+                  {(() => {
+                    const detailOps = normalizeOperatorsOnLeave(
+                      selectedDetailEntry.operatorsOnLeave,
+                      selectedDetailEntry.coveringOperators,
+                      selectedDetailEntry.franchiseeName,
+                      selectedDetailEntry.hasOperatorCovering,
+                      selectedDetailEntry.noCoveragePlan
+                    );
+                    const allDetailCovered =
+                      detailOps.length > 0 &&
+                      detailOps.every((o) => o.hasReliefDriver);
+                    const coveredCount = detailOps.filter(
+                      (o) => o.hasReliefDriver
+                    ).length;
 
-                  return (
-                    <div className="rounded-xl border border-slate-200 p-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                          <Users
-                            className="h-4 w-4 text-[#095c7b]"
-                            aria-hidden="true"
-                          />
-                          Operators on Leave &amp; Relief Coverage ({detailOps.length})
-                        </h4>
-                        {allDetailCovered ? (
-                          <Badge className="bg-emerald-600 text-white text-xs">
-                            All Covered ({coveredCount}/{detailOps.length})
-                          </Badge>
-                        ) : coveredCount > 0 ? (
-                          <Badge className="bg-sky-600 text-white text-xs">
-                            Partially Covered ({coveredCount}/{detailOps.length})
-                          </Badge>
-                        ) : (
-                          <Badge className="bg-amber-600 text-white text-xs">
-                            No Relief Drivers Assigned
-                          </Badge>
-                        )}
-                      </div>
+                    return (
+                      <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+                        <div className="flex items-center justify-between">
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                            <Users
+                              className="h-4 w-4 text-[#095c7b]"
+                              aria-hidden="true"
+                            />
+                            Operators on Leave &amp; Relief Coverage ({detailOps.length})
+                          </h4>
+                          {allDetailCovered ? (
+                            <Badge className="bg-emerald-600 text-white text-xs">
+                              All Covered ({coveredCount}/{detailOps.length})
+                            </Badge>
+                          ) : coveredCount > 0 ? (
+                            <Badge className="bg-sky-600 text-white text-xs">
+                              Partially Covered ({coveredCount}/{detailOps.length})
+                            </Badge>
+                          ) : (
+                            <Badge className="bg-amber-600 text-white text-xs">
+                              No Relief Drivers Assigned
+                            </Badge>
+                          )}
+                        </div>
 
-                      <div className="space-y-3">
-                        {detailOps.map((op, idx) => (
-                          <div
-                            key={op.id || `detail-op-${idx}`}
-                            className="rounded-lg bg-slate-50 border border-slate-200 p-3.5 space-y-2 text-xs"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
-                              <div className="flex items-center gap-2">
-                                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#095c7b] text-white text-[10px] font-bold">
-                                  #{idx + 1}
-                                </span>
-                                <span className="font-bold text-slate-900 text-sm">
-                                  {op.operatorName}
-                                </span>
-                                <Badge
-                                  className={cn(
-                                    'text-[10px] px-1.5 py-0 h-4',
-                                    op.isOwner
-                                      ? 'bg-[#095c7b] text-white'
-                                      : 'bg-slate-200 text-slate-800'
-                                  )}
-                                >
-                                  {op.isOwner
-                                    ? 'Franchisee Owner'
-                                    : op.roleOrTitle || 'Operator'}
-                                </Badge>
-                                {op.operatorPhone && (
-                                  <span className="text-[11px] text-slate-500">
-                                    • {op.operatorPhone}
+                        <div className="space-y-3">
+                          {detailOps.map((op, idx) => (
+                            <div
+                              key={op.id || `detail-op-${idx}`}
+                              className="rounded-lg bg-slate-50 border border-slate-200 p-3.5 space-y-2 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#095c7b] text-white text-[10px] font-bold">
+                                    #{idx + 1}
                                   </span>
+                                  <span className="font-bold text-slate-900 text-sm">
+                                    {op.operatorName}
+                                  </span>
+                                  <Badge
+                                    className={cn(
+                                      'text-[10px] px-1.5 py-0 h-4',
+                                      op.isOwner
+                                        ? 'bg-[#095c7b] text-white'
+                                        : 'bg-slate-200 text-slate-800'
+                                    )}
+                                  >
+                                    {op.isOwner
+                                      ? 'Franchisee Owner'
+                                      : op.roleOrTitle || 'Operator'}
+                                  </Badge>
+                                  {op.operatorPhone && (
+                                    <span className="text-[11px] text-slate-500">
+                                      • {op.operatorPhone}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {op.hasReliefDriver ? (
+                                  <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[11px] font-semibold">
+                                    ✓ Relief Driver: {op.shiftScope}
+                                  </Badge>
+                                ) : (
+                                  <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[11px] font-semibold">
+                                    ⚠ No Relief Driver
+                                  </Badge>
                                 )}
                               </div>
 
                               {op.hasReliefDriver ? (
-                                <Badge className="bg-emerald-100 text-emerald-800 border-emerald-300 text-[11px] font-semibold">
-                                  ✓ Relief Driver: {op.shiftScope}
-                                </Badge>
+                                <div className="rounded-md bg-white border border-sky-100 p-2.5 space-y-1.5">
+                                  <div className="text-slate-900 font-bold text-xs flex items-center gap-1.5 text-[#095c7b]">
+                                    <Truck className="h-3.5 w-3.5" />
+                                    <span>
+                                      Relief Driver: {op.reliefDriverName || 'Assigned'}
+                                    </span>
+                                  </div>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-700">
+                                    <div>
+                                      <strong>Phone:</strong>{' '}
+                                      {op.reliefDriverPhone || 'N/A'}
+                                    </div>
+                                    <div>
+                                      <strong>Email:</strong>{' '}
+                                      {op.reliefDriverEmail || 'N/A'}
+                                    </div>
+                                    {op.coverageNotes && (
+                                      <div className="sm:col-span-2 text-slate-600 italic">
+                                        <strong>Coverage Notes:</strong> &ldquo;
+                                        {op.coverageNotes}&rdquo;
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
                               ) : (
-                                <Badge className="bg-amber-100 text-amber-800 border-amber-300 text-[11px] font-semibold">
-                                  ⚠ No Relief Driver
-                                </Badge>
+                                <div className="rounded-md bg-amber-50 border border-amber-200 p-2.5 text-amber-900">
+                                  <strong>Operational Plan during leave:</strong>{' '}
+                                  {op.noReliefPlan ||
+                                    selectedDetailEntry.noCoveragePlan ||
+                                    'No relief driver assigned; runs paused or handled internally.'}
+                                </div>
                               )}
                             </div>
-
-                            {op.hasReliefDriver ? (
-                              <div className="rounded-md bg-white border border-sky-100 p-2.5 space-y-1.5">
-                                <div className="text-slate-900 font-bold text-xs flex items-center gap-1.5 text-[#095c7b]">
-                                  <Truck className="h-3.5 w-3.5" />
-                                  <span>
-                                    Relief Driver: {op.reliefDriverName || 'Assigned'}
-                                  </span>
-                                </div>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-slate-700">
-                                  <div>
-                                    <strong>Phone:</strong>{' '}
-                                    {op.reliefDriverPhone || 'N/A'}
-                                  </div>
-                                  <div>
-                                    <strong>Email:</strong>{' '}
-                                    {op.reliefDriverEmail || 'N/A'}
-                                  </div>
-                                  {op.coverageNotes && (
-                                    <div className="sm:col-span-2 text-slate-600 italic">
-                                      <strong>Coverage Notes:</strong> &ldquo;
-                                      {op.coverageNotes}&rdquo;
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="rounded-md bg-amber-50 border border-amber-200 p-2.5 text-amber-900">
-                                <strong>Operational Plan during leave:</strong>{' '}
-                                {op.noReliefPlan ||
-                                  selectedDetailEntry.noCoveragePlan ||
-                                  'No relief driver assigned; runs paused or handled internally.'}
-                              </div>
-                            )}
-                          </div>
-                        ))}
+                          ))}
+                        </div>
                       </div>
+                    );
+                  })()}
+
+                  {/* Customer Awareness Section */}
+                  <div className="rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                        <BellRing className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
+                        Do Customers Know About This Time Off?
+                      </h4>
+                      {selectedDetailEntry.customersInformed ? (
+                        <Badge className="bg-emerald-600 text-white text-xs">
+                          Yes — Customers Informed
+                        </Badge>
+                      ) : (
+                        <Badge className="bg-amber-600 text-white text-xs">
+                          No — Not Yet Informed
+                        </Badge>
+                      )}
                     </div>
-                  );
-                })()}
 
-                {/* Customer Awareness Section */}
-                <div className="rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
-                      <BellRing className="h-4 w-4 text-[#095c7b]" aria-hidden="true" />
-                      Do Customers Know About This Time Off?
-                    </h4>
-                    {selectedDetailEntry.customersInformed ? (
-                      <Badge className="bg-emerald-600 text-white text-xs">
-                        Yes — Customers Informed
-                      </Badge>
-                    ) : (
-                      <Badge className="bg-amber-600 text-white text-xs">
-                        No — Not Yet Informed
-                      </Badge>
-                    )}
-                  </div>
+                    {selectedDetailEntry.customersInformed &&
+                      selectedDetailEntry.customerNotificationMethod && (
+                        <p className="text-slate-700">
+                          <strong>Notification Method:</strong>{' '}
+                          {selectedDetailEntry.customerNotificationMethod}
+                        </p>
+                      )}
 
-                  {selectedDetailEntry.customersInformed &&
-                    selectedDetailEntry.customerNotificationMethod && (
+                    {!selectedDetailEntry.customersInformed &&
+                      selectedDetailEntry.plannedNotificationDate && (
+                        <p className="text-slate-700">
+                          <strong>Planned Notification Date:</strong>{' '}
+                          {formatAusDateDisplay(
+                            selectedDetailEntry.plannedNotificationDate
+                          )}
+                        </p>
+                      )}
+
+                    {!selectedDetailEntry.customersInformed &&
+                      selectedDetailEntry.needsHeadOfficeAssistance && (
+                        <p className="font-semibold text-amber-800">
+                          • Requested Head Office / Customer Service assistance to notify
+                          customers.
+                        </p>
+                      )}
+
+                    {selectedDetailEntry.customerNotificationNotes && (
                       <p className="text-slate-700">
-                        <strong>Notification Method:</strong>{' '}
-                        {selectedDetailEntry.customerNotificationMethod}
+                        <strong>Customer Notes:</strong>{' '}
+                        {selectedDetailEntry.customerNotificationNotes}
                       </p>
-                    )}
-
-                  {!selectedDetailEntry.customersInformed &&
-                    selectedDetailEntry.plannedNotificationDate && (
-                      <p className="text-slate-700">
-                        <strong>Planned Notification Date:</strong>{' '}
-                        {formatAusDateDisplay(
-                          selectedDetailEntry.plannedNotificationDate
-                        )}
-                      </p>
-                    )}
-
-                  {!selectedDetailEntry.customersInformed &&
-                    selectedDetailEntry.needsHeadOfficeAssistance && (
-                      <p className="font-semibold text-amber-800">
-                        • Requested Head Office / Customer Service assistance to notify
-                        customers.
-                      </p>
-                    )}
-
-                  {selectedDetailEntry.customerNotificationNotes && (
-                    <p className="text-slate-700">
-                      <strong>Customer Notes:</strong>{' '}
-                      {selectedDetailEntry.customerNotificationNotes}
-                    </p>
-                  )}
-                </div>
-
-                {/* Handover Notes */}
-                {selectedDetailEntry.handoverNotes && (
-                  <div className="rounded-xl border border-slate-200 p-4 space-y-1 text-xs">
-                    <h4 className="font-bold uppercase tracking-wider text-slate-700">
-                      General Handover &amp; Access Notes
-                    </h4>
-                    <p className="text-slate-700 whitespace-pre-wrap">
-                      {selectedDetailEntry.handoverNotes}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <DialogFooter className="flex flex-col sm:flex-row items-center justify-between gap-2">
-                {isAdminOrSuperAdmin && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={isDeletingEntry}
-                    onClick={() => {
-                      const target = selectedDetailEntry;
-                      setDeletingEntry(target);
-                    }}
-                    className="text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 cursor-pointer w-full sm:w-auto"
-                  >
-                    <Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                    Delete Record
-                  </Button>
-                )}
-                <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      const target = selectedDetailEntry;
-                      setSelectedDetailEntry(null);
-                      handleStartEdit(target);
-                    }}
-                    className="text-xs font-semibold cursor-pointer"
-                  >
-                    <Edit3 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                    Edit This Leave Record
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={() => setSelectedDetailEntry(null)}
-                    className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold cursor-pointer"
-                  >
-                    Close
-                  </Button>
-                </div>
-              </DialogFooter>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Franchisee Modal: Confirm Not Taking Leave (Working as Normal) */}
-      <Dialog
-        open={isNoLeaveModalOpen}
-        onOpenChange={(open) => {
-          setIsNoLeaveModalOpen(open);
-          if (!open) {
-            setNoLeaveConfirmedSuccess(false);
-          }
-        }}
-      >
-        <DialogContent className="max-w-md bg-white">
-          <DialogHeader>
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-lg bg-emerald-100 text-emerald-800">
-                <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <DialogTitle className="text-lg font-bold text-slate-900">
-                {noLeaveConfirmedSuccess
-                  ? 'Confirmed: Working As Normal'
-                  : 'Confirm Working As Normal'}
-              </DialogTitle>
-            </div>
-            <DialogDescription className="text-xs text-slate-600">
-              {noLeaveConfirmedSuccess
-                ? 'Your response has been recorded. Operations and Customer Service have been notified.'
-                : 'Confirming that your territory has no planned time off and will run services as usual.'}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-2 text-sm">
-            {noLeaveConfirmedSuccess && (
-              <div className="rounded-xl border border-emerald-300 bg-emerald-100/90 p-3.5 flex items-start gap-2.5 text-emerald-950 animate-in fade-in duration-200">
-                <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
-                <div className="text-xs space-y-1">
-                  <p className="font-bold text-emerald-900">
-                    Thank you! Your response is confirmed and recorded.
-                  </p>
-                  <p className="text-emerald-800">
-                    Operations, Dispatch, and Customer Service teams will be notified that your runs will operate as normal.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
-                Franchisee Territory
-              </span>
-              <p className="font-bold text-slate-900 text-sm">
-                {formFranchiseeName ||
-                  tokenFranchiseeInfo?.franchiseeName ||
-                  activeFranName ||
-                  'MailPlus Franchise'}
-              </p>
-              {activeCycle && (
-                <div className="pt-2 border-t border-emerald-200/80 text-xs text-slate-700">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-emerald-950">
-                      Operational Period: {activeCycle.name}
-                    </span>
-                    {activeCycle.validUntil && (
-                      <span className="text-[11px] text-emerald-800">
-                        Expires {formatAusDateDisplay(activeCycle.validUntil.slice(0, 10))}
-                      </span>
                     )}
                   </div>
-                  {activeCycle.startDate && activeCycle.endDate && (
-                    <div className="text-[11px] text-slate-500 mt-0.5">
-                      Coverage: {formatAusDateDisplay(activeCycle.startDate)} – {formatAusDateDisplay(activeCycle.endDate)}
+
+                  {/* Handover Notes */}
+                  {selectedDetailEntry.handoverNotes && (
+                    <div className="rounded-xl border border-slate-200 p-4 space-y-1 text-xs">
+                      <h4 className="font-bold uppercase tracking-wider text-slate-700">
+                        General Handover &amp; Access Notes
+                      </h4>
+                      <p className="text-slate-700 whitespace-pre-wrap">
+                        {selectedDetailEntry.handoverNotes}
+                      </p>
                     </div>
                   )}
                 </div>
-              )}
-              <p className="text-xs text-slate-600 pt-1">
-                Operations, Dispatch, and Customer Service teams will be notified that your runs will operate as normal.
-              </p>
-            </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="no-leave-notes" className="text-xs font-semibold text-slate-800">
-                Operational Notes for Operations / Customer Service (Optional)
-              </Label>
-              <Textarea
-                id="no-leave-notes"
-                placeholder="e.g. Operating all morning pickup and afternoon delivery runs with usual operators."
-                value={noLeaveNotes}
-                onChange={(e) => setNoLeaveNotes(e.target.value)}
-                disabled={noLeaveConfirmedSuccess}
-                rows={3}
-                className="bg-white text-xs resize-none disabled:bg-slate-50 disabled:text-slate-600"
-              />
-            </div>
-          </div>
-
-          <DialogFooter className="flex flex-col sm:flex-row gap-2">
-            {noLeaveConfirmedSuccess ? (
-              <Button
-                type="button"
-                onClick={() => {
-                  setIsNoLeaveModalOpen(false);
-                  setNoLeaveConfirmedSuccess(false);
-                }}
-                className="w-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer h-10 shadow-sm"
-              >
-                <CheckCircle2 className="h-4 w-4 mr-1.5" aria-hidden="true" />
-                Thank You - Please Close Screen
-              </Button>
-            ) : (
-              <>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsNoLeaveModalOpen(false)}
-                  className="text-xs font-semibold cursor-pointer"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  disabled={isSubmittingNoLeave}
-                  onClick={() => handleConfirmNoLeave()}
-                  className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
-                >
-                  {isSubmittingNoLeave ? (
-                    <>
-                      <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden="true" />
-                      Recording...
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                      Confirm: Working as Normal
-                    </>
+                <DialogFooter className="flex flex-col sm:flex-row items-center justify-between gap-2">
+                  {isAdminOrSuperAdmin && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={isDeletingEntry}
+                      onClick={() => {
+                        const target = selectedDetailEntry;
+                        setDeletingEntry(target);
+                      }}
+                      className="text-xs font-semibold text-rose-600 hover:text-rose-700 hover:bg-rose-50 cursor-pointer w-full sm:w-auto"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                      Delete Record
+                    </Button>
                   )}
-                </Button>
+                  <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        const target = selectedDetailEntry;
+                        setSelectedDetailEntry(null);
+                        handleStartEdit(target);
+                      }}
+                      className="text-xs font-semibold cursor-pointer"
+                    >
+                      <Edit3 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                      Edit This Leave Record
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => setSelectedDetailEntry(null)}
+                      className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold cursor-pointer"
+                    >
+                      Close
+                    </Button>
+                  </div>
+                </DialogFooter>
               </>
             )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </DialogContent>
+        </Dialog>
 
-      {/* Admin / Staff Modal: Record Franchisee Working As Normal */}
-      <Dialog open={isAdminNoLeaveModalOpen} onOpenChange={setIsAdminNoLeaveModalOpen}>
-        <DialogContent className="max-w-md bg-white">
-          <DialogHeader>
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-lg bg-emerald-100 text-emerald-800">
-                <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <DialogTitle className="text-lg font-bold text-slate-900">
-                Record Franchisee Working As Normal
-              </DialogTitle>
-            </div>
-            <DialogDescription className="text-xs text-slate-600">
-              Operations record: Mark a franchisee as not taking leave, confirming standard service operations.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-2 text-sm">
-            <div className="space-y-1.5">
-              <Label htmlFor="admin-no-leave-select" className="text-xs font-semibold text-slate-800">
-                Select Franchisee Territory <span className="text-red-600">*</span>
-              </Label>
-              <SearchableSelect
-                id="admin-no-leave-select"
-                value={adminNoLeaveFranId}
-                onValueChange={(val) => setAdminNoLeaveFranId(val)}
-                placeholder="Choose Franchisee Territory..."
-                searchPlaceholder="Search territory..."
-                sortAlphabetically={true}
-                triggerClassName="bg-white h-10 text-sm w-full"
-              >
-                {allFranchisees.map((fran) => (
-                  <SearchableSelectItem key={fran.internalId} value={String(fran.internalId)} label={fran.name}>
-                    {fran.name}
-                  </SearchableSelectItem>
-                ))}
-              </SearchableSelect>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="admin-no-leave-notes" className="text-xs font-semibold text-slate-800">
-                Internal Operational Notes (Optional)
-              </Label>
-              <Textarea
-                id="admin-no-leave-notes"
-                placeholder="e.g. Spoke with franchisee via phone; confirmed 100% operational coverage."
-                value={noLeaveNotes}
-                onChange={(e) => setNoLeaveNotes(e.target.value)}
-                rows={3}
-                className="bg-white text-xs resize-none"
-              />
-            </div>
-          </div>
-
-          <DialogFooter className="flex flex-col sm:flex-row gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setIsAdminNoLeaveModalOpen(false);
-                setAdminNoLeaveFranId('');
-                setNoLeaveNotes('');
-              }}
-              className="text-xs font-semibold cursor-pointer"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              disabled={isSubmittingNoLeave || !adminNoLeaveFranId}
-              onClick={() => handleConfirmNoLeave(adminNoLeaveFranId, noLeaveNotes)}
-              className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
-            >
-              {isSubmittingNoLeave ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden="true" />
-                  Saving...
-                </>
-              ) : (
-                <>
-                  <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                  Save as Working as Normal
-                </>
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Admin / Operations Modal: Generate or Email Personalized Franchisee Leave Link */}
-      <Dialog open={isLinkDialogOpen} onOpenChange={setIsLinkDialogOpen}>
-        <DialogContent className="max-w-xl bg-white">
-          <DialogHeader>
-            <div className="flex items-center gap-2">
-              <Badge className="bg-[#095c7b] text-white font-bold text-[10px] tracking-wide uppercase">
-                Admin &amp; Superadmin Tool
-              </Badge>
-            </div>
-            <DialogTitle className="flex items-center gap-2 text-slate-900 text-lg font-bold">
-              <Share2 className="h-5 w-5 text-[#095c7b]" aria-hidden="true" />
-              Generate Shareable Franchisee Leave Links
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-600 leading-relaxed">
-              Creates the exact personalized, secure tokenized link embedded in the email template&apos;s{' '}
-              <strong>&ldquo;&#10003; Yes &mdash; Register Planned Time Off&rdquo;</strong> button (and the{' '}
-              <strong>&ldquo;&#10005; No &mdash; I Am Not Taking Leave&rdquo;</strong> button). You can copy and share these directly via chat, SMS, WhatsApp, or direct email.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-4 py-2">
-            <div className="space-y-1.5">
-              <Label
-                htmlFor="modal-link-franchisee"
-                className="text-xs font-semibold text-slate-800"
-              >
-                Select Franchisee Territory <span className="text-red-600">*</span>
-              </Label>
-              <SearchableSelect
-                id="modal-link-franchisee"
-                value={linkTargetFranId}
-                onValueChange={(val) => {
-                  setLinkTargetFranId(val);
-                  const matched = allFranchisees.find(
-                    (f) => String(f.internalId) === String(val)
-                  );
-                  if (matched?.email) {
-                    setLinkRecipientEmail(matched.email);
-                  }
-                  // Automatically generate links immediately upon selecting territory
-                  handleGenerateLinkForFranchiseeId(val, false);
-                }}
-                placeholder="Choose Franchisee Territory..."
-                searchPlaceholder="Search territory..."
-                sortAlphabetically={true}
-                triggerClassName="bg-white h-10 text-sm w-full"
-              >
-                {allFranchisees.map((fran) => (
-                  <SearchableSelectItem
-                    key={fran.internalId}
-                    value={String(fran.internalId)}
-                    label={fran.name}
-                  >
-                    {fran.name}
-                  </SearchableSelectItem>
-                ))}
-              </SearchableSelect>
-            </div>
-
-            {/* Generated Yes Link (Email Button: Register Planned Time Off) */}
-            <div className="rounded-xl border-2 border-sky-300 bg-sky-50/70 p-3.5 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <CalendarOff className="h-4 w-4 text-[#095c7b]" />
-                  <span className="text-xs font-bold text-sky-950">
-                    Leave Register Link (Email &ldquo;Yes&rdquo; Button)
-                  </span>
-                  <Badge className="bg-[#095c7b] text-white text-[10px] px-1.5 py-0 h-4">
-                    Main Link
-                  </Badge>
+        {/* Franchisee Modal: Confirm Not Taking Leave (Working as Normal) */}
+        <Dialog
+          open={isNoLeaveModalOpen}
+          onOpenChange={(open) => {
+            setIsNoLeaveModalOpen(open);
+            if (!open) {
+              setNoLeaveConfirmedSuccess(false);
+            }
+          }}
+        >
+          <DialogContent className="max-w-md bg-white">
+            <DialogHeader>
+              <div className="flex items-center gap-2">
+                <div className="p-2 rounded-lg bg-emerald-100 text-emerald-800">
+                  <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
                 </div>
-                <div className="flex items-center gap-1.5">
-                  {generatedLeaveLink && (
-                    <Button
-                      asChild
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2 text-xs text-sky-900 hover:text-sky-950 hover:bg-sky-100 cursor-pointer gap-1"
-                    >
-                      <a href={generatedLeaveLink} target="_blank" rel="noopener noreferrer">
-                        <ExternalLink className="h-3 w-3" />
-                        Test Link
-                      </a>
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={!linkTargetFranId || isGeneratingOrSendingLink}
-                    onClick={async () => {
-                      if (generatedLeaveLink) {
-                        if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                          await navigator.clipboard.writeText(generatedLeaveLink);
-                          toast({
-                            title: 'Copied to Clipboard!',
-                            description: 'Leave register link (email "Yes" button) copied.',
-                          });
-                        }
-                      } else {
-                        await handleGenerateLinkForFranchiseeId(linkTargetFranId, true);
-                      }
-                    }}
-                    className="h-7 text-xs bg-[#095c7b] hover:bg-[#074760] text-white font-bold cursor-pointer gap-1"
-                  >
-                    <Copy className="h-3 w-3 mr-1" aria-hidden="true" />
-                    Copy Link
-                  </Button>
-                </div>
+                <DialogTitle className="text-lg font-bold text-slate-900">
+                  {noLeaveConfirmedSuccess
+                    ? 'Confirmed: Working As Normal'
+                    : 'Confirm Working As Normal'}
+                </DialogTitle>
               </div>
-              <Input
-                readOnly
-                placeholder={isGeneratingOrSendingLink ? 'Generating link...' : 'Select a franchisee territory to generate link...'}
-                value={generatedLeaveLink}
-                className="bg-white text-xs font-mono h-8"
-              />
-              <p className="text-[11px] text-sky-800 leading-snug">
-                When opened, the franchisee or driver is automatically authenticated for their territory to register leave dates and relief drivers.
-              </p>
-            </div>
+              <DialogDescription className="text-xs text-slate-600">
+                {noLeaveConfirmedSuccess
+                  ? 'Your response has been recorded. Operations and Customer Service have been notified.'
+                  : 'Confirming that your territory has no planned time off and will run services as usual.'}
+              </DialogDescription>
+            </DialogHeader>
 
-            {/* Generated No Link (Email Button: Working as Normal) */}
-            <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 p-3.5 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-700" />
-                  <span className="text-xs font-bold text-emerald-950">
-                    &ldquo;Working as Normal&rdquo; Link (Email &ldquo;No&rdquo; Button)
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {generatedNoLeaveLink && (
-                    <Button
-                      asChild
-                      size="sm"
-                      variant="ghost"
-                      className="h-7 px-2 text-xs text-emerald-900 hover:text-emerald-950 hover:bg-emerald-100 cursor-pointer gap-1"
-                    >
-                      <a href={generatedNoLeaveLink} target="_blank" rel="noopener noreferrer">
-                        <ExternalLink className="h-3 w-3" />
-                        Test Link
-                      </a>
-                    </Button>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={!linkTargetFranId || isGeneratingOrSendingLink}
-                    onClick={async () => {
-                      if (generatedNoLeaveLink) {
-                        if (typeof navigator !== 'undefined' && navigator.clipboard) {
-                          await navigator.clipboard.writeText(generatedNoLeaveLink);
-                          toast({
-                            title: 'Copied to Clipboard!',
-                            description: '"Working as Normal" link (email "No" button) copied.',
-                          });
-                        }
-                      } else {
-                        await handleGenerateLinkForFranchiseeId(linkTargetFranId, false);
-                      }
-                    }}
-                    className="h-7 text-xs bg-white border-emerald-300 text-emerald-900 font-semibold hover:bg-emerald-100 cursor-pointer gap-1"
-                  >
-                    <Copy className="h-3 w-3 mr-1" aria-hidden="true" />
-                    Copy Link
-                  </Button>
-                </div>
-              </div>
-              <Input
-                readOnly
-                placeholder={isGeneratingOrSendingLink ? 'Generating link...' : 'Select a franchisee territory to generate link...'}
-                value={generatedNoLeaveLink}
-                className="bg-white text-xs font-mono h-8"
-              />
-              <p className="text-[11px] text-emerald-800 leading-snug">
-                Opens directly to the &ldquo;Not Taking Leave / Working as Normal&rdquo; confirmation modal for this territory.
-              </p>
-            </div>
-
-            <div className="space-y-1.5 pt-1">
-              <Label
-                htmlFor="modal-link-email"
-                className="text-xs font-semibold text-slate-800"
-              >
-                Optional: Dispatch Branded Email to Franchisee
-              </Label>
-              <div className="flex gap-2">
-                <Input
-                  id="modal-link-email"
-                  type="email"
-                  placeholder="e.g. franchisee@mailplus.com.au"
-                  value={linkRecipientEmail}
-                  onChange={(e) => setLinkRecipientEmail(e.target.value)}
-                  className="bg-white h-9 text-xs"
-                />
-                <Button
-                  type="button"
-                  disabled={
-                    isGeneratingOrSendingLink ||
-                    !linkTargetFranId ||
-                    !linkRecipientEmail.trim()
-                  }
-                  onClick={() => handleGenerateOrSendFranchiseeLink(true)}
-                  className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold shrink-0 cursor-pointer h-9 px-3 gap-1"
-                >
-                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
-                  Send Email
-                </Button>
-              </div>
-              <p className="text-[11px] text-slate-500">
-                Emails the branded invitation with both buttons directly to this address.
-              </p>
-            </div>
-          </div>
-
-          <DialogFooter className="flex flex-col sm:flex-row justify-between gap-2 border-t border-slate-100 pt-3">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setIsLinkDialogOpen(false)}
-              className="text-xs cursor-pointer text-slate-600"
-            >
-              Close
-            </Button>
-            <Button
-              type="button"
-              disabled={isGeneratingOrSendingLink || !linkTargetFranId}
-              onClick={() => handleGenerateLinkForFranchiseeId(linkTargetFranId, true)}
-              className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold cursor-pointer gap-1.5"
-            >
-              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-              Copy Main Leave Register Link
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Admin / Operations Modal: Leave Cycle & Reset Manager */}
-      <Dialog open={isCycleManagerOpen} onOpenChange={setIsCycleManagerOpen}>
-        <DialogContent className="max-w-xl bg-white max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
-                <CalendarRange className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <DialogTitle className="text-lg font-bold text-slate-900">
-                Leave Cycle &amp; Reset Manager
-              </DialogTitle>
-            </div>
-            <DialogDescription className="text-xs text-slate-600">
-              Manage operational leave periods (like Christmas / New Year shutdowns) and reset &ldquo;Working as Normal&rdquo; declarations for new cycles.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="space-y-6 py-2 text-sm">
-            {/* Active Cycle Summary Card */}
-            {activeCycle && (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
-                      Active Operational Period
-                    </span>
-                    <h3 className="text-base font-extrabold text-slate-900 mt-0.5">
-                      {activeCycle.name}
-                    </h3>
-                    <p className="text-xs text-slate-600 mt-0.5">
-                      Dates: <strong>{formatAusDateDisplay(activeCycle.startDate)} – {formatAusDateDisplay(activeCycle.endDate)}</strong>
-                      {activeCycle.validUntil && (
-                        <> • Auto-expires: <strong>{formatAusDateDisplay(activeCycle.validUntil.slice(0, 10))}</strong></>
-                      )}
+            <div className="space-y-4 py-2 text-sm">
+              {noLeaveConfirmedSuccess && (
+                <div className="rounded-xl border border-emerald-300 bg-emerald-100/90 p-3.5 flex items-start gap-2.5 text-emerald-950 animate-in fade-in duration-200">
+                  <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" aria-hidden="true" />
+                  <div className="text-xs space-y-1">
+                    <p className="font-bold text-emerald-900">
+                      Thank you! Your response is confirmed and recorded.
+                    </p>
+                    <p className="text-emerald-800">
+                      Operations, Dispatch, and Customer Service teams will be notified that your runs will operate as normal.
                     </p>
                   </div>
-                  <Badge className="bg-emerald-700 text-white text-xs">
-                    ACTIVE NOW
-                  </Badge>
                 </div>
+              )}
 
-                <div className="pt-3 border-t border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="text-xs text-slate-700">
-                    <span className="font-bold text-emerald-900">{kpiMetrics.currentCycleNoLeaveCount}</span> territory declaration(s) currently marked as working normal.
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 space-y-1.5">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
+                  Franchisee Territory
+                </span>
+                <p className="font-bold text-slate-900 text-sm">
+                  {formFranchiseeName ||
+                    tokenFranchiseeInfo?.franchiseeName ||
+                    activeFranName ||
+                    'MailPlus Franchise'}
+                </p>
+                {activeCycle && (
+                  <div className="pt-2 border-t border-emerald-200/80 text-xs text-slate-700">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-emerald-950">
+                        Operational Period: {activeCycle.name}
+                      </span>
+                      {activeCycle.validUntil && (
+                        <span className="text-[11px] text-emerald-800">
+                          Expires {formatAusDateDisplay(activeCycle.validUntil.slice(0, 10))}
+                        </span>
+                      )}
+                    </div>
+                    {activeCycle.startDate && activeCycle.endDate && (
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        Coverage: {formatAusDateDisplay(activeCycle.startDate)} – {formatAusDateDisplay(activeCycle.endDate)}
+                      </div>
+                    )}
                   </div>
+                )}
+                <p className="text-xs text-slate-600 pt-1">
+                  Operations, Dispatch, and Customer Service teams will be notified that your runs will operate as normal.
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="no-leave-notes" className="text-xs font-semibold text-slate-800">
+                  Operational Notes for Operations / Customer Service (Optional)
+                </Label>
+                <Textarea
+                  id="no-leave-notes"
+                  placeholder="e.g. Operating all morning pickup and afternoon delivery runs with usual operators."
+                  value={noLeaveNotes}
+                  onChange={(e) => setNoLeaveNotes(e.target.value)}
+                  disabled={noLeaveConfirmedSuccess}
+                  rows={3}
+                  className="bg-white text-xs resize-none disabled:bg-slate-50 disabled:text-slate-600"
+                />
+              </div>
+            </div>
+
+            <DialogFooter className="flex flex-col sm:flex-row gap-2">
+              {noLeaveConfirmedSuccess ? (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setIsNoLeaveModalOpen(false);
+                    setNoLeaveConfirmedSuccess(false);
+                  }}
+                  className="w-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer h-10 shadow-sm"
+                >
+                  <CheckCircle2 className="h-4 w-4 mr-1.5" aria-hidden="true" />
+                  Thank You - Please Close Screen
+                </Button>
+              ) : (
+                <>
                   <Button
                     type="button"
                     variant="outline"
-                    size="sm"
-                    disabled={isResettingCycle}
-                    onClick={() => handleResetCycle(activeCycle.id)}
-                    className="h-8 text-xs font-semibold bg-white border-amber-300 text-amber-900 hover:bg-amber-50 cursor-pointer shadow-2xs gap-1.5 shrink-0"
+                    onClick={() => setIsNoLeaveModalOpen(false)}
+                    className="text-xs font-semibold cursor-pointer"
                   >
-                    {isResettingCycle ? (
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={isSubmittingNoLeave}
+                    onClick={() => handleConfirmNoLeave()}
+                    className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
+                  >
+                    {isSubmittingNoLeave ? (
                       <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        Resetting...
+                        <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden="true" />
+                        Recording...
                       </>
                     ) : (
                       <>
-                        <RotateCcw className="h-3.5 w-3.5 text-amber-700" />
-                        Archive &amp; Reset Current Declarations
+                        <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                        Confirm: Working as Normal
                       </>
                     )}
+                  </Button>
+                </>
+              )}
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Admin / Staff Modal: Record Franchisee Working As Normal */}
+        <Dialog open={isAdminNoLeaveModalOpen} onOpenChange={setIsAdminNoLeaveModalOpen}>
+          <DialogContent className="max-w-md bg-white">
+            <DialogHeader>
+              <div className="flex items-center gap-2">
+                <div className="p-2 rounded-lg bg-emerald-100 text-emerald-800">
+                  <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <DialogTitle className="text-lg font-bold text-slate-900">
+                  Record Franchisee Working As Normal
+                </DialogTitle>
+              </div>
+              <DialogDescription className="text-xs text-slate-600">
+                Operations record: Mark a franchisee as not taking leave, confirming standard service operations.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4 py-2 text-sm">
+              <div className="space-y-1.5">
+                <Label htmlFor="admin-no-leave-select" className="text-xs font-semibold text-slate-800">
+                  Select Franchisee Territory <span className="text-red-600">*</span>
+                </Label>
+                <SearchableSelect
+                  id="admin-no-leave-select"
+                  value={adminNoLeaveFranId}
+                  onValueChange={(val) => setAdminNoLeaveFranId(val)}
+                  placeholder="Choose Franchisee Territory..."
+                  searchPlaceholder="Search territory..."
+                  sortAlphabetically={true}
+                  triggerClassName="bg-white h-10 text-sm w-full"
+                >
+                  {allFranchisees.map((fran) => (
+                    <SearchableSelectItem key={fran.internalId} value={String(fran.internalId)} label={fran.name}>
+                      {fran.name}
+                    </SearchableSelectItem>
+                  ))}
+                </SearchableSelect>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="admin-no-leave-notes" className="text-xs font-semibold text-slate-800">
+                  Internal Operational Notes (Optional)
+                </Label>
+                <Textarea
+                  id="admin-no-leave-notes"
+                  placeholder="e.g. Spoke with franchisee via phone; confirmed 100% operational coverage."
+                  value={noLeaveNotes}
+                  onChange={(e) => setNoLeaveNotes(e.target.value)}
+                  rows={3}
+                  className="bg-white text-xs resize-none"
+                />
+              </div>
+            </div>
+
+            <DialogFooter className="flex flex-col sm:flex-row gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setIsAdminNoLeaveModalOpen(false);
+                  setAdminNoLeaveFranId('');
+                  setNoLeaveNotes('');
+                }}
+                className="text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={isSubmittingNoLeave || !adminNoLeaveFranId}
+                onClick={() => handleConfirmNoLeave(adminNoLeaveFranId, noLeaveNotes)}
+                className="bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
+              >
+                {isSubmittingNoLeave ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden="true" />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                    Save as Working as Normal
+                  </>
+                )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Admin / Operations Modal: Generate or Email Personalized Franchisee Leave Link */}
+        <Dialog open={isLinkDialogOpen} onOpenChange={setIsLinkDialogOpen}>
+          <DialogContent className="max-w-xl bg-white">
+            <DialogHeader>
+              <div className="flex items-center gap-2">
+                <Badge className="bg-[#095c7b] text-white font-bold text-[10px] tracking-wide uppercase">
+                  Admin &amp; Superadmin Tool
+                </Badge>
+              </div>
+              <DialogTitle className="flex items-center gap-2 text-slate-900 text-lg font-bold">
+                <Share2 className="h-5 w-5 text-[#095c7b]" aria-hidden="true" />
+                Generate Shareable Franchisee Leave Links
+              </DialogTitle>
+              <DialogDescription className="text-xs text-slate-600 leading-relaxed">
+                Creates the exact personalized, secure tokenized link embedded in the email template&apos;s{' '}
+                <strong>&ldquo;&#10003; Yes &mdash; Register Planned Time Off&rdquo;</strong> button (and the{' '}
+                <strong>&ldquo;&#10005; No &mdash; I Am Not Taking Leave&rdquo;</strong> button). You can copy and share these directly via chat, SMS, WhatsApp, or direct email.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="space-y-4 py-2">
+              <div className="space-y-1.5">
+                <Label
+                  htmlFor="modal-link-franchisee"
+                  className="text-xs font-semibold text-slate-800"
+                >
+                  Select Franchisee Territory <span className="text-red-600">*</span>
+                </Label>
+                <SearchableSelect
+                  id="modal-link-franchisee"
+                  value={linkTargetFranId}
+                  onValueChange={(val) => {
+                    setLinkTargetFranId(val);
+                    const matched = allFranchisees.find(
+                      (f) => String(f.internalId) === String(val)
+                    );
+                    if (matched?.email) {
+                      setLinkRecipientEmail(matched.email);
+                    }
+                    // Automatically generate links immediately upon selecting territory
+                    handleGenerateLinkForFranchiseeId(val, false);
+                  }}
+                  placeholder="Choose Franchisee Territory..."
+                  searchPlaceholder="Search territory..."
+                  sortAlphabetically={true}
+                  triggerClassName="bg-white h-10 text-sm w-full"
+                >
+                  {allFranchisees.map((fran) => (
+                    <SearchableSelectItem
+                      key={fran.internalId}
+                      value={String(fran.internalId)}
+                      label={fran.name}
+                    >
+                      {fran.name}
+                    </SearchableSelectItem>
+                  ))}
+                </SearchableSelect>
+              </div>
+
+              {/* Generated Yes Link (Email Button: Register Planned Time Off) */}
+              <div className="rounded-xl border-2 border-sky-300 bg-sky-50/70 p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <CalendarOff className="h-4 w-4 text-[#095c7b]" />
+                    <span className="text-xs font-bold text-sky-950">
+                      Leave Register Link (Email &ldquo;Yes&rdquo; Button)
+                    </span>
+                    <Badge className="bg-[#095c7b] text-white text-[10px] px-1.5 py-0 h-4">
+                      Main Link
+                    </Badge>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {generatedLeaveLink && (
+                      <Button
+                        asChild
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs text-sky-900 hover:text-sky-950 hover:bg-sky-100 cursor-pointer gap-1"
+                      >
+                        <a href={generatedLeaveLink} target="_blank" rel="noopener noreferrer">
+                          <ExternalLink className="h-3 w-3" />
+                          Test Link
+                        </a>
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={!linkTargetFranId || isGeneratingOrSendingLink}
+                      onClick={async () => {
+                        if (generatedLeaveLink) {
+                          if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                            await navigator.clipboard.writeText(generatedLeaveLink);
+                            toast({
+                              title: 'Copied to Clipboard!',
+                              description: 'Leave register link (email "Yes" button) copied.',
+                            });
+                          }
+                        } else {
+                          await handleGenerateLinkForFranchiseeId(linkTargetFranId, true);
+                        }
+                      }}
+                      className="h-7 text-xs bg-[#095c7b] hover:bg-[#074760] text-white font-bold cursor-pointer gap-1"
+                    >
+                      <Copy className="h-3 w-3 mr-1" aria-hidden="true" />
+                      Copy Link
+                    </Button>
+                  </div>
+                </div>
+                <Input
+                  readOnly
+                  placeholder={isGeneratingOrSendingLink ? 'Generating link...' : 'Select a franchisee territory to generate link...'}
+                  value={generatedLeaveLink}
+                  className="bg-white text-xs font-mono h-8"
+                />
+                <p className="text-[11px] text-sky-800 leading-snug">
+                  When opened, the franchisee or driver is automatically authenticated for their territory to register leave dates and relief drivers.
+                </p>
+              </div>
+
+              {/* Generated No Link (Email Button: Working as Normal) */}
+              <div className="rounded-xl border border-emerald-300 bg-emerald-50/70 p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-700" />
+                    <span className="text-xs font-bold text-emerald-950">
+                      &ldquo;Working as Normal&rdquo; Link (Email &ldquo;No&rdquo; Button)
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {generatedNoLeaveLink && (
+                      <Button
+                        asChild
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-xs text-emerald-900 hover:text-emerald-950 hover:bg-emerald-100 cursor-pointer gap-1"
+                      >
+                        <a href={generatedNoLeaveLink} target="_blank" rel="noopener noreferrer">
+                          <ExternalLink className="h-3 w-3" />
+                          Test Link
+                        </a>
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!linkTargetFranId || isGeneratingOrSendingLink}
+                      onClick={async () => {
+                        if (generatedNoLeaveLink) {
+                          if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                            await navigator.clipboard.writeText(generatedNoLeaveLink);
+                            toast({
+                              title: 'Copied to Clipboard!',
+                              description: '"Working as Normal" link (email "No" button) copied.',
+                            });
+                          }
+                        } else {
+                          await handleGenerateLinkForFranchiseeId(linkTargetFranId, false);
+                        }
+                      }}
+                      className="h-7 text-xs bg-white border-emerald-300 text-emerald-900 font-semibold hover:bg-emerald-100 cursor-pointer gap-1"
+                    >
+                      <Copy className="h-3 w-3 mr-1" aria-hidden="true" />
+                      Copy Link
+                    </Button>
+                  </div>
+                </div>
+                <Input
+                  readOnly
+                  placeholder={isGeneratingOrSendingLink ? 'Generating link...' : 'Select a franchisee territory to generate link...'}
+                  value={generatedNoLeaveLink}
+                  className="bg-white text-xs font-mono h-8"
+                />
+                <p className="text-[11px] text-emerald-800 leading-snug">
+                  Opens directly to the &ldquo;Not Taking Leave / Working as Normal&rdquo; confirmation modal for this territory.
+                </p>
+              </div>
+
+              <div className="space-y-1.5 pt-1">
+                <Label
+                  htmlFor="modal-link-email"
+                  className="text-xs font-semibold text-slate-800"
+                >
+                  Optional: Dispatch Branded Email to Franchisee
+                </Label>
+                <div className="flex gap-2">
+                  <Input
+                    id="modal-link-email"
+                    type="email"
+                    placeholder="e.g. franchisee@mailplus.com.au"
+                    value={linkRecipientEmail}
+                    onChange={(e) => setLinkRecipientEmail(e.target.value)}
+                    className="bg-white h-9 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    disabled={
+                      isGeneratingOrSendingLink ||
+                      !linkTargetFranId ||
+                      !linkRecipientEmail.trim()
+                    }
+                    onClick={() => handleGenerateOrSendFranchiseeLink(true)}
+                    className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold shrink-0 cursor-pointer h-9 px-3 gap-1"
+                  >
+                    <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                    Send Email
                   </Button>
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Resetting archives current declarations so franchisees start with a clean slate when the next leave notice is sent out.
+                  Emails the branded invitation with both buttons directly to this address.
                 </p>
               </div>
-            )}
+            </div>
 
-            {/* Create New / Next Leave Cycle Form */}
-            <div className="rounded-xl border border-slate-200 p-4 space-y-4">
+            <DialogFooter className="flex flex-col sm:flex-row justify-between gap-2 border-t border-slate-100 pt-3">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setIsLinkDialogOpen(false)}
+                className="text-xs cursor-pointer text-slate-600"
+              >
+                Close
+              </Button>
+              <Button
+                type="button"
+                disabled={isGeneratingOrSendingLink || !linkTargetFranId}
+                onClick={() => handleGenerateLinkForFranchiseeId(linkTargetFranId, true)}
+                className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold cursor-pointer gap-1.5"
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                Copy Main Leave Register Link
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Admin / Operations Modal: Leave Cycle & Reset Manager */}
+        <Dialog open={isCycleManagerOpen} onOpenChange={setIsCycleManagerOpen}>
+          <DialogContent className="max-w-xl bg-white max-h-[90vh] overflow-y-auto">
+            <DialogHeader>
               <div className="flex items-center gap-2">
-                <Plus className="h-4 w-4 text-[#095c7b]" />
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                  Create / Schedule Next Leave Period
-                </h4>
-              </div>
-
-              <div className="space-y-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="cycle-name" className="text-xs font-semibold text-slate-800">
-                    Cycle / Period Name <span className="text-red-600">*</span>
-                  </Label>
-                  <Input
-                    id="cycle-name"
-                    placeholder="e.g. Christmas & New Year Break 2027–2028 or Easter Break 2027"
-                    value={newCycleName}
-                    onChange={(e) => setNewCycleName(e.target.value)}
-                    className="bg-white h-9 text-xs"
-                  />
+                <div className="p-2 rounded-lg bg-[#095c7b]/10 text-[#095c7b]">
+                  <CalendarRange className="h-5 w-5" aria-hidden="true" />
                 </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="cycle-start" className="text-xs font-semibold text-slate-800">
-                      Coverage Start Date
-                    </Label>
-                    <Input
-                      id="cycle-start"
-                      type="date"
-                      value={newCycleStartDate}
-                      onChange={(e) => setNewCycleStartDate(e.target.value)}
-                      className="bg-white h-9 text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="cycle-end" className="text-xs font-semibold text-slate-800">
-                      Coverage End Date
-                    </Label>
-                    <Input
-                      id="cycle-end"
-                      type="date"
-                      value={newCycleEndDate}
-                      onChange={(e) => {
-                        setNewCycleEndDate(e.target.value);
-                        if (!newCycleValidUntil && e.target.value) {
-                          const endD = new Date(e.target.value);
-                          endD.setDate(endD.getDate() + 5);
-                          setNewCycleValidUntil(endD.toISOString().slice(0, 10));
-                        }
-                      }}
-                      className="bg-white h-9 text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="cycle-valid-until" className="text-xs font-semibold text-slate-800">
-                      Auto-Expiry Date (When &ldquo;No&rdquo; Resets)
-                    </Label>
-                    <Input
-                      id="cycle-valid-until"
-                      type="date"
-                      value={newCycleValidUntil}
-                      onChange={(e) => setNewCycleValidUntil(e.target.value)}
-                      className="bg-white h-9 text-xs"
-                    />
-                    <p className="text-[10px] text-slate-500">
-                      Declarations will automatically expire and reset after this date.
-                    </p>
-                  </div>
-                  <div className="flex items-center space-x-2 pt-6">
-                    <Checkbox
-                      id="cycle-is-annual"
-                      checked={newCycleIsAnnual}
-                      onCheckedChange={(c) => setNewCycleIsAnnual(Boolean(c))}
-                    />
-                    <Label htmlFor="cycle-is-annual" className="text-xs font-medium text-slate-700 cursor-pointer">
-                      Annual Holiday Period
-                    </Label>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="cycle-desc" className="text-xs font-semibold text-slate-800">
-                    Operational Description (Optional)
-                  </Label>
-                  <Input
-                    id="cycle-desc"
-                    placeholder="e.g. Annual network holiday shutdown and relief driver coverage"
-                    value={newCycleDescription}
-                    onChange={(e) => setNewCycleDescription(e.target.value)}
-                    className="bg-white h-9 text-xs"
-                  />
-                </div>
-
-                <div className="pt-2 flex justify-end">
-                  <Button
-                    type="button"
-                    disabled={isSavingCycle || !newCycleName.trim()}
-                    onClick={handleSaveCycle}
-                    className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold cursor-pointer"
-                  >
-                    {isSavingCycle ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
-                        Saving Period...
-                      </>
-                    ) : (
-                      <>
-                        <Plus className="h-3.5 w-3.5 mr-1.5" />
-                        Save &amp; Activate Leave Cycle
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </div>
-            </div>
-
-            {/* Historical Cycles List */}
-            {cycles.length > 0 && (
-              <div className="space-y-2">
-                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-                  All Defined Cycles ({cycles.length})
-                </h4>
-                <div className="space-y-2">
-                  {cycles.map((c) => (
-                    <div
-                      key={c.id}
-                      className={cn(
-                        'p-3 rounded-lg border text-xs flex items-center justify-between gap-3',
-                        c.isActive
-                          ? 'border-emerald-300 bg-emerald-50/50'
-                          : 'border-slate-200 bg-slate-50'
-                      )}
-                    >
-                      <div>
-                        <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                          {c.name}
-                          {c.isActive && (
-                            <Badge className="bg-emerald-600 text-white text-[10px]">
-                              Active
-                            </Badge>
-                          )}
-                        </div>
-                        <p className="text-slate-600 mt-0.5">
-                          {formatAusDateDisplay(c.startDate)} – {formatAusDateDisplay(c.endDate)}
-                          {c.validUntil && ` • Auto-expires ${formatAusDateDisplay(c.validUntil.slice(0, 10))}`}
-                        </p>
-                      </div>
-                      {!c.isActive && isInternalStaff && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={async () => {
-                            const headers = await buildHeaders();
-                            await fetch('/api/franchisee-leave', {
-                              method: 'POST',
-                              headers,
-                              body: JSON.stringify({
-                                action: 'save_cycle',
-                                ...c,
-                                isActive: true,
-                              }),
-                            });
-                            await loadLeaveData(true);
-                          }}
-                          className="h-7 text-xs text-[#095c7b] hover:bg-white cursor-pointer"
-                        >
-                          Set as Active
-                        </Button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsCycleManagerOpen(false)}
-              className="text-xs font-semibold cursor-pointer"
-            >
-              Close
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* MODAL: PUBLIC HOLIDAY SUBMIT WARNING & ADDITIONAL LEAVE QUESTION */}
-      <Dialog
-        open={isPublicHolidayWarningModalOpen}
-        onOpenChange={(open) => {
-          if (!submitting) setIsPublicHolidayWarningModalOpen(open);
-        }}
-      >
-        <DialogContent className="max-w-lg bg-white p-6 rounded-2xl shadow-xl">
-          <DialogHeader className="space-y-2">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
-                <AlertTriangle className="h-6 w-6" aria-hidden="true" />
-              </div>
-              <div>
                 <DialogTitle className="text-lg font-bold text-slate-900">
-                  Public Holiday Leave Warning
+                  Leave Cycle &amp; Reset Manager
                 </DialogTitle>
-                <DialogDescription className="text-xs text-slate-600">
-                  {formFranchiseeName || 'Franchise'} • Territory State:{' '}
-                  <strong className="text-slate-900">{publicHolidayEval.state}</strong>
-                </DialogDescription>
               </div>
-            </div>
-          </DialogHeader>
+              <DialogDescription className="text-xs text-slate-600">
+                Manage operational leave periods (like Christmas / New Year shutdowns) and reset &ldquo;Working as Normal&rdquo; declarations for new cycles.
+              </DialogDescription>
+            </DialogHeader>
 
-          <div className="space-y-4 py-2 text-sm">
-            {/* Warning Callout */}
-            <div className="rounded-xl border-2 border-amber-300 bg-amber-50/90 p-4 space-y-2">
-              <h4 className="font-bold text-amber-950 text-sm leading-snug">
-                These dates are public holidays. Are you taking additional leave?
-              </h4>
-              <p className="text-xs text-amber-900 leading-relaxed">
-                The selected period (
-                <strong>
-                  {formatAusDateDisplay(startDate)} – {formatAusDateDisplay(endDate)}
-                </strong>
-                ) only contains official public holidays in <strong>{publicHolidayEval.state}</strong>:
-              </p>
-              <ul className="text-xs font-semibold text-amber-950 list-disc list-inside space-y-0.5 pl-1">
-                {publicHolidayEval.publicHolidayNames.map((name) => (
-                  <li key={name}>{name}</li>
-                ))}
-              </ul>
-              <p className="text-[11px] text-amber-800 pt-1 leading-snug">
-                MailPlus network operations already observe these official holidays.
-              </p>
-            </div>
-
-            {/* Question & Choices */}
-            <div className="space-y-3">
-              <Label className="text-xs font-bold uppercase tracking-wider text-slate-700 block">
-                Are you taking additional leave? <span className="text-red-600">*</span>
-              </Label>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setAdditionalLeaveChoice('Yes')}
-                  className={`flex flex-col items-start p-3.5 rounded-xl border-2 text-left transition-all ${
-                    additionalLeaveChoice === 'Yes'
-                      ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-sm ring-1 ring-[#095c7b]'
-                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between w-full">
-                    <span className="font-bold text-xs text-slate-900">
-                      Yes, Taking Additional Leave
-                    </span>
-                    <span
-                      className={`h-4 w-4 rounded-full border flex items-center justify-center ${
-                        additionalLeaveChoice === 'Yes'
-                          ? 'border-[#095c7b] bg-[#095c7b] text-white'
-                          : 'border-slate-300 bg-white'
-                      }`}
-                    >
-                      {additionalLeaveChoice === 'Yes' && (
-                        <Check className="h-3 w-3 stroke-[3]" />
-                      )}
-                    </span>
+            <div className="space-y-6 py-2 text-sm">
+              {/* Active Cycle Summary Card */}
+              {activeCycle && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 block">
+                        Active Operational Period
+                      </span>
+                      <h3 className="text-base font-extrabold text-slate-900 mt-0.5">
+                        {activeCycle.name}
+                      </h3>
+                      <p className="text-xs text-slate-600 mt-0.5">
+                        Dates: <strong>{formatAusDateDisplay(activeCycle.startDate)} – {formatAusDateDisplay(activeCycle.endDate)}</strong>
+                        {activeCycle.validUntil && (
+                          <> • Auto-expires: <strong>{formatAusDateDisplay(activeCycle.validUntil.slice(0, 10))}</strong></>
+                        )}
+                      </p>
+                    </div>
+                    <Badge className="bg-emerald-700 text-white text-xs">
+                      ACTIVE NOW
+                    </Badge>
                   </div>
-                  <p className="text-[11px] text-slate-600 mt-1 leading-snug">
-                    I am taking extra personal or run leave adjacent to or beyond these public holidays.
-                  </p>
-                </button>
 
-                <button
-                  type="button"
-                  onClick={() => setAdditionalLeaveChoice('No')}
-                  className={`flex flex-col items-start p-3.5 rounded-xl border-2 text-left transition-all ${
-                    additionalLeaveChoice === 'No'
-                      ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-sm ring-1 ring-[#095c7b]'
-                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between w-full">
-                    <span className="font-bold text-xs text-slate-900">
-                      No, Public Holidays Only
-                    </span>
-                    <span
-                      className={`h-4 w-4 rounded-full border flex items-center justify-center ${
-                        additionalLeaveChoice === 'No'
-                          ? 'border-[#095c7b] bg-[#095c7b] text-white'
-                          : 'border-slate-300 bg-white'
-                      }`}
+                  <div className="pt-3 border-t border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="text-xs text-slate-700">
+                      <span className="font-bold text-emerald-900">{kpiMetrics.currentCycleNoLeaveCount}</span> territory declaration(s) currently marked as working normal.
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isResettingCycle}
+                      onClick={() => handleResetCycle(activeCycle.id)}
+                      className="h-8 text-xs font-semibold bg-white border-amber-300 text-amber-900 hover:bg-amber-50 cursor-pointer shadow-2xs gap-1.5 shrink-0"
                     >
-                      {additionalLeaveChoice === 'No' && (
-                        <Check className="h-3 w-3 stroke-[3]" />
+                      {isResettingCycle ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Resetting...
+                        </>
+                      ) : (
+                        <>
+                          <RotateCcw className="h-3.5 w-3.5 text-amber-700" />
+                          Archive &amp; Reset Current Declarations
+                        </>
                       )}
-                    </span>
+                    </Button>
                   </div>
-                  <p className="text-[11px] text-slate-600 mt-1 leading-snug">
-                    Only taking official public holidays off. Working as normal on all scheduled run days.
+                  <p className="text-[11px] text-slate-500">
+                    Resetting archives current declarations so franchisees start with a clean slate when the next leave notice is sent out.
                   </p>
-                </button>
+                </div>
+              )}
+
+              {/* Create New / Next Leave Cycle Form */}
+              <div className="rounded-xl border border-slate-200 p-4 space-y-4">
+                <div className="flex items-center gap-2">
+                  <Plus className="h-4 w-4 text-[#095c7b]" />
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                    Create / Schedule Next Leave Period
+                  </h4>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cycle-name" className="text-xs font-semibold text-slate-800">
+                      Cycle / Period Name <span className="text-red-600">*</span>
+                    </Label>
+                    <Input
+                      id="cycle-name"
+                      placeholder="e.g. Christmas & New Year Break 2027–2028 or Easter Break 2027"
+                      value={newCycleName}
+                      onChange={(e) => setNewCycleName(e.target.value)}
+                      className="bg-white h-9 text-xs"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cycle-start" className="text-xs font-semibold text-slate-800">
+                        Coverage Start Date
+                      </Label>
+                      <Input
+                        id="cycle-start"
+                        type="date"
+                        value={newCycleStartDate}
+                        onChange={(e) => setNewCycleStartDate(e.target.value)}
+                        className="bg-white h-9 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cycle-end" className="text-xs font-semibold text-slate-800">
+                        Coverage End Date
+                      </Label>
+                      <Input
+                        id="cycle-end"
+                        type="date"
+                        value={newCycleEndDate}
+                        onChange={(e) => {
+                          setNewCycleEndDate(e.target.value);
+                          if (!newCycleValidUntil && e.target.value) {
+                            const endD = new Date(e.target.value);
+                            endD.setDate(endD.getDate() + 5);
+                            setNewCycleValidUntil(endD.toISOString().slice(0, 10));
+                          }
+                        }}
+                        className="bg-white h-9 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="cycle-valid-until" className="text-xs font-semibold text-slate-800">
+                        Auto-Expiry Date (When &ldquo;No&rdquo; Resets)
+                      </Label>
+                      <Input
+                        id="cycle-valid-until"
+                        type="date"
+                        value={newCycleValidUntil}
+                        onChange={(e) => setNewCycleValidUntil(e.target.value)}
+                        className="bg-white h-9 text-xs"
+                      />
+                      <p className="text-[10px] text-slate-500">
+                        Declarations will automatically expire and reset after this date.
+                      </p>
+                    </div>
+                    <div className="flex items-center space-x-2 pt-6">
+                      <Checkbox
+                        id="cycle-is-annual"
+                        checked={newCycleIsAnnual}
+                        onCheckedChange={(c) => setNewCycleIsAnnual(Boolean(c))}
+                      />
+                      <Label htmlFor="cycle-is-annual" className="text-xs font-medium text-slate-700 cursor-pointer">
+                        Annual Holiday Period
+                      </Label>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="cycle-desc" className="text-xs font-semibold text-slate-800">
+                      Operational Description (Optional)
+                    </Label>
+                    <Input
+                      id="cycle-desc"
+                      placeholder="e.g. Annual network holiday shutdown and relief driver coverage"
+                      value={newCycleDescription}
+                      onChange={(e) => setNewCycleDescription(e.target.value)}
+                      className="bg-white h-9 text-xs"
+                    />
+                  </div>
+
+                  <div className="pt-2 flex justify-end">
+                    <Button
+                      type="button"
+                      disabled={isSavingCycle || !newCycleName.trim()}
+                      onClick={handleSaveCycle}
+                      className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold cursor-pointer"
+                    >
+                      {isSavingCycle ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
+                          Saving Period...
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="h-3.5 w-3.5 mr-1.5" />
+                          Save &amp; Activate Leave Cycle
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
               </div>
 
-              {/* Optional notes if user selected Yes */}
-              {additionalLeaveChoice === 'Yes' && (
-                <div className="space-y-1.5 pt-1 animate-in fade-in duration-150">
-                  <Label
-                    htmlFor="additional-leave-notes"
-                    className="text-xs font-semibold text-slate-700"
-                  >
-                    Additional Leave Details (Optional)
-                  </Label>
-                  <Textarea
-                    id="additional-leave-notes"
-                    rows={2}
-                    placeholder="e.g. Taking extra days off before the public holiday / run covered by relief driver"
-                    value={additionalLeaveNotesInput}
-                    onChange={(e) => setAdditionalLeaveNotesInput(e.target.value)}
-                    className="text-xs bg-white"
-                  />
+              {/* Historical Cycles List */}
+              {cycles.length > 0 && (
+                <div className="space-y-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                    All Defined Cycles ({cycles.length})
+                  </h4>
+                  <div className="space-y-2">
+                    {cycles.map((c) => (
+                      <div
+                        key={c.id}
+                        className={cn(
+                          'p-3 rounded-lg border text-xs flex items-center justify-between gap-3',
+                          c.isActive
+                            ? 'border-emerald-300 bg-emerald-50/50'
+                            : 'border-slate-200 bg-slate-50'
+                        )}
+                      >
+                        <div>
+                          <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                            {c.name}
+                            {c.isActive && (
+                              <Badge className="bg-emerald-600 text-white text-[10px]">
+                                Active
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-slate-600 mt-0.5">
+                            {formatAusDateDisplay(c.startDate)} – {formatAusDateDisplay(c.endDate)}
+                            {c.validUntil && ` • Auto-expires ${formatAusDateDisplay(c.validUntil.slice(0, 10))}`}
+                          </p>
+                        </div>
+                        {!c.isActive && isInternalStaff && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={async () => {
+                              const headers = await buildHeaders();
+                              await fetch('/api/franchisee-leave', {
+                                method: 'POST',
+                                headers,
+                                body: JSON.stringify({
+                                  action: 'save_cycle',
+                                  ...c,
+                                  isActive: true,
+                                }),
+                              });
+                              await loadLeaveData(true);
+                            }}
+                            className="h-7 text-xs text-[#095c7b] hover:bg-white cursor-pointer"
+                          >
+                            Set as Active
+                          </Button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
-          </div>
 
-          <DialogFooter className="flex-col sm:flex-row gap-2 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setIsPublicHolidayWarningModalOpen(false)}
-              disabled={submitting}
-              className="w-full sm:w-auto text-xs"
-            >
-              Adjust Dates
-            </Button>
-            <Button
-              type="button"
-              disabled={submitting || !additionalLeaveChoice}
-              onClick={() => {
-                if (!additionalLeaveChoice) return;
-                executeSubmitLeave({
-                  isTakingAdditionalLeave: additionalLeaveChoice === 'Yes',
-                  additionalLeaveNotes: additionalLeaveNotesInput.trim(),
-                  publicHolidayWarningAnswer: additionalLeaveChoice,
-                });
-              }}
-              className="w-full sm:w-auto bg-[#095c7b] hover:bg-[#095c7b]/90 text-white font-bold text-xs"
-            >
-              {submitting ? 'Saving Leave...' : 'Confirm & Register Time Off'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsCycleManagerOpen(false)}
+                className="text-xs font-semibold cursor-pointer"
+              >
+                Close
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
-      {/* MODAL: DUPLICATE / OVERLAPPING LEAVE SUBMISSION WARNING */}
-      <Dialog
-        open={isDuplicateWarningModalOpen}
-        onOpenChange={(open) => {
-          if (!submitting) setIsDuplicateWarningModalOpen(open);
-        }}
-      >
-        <DialogContent className="max-w-lg bg-white p-6 rounded-2xl shadow-xl">
-          <DialogHeader className="space-y-2">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
-                <AlertTriangle className="h-6 w-6" aria-hidden="true" />
-              </div>
-              <div>
-                <DialogTitle className="text-lg font-bold text-slate-900">
-                  Leave Already Submitted for These Dates
-                </DialogTitle>
-                <DialogDescription className="text-xs text-slate-600">
-                  {formFranchiseeName || activeFranName || 'Franchise'} • Overlapping Leave Detected
-                </DialogDescription>
-              </div>
-            </div>
-          </DialogHeader>
-
-          <div className="space-y-4 py-2 text-sm">
-            <div className="rounded-xl border-2 border-amber-300 bg-amber-50/90 p-4 space-y-2.5">
-              <h4 className="font-bold text-amber-950 text-sm leading-snug">
-                {serverConflictData?.message ||
-                  `An active leave registration is already on record for ${activeFranName || formFranchiseeName} during this period.`}
-              </h4>
-              <div className="rounded-lg border border-amber-200 bg-white/90 p-3 space-y-2 text-xs">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <span className="font-bold block text-slate-500 text-[11px] uppercase tracking-wider">
-                      Dates on Record
-                    </span>
-                    <span className="font-semibold text-slate-900">
-                      {formatAusDateDisplay(
-                        serverConflictData?.existingEntry?.startDate ||
-                          overlappingLeaveEval.primaryConflict?.startDate ||
-                          ''
-                      )}{' '}
-                      &ndash;{' '}
-                      {formatAusDateDisplay(
-                        serverConflictData?.existingEntry?.endDate ||
-                          overlappingLeaveEval.primaryConflict?.endDate ||
-                          ''
-                      )}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="font-bold block text-slate-500 text-[11px] uppercase tracking-wider">
-                      Operator(s) on Leave
-                    </span>
-                    <span className="font-semibold text-slate-900">
-                      {(
-                        serverConflictData?.existingEntry?.operatorsOnLeave ||
-                        overlappingLeaveEval.primaryConflict?.operatorsOnLeave ||
-                        []
-                      )
-                        .map((o) => o.operatorName)
-                        .join(', ') || 'Franchisee Owner / Driver'}
-                    </span>
-                  </div>
+        {/* MODAL: PUBLIC HOLIDAY SUBMIT WARNING & ADDITIONAL LEAVE QUESTION */}
+        <Dialog
+          open={isPublicHolidayWarningModalOpen}
+          onOpenChange={(open) => {
+            if (!submitting) setIsPublicHolidayWarningModalOpen(open);
+          }}
+        >
+          <DialogContent className="max-w-lg bg-white p-6 rounded-2xl shadow-xl">
+            <DialogHeader className="space-y-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                  <AlertTriangle className="h-6 w-6" aria-hidden="true" />
                 </div>
-                <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                  <span className="text-slate-500">
-                    Relief Coverage:
-                  </span>
-                  <span className="font-semibold text-slate-800">
-                    {(serverConflictData?.existingEntry || overlappingLeaveEval.primaryConflict)?.hasOperatorCovering
-                      ? 'Relief Driver Covered'
-                      : 'No Coverage Plan'}
-                  </span>
+                <div>
+                  <DialogTitle className="text-lg font-bold text-slate-900">
+                    Public Holiday Leave Warning
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-slate-600">
+                    {formFranchiseeName || 'Franchise'} • Territory State:{' '}
+                    <strong className="text-slate-900">{publicHolidayEval.state}</strong>
+                  </DialogDescription>
                 </div>
               </div>
-            </div>
+            </DialogHeader>
 
-            <p className="text-xs text-slate-600 leading-relaxed">
-              To avoid creating duplicate registrations for the same dates, you can{' '}
-              <strong>edit your existing leave registration</strong> to update dates or operators. Or, if this is a separate shift or operator, you may confirm and submit as an additional leave record.
-            </p>
-          </div>
-
-          <DialogFooter className="flex-col sm:flex-row gap-2 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setIsDuplicateWarningModalOpen(false);
-                setWizardStep(1);
-              }}
-              disabled={submitting}
-              className="w-full sm:w-auto text-xs"
-            >
-              Cancel &amp; Change Dates
-            </Button>
-            <Button
-              type="button"
-              onClick={() => {
-                const conflict =
-                  serverConflictData?.existingEntry || overlappingLeaveEval.primaryConflict;
-                setIsDuplicateWarningModalOpen(false);
-                if (conflict) {
-                  handleStartEdit(conflict);
-                }
-              }}
-              disabled={submitting}
-              className="w-full sm:w-auto bg-[#095c7b] hover:bg-[#074760] text-white font-bold text-xs"
-            >
-              <Edit3 className="h-3.5 w-3.5 mr-1.5" />
-              Edit Existing Leave Instead
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={submitting}
-              onClick={async () => {
-                setIsDuplicateWarningModalOpen(false);
-                setDismissedOverlapWarning(true);
-                await executeSubmitLeave(undefined, { allowOverlap: true });
-              }}
-              className="w-full sm:w-auto bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold text-xs"
-            >
-              Submit as Additional Leave
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Permanent Delete Confirmation Dialog (Admins Only) */}
-      <AlertDialog
-        open={Boolean(deletingEntry)}
-        onOpenChange={(open) => {
-          if (!open && !isDeletingEntry) {
-            setDeletingEntry(null);
-          }
-        }}
-      >
-        <AlertDialogContent className="bg-white max-w-md">
-          <AlertDialogHeader>
-            <AlertDialogTitle className="flex items-center gap-2 text-rose-700 text-base font-bold">
-              <AlertTriangle className="h-5 w-5 text-rose-600 flex-shrink-0" aria-hidden="true" />
-              Permanently Delete Leave Registration?
-            </AlertDialogTitle>
-            <AlertDialogDescription asChild>
-              <div className="text-xs text-slate-600 space-y-3 pt-2">
-                <p>
-                  Are you sure you want to permanently delete the leave registration for{' '}
-                  <strong className="text-slate-900 font-semibold">{deletingEntry?.franchiseeName}</strong>?
+            <div className="space-y-4 py-2 text-sm">
+              {/* Warning Callout */}
+              <div className="rounded-xl border-2 border-amber-300 bg-amber-50/90 p-4 space-y-2">
+                <h4 className="font-bold text-amber-950 text-sm leading-snug">
+                  These dates are public holidays. Are you taking additional leave?
+                </h4>
+                <p className="text-xs text-amber-900 leading-relaxed">
+                  The selected period (
+                  <strong>
+                    {formatAusDateDisplay(startDate)} – {formatAusDateDisplay(endDate)}
+                  </strong>
+                  ) only contains official public holidays in <strong>{publicHolidayEval.state}</strong>:
                 </p>
-                {deletingEntry && (
-                  <div className="p-3 rounded-lg bg-rose-50/70 border border-rose-200 text-slate-800 space-y-1">
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-rose-900">Period:</span>
-                      <span className="font-bold text-slate-900">
-                        {formatAusDateDisplay(deletingEntry.startDate)} &ndash;{' '}
-                        {formatAusDateDisplay(deletingEntry.endDate)}
+                <ul className="text-xs font-semibold text-amber-950 list-disc list-inside space-y-0.5 pl-1">
+                  {publicHolidayEval.publicHolidayNames.map((name) => (
+                    <li key={name}>{name}</li>
+                  ))}
+                </ul>
+                <p className="text-[11px] text-amber-800 pt-1 leading-snug">
+                  MailPlus network operations already observe these official holidays.
+                </p>
+              </div>
+
+              {/* Question & Choices */}
+              <div className="space-y-3">
+                <Label className="text-xs font-bold uppercase tracking-wider text-slate-700 block">
+                  Are you taking additional leave? <span className="text-red-600">*</span>
+                </Label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setAdditionalLeaveChoice('Yes')}
+                    className={`flex flex-col items-start p-3.5 rounded-xl border-2 text-left transition-all ${additionalLeaveChoice === 'Yes'
+                      ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-sm ring-1 ring-[#095c7b]'
+                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="font-bold text-xs text-slate-900">
+                        Yes, Taking Additional Leave
+                      </span>
+                      <span
+                        className={`h-4 w-4 rounded-full border flex items-center justify-center ${additionalLeaveChoice === 'Yes'
+                          ? 'border-[#095c7b] bg-[#095c7b] text-white'
+                          : 'border-slate-300 bg-white'
+                          }`}
+                      >
+                        {additionalLeaveChoice === 'Yes' && (
+                          <Check className="h-3 w-3 stroke-[3]" />
+                        )}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-rose-900">Status:</span>
-                      <Badge className="text-[10px] bg-slate-800 text-white">
-                        {deletingEntry.status}
-                      </Badge>
+                    <p className="text-[11px] text-slate-600 mt-1 leading-snug">
+                      I am taking extra personal or run leave adjacent to or beyond these public holidays.
+                    </p>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setAdditionalLeaveChoice('No')}
+                    className={`flex flex-col items-start p-3.5 rounded-xl border-2 text-left transition-all ${additionalLeaveChoice === 'No'
+                      ? 'border-[#095c7b] bg-[#095c7b]/5 shadow-sm ring-1 ring-[#095c7b]'
+                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span className="font-bold text-xs text-slate-900">
+                        No, Public Holidays Only
+                      </span>
+                      <span
+                        className={`h-4 w-4 rounded-full border flex items-center justify-center ${additionalLeaveChoice === 'No'
+                          ? 'border-[#095c7b] bg-[#095c7b] text-white'
+                          : 'border-slate-300 bg-white'
+                          }`}
+                      >
+                        {additionalLeaveChoice === 'No' && (
+                          <Check className="h-3 w-3 stroke-[3]" />
+                        )}
+                      </span>
                     </div>
-                    <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-rose-900">Submitted By:</span>
-                      <span>{deletingEntry.submittedByName}</span>
-                    </div>
+                    <p className="text-[11px] text-slate-600 mt-1 leading-snug">
+                      Only taking official public holidays off. Working as normal on all scheduled run days.
+                    </p>
+                  </button>
+                </div>
+
+                {/* Optional notes if user selected Yes */}
+                {additionalLeaveChoice === 'Yes' && (
+                  <div className="space-y-1.5 pt-1 animate-in fade-in duration-150">
+                    <Label
+                      htmlFor="additional-leave-notes"
+                      className="text-xs font-semibold text-slate-700"
+                    >
+                      Additional Leave Details (Optional)
+                    </Label>
+                    <Textarea
+                      id="additional-leave-notes"
+                      rows={2}
+                      placeholder="e.g. Taking extra days off before the public holiday / run covered by relief driver"
+                      value={additionalLeaveNotesInput}
+                      onChange={(e) => setAdditionalLeaveNotesInput(e.target.value)}
+                      className="text-xs bg-white"
+                    />
                   </div>
                 )}
-                <p className="text-slate-500 font-medium">
-                  This record will be completely removed from the database and will no longer appear on rosters, reports, or the leave calendar. This action cannot be undone.
-                </p>
               </div>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter className="flex-col sm:flex-row gap-2 pt-2">
-            <AlertDialogCancel
-              disabled={isDeletingEntry}
-              onClick={() => setDeletingEntry(null)}
-              className="w-full sm:w-auto text-xs font-semibold cursor-pointer"
-            >
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction
-              disabled={isDeletingEntry}
-              onClick={(e) => {
-                e.preventDefault();
-                if (deletingEntry) {
-                  handleDeleteLeaveEntry(deletingEntry);
-                }
-              }}
-              className="w-full sm:w-auto bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs gap-1.5 cursor-pointer"
-            >
-              {isDeletingEntry ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden="true" />
-                  Deleting Record...
-                </>
-              ) : (
-                <>
-                  <Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-                  Confirm Permanent Delete
-                </>
-              )}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+            </div>
+
+            <DialogFooter className="flex-col sm:flex-row gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsPublicHolidayWarningModalOpen(false)}
+                disabled={submitting}
+                className="w-full sm:w-auto text-xs"
+              >
+                Adjust Dates
+              </Button>
+              <Button
+                type="button"
+                disabled={submitting || !additionalLeaveChoice}
+                onClick={() => {
+                  if (!additionalLeaveChoice) return;
+                  executeSubmitLeave({
+                    isTakingAdditionalLeave: additionalLeaveChoice === 'Yes',
+                    additionalLeaveNotes: additionalLeaveNotesInput.trim(),
+                    publicHolidayWarningAnswer: additionalLeaveChoice,
+                  });
+                }}
+                className="w-full sm:w-auto bg-[#095c7b] hover:bg-[#095c7b]/90 text-white font-bold text-xs"
+              >
+                {submitting ? 'Saving Leave...' : 'Confirm & Register Time Off'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* MODAL: DUPLICATE / OVERLAPPING LEAVE SUBMISSION WARNING */}
+        <Dialog
+          open={isDuplicateWarningModalOpen}
+          onOpenChange={(open) => {
+            if (!submitting) setIsDuplicateWarningModalOpen(open);
+          }}
+        >
+          <DialogContent className="max-w-lg bg-white p-6 rounded-2xl shadow-xl">
+            <DialogHeader className="space-y-2">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-800">
+                  <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+                </div>
+                <div>
+                  <DialogTitle className="text-lg font-bold text-slate-900">
+                    Leave Already Submitted for These Dates
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-slate-600">
+                    {formFranchiseeName || activeFranName || 'Franchise'} • Overlapping Leave Detected
+                  </DialogDescription>
+                </div>
+              </div>
+            </DialogHeader>
+
+            <div className="space-y-4 py-2 text-sm">
+              <div className="rounded-xl border-2 border-amber-300 bg-amber-50/90 p-4 space-y-2.5">
+                <h4 className="font-bold text-amber-950 text-sm leading-snug">
+                  {serverConflictData?.message ||
+                    `An active leave registration is already on record for ${activeFranName || formFranchiseeName} during this period.`}
+                </h4>
+                <div className="rounded-lg border border-amber-200 bg-white/90 p-3 space-y-2 text-xs">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <span className="font-bold block text-slate-500 text-[11px] uppercase tracking-wider">
+                        Dates on Record
+                      </span>
+                      <span className="font-semibold text-slate-900">
+                        {formatAusDateDisplay(
+                          serverConflictData?.existingEntry?.startDate ||
+                          overlappingLeaveEval.primaryConflict?.startDate ||
+                          ''
+                        )}{' '}
+                        &ndash;{' '}
+                        {formatAusDateDisplay(
+                          serverConflictData?.existingEntry?.endDate ||
+                          overlappingLeaveEval.primaryConflict?.endDate ||
+                          ''
+                        )}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="font-bold block text-slate-500 text-[11px] uppercase tracking-wider">
+                        Operator(s) on Leave
+                      </span>
+                      <span className="font-semibold text-slate-900">
+                        {(
+                          serverConflictData?.existingEntry?.operatorsOnLeave ||
+                          overlappingLeaveEval.primaryConflict?.operatorsOnLeave ||
+                          []
+                        )
+                          .map((o) => o.operatorName)
+                          .join(', ') || 'Franchisee Owner / Driver'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between text-[11px]">
+                    <span className="text-slate-500">
+                      Relief Coverage:
+                    </span>
+                    <span className="font-semibold text-slate-800">
+                      {(serverConflictData?.existingEntry || overlappingLeaveEval.primaryConflict)?.hasOperatorCovering
+                        ? 'Relief Driver Covered'
+                        : 'No Coverage Plan'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-600 leading-relaxed">
+                To avoid creating duplicate registrations for the same dates, you can{' '}
+                <strong>edit your existing leave registration</strong> to update dates or operators. Or, if this is a separate shift or operator, you may confirm and submit as an additional leave record.
+              </p>
+            </div>
+
+            <DialogFooter className="flex-col sm:flex-row gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setIsDuplicateWarningModalOpen(false);
+                  setWizardStep(1);
+                }}
+                disabled={submitting}
+                className="w-full sm:w-auto text-xs"
+              >
+                Cancel &amp; Change Dates
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  const conflict =
+                    serverConflictData?.existingEntry || overlappingLeaveEval.primaryConflict;
+                  setIsDuplicateWarningModalOpen(false);
+                  if (conflict) {
+                    handleStartEdit(conflict);
+                  }
+                }}
+                disabled={submitting}
+                className="w-full sm:w-auto bg-[#095c7b] hover:bg-[#074760] text-white font-bold text-xs"
+              >
+                <Edit3 className="h-3.5 w-3.5 mr-1.5" />
+                Edit Existing Leave Instead
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={submitting}
+                onClick={async () => {
+                  setIsDuplicateWarningModalOpen(false);
+                  setDismissedOverlapWarning(true);
+                  await executeSubmitLeave(undefined, { allowOverlap: true });
+                }}
+                className="w-full sm:w-auto bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold text-xs"
+              >
+                Submit as Additional Leave
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Permanent Delete Confirmation Dialog (Admins Only) */}
+        <AlertDialog
+          open={Boolean(deletingEntry)}
+          onOpenChange={(open) => {
+            if (!open && !isDeletingEntry) {
+              setDeletingEntry(null);
+            }
+          }}
+        >
+          <AlertDialogContent className="bg-white max-w-md">
+            <AlertDialogHeader>
+              <AlertDialogTitle className="flex items-center gap-2 text-rose-700 text-base font-bold">
+                <AlertTriangle className="h-5 w-5 text-rose-600 flex-shrink-0" aria-hidden="true" />
+                Permanently Delete Leave Registration?
+              </AlertDialogTitle>
+              <AlertDialogDescription asChild>
+                <div className="text-xs text-slate-600 space-y-3 pt-2">
+                  <p>
+                    Are you sure you want to permanently delete the leave registration for{' '}
+                    <strong className="text-slate-900 font-semibold">{deletingEntry?.franchiseeName}</strong>?
+                  </p>
+                  {deletingEntry && (
+                    <div className="p-3 rounded-lg bg-rose-50/70 border border-rose-200 text-slate-800 space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-rose-900">Period:</span>
+                        <span className="font-bold text-slate-900">
+                          {formatAusDateDisplay(deletingEntry.startDate)} &ndash;{' '}
+                          {formatAusDateDisplay(deletingEntry.endDate)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-rose-900">Status:</span>
+                        <Badge className="text-[10px] bg-slate-800 text-white">
+                          {deletingEntry.status}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-rose-900">Submitted By:</span>
+                        <span>{deletingEntry.submittedByName}</span>
+                      </div>
+                    </div>
+                  )}
+                  <p className="text-slate-500 font-medium">
+                    This record will be completely removed from the database and will no longer appear on rosters, reports, or the leave calendar. This action cannot be undone.
+                  </p>
+                </div>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="flex-col sm:flex-row gap-2 pt-2">
+              <AlertDialogCancel
+                disabled={isDeletingEntry}
+                onClick={() => setDeletingEntry(null)}
+                className="w-full sm:w-auto text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                disabled={isDeletingEntry}
+                onClick={(e) => {
+                  e.preventDefault();
+                  if (deletingEntry) {
+                    handleDeleteLeaveEntry(deletingEntry);
+                  }
+                }}
+                className="w-full sm:w-auto bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs gap-1.5 cursor-pointer"
+              >
+                {isDeletingEntry ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" aria-hidden="true" />
+                    Deleting Record...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                    Confirm Permanent Delete
+                  </>
+                )}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </div>
     </div>
-  </div>
-);
+  );
 }

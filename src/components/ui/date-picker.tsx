@@ -33,6 +33,9 @@ export interface DatePickerProps {
   id?: string
   name?: string
   "aria-label"?: string
+  "aria-invalid"?: boolean
+  "aria-describedby"?: string
+  onBlur?: () => void
 }
 
 export function DatePicker({
@@ -50,6 +53,9 @@ export function DatePicker({
   id,
   name,
   "aria-label": ariaLabel,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
+  onBlur,
 }: DatePickerProps) {
   const [isOpen, setIsOpen] = React.useState(false)
   
@@ -57,6 +63,15 @@ export function DatePicker({
   const selectedDate = React.useMemo(() => {
     return parseFlexibleDate(value) || undefined
   }, [value])
+
+  const normalizedMinDate = React.useMemo(
+    () => (minDate ? startOfDay(minDate) : undefined),
+    [minDate]
+  )
+  const normalizedMaxDate = React.useMemo(
+    () => (maxDate ? startOfDay(maxDate) : undefined),
+    [maxDate]
+  )
 
   // Internal text state for direct typing
   const [inputValue, setInputValue] = React.useState(() => {
@@ -84,11 +99,12 @@ export function DatePicker({
     if (masked.length === 10) {
       const parsed = parseFlexibleDate(masked)
       if (parsed) {
-        if (minDate && parsed < minDate) {
+        const parsedDay = startOfDay(parsed)
+        if (normalizedMinDate && parsedDay < normalizedMinDate) {
           setIsInvalid(true)
           return
         }
-        if (maxDate && parsed > maxDate) {
+        if (normalizedMaxDate && parsedDay > normalizedMaxDate) {
           setIsInvalid(true)
           return
         }
@@ -105,17 +121,27 @@ export function DatePicker({
     if (!inputValue) {
       setIsInvalid(false)
       onChange?.(undefined, "")
+      onBlur?.()
       return
     }
 
     const parsed = parseFlexibleDate(inputValue)
     if (parsed) {
-      setIsInvalid(false)
-      setInputValue(formatDisplayDate(parsed, "australian"))
-      onChange?.(parsed, formatDisplayDate(parsed, "iso"))
+      const parsedDay = startOfDay(parsed)
+      if (
+        (normalizedMinDate && parsedDay < normalizedMinDate) ||
+        (normalizedMaxDate && parsedDay > normalizedMaxDate)
+      ) {
+        setIsInvalid(true)
+      } else {
+        setIsInvalid(false)
+        setInputValue(formatDisplayDate(parsed, "australian"))
+        onChange?.(parsed, formatDisplayDate(parsed, "iso"))
+      }
     } else {
       setIsInvalid(true)
     }
+    onBlur?.()
   }
 
   const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -161,6 +187,8 @@ export function DatePicker({
           id={id}
           name={name}
           aria-label={ariaLabel}
+          aria-invalid={ariaInvalid || isInvalid}
+          aria-describedby={ariaDescribedBy}
           type="text"
           value={inputValue}
           onChange={handleInputChange}
@@ -171,7 +199,7 @@ export function DatePicker({
           maxLength={10}
           className={cn(
             "h-9 text-xs sm:text-sm pl-3 pr-16 bg-white border-slate-200 hover:border-[#095c7b]/40 focus-visible:ring-1 focus-visible:ring-[#095c7b] focus-visible:border-[#095c7b] transition-all rounded-lg",
-            isInvalid && "border-red-400 focus-visible:ring-red-400 text-red-700 bg-red-50/20",
+            (isInvalid || ariaInvalid) && "border-red-400 focus-visible:ring-red-400 text-red-700 bg-red-50/20",
             inputClassName
           )}
         />
@@ -180,6 +208,7 @@ export function DatePicker({
             <button
               type="button"
               onClick={handleClear}
+              aria-label="Clear date"
               className="p-1 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100 transition-colors"
               title="Clear date"
             >
@@ -194,6 +223,7 @@ export function DatePicker({
                 variant="ghost"
                 size="icon"
                 disabled={disabled}
+                aria-label="Open calendar"
                 className="h-7 w-7 text-slate-500 hover:text-[#095c7b] hover:bg-[#095c7b]/10 rounded-md transition-colors"
                 title="Open calendar"
               >
@@ -201,49 +231,60 @@ export function DatePicker({
               </Button>
             </PopoverTrigger>
             <PopoverContent
-              className="w-auto p-0 bg-white border border-slate-200/80 shadow-xl rounded-2xl overflow-hidden z-50"
+              className="w-auto p-0 bg-white border border-slate-200/90 shadow-xl rounded-2xl overflow-hidden z-50"
               align={align}
+              side="bottom"
+              sideOffset={6}
             >
               <div className="p-3">
                 {showPresets && (
-                  <div className="flex items-center gap-1.5 pb-2 mb-2 border-b border-slate-100 overflow-x-auto">
-                    {singlePresets.map((preset) => (
-                      <Button
-                        key={preset.label}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleCalendarSelect(preset.getDate())}
-                        className="h-6 px-2 text-[11px] font-medium text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/10 hover:border-[#095c7b]/30 rounded-md"
-                      >
-                        {preset.label}
-                      </Button>
-                    ))}
+                  <div className="flex items-center gap-1.5 pb-2.5 mb-2 border-b border-slate-100 overflow-x-auto">
+                    {singlePresets.map((preset) => {
+                      const presetDate = preset.getDate()
+                      const isPresetDisabled =
+                        (normalizedMinDate && presetDate < normalizedMinDate) ||
+                        (normalizedMaxDate && presetDate > normalizedMaxDate)
+                      return (
+                        <Button
+                          key={preset.label}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={Boolean(isPresetDisabled)}
+                          onClick={() => handleCalendarSelect(presetDate)}
+                          className="h-6 px-2 text-[11px] font-medium whitespace-nowrap shrink-0 bg-slate-50/80 border-slate-200 text-slate-600 hover:text-[#095c7b] hover:bg-[#095c7b]/10 hover:border-[#095c7b]/30 rounded-md disabled:opacity-40"
+                        >
+                          {preset.label}
+                        </Button>
+                      )
+                    })}
                   </div>
                 )}
 
                 <Calendar
                   mode="single"
                   selected={selectedDate}
+                  defaultMonth={selectedDate || normalizedMinDate}
                   onSelect={handleCalendarSelect}
                   captionLayout="dropdown"
                   disabled={(date) => {
-                    if (minDate && date < minDate) return true
-                    if (maxDate && date > maxDate) return true
+                    const day = startOfDay(date)
+                    if (normalizedMinDate && day < normalizedMinDate) return true
+                    if (normalizedMaxDate && day > normalizedMaxDate) return true
                     return false
                   }}
                   initialFocus
                 />
 
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs text-slate-500">
-                  <span className="text-[11px]">Format: DD/MM/YYYY</span>
+                <div className="flex items-center justify-between pt-2 mt-1 border-t border-slate-100 text-xs text-slate-500">
+                  <span className="text-[11px] text-slate-400">Format: DD/MM/YYYY</span>
                   {selectedDate && (
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
                       onClick={() => handleCalendarSelect(undefined)}
-                      className="h-6 px-2 text-[11px] text-red-600 hover:text-red-700 hover:bg-red-50"
+                      className="h-6 px-2 text-[11px] text-red-600 hover:text-red-700 hover:bg-red-50 rounded-md"
                     >
                       Clear
                     </Button>
