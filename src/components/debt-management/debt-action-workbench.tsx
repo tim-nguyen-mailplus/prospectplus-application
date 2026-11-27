@@ -16,6 +16,13 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
   DebtAccount,
   DebtCallNote,
   DebtCallOutcome,
@@ -70,6 +77,7 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Headphones,
   Volume2,
   RefreshCw,
@@ -273,6 +281,7 @@ export function DebtActionWorkbench({
   // Invoicing & Fee Rules + Payment Terms & History
   const [invoicingRules, setInvoicingRules] = useState<CompanyInvoicingRules | null>(null);
   const [paymentStats, setPaymentStats] = useState<CustomerPaymentStats | null>(null);
+  const [isLoadingPaymentStats, setIsLoadingPaymentStats] = useState<boolean>(true);
   const [showAllPaidInvoices, setShowAllPaidInvoices] = useState<boolean>(false);
 
   // Call Activities & Telephony Transcripts
@@ -317,11 +326,15 @@ export function DebtActionWorkbench({
 
   // Phone, Linked Contacts & Open Tickets States
   const [resolvedPhone, setResolvedPhone] = useState<string>('');
+  const [companyPhones, setCompanyPhones] = useState<Array<{ label: string; number: string }>>([]);
   const [contacts, setContacts] = useState<DebtContact[]>([]);
   const [openTickets, setOpenTickets] = useState<DebtOpenTicket[]>([]);
   const [isLoadingTickets, setIsLoadingTickets] = useState(false);
   const [selectedContact, setSelectedContact] = useState<DebtContact | null>(null);
   const [activeTab, setActiveTab] = useState<string>('notes_history');
+  const [leftTab, setLeftTab] = useState<string>('overdue');
+  const [isQuickLoggerExpanded, setIsQuickLoggerExpanded] = useState<boolean>(true);
+  const [selectedInvoiceIdsForEmail, setSelectedInvoiceIdsForEmail] = useState<string[]>([]);
 
   // Contact Verification & Inline Contact Editor States
   const [contactVerificationMeta, setContactVerificationMeta] = useState<{
@@ -384,6 +397,7 @@ export function DebtActionWorkbench({
 
   const fetchLiveCompanyDetails = async (companyId: string) => {
     if (!companyId) return;
+    setIsLoadingPaymentStats(true);
     try {
       const res = await fetch(`/api/debt-management?companyDetails=${encodeURIComponent(companyId)}`, {
         headers: {
@@ -397,6 +411,9 @@ export function DebtActionWorkbench({
         if (d.company) {
           if (d.company.phone) {
             setResolvedPhone(d.company.phone);
+          }
+          if (Array.isArray(d.company.companyPhones)) {
+            setCompanyPhones(d.company.companyPhones);
           }
           if (Array.isArray(d.company.contacts) && d.company.contacts.length > 0) {
             setContacts(d.company.contacts);
@@ -416,17 +433,23 @@ export function DebtActionWorkbench({
       }
     } catch (err) {
       console.error('Error fetching live company details:', err);
+    } finally {
+      setIsLoadingPaymentStats(false);
     }
   };
 
   // Sync draft states on account load
   useEffect(() => {
     if (account) {
-      setResolvedPhone(account.phone || account.customerPhone || '');
+      const initialPhone = account.phone || account.customerPhone || '';
+      setResolvedPhone(initialPhone);
+      setCompanyPhones(initialPhone ? [{ label: 'Main Phone', number: initialPhone }] : []);
       setContacts(account.contacts || []);
       setOpenTickets(account.openTickets || []);
       setSelectedContact(null);
       setActiveTab('notes_history');
+      setLeftTab('overdue');
+      setSelectedInvoiceIdsForEmail([]);
       setSelectedUserGroup(null);
       setSelectedCustomerGroup(null);
       setVisibleHistoryCount(25);
@@ -451,7 +474,7 @@ export function DebtActionWorkbench({
       );
       setAdminFeeWaivedDraft(
         account.accountAdminFeeNotApplicable?.toLowerCase() === 'yes' ||
-          account.accountAdminFee?.toLowerCase() === 'no'
+        account.accountAdminFee?.toLowerCase() === 'no'
       );
       setReassignUid(account.assignedTo?.uid || 'none');
       setInvoiceSortKey('date');
@@ -461,9 +484,7 @@ export function DebtActionWorkbench({
       fetchNotes(account.companyId);
       fetchCallsAndTranscripts(account.companyId);
       fetchOpenTickets(account.companyId, account.accountNumber, account.companyName);
-      if (!account.phone || !account.contacts || account.contacts.length === 0) {
-        fetchLiveCompanyDetails(account.companyId);
-      }
+      fetchLiveCompanyDetails(account.companyId);
     }
   }, [account]);
 
@@ -682,8 +703,7 @@ export function DebtActionWorkbench({
 
     try {
       const res = await fetch(
-        `/api/debt-management?notesForCompany=${encodeURIComponent(companyId)}&limit=${reqLimit}${
-          includeLinked ? '&includeLinked=1' : ''
+        `/api/debt-management?notesForCompany=${encodeURIComponent(companyId)}&limit=${reqLimit}${includeLinked ? '&includeLinked=1' : ''
         }`
       );
       if (res.ok) {
@@ -792,8 +812,8 @@ export function DebtActionWorkbench({
         dateKey === todayStr
           ? `Today · ${dateKey}`
           : dateKey === yesterdayStr
-          ? `Yesterday · ${dateKey}`
-          : dateKey;
+            ? `Yesterday · ${dateKey}`
+            : dateKey;
       groups.push({ dateKey, dateLabel, items });
     }
     return groups;
@@ -1283,10 +1303,10 @@ export function DebtActionWorkbench({
           companyId: account.companyId,
           assignedTo: selectedMember
             ? {
-                uid: selectedMember.uid,
-                name: selectedMember.name,
-                email: selectedMember.email,
-              }
+              uid: selectedMember.uid,
+              name: selectedMember.name,
+              email: selectedMember.email,
+            }
             : null,
         }),
       });
@@ -1572,107 +1592,108 @@ export function DebtActionWorkbench({
           </div>
         </div>
 
-        {/* Master Action Bar */}
+        {/* Master Action Bar (Primary -> Secondary -> Overflow Menu | Assignment) */}
         <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Click to Call Primary Button */}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* 1. Primary Action: Call Main + Compact Mobile QR */}
             {(resolvedPhone || account.phone || account.customerPhone) ? (
-              <div className="inline-flex items-center gap-1.5">
+              <div className="inline-flex items-center">
                 <Button
                   type="button"
                   onClick={() => handleInitiateCall(resolvedPhone || account.phone || account.customerPhone)}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-9 px-4 rounded-xl gap-2 shadow-xs active:scale-95 cursor-pointer"
+                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold h-9 px-4 rounded-l-xl rounded-r-none gap-2 shadow-xs cursor-pointer tabular-nums"
                   title="Dial company number via AirCall or Dialpad"
                 >
-                  <Phone className="w-4 h-4 text-white" />
-                  <span>Call Main: {resolvedPhone || account.phone || account.customerPhone}</span>
+                  <Phone className="w-3.5 h-3.5 text-white" />
+                  <span>Call {resolvedPhone || account.phone || account.customerPhone}</span>
                 </Button>
                 <MobileCallQrButton
                   phoneNumber={resolvedPhone || account.phone || account.customerPhone || ''}
                   recipientName={account.companyName}
                   userProfile={userProfile}
                   onInitiateMobileCall={() => logMobileCallInitiated(resolvedPhone || account.phone || account.customerPhone)}
-                  className="h-9 px-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50"
-                  buttonLabel="Mobile QR"
+                  className="h-9 px-2.5 rounded-r-xl rounded-l-none border border-l-0 border-emerald-700/25 bg-emerald-50 hover:bg-emerald-100 text-emerald-800"
                 />
               </div>
             ) : (
               <span className="text-xs text-slate-400 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200 italic">
-                No primary phone number on record
+                No primary phone on record
               </span>
             )}
 
-            {/* Email Statement Button */}
+            {/* 2. Secondary Action: Email Invoices / Statement */}
             <Button
               type="button"
               variant="outline"
               onClick={() => handleOpenEmailDialog()}
               className="h-9 px-3.5 rounded-xl bg-white hover:bg-slate-50 border-slate-200 text-slate-800 text-xs font-semibold gap-1.5 shadow-2xs cursor-pointer"
-              title="Attach all overdue invoices into an email statement"
+              title="Send account statement or selected overdue invoices"
             >
-              <Mail className="w-4 h-4 text-[#095c7b]" />
-              <span>Email Invoices Statement ({sortedInvoices.length})</span>
+              <Mail className="w-3.5 h-3.5 text-[#095c7b]" />
+              <span>Email Invoices ({sortedInvoices.length})</span>
             </Button>
 
-            {/* Raise Accounts Enquiry Button */}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setShowLogEnquiryModal(true)}
-              className="h-9 px-3.5 rounded-xl bg-white hover:bg-slate-50 border-[#095c7b]/30 text-[#095c7b] text-xs font-semibold gap-1.5 shadow-2xs cursor-pointer"
-              title="Raise an Accounts Enquiry directly from Debt Management"
-            >
-              <FileText className="w-4 h-4 text-[#095c7b]" />
-              <span>Raise Accounts Enquiry</span>
-            </Button>
-
-            {/* Escalate to Sarah Button */}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setShowCancelModal(true)}
-              className="h-9 px-3.5 rounded-xl border-rose-200 bg-rose-50/80 text-rose-700 hover:bg-rose-100 text-xs font-semibold gap-1.5 shadow-2xs cursor-pointer"
-            >
-              <ShieldAlert className="w-4 h-4 text-rose-600" />
-              <span>Escalate to Sarah (Cancel)</span>
-            </Button>
-
-            {/* RTA (ShipMate) Deactivate / Reactivate Button */}
-            {isRtaDeactivated ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setRtaStatusModalMode('activate')}
-                className="h-9 px-3.5 rounded-xl border-emerald-300 bg-emerald-50/80 text-emerald-700 hover:bg-emerald-100 text-xs font-semibold gap-1.5 shadow-2xs cursor-pointer"
-                title="Reactivate this customer account in RTA (ShipMate)"
-              >
-                <Power className="w-4 h-4 text-emerald-600" />
-                <span>Reactivate in RTA (ShipMate)</span>
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setRtaStatusModalMode('deactivate')}
-                className="h-9 px-3.5 rounded-xl border-amber-300 bg-amber-50/80 text-amber-800 hover:bg-amber-100 text-xs font-semibold gap-1.5 shadow-2xs cursor-pointer"
-                title="Deactivate this customer account in RTA (ShipMate)"
-              >
-                <PowerOff className="w-4 h-4 text-amber-700" />
-                <span>Deactivate in RTA (ShipMate)</span>
-              </Button>
-            )}
+            {/* 3. Overflow Menu: Administrative & Escalation Actions */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-9 px-3 rounded-xl bg-white hover:bg-slate-50 border-slate-200 text-slate-700 text-xs font-semibold gap-1.5 shadow-2xs cursor-pointer"
+                >
+                  <span>Actions</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-60 bg-white border-slate-200 rounded-xl p-1.5 shadow-md">
+                <DropdownMenuItem
+                  onClick={() => setShowLogEnquiryModal(true)}
+                  className="text-xs font-medium text-slate-700 rounded-lg py-2 px-2.5 gap-2 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-[#095c7b]" />
+                  <span>Raise Accounts Enquiry</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => setRtaStatusModalMode(isRtaDeactivated ? 'activate' : 'deactivate')}
+                  className={cn(
+                    'text-xs font-medium rounded-lg py-2 px-2.5 gap-2 cursor-pointer',
+                    isRtaDeactivated ? 'text-emerald-700 focus:text-emerald-800' : 'text-amber-800 focus:text-amber-900'
+                  )}
+                >
+                  {isRtaDeactivated ? (
+                    <>
+                      <Power className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Reactivate in RTA (ShipMate)</span>
+                    </>
+                  ) : (
+                    <>
+                      <PowerOff className="w-3.5 h-3.5 text-amber-700" />
+                      <span>Deactivate in RTA (ShipMate)</span>
+                    </>
+                  )}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator className="my-1 bg-slate-100" />
+                <DropdownMenuItem
+                  onClick={() => setShowCancelModal(true)}
+                  className="text-xs font-semibold text-rose-700 focus:text-rose-800 focus:bg-rose-50 rounded-lg py-2 px-2.5 gap-2 cursor-pointer"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Escalate to Sarah (Cancel)</span>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
 
-          {/* Assigned Collector Selector & Add to My List */}
+          {/* Assigned Collector Selector & Assign to Me */}
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-slate-500 font-semibold">Assigned Specialist:</span>
+            <span className="text-xs text-slate-500 font-medium">Specialist:</span>
             {canManageAllocations ? (
               <Select
                 value={reassignUid}
                 onValueChange={handleReassign}
                 disabled={isReassigning}
               >
-                <SelectTrigger className="h-9 text-xs bg-white border-slate-200 text-slate-800 w-44 rounded-xl shadow-2xs focus:ring-1 focus:ring-[#095c7b]">
+                <SelectTrigger className="h-9 text-xs bg-white border-slate-200 text-slate-800 w-40 rounded-xl shadow-2xs focus:ring-1 focus:ring-[#095c7b]">
                   <SelectValue placeholder="Unassigned" />
                 </SelectTrigger>
                 <SelectContent className="bg-white border-slate-200">
@@ -1688,7 +1709,7 @@ export function DebtActionWorkbench({
               </Select>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-800 text-xs font-bold">
-                <UserCheck className="w-4 h-4 text-emerald-600" />
+                <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
                 {account.assignedTo
                   ? account.assignedTo.uid === currentUser?.uid
                     ? 'Assigned to You'
@@ -1699,10 +1720,11 @@ export function DebtActionWorkbench({
             {account.assignedTo?.uid !== currentUser?.uid && (
               <Button
                 type="button"
+                variant="outline"
                 size="sm"
                 disabled={isReassigning}
                 onClick={handleAddToMyList}
-                className="h-9 px-3 rounded-xl bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
+                className="h-9 px-3 rounded-xl border-[#095c7b]/30 text-[#095c7b] hover:bg-[#095c7b]/5 text-xs font-semibold gap-1.5 cursor-pointer"
                 title="Assign this account to yourself and add it to My List"
               >
                 {isReassigning ? (
@@ -1710,7 +1732,7 @@ export function DebtActionWorkbench({
                 ) : (
                   <UserPlus className="w-3.5 h-3.5" />
                 )}
-                <span>{isReassigning ? 'Adding...' : 'Add to My List'}</span>
+                <span>{isReassigning ? 'Assigning...' : 'Assign to Me'}</span>
               </Button>
             )}
           </div>
@@ -1832,1275 +1854,1357 @@ export function DebtActionWorkbench({
 
       {/* 3. DUAL-COLUMN WORKBENCH GRID */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
-        
-        {/* LEFT COLUMN: CONTEXT, CONTACTS, TICKETS & INVOICES (5 COLS) */}
-        <div className="xl:col-span-5 space-y-6">
-          
-          {/* Card 1: Linked Company Contacts */}
-          <div id="linked-contacts-section" className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-sm space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center font-bold">
-                  <Users className="w-4 h-4" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider">
-                      Linked Contacts ({contacts.filter((c) => !c.isInactive).length})
-                    </h3>
-                    {contactVerification.state === 'verified' && (
-                      <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold gap-1">
-                        <ShieldCheck className="w-3 h-3" />
-                        {contactVerification.badgeLabel}
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-400">Direct contacts &amp; accounts payable roster</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => handleOpenAddContact()}
-                  className="h-8 px-2.5 text-xs font-bold border-slate-200 text-slate-700 hover:text-[#095c7b] hover:border-[#095c7b] gap-1 cursor-pointer"
-                  title="Add new customer contact"
-                >
-                  <UserPlus className="w-3.5 h-3.5" />
-                  <span>Add</span>
-                </Button>
-                {(resolvedPhone || account.phone) && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => handleInitiateCall(resolvedPhone || account.phone)}
-                    className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs h-8 px-3 font-bold gap-1.5 shadow-2xs cursor-pointer"
-                    title="Dial main company number"
-                  >
-                    <Phone className="w-3.5 h-3.5 text-emerald-300" />
-                    <span>Dial Main</span>
-                  </Button>
+
+        {/* LEFT COLUMN: TABBED CUSTOMER & BILLING COCKPIT (5 COLS) */}
+        <div className="xl:col-span-5 bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm">
+          <Tabs value={leftTab} onValueChange={setLeftTab} className="w-full">
+            <TabsList className="grid grid-cols-4 bg-slate-100 p-1 rounded-2xl border border-slate-200/80 mb-5">
+              <TabsTrigger
+                value="overdue"
+                className="rounded-xl py-2 px-1.5 text-[11px] font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span>Overdue ({account.overdueInvoicesCount})</span>
+                {openTickets.length > 0 && (
+                  <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" title={`${openTickets.length} open ticket(s)`} />
                 )}
-              </div>
-            </div>
+              </TabsTrigger>
+              <TabsTrigger
+                value="contacts"
+                className="rounded-xl py-2 px-1.5 text-[11px] font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <span>Contacts ({contacts.filter((c) => !c.isInactive).length})</span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="invoicing"
+                className="rounded-xl py-2 px-1.5 text-[11px] font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <span>Fees &amp; Rules</span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="payment_terms"
+                className="rounded-xl py-2 px-1.5 text-[11px] font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1 cursor-pointer"
+              >
+                <span>Terms (6m)</span>
+              </TabsTrigger>
+            </TabsList>
 
-            {contacts.length === 0 ? (
-              <div className="text-xs text-slate-500 py-4 text-center bg-slate-50 rounded-2xl border border-slate-100 italic">
-                No individual contacts linked. Main company phone: {resolvedPhone || account.phone || 'None'}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {contacts.map((contact, idx) => {
-                  const isSelected = selectedContact?.name === contact.name;
-                  const contactKey = contact.id || contact.name || String(idx);
-                  const isFlagging = flaggingContactKey === contactKey;
-                  return (
-                    <div
-                      key={contact.id || idx}
-                      className={cn(
-                        "p-4 rounded-2xl border transition-all text-xs flex flex-col justify-between gap-3",
-                        contact.isInactive
-                          ? "bg-slate-50/50 border-slate-200/70 opacity-65"
-                          : isSelected
-                          ? "bg-sky-50/90 border-sky-300 shadow-xs"
-                          : "bg-slate-50/60 hover:bg-slate-50 border-slate-200/90"
-                      )}
+            {/* LEFT TAB 2: CONTACTS */}
+            <TabsContent value="contacts" className="mt-0 space-y-4">
+              <div id="linked-contacts-section" className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center font-bold">
+                      <Users className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider">
+                          Linked Contacts ({contacts.filter((c) => !c.isInactive).length})
+                        </h3>
+                        {contactVerification.state === 'verified' && (
+                          <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200 font-semibold gap-1">
+                            <ShieldCheck className="w-3 h-3" />
+                            {contactVerification.badgeLabel}
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-400">Direct contacts &amp; accounts payable roster</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => handleOpenAddContact()}
+                      className="h-8 px-2.5 text-xs font-semibold rounded-xl border-slate-200 text-slate-700 hover:text-[#095c7b] hover:border-[#095c7b] gap-1 cursor-pointer"
+                      title="Add new customer contact"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="font-bold text-slate-900 text-sm flex items-center gap-2 truncate">
-                            <span className={cn("truncate", contact.isInactive && "line-through text-slate-500")}>
-                              {contact.name}
-                            </span>
-                            {contact.isInactive && (
-                              <Badge variant="outline" className="text-[10px] uppercase px-2 py-0.5 font-bold bg-rose-50 text-rose-700 border-rose-200 shrink-0">
-                                Inactive
-                              </Badge>
-                            )}
-                            {!contact.isInactive && contact.isAccountsPayable && (
-                              <Badge variant="outline" className="text-[10px] uppercase px-2 py-0.5 font-bold bg-emerald-50 text-emerald-700 border-emerald-300 shrink-0">
-                                Accounts Payable
-                              </Badge>
-                            )}
-                            {!contact.isInactive && contact.isPrimary && !contact.isAccountsPayable && (
-                              <Badge variant="outline" className="text-[10px] uppercase px-2 py-0.5 font-bold bg-sky-50 text-sky-700 border-sky-300 shrink-0">
-                                Primary
-                              </Badge>
-                            )}
-                          </div>
-                          {contact.title && (
-                            <div className="text-xs text-slate-500 truncate mt-0.5">{contact.title}</div>
-                          )}
-                          {contact.isInactive && contact.inactiveReason && (
-                            <div className="text-[11px] text-rose-600 mt-1">{contact.inactiveReason}</div>
-                          )}
-                        </div>
+                      <UserPlus className="w-3.5 h-3.5" />
+                      <span>Add Contact</span>
+                    </Button>
+                  </div>
+                </div>
 
-                        <div className="flex items-center gap-1 shrink-0">
-                          <Button
+                {/* Company-Level Phone Numbers */}
+                {companyPhones.length > 0 && (
+                  <div className="p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80 space-y-2">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+                      <Building className="w-3.5 h-3.5 text-[#095c7b]" />
+                      <span>Company-Level Numbers ({companyPhones.length})</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {companyPhones.map((cp) => (
+                        <div
+                          key={`${cp.label}-${cp.number}`}
+                          className="inline-flex items-center gap-1.5 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200 shadow-2xs"
+                        >
+                          <span className="text-[10px] font-semibold uppercase text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded">
+                            {cp.label}
+                          </span>
+                          <button
                             type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleOpenEditContact(contact)}
-                            className="h-7 w-7 p-0 text-slate-500 hover:text-[#095c7b] cursor-pointer"
-                            title={`Edit ${contact.name}`}
+                            onClick={() => handleInitiateCall(cp.number)}
+                            className="inline-flex items-center gap-1.5 text-slate-800 hover:text-emerald-700 font-mono font-bold text-xs tabular-nums transition-colors cursor-pointer"
+                            title={`Dial ${cp.label}: ${cp.number}`}
                           >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </Button>
-                          {!contact.isInactive && (
-                            <>
+                            <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>{cp.number}</span>
+                          </button>
+                          <MobileCallQrButton
+                            phoneNumber={cp.number}
+                            recipientName={account.companyName}
+                            userProfile={userProfile}
+                            onInitiateMobileCall={() => logMobileCallInitiated(cp.number)}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {contacts.length === 0 ? (
+                  <div className="text-xs text-slate-500 py-4 text-center bg-slate-50 rounded-2xl border border-slate-100 italic">
+                    No individual contacts linked. Main company phone: {resolvedPhone || account.phone || 'None'}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {contacts.map((contact, idx) => {
+                      const isSelected = selectedContact?.name === contact.name;
+                      const contactKey = contact.id || contact.name || String(idx);
+                      const isFlagging = flaggingContactKey === contactKey;
+                      return (
+                        <div
+                          key={contact.id || idx}
+                          className={cn(
+                            "p-4 rounded-2xl border transition-all text-xs flex flex-col justify-between gap-3",
+                            contact.isInactive
+                              ? "bg-slate-50/50 border-slate-200/70 opacity-65"
+                              : isSelected
+                                ? "bg-sky-50/90 border-sky-300 shadow-xs"
+                                : "bg-slate-50/60 hover:bg-slate-50 border-slate-200/90"
+                          )}
+                        >
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="font-bold text-slate-900 text-sm flex items-center gap-2 truncate">
+                                <span className={cn("truncate", contact.isInactive && "line-through text-slate-500")}>
+                                  {contact.name}
+                                </span>
+                                {contact.isInactive && (
+                                  <Badge variant="outline" className="text-[10px] uppercase px-2 py-0.5 font-bold bg-rose-50 text-rose-700 border-rose-200 shrink-0">
+                                    Inactive
+                                  </Badge>
+                                )}
+                                {!contact.isInactive && contact.isAccountsPayable && (
+                                  <Badge variant="outline" className="text-[10px] uppercase px-2 py-0.5 font-bold bg-emerald-50 text-emerald-700 border-emerald-300 shrink-0">
+                                    Accounts Payable
+                                  </Badge>
+                                )}
+                                {!contact.isInactive && contact.isPrimary && !contact.isAccountsPayable && (
+                                  <Badge variant="outline" className="text-[10px] uppercase px-2 py-0.5 font-bold bg-sky-50 text-sky-700 border-sky-300 shrink-0">
+                                    Primary
+                                  </Badge>
+                                )}
+                              </div>
+                              {contact.title && (
+                                <div className="text-xs text-slate-500 truncate mt-0.5">{contact.title}</div>
+                              )}
+                              {contact.isInactive && contact.inactiveReason && (
+                                <div className="text-[11px] text-rose-600 mt-1">{contact.inactiveReason}</div>
+                              )}
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
                               <Button
                                 type="button"
                                 variant="ghost"
                                 size="sm"
-                                disabled={isFlagging}
-                                onClick={() => handleFlagContactNeedsUpdate(contact)}
-                                className="h-7 px-2 text-[11px] text-rose-600 hover:text-rose-700 hover:bg-rose-50 font-semibold cursor-pointer"
-                                title="Mark contact as no longer at company or wrong number"
+                                onClick={() => handleOpenEditContact(contact)}
+                                className="h-7 w-7 p-0 text-slate-500 hover:text-[#095c7b] cursor-pointer"
+                                title={`Edit ${contact.name}`}
                               >
-                                {isFlagging ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <span>Left / Wrong #</span>
-                                )}
+                                <Pencil className="w-3.5 h-3.5" />
                               </Button>
-                              <Button
-                                type="button"
-                                variant={isSelected ? "default" : "outline"}
-                                size="sm"
-                                onClick={() => setSelectedContact(isSelected ? null : contact)}
-                                className={cn(
-                                  "h-7 text-xs px-2.5 font-bold shrink-0 cursor-pointer",
-                                  isSelected ? "bg-[#095c7b] text-white" : "bg-white text-slate-700 hover:text-slate-900 border-slate-200"
-                                )}
-                              >
-                                {isSelected ? "✓ Spoke With" : "Select"}
-                              </Button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/60 text-xs">
-                        {contact.phone && (
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleInitiateCall(contact.phone, contact.name)}
-                              className="inline-flex items-center gap-1.5 text-slate-800 hover:text-emerald-700 bg-white hover:bg-emerald-50 px-2.5 py-1 rounded-lg font-mono font-semibold border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
-                              title={`Dial Phone for ${contact.name}`}
-                            >
-                              <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                              {contact.phone}
-                            </button>
-                            <MobileCallQrButton
-                              phoneNumber={contact.phone}
-                              recipientName={contact.name || account.companyName}
-                              userProfile={userProfile}
-                              onInitiateMobileCall={() => logMobileCallInitiated(contact.phone, contact.name)}
-                            />
-                          </div>
-                        )}
-                        {contact.mobile && contact.mobile !== contact.phone && (
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => handleInitiateCall(contact.mobile, contact.name)}
-                              className="inline-flex items-center gap-1.5 text-slate-800 hover:text-emerald-700 bg-white hover:bg-emerald-50 px-2.5 py-1 rounded-lg font-mono font-semibold border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
-                              title={`Dial Mobile for ${contact.name}`}
-                            >
-                              <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                              {contact.mobile}
-                            </button>
-                            <MobileCallQrButton
-                              phoneNumber={contact.mobile}
-                              recipientName={contact.name || account.companyName}
-                              userProfile={userProfile}
-                              onInitiateMobileCall={() => logMobileCallInitiated(contact.mobile, contact.name)}
-                            />
-                          </div>
-                        )}
-                        {contact.email && (
-                          <a
-                            href={`mailto:${contact.email}?subject=Overdue%20Invoices%20-%20${encodeURIComponent(account.companyName)}`}
-                            className="inline-flex items-center gap-1.5 text-slate-600 hover:text-sky-700 hover:underline px-2 py-1"
-                            title={`Email ${contact.email}`}
-                          >
-                            <Mail className="w-3.5 h-3.5 text-slate-400" />
-                            <span className="truncate max-w-[180px]">{contact.email}</span>
-                          </a>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Card 2: Open Support & Delivery Tickets */}
-          <div id="open-tickets-section" className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-sm space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className={cn(
-                  "w-8 h-8 rounded-xl flex items-center justify-center font-bold",
-                  openTickets.length > 0 ? "bg-rose-100 text-rose-700" : "bg-emerald-100 text-emerald-700"
-                )}>
-                  <AlertCircle className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider flex items-center gap-2">
-                    <span>Open Tickets &amp; Disputes</span>
-                    {openTickets.length > 0 ? (
-                      <Badge variant="destructive" className="h-5 px-2 text-xs font-black bg-rose-500">
-                        {openTickets.length}
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" className="h-5 px-2 text-xs font-bold bg-emerald-50 text-emerald-700 border-emerald-300">
-                        Clear
-                      </Badge>
-                    )}
-                  </h3>
-                  <p className="text-xs text-slate-400">Delivery, customer operations &amp; billing inquiries</p>
-                </div>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => fetchOpenTickets(account.companyId, account.accountNumber, account.companyName)}
-                disabled={isLoadingTickets}
-                className="h-8 text-xs px-2.5 gap-1.5 border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer"
-                title="Refresh open tickets"
-              >
-                <RefreshCw className={cn("w-3.5 h-3.5", isLoadingTickets && "animate-spin")} />
-                <span>Refresh</span>
-              </Button>
-            </div>
-
-            {isLoadingTickets ? (
-              <div className="py-8 text-center text-xs text-slate-400">
-                <RefreshCw className="w-6 h-6 animate-spin mx-auto text-[#095c7b] mb-2" />
-                Checking support tickets...
-              </div>
-            ) : openTickets.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-100 text-center text-xs text-slate-500 flex items-center justify-center gap-2.5">
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
-                <span>No open tickets on record. No delivery or billing disputes detected.</span>
-              </div>
-            ) : (
-              <div className="space-y-3.5">
-                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex items-start gap-2.5">
-                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  <div className="text-xs leading-relaxed">
-                    <strong>Dispute Context:</strong> This customer has unresolved delivery/service tickets. Check whether overdue invoices are linked to these issues before escalating.
-                  </div>
-                </div>
-
-                <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1">
-                  {openTickets.map((ticket) => {
-                    const enquiry = Array.isArray(ticket.enquiryType) ? ticket.enquiryType.join(', ') : (ticket.enquiryType || 'General Enquiry');
-                    return (
-                      <div key={ticket.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 space-y-2.5 transition-all text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <a
-                              href={`/admin/tickets/${ticket.id}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="font-bold text-[#095c7b] hover:underline font-mono text-sm flex items-center gap-1"
-                            >
-                              {ticket.ticketNumber}
-                              <ExternalLink className="w-3.5 h-3.5 inline text-slate-400" />
-                            </a>
-                            <Badge
-                              variant="outline"
-                              className={cn(
-                                "text-[10px] font-bold py-0.5 px-2",
-                                ticket.status.toLowerCase() === 'open' ? "bg-rose-50 text-rose-700 border-rose-300" : "bg-amber-50 text-amber-800 border-amber-300"
-                              )}
-                            >
-                              {ticket.status}
-                            </Badge>
-                            {ticket.priority && (
-                              <Badge variant="outline" className="text-[10px] bg-white text-slate-600 border-slate-200">
-                                {ticket.priority} Priority
-                              </Badge>
-                            )}
-                          </div>
-
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              const refText = `Customer raised dispute regarding Ticket ${ticket.ticketNumber} (${enquiry}).`;
-                              setNoteText((prev) => (prev ? `${prev}\n${refText}` : refText));
-                              setOutcome('Spoke - Payment Disputed');
-                              setActiveTab('call_down');
-                              toast({
-                                title: 'Referenced in Note',
-                                description: `Added Ticket ${ticket.ticketNumber} to call note.`,
-                              });
-                            }}
-                            className="h-7 text-xs px-2.5 font-bold text-amber-900 bg-amber-100/90 hover:bg-amber-200 border-amber-300 cursor-pointer"
-                          >
-                            <ArrowRight className="w-3.5 h-3.5 mr-1" /> Ref in Note
-                          </Button>
-                        </div>
-
-                        <div className="text-xs text-slate-700 font-medium flex flex-wrap items-center gap-x-3 gap-y-1">
-                          <span className="text-slate-900 font-bold">{enquiry}</span>
-                          {ticket.assignedUser && (
-                            <span className="text-slate-500">
-                              · Agent: <strong className="text-slate-700 font-semibold">{ticket.assignedUser}</strong>
-                            </span>
-                          )}
-                          {ticket.createdAt && (
-                            <span className="text-slate-400 text-xs">
-                              · {new Date(ticket.createdAt).toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' })}
-                            </span>
-                          )}
-                        </div>
-
-                        {ticket.issueDescription && (
-                          <p className="text-xs text-slate-600 bg-white p-2.5 rounded-xl border border-slate-200 leading-relaxed">
-                            {ticket.issueDescription}
-                          </p>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Card 3: Overdue Invoices Roster */}
-          <div id="overdue-invoices-section" className="bg-white rounded-3xl border border-slate-200/90 p-6 shadow-sm space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center font-bold">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider flex items-center gap-2">
-                    <span>Overdue Invoices ({account.overdueInvoicesCount})</span>
-                  </h3>
-                  <p className="text-xs text-slate-400">Aging breakdown &amp; statement delivery</p>
-                </div>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => handleOpenEmailDialog()}
-                className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl px-3 h-8 gap-1.5 shadow-2xs cursor-pointer"
-                title="Email statement with invoices attached"
-              >
-                <Mail className="w-3.5 h-3.5" />
-                <span>Email Invoices</span>
-              </Button>
-            </div>
-
-            {/* Sorting Toolbar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-2.5 rounded-2xl border border-slate-200/80 text-xs">
-              <span className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
-                <ArrowUpDown className="w-3.5 h-3.5 text-[#095c7b]" />
-                Sort Invoices:
-              </span>
-              <div className="inline-flex p-0.5 bg-white border border-slate-200 rounded-xl shadow-2xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (invoiceSortKey === 'date') {
-                      setInvoiceSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
-                    } else {
-                      setInvoiceSortKey('date');
-                      setInvoiceSortDir('asc');
-                    }
-                  }}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
-                    invoiceSortKey === 'date'
-                      ? 'bg-[#095c7b] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Calendar className="w-3.5 h-3.5" />
-                  <span>Date</span>
-                  {invoiceSortKey === 'date' && (
-                    <span className="text-[10px] bg-white/20 px-1.5 py-0.2 rounded">
-                      {invoiceSortDir === 'asc' ? 'Oldest First' : 'Newest First'}
-                    </span>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (invoiceSortKey === 'amount') {
-                      setInvoiceSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'));
-                    } else {
-                      setInvoiceSortKey('amount');
-                      setInvoiceSortDir('desc');
-                    }
-                  }}
-                  className={`px-3 py-1.5 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${
-                    invoiceSortKey === 'amount'
-                      ? 'bg-[#095c7b] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <DollarSign className="w-3.5 h-3.5" />
-                  <span>Amount</span>
-                  {invoiceSortKey === 'amount' && (
-                    <span className="text-[10px] bg-white/20 px-1.5 py-0.2 rounded">
-                      {invoiceSortDir === 'desc' ? 'High → Low' : 'Low → High'}
-                    </span>
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Invoices List */}
-            <div className="space-y-3 max-h-[520px] overflow-y-auto pr-1">
-              {sortedInvoices.map((inv) => (
-                <div
-                  key={inv.id}
-                  className="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 hover:border-slate-300 transition-all space-y-2.5 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      <button
-                        type="button"
-                        onClick={() => handleViewInvoice(inv)}
-                        className="font-mono font-bold text-slate-900 text-sm hover:text-[#095c7b] hover:underline flex items-center gap-1 cursor-pointer transition-colors"
-                        title="Click to view full invoice"
-                      >
-                        <span>{inv.invoiceDocumentID}</span>
-                        <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      </button>
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] bg-rose-50 text-rose-700 border-rose-200 font-bold shrink-0"
-                      >
-                        {inv.daysOverdue}d overdue
-                      </Badge>
-                      {inv.isTaggedByCurrentUser && (
-                        <Badge className="text-[10px] bg-emerald-100 text-emerald-800 border-emerald-300 font-bold shrink-0 flex items-center gap-1">
-                          <BellRing className="w-3 h-3 text-emerald-600" />
-                          Alert Active
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="font-extrabold text-slate-900 text-base font-mono">
-                        {formatCurrency(inv.invoiceTotal)}
-                      </div>
-                      <div className="text-[10px] text-slate-400 uppercase font-semibold">
-                        {inv.status || 'Unpaid'}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="text-slate-500 text-xs flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/60">
-                    <div>
-                      <span>Due: <strong className="text-rose-600 font-semibold">{inv.dueDate}</strong></span>
-                      {inv.invoiceDate && <span className="text-slate-400 ml-3">Inv: {inv.invoiceDate}</span>}
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleViewInvoice(inv)}
-                        className="h-7 px-2.5 text-xs rounded-xl gap-1 text-slate-700 bg-white border-slate-200 hover:bg-slate-100 cursor-pointer"
-                        title="View printable invoice details"
-                      >
-                        <Eye className="w-3.5 h-3.5 text-[#095c7b]" />
-                        <span>View</span>
-                      </Button>
-
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => handleOpenEmailDialog(inv.id)}
-                        className="h-7 px-2.5 text-xs rounded-xl gap-1 text-slate-700 bg-white border-slate-200 hover:bg-slate-100 cursor-pointer"
-                        title="Email this invoice"
-                      >
-                        <Mail className="w-3.5 h-3.5 text-[#095c7b]" />
-                        <span>Email</span>
-                      </Button>
-
-                      {onToggleWatch && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => onToggleWatch(account.companyId, inv.id, inv.invoiceDocumentID)}
-                          className={cn(
-                            "h-7 px-2.5 text-xs rounded-xl gap-1.5 cursor-pointer",
-                            inv.isTaggedByCurrentUser
-                              ? "bg-emerald-50 text-emerald-800 border-emerald-300"
-                              : "bg-white text-slate-600 border-slate-200 hover:bg-slate-100"
-                          )}
-                          title={inv.isTaggedByCurrentUser ? "Tagged for payment alert" : "Tag to alert when paid"}
-                        >
-                          {inv.isTaggedByCurrentUser ? (
-                            <>
-                              <BellRing className="w-3.5 h-3.5 text-emerald-600" />
-                              <span>Tagged</span>
-                            </>
-                          ) : (
-                            <>
-                              <Bell className="w-3.5 h-3.5 text-slate-400" />
-                              <span>Alert</span>
-                            </>
-                          )}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* 3. INVOICING & FEE RULES CARD (Mirrors Customer Profile) */}
-          <div className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Receipt className="w-4 h-4 text-[#095c7b]" />
-                <span>Invoicing &amp; Fee Rules</span>
-              </h3>
-              <a
-                href={`/companies/${encodeURIComponent(account.companyId)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-xs font-semibold text-[#095c7b] hover:underline inline-flex items-center gap-1"
-              >
-                <span>Profile</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
-                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
-                  <ShieldAlert className="w-3.5 h-3.5 text-slate-400" />
-                  Account Admin Fee Not Applicable
-                </div>
-                <div className="font-semibold text-slate-900">
-                  {(invoicingRules?.accountAdminFeeNotApplicable || account.accountAdminFeeNotApplicable || 'No').toLowerCase() === 'yes'
-                    ? 'Yes (Fee Exempt)'
-                    : 'No (Fee Applicable)'}
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
-                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                  Customer Invoice Terms
-                </div>
-                <div className="font-semibold text-slate-900">
-                  {invoicingRules?.customerInvoiceTerms || account.customerInvoiceTerms || 'Net 15 Days (Default)'}
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
-                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
-                  <CalendarDays className="w-3.5 h-3.5 text-slate-400" />
-                  Invoice Terms
-                </div>
-                <div className="font-semibold text-slate-900">
-                  {invoicingRules?.invoiceTerms || account.invoiceTerms || '-'}
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
-                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
-                  <Flame className="w-3.5 h-3.5 text-slate-400" />
-                  Service Fuel Surcharge
-                </div>
-                <div className="font-semibold text-slate-900">
-                  {(invoicingRules?.serviceFuelSurcharge || account.serviceFuelSurcharge || 'Yes').toLowerCase() === 'no'
-                    ? 'No (Exempt)'
-                    : 'Yes (Applied)'}
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
-                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
-                  <Percent className="w-3.5 h-3.5 text-slate-400" />
-                  Fuel Surcharge Rate
-                </div>
-                <div className="font-semibold text-slate-900 tabular-nums">
-                  {invoicingRules?.serviceFuelSurchargeValue !== null &&
-                  invoicingRules?.serviceFuelSurchargeValue !== undefined &&
-                  String(invoicingRules.serviceFuelSurchargeValue).trim() !== ''
-                    ? `${String(invoicingRules.serviceFuelSurchargeValue).replace('%', '')}% (Custom Rate)`
-                    : account.serviceFuelSurchargeValue !== undefined &&
-                      account.serviceFuelSurchargeValue !== null &&
-                      String(account.serviceFuelSurchargeValue).trim() !== ''
-                    ? `${String(account.serviceFuelSurchargeValue).replace('%', '')}% (Custom Rate)`
-                    : 'MailPlus Monthly Default'}
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
-                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
-                  <Hash className="w-3.5 h-3.5 text-slate-400" />
-                  MAAP Bank Account No.
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-900 font-mono tabular-nums truncate">
-                    {invoicingRules?.maapBankAcctNo || '-'}
-                  </span>
-                  {invoicingRules?.maapBankAcctNo && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(invoicingRules.maapBankAcctNo);
-                        toast({ title: 'Copied MAAP Bank Account No.' });
-                      }}
-                      className="text-slate-400 hover:text-[#095c7b] cursor-pointer shrink-0"
-                      title="Copy MAAP Bank Account No."
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
-                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5 text-slate-400" />
-                  Customer PO#
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-slate-900 font-mono truncate">
-                    {invoicingRules?.customerPO || '-'}
-                  </span>
-                  {invoicingRules?.customerPO && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        navigator.clipboard.writeText(invoicingRules.customerPO);
-                        toast({ title: 'Copied Customer PO#' });
-                      }}
-                      className="text-slate-400 hover:text-[#095c7b] cursor-pointer shrink-0"
-                      title="Copy Customer PO#"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
-                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
-                  <Globe className="w-3.5 h-3.5 text-slate-400" />
-                  Portal Invoice Submission
-                </div>
-                <div className="font-semibold text-slate-900">
-                  {invoicingRules?.requiresPortalInvoiceSubmission ?? account.requiresPortalInvoiceSubmission ? (
-                    (invoicingRules?.invoicePortalUrl || account.invoicePortalUrl) ? (
-                      <a
-                        href={
-                          /^(https?:\/\/)/i.test((invoicingRules?.invoicePortalUrl || account.invoicePortalUrl || '').trim())
-                            ? (invoicingRules?.invoicePortalUrl || account.invoicePortalUrl || '').trim()
-                            : `https://${(invoicingRules?.invoicePortalUrl || account.invoicePortalUrl || '').trim()}`
-                        }
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[#095c7b] hover:underline break-all"
-                      >
-                        <span>Open Portal</span>
-                        <ExternalLink className="w-3 h-3 shrink-0" />
-                      </a>
-                    ) : (
-                      'Yes (No URL configured)'
-                    )
-                  ) : (
-                    'No — Standard Email'
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 4. PAYMENT TERMS & PREVIOUS INVOICES PAYMENT BEHAVIOR */}
-          <div className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-4">
-            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-[#095c7b]" />
-                <span>Payment Terms &amp; Previous Invoices</span>
-              </h3>
-              {paymentStats && (
-                <Badge variant="outline" className="text-xs font-semibold bg-slate-50 text-slate-700 border-slate-200">
-                  {paymentStats.configuredTerms}
-                </Badge>
-              )}
-            </div>
-
-            {!paymentStats ? (
-              <div className="py-6 text-center text-xs text-slate-400">
-                <Loader2 className="w-4 h-4 animate-spin mx-auto mb-1.5 text-[#095c7b]" />
-                Calculating payment behavior...
-              </div>
-            ) : (
-              <>
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
-                    <div className="text-[11px] font-medium text-slate-500">Avg Days to Pay</div>
-                    <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
-                      {paymentStats.avgDaysToPay !== null ? `${paymentStats.avgDaysToPay}d` : 'N/A'}
-                    </div>
-                    {paymentStats.avgDaysToPay !== null && paymentStats.configuredTermsDays !== null && (
-                      <div
-                        className={cn(
-                          'text-[10px] font-semibold mt-0.5 tabular-nums',
-                          paymentStats.avgDaysToPay <= paymentStats.configuredTermsDays
-                            ? 'text-emerald-700'
-                            : 'text-rose-700'
-                        )}
-                      >
-                        {paymentStats.avgDaysToPay <= paymentStats.configuredTermsDays
-                          ? `${paymentStats.configuredTermsDays - paymentStats.avgDaysToPay}d faster than terms`
-                          : `+${paymentStats.avgDaysToPay - paymentStats.configuredTermsDays}d over ${paymentStats.configuredTermsDays}d terms`}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
-                    <div className="text-[11px] font-medium text-slate-500">On-Time Rate</div>
-                    <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
-                      {paymentStats.onTimeRate !== null ? `${paymentStats.onTimeRate}%` : 'N/A'}
-                    </div>
-                    <div className="text-[10px] text-slate-500 mt-0.5 tabular-nums">
-                      {paymentStats.onTimeCount} of {paymentStats.paidInvoicesCount} on time
-                    </div>
-                  </div>
-
-                  <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
-                    <div className="text-[11px] font-medium text-slate-500">Paid Invoices</div>
-                    <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
-                      {paymentStats.paidInvoicesCount}
-                    </div>
-                    <div className="text-[10px] text-slate-500 mt-0.5">
-                      {paymentStats.medianDaysToPay !== null ? `Median: ${paymentStats.medianDaysToPay}d` : 'Historical'}
-                    </div>
-                  </div>
-                </div>
-
-                {paymentStats.previousInvoices.length === 0 ? (
-                  <div className="p-4 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
-                    No previous paid invoices recorded for this customer yet.
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <div className="overflow-x-auto rounded-xl border border-slate-200">
-                      <table className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
-                            <th className="py-2 px-3">Invoice #</th>
-                            <th className="py-2 px-2">Issued</th>
-                            <th className="py-2 px-2">Paid</th>
-                            <th className="py-2 px-2 text-right">Amount</th>
-                            <th className="py-2 px-3 text-right">Days to Pay</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {(showAllPaidInvoices
-                            ? paymentStats.previousInvoices
-                            : paymentStats.previousInvoices.slice(0, 6)
-                          ).map((inv) => {
-                            const termsDays = paymentStats.configuredTermsDays ?? 15;
-                            const days = inv.daysToPay;
-                            const badgeTone =
-                              days === null
-                                ? 'bg-slate-100 text-slate-600 border-slate-200'
-                                : days <= termsDays
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : days <= termsDays + 14
-                                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                : 'bg-rose-50 text-rose-700 border-rose-200';
-                            return (
-                              <tr key={inv.id} className="hover:bg-slate-50/70">
-                                <td className="py-2 px-3 font-mono font-semibold text-slate-800 tabular-nums">
-                                  {inv.invoiceDocumentID}
-                                </td>
-                                <td className="py-2 px-2 text-slate-500 tabular-nums whitespace-nowrap">
-                                  {inv.invoiceDate || '-'}
-                                </td>
-                                <td className="py-2 px-2 text-slate-600 tabular-nums whitespace-nowrap">
-                                  {inv.paidDate || '-'}
-                                </td>
-                                <td className="py-2 px-2 text-right font-mono font-semibold text-slate-800 tabular-nums">
-                                  {formatCurrency(inv.invoiceTotal)}
-                                </td>
-                                <td className="py-2 px-3 text-right">
-                                  <span
+                              {!contact.isInactive && (
+                                <>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={isFlagging}
+                                    onClick={() => handleFlagContactNeedsUpdate(contact)}
+                                    className="h-7 px-2 text-[11px] text-rose-600 hover:text-rose-700 hover:bg-rose-50 font-semibold cursor-pointer"
+                                    title="Mark contact as no longer at company or wrong number"
+                                  >
+                                    {isFlagging ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <span>Left / Wrong #</span>
+                                    )}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant={isSelected ? "default" : "outline"}
+                                    size="sm"
+                                    onClick={() => setSelectedContact(isSelected ? null : contact)}
                                     className={cn(
-                                      'inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border tabular-nums',
-                                      badgeTone
+                                      "h-7 text-xs px-2.5 font-bold shrink-0 cursor-pointer",
+                                      isSelected ? "bg-[#095c7b] text-white" : "bg-white text-slate-700 hover:text-slate-900 border-slate-200"
                                     )}
                                   >
-                                    {days !== null ? `${days}d` : 'Paid'}
-                                  </span>
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
-                    {paymentStats.previousInvoices.length > 6 && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setShowAllPaidInvoices((prev) => !prev)}
-                        className="w-full h-7 text-xs text-[#095c7b] hover:bg-slate-100 cursor-pointer"
-                      >
-                        {showAllPaidInvoices
-                          ? 'Show fewer invoices'
-                          : `Show all ${paymentStats.previousInvoices.length} previous invoices`}
-                      </Button>
-                    )}
+                                    {isSelected ? "✓ Spoke With" : "Select"}
+                                  </Button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/60 text-xs">
+                            {contact.phone && (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleInitiateCall(contact.phone, contact.name)}
+                                  className="inline-flex items-center gap-1.5 text-slate-800 hover:text-emerald-700 bg-white hover:bg-emerald-50 px-2.5 py-1 rounded-lg font-mono font-semibold border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
+                                  title={`Dial Phone for ${contact.name}`}
+                                >
+                                  <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                                  {contact.phone}
+                                </button>
+                                <MobileCallQrButton
+                                  phoneNumber={contact.phone}
+                                  recipientName={contact.name || account.companyName}
+                                  userProfile={userProfile}
+                                  onInitiateMobileCall={() => logMobileCallInitiated(contact.phone, contact.name)}
+                                />
+                              </div>
+                            )}
+                            {contact.mobile && contact.mobile !== contact.phone && (
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleInitiateCall(contact.mobile, contact.name)}
+                                  className="inline-flex items-center gap-1.5 text-slate-800 hover:text-emerald-700 bg-white hover:bg-emerald-50 px-2.5 py-1 rounded-lg font-mono font-semibold border border-slate-200 hover:border-emerald-300 transition-colors cursor-pointer"
+                                  title={`Dial Mobile for ${contact.name}`}
+                                >
+                                  <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                                  {contact.mobile}
+                                </button>
+                                <MobileCallQrButton
+                                  phoneNumber={contact.mobile}
+                                  recipientName={contact.name || account.companyName}
+                                  userProfile={userProfile}
+                                  onInitiateMobileCall={() => logMobileCallInitiated(contact.mobile, contact.name)}
+                                />
+                              </div>
+                            )}
+                            {contact.email && (
+                              <a
+                                href={`mailto:${contact.email}?subject=Overdue%20Invoices%20-%20${encodeURIComponent(account.companyName)}`}
+                                className="inline-flex items-center gap-1.5 text-slate-600 hover:text-sky-700 hover:underline px-2 py-1"
+                                title={`Email ${contact.email}`}
+                              >
+                                <Mail className="w-3.5 h-3.5 text-slate-400" />
+                                <span className="truncate max-w-[180px]">{contact.email}</span>
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
-              </>
-            )}
-          </div>
+              </div>
+            </TabsContent>
 
+            {/* LEFT TAB 1 (DEFAULT): OVERDUE INVOICES & TICKET STATUS */}
+            <TabsContent value="overdue" className="mt-0 space-y-4">
+              {/* Open Support & Delivery Tickets — 1-line compact pill when clear, expanded when active */}
+              <div id="open-tickets-section">
+                {isLoadingTickets ? (
+                  <div className="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between text-xs text-slate-500">
+                    <span className="inline-flex items-center gap-2">
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#095c7b]" />
+                      Checking support tickets...
+                    </span>
+                  </div>
+                ) : openTickets.length === 0 ? (
+                  <div className="px-3.5 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-2 text-emerald-900 font-medium">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>Tickets &amp; Disputes: <strong>Clear</strong> (0 open)</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => fetchOpenTickets(account.companyId, account.accountNumber, account.companyName)}
+                      className="text-[11px] font-semibold text-emerald-800 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      title="Refresh open tickets"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      <span>Refresh</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3 p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>{openTickets.length} Open Ticket{openTickets.length !== 1 ? 's' : ''} / Dispute{openTickets.length !== 1 ? 's' : ''}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => fetchOpenTickets(account.companyId, account.accountNumber, account.companyName)}
+                        className="text-[11px] font-semibold text-amber-900 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        <span>Refresh</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1">
+                      {openTickets.map((ticket) => {
+                        const enquiry = Array.isArray(ticket.enquiryType) ? ticket.enquiryType.join(', ') : (ticket.enquiryType || 'General Enquiry');
+                        return (
+                          <div key={ticket.id} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 space-y-2.5 transition-all text-xs">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <a
+                                  href={`/admin/tickets/${ticket.id}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="font-bold text-[#095c7b] hover:underline font-mono text-sm flex items-center gap-1"
+                                >
+                                  {ticket.ticketNumber}
+                                  <ExternalLink className="w-3.5 h-3.5 inline text-slate-400" />
+                                </a>
+                                <Badge
+                                  variant="outline"
+                                  className={cn(
+                                    "text-[10px] font-bold py-0.5 px-2",
+                                    ticket.status.toLowerCase() === 'open' ? "bg-rose-50 text-rose-700 border-rose-300" : "bg-amber-50 text-amber-800 border-amber-300"
+                                  )}
+                                >
+                                  {ticket.status}
+                                </Badge>
+                                {ticket.priority && (
+                                  <Badge variant="outline" className="text-[10px] bg-white text-slate-600 border-slate-200">
+                                    {ticket.priority} Priority
+                                  </Badge>
+                                )}
+                              </div>
+
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  const refText = `Customer raised dispute regarding Ticket ${ticket.ticketNumber} (${enquiry}).`;
+                                  setNoteText((prev) => (prev ? `${prev}\n${refText}` : refText));
+                                  setOutcome('Spoke - Payment Disputed');
+                                  setActiveTab('call_down');
+                                  toast({
+                                    title: 'Referenced in Note',
+                                    description: `Added Ticket ${ticket.ticketNumber} to call note.`,
+                                  });
+                                }}
+                                className="h-7 text-xs px-2.5 font-bold text-amber-900 bg-amber-100/90 hover:bg-amber-200 border-amber-300 cursor-pointer"
+                              >
+                                <ArrowRight className="w-3.5 h-3.5 mr-1" /> Ref in Note
+                              </Button>
+                            </div>
+
+                            <div className="text-xs text-slate-700 font-medium flex flex-wrap items-center gap-x-3 gap-y-1">
+                              <span className="text-slate-900 font-bold">{enquiry}</span>
+                              {ticket.assignedUser && (
+                                <span className="text-slate-500">
+                                  · Agent: <strong className="text-slate-700 font-semibold">{ticket.assignedUser}</strong>
+                                </span>
+                              )}
+                              {ticket.createdAt && (
+                                <span className="text-slate-400 text-xs">
+                                  · {new Date(ticket.createdAt).toLocaleDateString('en-AU', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                </span>
+                              )}
+                            </div>
+
+                            {ticket.issueDescription && (
+                              <p className="text-xs text-slate-600 bg-white p-2.5 rounded-xl border border-slate-200 leading-relaxed">
+                                {ticket.issueDescription}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Overdue Invoices Roster */}
+              <div id="overdue-invoices-section" className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-xl bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center font-bold">
+                      <FileText className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-slate-900 text-sm uppercase tracking-wider flex items-center gap-2">
+                        <span>Overdue Invoices ({account.overdueInvoicesCount})</span>
+                      </h3>
+                      <p className="text-xs text-slate-400">Aging breakdown &amp; statement delivery</p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      if (selectedInvoiceIdsForEmail.length > 0) {
+                        setEmailSelectedInvoiceIds(selectedInvoiceIdsForEmail);
+                        setIsEmailInvoicesOpen(true);
+                      } else {
+                        handleOpenEmailDialog();
+                      }
+                    }}
+                    className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl px-3 h-8 gap-1.5 shadow-2xs cursor-pointer"
+                    title="Email statement or selected invoice PDFs"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>
+                      {selectedInvoiceIdsForEmail.length > 0
+                        ? `Email Selected (${selectedInvoiceIdsForEmail.length})`
+                        : 'Email Invoices'}
+                    </span>
+                  </Button>
+                </div>
+
+                {/* Sorting Toolbar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-2.5 rounded-2xl border border-slate-200/80 text-xs">
+                  <span className="text-xs font-bold text-slate-600 flex items-center gap-1.5">
+                    <ArrowUpDown className="w-3.5 h-3.5 text-[#095c7b]" />
+                    Sort Invoices:
+                  </span>
+                  <div className="inline-flex p-0.5 bg-white border border-slate-200 rounded-xl shadow-2xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (invoiceSortKey === 'date') {
+                          setInvoiceSortDir((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+                        } else {
+                          setInvoiceSortKey('date');
+                          setInvoiceSortDir('asc');
+                        }
+                      }}
+                      className={`px-3 py-1.5 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${invoiceSortKey === 'date'
+                        ? 'bg-[#095c7b] text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                    >
+                      <Calendar className="w-3.5 h-3.5" />
+                      <span>Date</span>
+                      {invoiceSortKey === 'date' && (
+                        <span className="text-[10px] bg-white/20 px-1.5 py-0.2 rounded">
+                          {invoiceSortDir === 'asc' ? 'Oldest First' : 'Newest First'}
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (invoiceSortKey === 'amount') {
+                          setInvoiceSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+                        } else {
+                          setInvoiceSortKey('amount');
+                          setInvoiceSortDir('desc');
+                        }
+                      }}
+                      className={`px-3 py-1.5 text-xs font-bold rounded-lg flex items-center gap-1.5 transition-all cursor-pointer ${invoiceSortKey === 'amount'
+                        ? 'bg-[#095c7b] text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                    >
+                      <DollarSign className="w-3.5 h-3.5" />
+                      <span>Amount</span>
+                      {invoiceSortKey === 'amount' && (
+                        <span className="text-[10px] bg-white/20 px-1.5 py-0.2 rounded">
+                          {invoiceSortDir === 'desc' ? 'High → Low' : 'Low → High'}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Dense Selectable Overdue Ledger Table (Flat Swiss Grid) */}
+                <div className="border border-slate-200 rounded-2xl overflow-hidden bg-white max-h-[520px] overflow-y-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                      <tr>
+                        <th className="py-2.5 pl-3 pr-1.5 w-7">
+                          <input
+                            type="checkbox"
+                            checked={
+                              sortedInvoices.length > 0 &&
+                              selectedInvoiceIdsForEmail.length === sortedInvoices.length
+                            }
+                            onChange={(e) =>
+                              setSelectedInvoiceIdsForEmail(
+                                e.target.checked ? sortedInvoices.map((i) => i.id) : []
+                              )
+                            }
+                            className="w-3.5 h-3.5 rounded border-slate-300 text-[#095c7b] focus:ring-[#095c7b] cursor-pointer"
+                            aria-label="Select all overdue invoices"
+                          />
+                        </th>
+                        <th className="py-2.5 px-2">Invoice #</th>
+                        <th className="py-2.5 px-2">Due Date</th>
+                        <th className="py-2.5 px-2 text-center">Age</th>
+                        <th className="py-2.5 px-2 text-right">Balance</th>
+                        <th className="py-2.5 pl-1 pr-3 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {sortedInvoices.map((inv) => {
+                        const isInvSelected = selectedInvoiceIdsForEmail.includes(inv.id);
+                        return (
+                          <tr
+                            key={inv.id}
+                            className={cn(
+                              'transition-colors',
+                              isInvSelected ? 'bg-[#095c7b]/[0.05]' : 'hover:bg-slate-50/80'
+                            )}
+                          >
+                            <td className="py-2.5 pl-3 pr-1.5">
+                              <input
+                                type="checkbox"
+                                checked={isInvSelected}
+                                onChange={() =>
+                                  setSelectedInvoiceIdsForEmail((prev) =>
+                                    prev.includes(inv.id)
+                                      ? prev.filter((id) => id !== inv.id)
+                                      : [...prev, inv.id]
+                                  )
+                                }
+                                className="w-3.5 h-3.5 rounded border-slate-300 text-[#095c7b] focus:ring-[#095c7b] cursor-pointer"
+                                aria-label={`Select invoice ${inv.invoiceDocumentID}`}
+                              />
+                            </td>
+                            <td className="py-2.5 px-2">
+                              <button
+                                type="button"
+                                onClick={() => handleViewInvoice(inv)}
+                                className="font-mono font-bold text-slate-900 hover:text-[#095c7b] hover:underline tabular-nums cursor-pointer inline-flex items-center gap-1"
+                                title="View invoice details"
+                              >
+                                <span>{inv.invoiceDocumentID}</span>
+                              </button>
+                              {inv.invoiceDate && (
+                                <div className="text-[10px] text-slate-400 tabular-nums">
+                                  Inv {inv.invoiceDate}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-2 font-medium text-rose-700 tabular-nums whitespace-nowrap">
+                              {inv.dueDate}
+                            </td>
+                            <td className="py-2.5 px-2 text-center">
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 tabular-nums">
+                                {inv.daysOverdue}d
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-2 text-right font-mono font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                              {formatCurrency(inv.invoiceTotal)}
+                            </td>
+                            <td className="py-2.5 pl-1 pr-3 text-right">
+                              <div className="inline-flex items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleViewInvoice(inv)}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-[#095c7b] hover:bg-slate-100 cursor-pointer transition-colors"
+                                  title="View printable invoice"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEmailDialog(inv.id)}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-[#095c7b] hover:bg-slate-100 cursor-pointer transition-colors"
+                                  title="Email this invoice"
+                                >
+                                  <Mail className="w-3.5 h-3.5" />
+                                </button>
+                                {onToggleWatch && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onToggleWatch(account.companyId, inv.id, inv.invoiceDocumentID)}
+                                    className={cn(
+                                      'p-1.5 rounded-lg cursor-pointer transition-colors',
+                                      inv.isTaggedByCurrentUser
+                                        ? 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100'
+                                        : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'
+                                    )}
+                                    title={inv.isTaggedByCurrentUser ? 'Payment alert active' : 'Alert when paid'}
+                                  >
+                                    {inv.isTaggedByCurrentUser ? (
+                                      <BellRing className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <Bell className="w-3.5 h-3.5" />
+                                    )}
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </TabsContent>
+
+            {/* LEFT TAB 3: INVOICING & FEE RULES */}
+            <TabsContent value="invoicing" className="mt-0 space-y-4">
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Receipt className="w-4 h-4 text-[#095c7b]" />
+                    <span>Invoicing &amp; Fee Rules</span>
+                  </h3>
+                  <a
+                    href={`/companies/${encodeURIComponent(account.companyId)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-xs font-semibold text-[#095c7b] hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>Profile</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <ShieldAlert className="w-3.5 h-3.5 text-slate-400" />
+                      Account Admin Fee Not Applicable
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {(invoicingRules?.accountAdminFeeNotApplicable || account.accountAdminFeeNotApplicable || 'No').toLowerCase() === 'yes'
+                        ? 'Yes (Fee Exempt)'
+                        : 'No (Fee Applicable)'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                      Customer Invoice Terms
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {invoicingRules?.customerInvoiceTerms || account.customerInvoiceTerms || 'Net 15 Days (Default)'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <CalendarDays className="w-3.5 h-3.5 text-slate-400" />
+                      Invoice Terms
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {invoicingRules?.invoiceTerms || account.invoiceTerms || '-'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <Flame className="w-3.5 h-3.5 text-slate-400" />
+                      Service Fuel Surcharge
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {(invoicingRules?.serviceFuelSurcharge || account.serviceFuelSurcharge || 'Yes').toLowerCase() === 'no'
+                        ? 'No (Exempt)'
+                        : 'Yes (Applied)'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <Percent className="w-3.5 h-3.5 text-slate-400" />
+                      Fuel Surcharge Rate
+                    </div>
+                    <div className="font-semibold text-slate-900 tabular-nums">
+                      {invoicingRules?.serviceFuelSurchargeValue !== null &&
+                        invoicingRules?.serviceFuelSurchargeValue !== undefined &&
+                        String(invoicingRules.serviceFuelSurchargeValue).trim() !== ''
+                        ? `${String(invoicingRules.serviceFuelSurchargeValue).replace('%', '')}% (Custom Rate)`
+                        : account.serviceFuelSurchargeValue !== undefined &&
+                          account.serviceFuelSurchargeValue !== null &&
+                          String(account.serviceFuelSurchargeValue).trim() !== ''
+                          ? `${String(account.serviceFuelSurchargeValue).replace('%', '')}% (Custom Rate)`
+                          : 'MailPlus Monthly Default'}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <Hash className="w-3.5 h-3.5 text-slate-400" />
+                      MAAP Bank Account No.
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900 font-mono tabular-nums truncate">
+                        {invoicingRules?.maapBankAcctNo || '-'}
+                      </span>
+                      {invoicingRules?.maapBankAcctNo && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(invoicingRules.maapBankAcctNo);
+                            toast({ title: 'Copied MAAP Bank Account No.' });
+                          }}
+                          className="text-slate-400 hover:text-[#095c7b] cursor-pointer shrink-0"
+                          title="Copy MAAP Bank Account No."
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-slate-400" />
+                      Customer PO#
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900 font-mono truncate">
+                        {invoicingRules?.customerPO || '-'}
+                      </span>
+                      {invoicingRules?.customerPO && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(invoicingRules.customerPO);
+                            toast({ title: 'Copied Customer PO#' });
+                          }}
+                          className="text-slate-400 hover:text-[#095c7b] cursor-pointer shrink-0"
+                          title="Copy Customer PO#"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                    <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                      <Globe className="w-3.5 h-3.5 text-slate-400" />
+                      Portal Invoice Submission
+                    </div>
+                    <div className="font-semibold text-slate-900">
+                      {invoicingRules?.requiresPortalInvoiceSubmission ?? account.requiresPortalInvoiceSubmission ? (
+                        (invoicingRules?.invoicePortalUrl || account.invoicePortalUrl) ? (
+                          <a
+                            href={
+                              /^(https?:\/\/)/i.test((invoicingRules?.invoicePortalUrl || account.invoicePortalUrl || '').trim())
+                                ? (invoicingRules?.invoicePortalUrl || account.invoicePortalUrl || '').trim()
+                                : `https://${(invoicingRules?.invoicePortalUrl || account.invoicePortalUrl || '').trim()}`
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[#095c7b] hover:underline break-all"
+                          >
+                            <span>Open Portal</span>
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                          </a>
+                        ) : (
+                          'Yes (No URL configured)'
+                        )
+                      ) : (
+                        'No — Standard Email'
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </TabsContent>
+
+            {/* LEFT TAB 4: PAYMENT TERMS & PREVIOUS INVOICES (LAST 6 MONTHS) */}
+            <TabsContent value="payment_terms" className="mt-0 space-y-4">
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                      <TrendingUp className="w-4 h-4 text-[#095c7b]" />
+                      <span>Payment Terms &amp; Previous Invoices</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">Last 6 months payment behavior</p>
+                  </div>
+                  {paymentStats && (
+                    <Badge variant="outline" className="text-xs font-semibold bg-slate-50 text-slate-700 border-slate-200">
+                      {paymentStats.configuredTerms}
+                    </Badge>
+                  )}
+                </div>
+
+                {isLoadingPaymentStats ? (
+                  <div className="space-y-3 py-1" aria-busy="true" aria-label="Loading payment behavior">
+                    <div className="grid grid-cols-3 gap-2.5">
+                      {[1, 2, 3].map((i) => (
+                        <div key={i} className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 animate-pulse space-y-2">
+                          <div className="h-3 w-16 bg-slate-200 rounded" />
+                          <div className="h-5 w-10 bg-slate-200 rounded" />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="h-24 w-full bg-slate-50 border border-slate-200/80 rounded-xl animate-pulse" />
+                  </div>
+                ) : !paymentStats ? (
+                  <div className="p-4 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
+                    Unable to load 6-month payment history for this account.
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
+                        <div className="text-[11px] font-medium text-slate-500">Avg Days to Pay</div>
+                        <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                          {paymentStats.avgDaysToPay !== null ? `${paymentStats.avgDaysToPay}d` : 'N/A'}
+                        </div>
+                        {paymentStats.avgDaysToPay !== null && paymentStats.configuredTermsDays !== null && (
+                          <div
+                            className={cn(
+                              'text-[10px] font-semibold mt-0.5 tabular-nums',
+                              paymentStats.avgDaysToPay <= paymentStats.configuredTermsDays
+                                ? 'text-emerald-700'
+                                : 'text-rose-700'
+                            )}
+                          >
+                            {paymentStats.avgDaysToPay <= paymentStats.configuredTermsDays
+                              ? `${paymentStats.configuredTermsDays - paymentStats.avgDaysToPay}d faster than terms`
+                              : `+${paymentStats.avgDaysToPay - paymentStats.configuredTermsDays}d over ${paymentStats.configuredTermsDays}d terms`}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
+                        <div className="text-[11px] font-medium text-slate-500">On-Time Rate</div>
+                        <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                          {paymentStats.onTimeRate !== null ? `${paymentStats.onTimeRate}%` : 'N/A'}
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5 tabular-nums">
+                          {paymentStats.onTimeCount} of {paymentStats.paidInvoicesCount} on time
+                        </div>
+                      </div>
+
+                      <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
+                        <div className="text-[11px] font-medium text-slate-500">Paid Invoices</div>
+                        <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                          {paymentStats.paidInvoicesCount}
+                        </div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">
+                          {paymentStats.medianDaysToPay !== null ? `Median: ${paymentStats.medianDaysToPay}d` : 'Historical'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {paymentStats.previousInvoices.length === 0 ? (
+                      <div className="p-4 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
+                        No previous paid invoices recorded for this customer yet.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <div className="overflow-x-auto rounded-xl border border-slate-200">
+                          <table className="w-full text-left border-collapse text-xs">
+                            <thead>
+                              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                                <th className="py-2 px-3">Invoice #</th>
+                                <th className="py-2 px-2">Issued</th>
+                                <th className="py-2 px-2">Paid</th>
+                                <th className="py-2 px-2 text-right">Amount</th>
+                                <th className="py-2 px-3 text-right">Days to Pay</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                              {(showAllPaidInvoices
+                                ? paymentStats.previousInvoices
+                                : paymentStats.previousInvoices.slice(0, 6)
+                              ).map((inv) => {
+                                const termsDays = paymentStats.configuredTermsDays ?? 15;
+                                const days = inv.daysToPay;
+                                const badgeTone =
+                                  days === null
+                                    ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                    : days <= termsDays
+                                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                      : days <= termsDays + 14
+                                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                        : 'bg-rose-50 text-rose-700 border-rose-200';
+                                return (
+                                  <tr key={inv.id} className="hover:bg-slate-50/70">
+                                    <td className="py-2 px-3 font-mono font-semibold text-slate-800 tabular-nums">
+                                      {inv.invoiceDocumentID}
+                                    </td>
+                                    <td className="py-2 px-2 text-slate-500 tabular-nums whitespace-nowrap">
+                                      {inv.invoiceDate || '-'}
+                                    </td>
+                                    <td className="py-2 px-2 text-slate-600 tabular-nums whitespace-nowrap">
+                                      {inv.paidDate || '-'}
+                                    </td>
+                                    <td className="py-2 px-2 text-right font-mono font-semibold text-slate-800 tabular-nums">
+                                      {formatCurrency(inv.invoiceTotal)}
+                                    </td>
+                                    <td className="py-2 px-3 text-right">
+                                      <span
+                                        className={cn(
+                                          'inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border tabular-nums',
+                                          badgeTone
+                                        )}
+                                      >
+                                        {days !== null ? `${days}d` : 'Paid'}
+                                      </span>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                        {paymentStats.previousInvoices.length > 6 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setShowAllPaidInvoices((prev) => !prev)}
+                            className="w-full h-7 text-xs text-[#095c7b] hover:bg-slate-100 cursor-pointer"
+                          >
+                            {showAllPaidInvoices
+                              ? 'Show fewer invoices'
+                              : `Show all ${paymentStats.previousInvoices.length} previous invoices`}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </TabsContent>
+          </Tabs>
         </div>
 
-        {/* RIGHT COLUMN: ACTION & ENGAGEMENT CENTER (7 COLS) */}
-        <div className="xl:col-span-7 bg-white rounded-3xl border border-slate-200/90 p-6 sm:p-7 shadow-sm space-y-5">
+        {/* RIGHT COLUMN: FLAT SWISS 4-TAB WORKSPACE (7 COLS) */}
+        <div className="xl:col-span-7 bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm">
           <Tabs defaultValue="notes_history" value={activeTab} onValueChange={setActiveTab} className="w-full">
-            <TabsList className="grid grid-cols-4 bg-slate-100 p-1.5 rounded-2xl border border-slate-200/80 mb-6">
+            <TabsList className="grid grid-cols-4 bg-slate-100 p-1 rounded-2xl border border-slate-200/80 mb-5">
               <TabsTrigger
                 value="notes_history"
-                className="rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 cursor-pointer"
+                className="rounded-xl py-2 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Clock className="w-4 h-4 text-[#095c7b]" />
+                <Clock className="w-3.5 h-3.5 text-[#095c7b]" />
                 <span>History ({timelineItems.length})</span>
               </TabsTrigger>
               <TabsTrigger
                 value="call_down"
-                className="rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 cursor-pointer"
+                className="rounded-xl py-2 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Phone className="w-4 h-4 text-[#095c7b]" />
-                <span>Log Call &amp; Notes</span>
+                <Phone className="w-3.5 h-3.5 text-[#095c7b]" />
+                <span>Log Call</span>
               </TabsTrigger>
               <TabsTrigger
                 value="call_history"
-                className="rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 cursor-pointer"
+                className="rounded-xl py-2 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Headphones className="w-4 h-4 text-[#095c7b]" />
+                <Headphones className="w-3.5 h-3.5 text-[#095c7b]" />
                 <span>Audio ({callActivities.length})</span>
               </TabsTrigger>
               <TabsTrigger
                 value="concessions"
-                className="rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 cursor-pointer"
+                className="rounded-xl py-2 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Percent className="w-4 h-4 text-[#095c7b]" />
+                <Percent className="w-3.5 h-3.5 text-[#095c7b]" />
                 <span>Concessions</span>
               </TabsTrigger>
             </TabsList>
 
-            {/* TAB 1: LOG CALL & NOTES */}
-            <TabsContent value="call_down" className="space-y-6">
-              {/* AI Call Analysis Ready Banner */}
-              {aiAnalysisResult && (
-                <div className="p-4 rounded-2xl bg-emerald-50/90 border border-emerald-300 text-xs space-y-3 shadow-2xs animate-in fade-in-50 duration-200">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="w-4 h-4 text-emerald-700" />
-                      <span className="font-bold text-emerald-950 uppercase tracking-wide">
-                        AI Call Analysis Ready
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => handleApplyAISummary(aiAnalysisResult)}
-                        className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-7 text-xs rounded-xl gap-1 shadow-2xs cursor-pointer"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        Apply to Form
-                      </Button>
-                      <button
-                        type="button"
-                        onClick={() => setAiAnalysisResult(null)}
-                        className="text-xs text-emerald-800 hover:underline cursor-pointer"
-                      >
-                        Dismiss
-                      </button>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-emerald-200/80 text-xs">
-                    <div>
-                      <span className="text-emerald-700 block font-medium">Outcome:</span>
-                      <Badge variant="outline" className={`text-xs mt-0.5 ${getOutcomeBadgeStyle(aiAnalysisResult.outcome)}`}>
-                        {aiAnalysisResult.outcome}
-                      </Badge>
-                    </div>
-                    <div>
-                      <span className="text-emerald-700 block font-medium">Promise Date:</span>
-                      <strong className="text-slate-900">{aiAnalysisResult.promiseToPayDate || 'None'}</strong>
-                    </div>
-                    <div>
-                      <span className="text-emerald-700 block font-medium">Promised Amount:</span>
-                      <strong className="text-slate-900 font-mono">
-                        {aiAnalysisResult.promisedAmount != null ? formatCurrency(aiAnalysisResult.promisedAmount) : 'None'}
-                      </strong>
-                    </div>
-                    <div>
-                      <span className="text-emerald-700 block font-medium">Next Callback:</span>
-                      <strong className="text-slate-900">{aiAnalysisResult.recommendedCallbackDate || 'None'}</strong>
-                    </div>
-                  </div>
-                  {aiAnalysisResult.disputeType !== 'None' && (
-                    <div className="p-2.5 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 text-xs">
-                      <strong>Dispute Flagged ({aiAnalysisResult.disputeType}):</strong> {aiAnalysisResult.disputeSummary}
-                    </div>
-                  )}
-                  <div className="bg-white/80 p-3 rounded-xl border border-emerald-200 text-slate-800 font-mono text-xs whitespace-pre-wrap max-h-40 overflow-y-auto">
-                    {aiAnalysisResult.structuredNote}
-                  </div>
-                </div>
-              )}
-
-              {/* Active Reminders Banner */}
-              {(account.nextCallbackDate || account.promiseToPayDate) && (
-                <div className="p-4 rounded-2xl bg-amber-50/90 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  {account.nextCallbackDate && (
-                    <div className="flex items-center gap-2 text-amber-900">
-                      <Clock className="w-4 h-4 text-amber-600 shrink-0" />
-                      <span>
-                        Next Call Back: <strong className="text-slate-900">{account.nextCallbackDate}</strong>
-                      </span>
-                    </div>
-                  )}
-                  {account.promiseToPayDate && (
-                    <div className="flex items-center gap-2 text-emerald-900">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>
-                        Promised Payment: <strong className="font-mono text-slate-900">{formatCurrency(account.promisedAmount ?? account.totalOverdueBalance)}</strong> on <strong className="text-slate-900">{account.promiseToPayDate}</strong>
-                      </span>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Quick Note Fill Chips */}
-              <QuickNoteTemplatesSection
-                currentUser={{
-                  uid: user?.uid || currentUser?.uid,
-                  name: currentUser?.name || userProfile?.displayName || userProfile?.firstName,
-                  email: currentUser?.email || user?.email || undefined,
-                  role: userProfile?.activeRole || userProfile?.role,
-                }}
-                canManageTags={canManageNoteTags}
-                onSelectTemplate={handleApplyTemplate}
-              />
-
-              {/* Log Call Form Card */}
-              <div className="p-6 rounded-2xl border border-slate-200/90 bg-slate-50/70 space-y-5 shadow-2xs">
-                <div className="flex items-center justify-between pb-3 border-b border-slate-200/70">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center font-bold">
-                      <Phone className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-                        Record Call Outcome &amp; Schedule
-                      </h3>
-                      <p className="text-xs text-slate-400">Log customer communication &amp; next follow-up</p>
-                    </div>
-                  </div>
-                  <Badge variant="outline" className="text-xs bg-white border-slate-200 font-medium text-slate-600 px-3 py-1 shadow-2xs">
-                    Collector: <strong className="text-slate-900 ml-1">{currentUser?.name || 'You'}</strong>
-                  </Badge>
-                </div>
-
-                {selectedContact && (
-                  <div className="p-3 bg-sky-50/90 rounded-xl border border-sky-200 text-sky-950 text-xs flex items-center justify-between shadow-2xs">
-                    <div className="flex items-center gap-2">
-                      <User className="w-4 h-4 text-[#095c7b]" />
-                      <span>
-                        Spoke with: <strong>{selectedContact.name}</strong>
-                        {selectedContact.title && <span className="text-slate-500 font-normal"> ({selectedContact.title})</span>}
-                        {selectedContact.isAccountsPayable && <Badge variant="outline" className="ml-1 text-[10px] bg-emerald-50 text-emerald-700 border-emerald-300">AP</Badge>}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedContact(null)}
-                      className="text-xs text-sky-700 hover:text-sky-900 underline font-semibold cursor-pointer"
-                    >
-                      Clear Selection
-                    </button>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                  <div>
-                    <Label className="text-xs font-bold text-slate-700 mb-1.5 block">
-                      Call Outcome
-                    </Label>
-                    <Select value={outcome} onValueChange={(val: any) => setOutcome(val)}>
-                      <SelectTrigger className="bg-white text-xs border-slate-200 rounded-xl h-10 w-full shadow-2xs">
-                        <SelectValue placeholder="Select outcome" />
-                      </SelectTrigger>
-                      <SelectContent className="bg-white border-slate-200">
-                        {CALL_OUTCOMES.map((o) => (
-                          <SelectItem key={o.value} value={o.value} className="text-xs">
-                            {o.label}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <Label className="text-xs font-bold text-slate-700 block">
-                        Next Call Back Date
-                      </Label>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setNextCallbackDate(getOffsetDate(1))}
-                          className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 hover:border-[#095c7b] hover:text-[#095c7b] text-xs font-semibold transition-colors cursor-pointer"
-                        >
-                          +1d
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setNextCallbackDate(getOffsetDate(2))}
-                          className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 hover:border-[#095c7b] hover:text-[#095c7b] text-xs font-semibold transition-colors cursor-pointer"
-                        >
-                          +2d
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setNextCallbackDate(getOffsetDate(7))}
-                          className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 hover:border-[#095c7b] hover:text-[#095c7b] text-xs font-semibold transition-colors cursor-pointer"
-                        >
-                          +1w
-                        </button>
+            <TabsContent value="call_down" className="mt-0 space-y-5">
+              <div className="space-y-4">
+                {/* AI Call Analysis Ready Banner */}
+                {aiAnalysisResult && (
+                  <div className="p-4 rounded-2xl bg-emerald-50/90 border border-emerald-300 text-xs space-y-3 shadow-2xs animate-in fade-in-50 duration-200">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-4 h-4 text-emerald-700" />
+                        <span className="font-bold text-emerald-950 uppercase tracking-wide">
+                          AI Call Analysis Ready
+                        </span>
                       </div>
-                    </div>
-                    <DatePicker
-                      value={nextCallbackDate}
-                      onChange={(_date, dateStr) => setNextCallbackDate(dateStr)}
-                      placeholder="DD/MM/YYYY"
-                      inputClassName="bg-white text-xs border-slate-200 rounded-xl h-10 shadow-2xs"
-                    />
-                  </div>
-                </div>
-
-                {/* Post-Call Contact Update / Confirmation Prompt */}
-                {postCallContactPrompt !== 'none' && (
-                  <div
-                    className={cn(
-                      'p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3',
-                      postCallContactPrompt === 'left_company'
-                        ? 'bg-rose-50 border-rose-300 text-rose-950'
-                        : 'bg-sky-50 border-sky-200 text-sky-950'
-                    )}
-                  >
-                    <div className="text-xs space-y-0.5">
-                      <div className="font-bold">
-                        {postCallContactPrompt === 'left_company'
-                          ? 'Contact marked outdated — add the new contact now?'
-                          : 'Did you verify the customer contact details on this call?'}
-                      </div>
-                      <p className="opacity-85">
-                        {postCallContactPrompt === 'left_company'
-                          ? 'Capture the replacement contact name, phone, or email while it is fresh.'
-                          : 'Confirming keeps the 30-day contact verification schedule up to date.'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => {
-                          setPostCallContactPrompt('none');
-                          handleOpenAddContact(`Add or update contact details for ${account.companyName}.`);
-                        }}
-                        className="h-8 text-xs font-bold bg-[#095c7b] hover:bg-[#074760] text-white gap-1.5 cursor-pointer"
-                      >
-                        <UserPlus className="w-3.5 h-3.5" />
-                        <span>Add / Update Contact</span>
-                      </Button>
-                      {postCallContactPrompt === 'confirm_due' && (
+                      <div className="flex items-center gap-2">
                         <Button
                           type="button"
                           size="sm"
-                          variant="outline"
-                          disabled={isConfirmingContacts}
-                          onClick={handleConfirmContactsVerified}
-                          className="h-8 text-xs font-bold bg-white border-sky-300 text-sky-900 hover:bg-sky-100 gap-1.5 cursor-pointer"
+                          onClick={() => handleApplyAISummary(aiAnalysisResult)}
+                          className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold h-7 text-xs rounded-xl gap-1 shadow-2xs cursor-pointer"
                         >
-                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Confirm Valid</span>
+                          <Check className="w-3.5 h-3.5" />
+                          Apply to Form
                         </Button>
-                      )}
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setPostCallContactPrompt('none')}
-                        className="h-8 text-xs cursor-pointer"
-                      >
-                        Dismiss
-                      </Button>
+                        <button
+                          type="button"
+                          onClick={() => setAiAnalysisResult(null)}
+                          className="text-xs text-emerald-800 hover:underline cursor-pointer"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-emerald-200/80 text-xs">
+                      <div>
+                        <span className="text-emerald-700 block font-medium">Outcome:</span>
+                        <Badge variant="outline" className={`text-xs mt-0.5 ${getOutcomeBadgeStyle(aiAnalysisResult.outcome)}`}>
+                          {aiAnalysisResult.outcome}
+                        </Badge>
+                      </div>
+                      <div>
+                        <span className="text-emerald-700 block font-medium">Promise Date:</span>
+                        <strong className="text-slate-900">{aiAnalysisResult.promiseToPayDate || 'None'}</strong>
+                      </div>
+                      <div>
+                        <span className="text-emerald-700 block font-medium">Promised Amount:</span>
+                        <strong className="text-slate-900 font-mono">
+                          {aiAnalysisResult.promisedAmount != null ? formatCurrency(aiAnalysisResult.promisedAmount) : 'None'}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-emerald-700 block font-medium">Next Callback:</span>
+                        <strong className="text-slate-900">{aiAnalysisResult.recommendedCallbackDate || 'None'}</strong>
+                      </div>
+                    </div>
+                    {aiAnalysisResult.disputeType !== 'None' && (
+                      <div className="p-2.5 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 text-xs">
+                        <strong>Dispute Flagged ({aiAnalysisResult.disputeType}):</strong> {aiAnalysisResult.disputeSummary}
+                      </div>
+                    )}
+                    <div className="bg-white/80 p-3 rounded-xl border border-emerald-200 text-slate-800 font-mono text-xs whitespace-pre-wrap max-h-40 overflow-y-auto">
+                      {aiAnalysisResult.structuredNote}
                     </div>
                   </div>
                 )}
 
-                {/* Promise to Pay Container */}
-                <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 space-y-3.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <span className="text-xs font-bold text-emerald-950 uppercase tracking-wide">
-                        Promise to Pay Commitment (Optional)
-                      </span>
-                    </div>
-                    <span className="text-xs text-emerald-700 font-semibold">Secures timeline &amp; halts escalation</span>
+                {/* Active Reminders Banner */}
+                {(account.nextCallbackDate || account.promiseToPayDate) && (
+                  <div className="p-4 rounded-2xl bg-amber-50/90 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    {account.nextCallbackDate && (
+                      <div className="flex items-center gap-2 text-amber-900">
+                        <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>
+                          Next Call Back: <strong className="text-slate-900">{account.nextCallbackDate}</strong>
+                        </span>
+                      </div>
+                    )}
+                    {account.promiseToPayDate && (
+                      <div className="flex items-center gap-2 text-emerald-900">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>
+                          Promised Payment: <strong className="font-mono text-slate-900">{formatCurrency(account.promisedAmount ?? account.totalOverdueBalance)}</strong> on <strong className="text-slate-900">{account.promiseToPayDate}</strong>
+                        </span>
+                      </div>
+                    )}
                   </div>
+                )}
+
+                {/* Quick Note Fill Chips */}
+                <QuickNoteTemplatesSection
+                  currentUser={{
+                    uid: user?.uid || currentUser?.uid,
+                    name: currentUser?.name || userProfile?.displayName || userProfile?.firstName,
+                    email: currentUser?.email || user?.email || undefined,
+                    role: userProfile?.activeRole || userProfile?.role,
+                  }}
+                  canManageTags={canManageNoteTags}
+                  onSelectTemplate={handleApplyTemplate}
+                />
+
+                {/* Log Call Form Card */}
+                <div className="p-6 rounded-2xl border border-slate-200/90 bg-slate-50/70 space-y-5 shadow-2xs">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-200/70">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-xl bg-[#095c7b]/10 text-[#095c7b] flex items-center justify-center font-bold">
+                        <Phone className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+                          Record Call Outcome &amp; Schedule
+                        </h3>
+                        <p className="text-xs text-slate-400">Log customer communication &amp; next follow-up</p>
+                      </div>
+                    </div>
+                    <Badge variant="outline" className="text-xs bg-white border-slate-200 font-medium text-slate-600 px-3 py-1 shadow-2xs">
+                      Collector: <strong className="text-slate-900 ml-1">{currentUser?.name || 'You'}</strong>
+                    </Badge>
+                  </div>
+
+                  {selectedContact && (
+                    <div className="p-3 bg-sky-50/90 rounded-xl border border-sky-200 text-sky-950 text-xs flex items-center justify-between shadow-2xs">
+                      <div className="flex items-center gap-2">
+                        <User className="w-4 h-4 text-[#095c7b]" />
+                        <span>
+                          Spoke with: <strong>{selectedContact.name}</strong>
+                          {selectedContact.title && <span className="text-slate-500 font-normal"> ({selectedContact.title})</span>}
+                          {selectedContact.isAccountsPayable && <Badge variant="outline" className="ml-1 text-[10px] bg-emerald-50 text-emerald-700 border-emerald-300">AP</Badge>}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedContact(null)}
+                        className="text-xs text-sky-700 hover:text-sky-900 underline font-semibold cursor-pointer"
+                      >
+                        Clear Selection
+                      </button>
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                     <div>
+                      <Label className="text-xs font-bold text-slate-700 mb-1.5 block">
+                        Call Outcome
+                      </Label>
+                      <Select value={outcome} onValueChange={(val: any) => setOutcome(val)}>
+                        <SelectTrigger className="bg-white text-xs border-slate-200 rounded-xl h-10 w-full shadow-2xs">
+                          <SelectValue placeholder="Select outcome" />
+                        </SelectTrigger>
+                        <SelectContent className="bg-white border-slate-200">
+                          {CALL_OUTCOMES.map((o) => (
+                            <SelectItem key={o.value} value={o.value} className="text-xs">
+                              {o.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <div>
                       <div className="flex items-center justify-between mb-1.5">
-                        <Label className="text-xs font-semibold text-emerald-900 block">
-                          Promise to Pay Date
+                        <Label className="text-xs font-bold text-slate-700 block">
+                          Next Call Back Date
                         </Label>
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => setPromiseToPayDate(getUpcomingFriday())}
-                            className="px-2.5 py-0.5 rounded-md bg-white/90 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold transition-colors cursor-pointer"
+                            onClick={() => setNextCallbackDate(getOffsetDate(1))}
+                            className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 hover:border-[#095c7b] hover:text-[#095c7b] text-xs font-semibold transition-colors cursor-pointer"
                           >
-                            This Friday
+                            +1d
                           </button>
                           <button
                             type="button"
-                            onClick={() => setPromiseToPayDate(getEndOfMonth())}
-                            className="px-2.5 py-0.5 rounded-md bg-white/90 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold transition-colors cursor-pointer"
+                            onClick={() => setNextCallbackDate(getOffsetDate(2))}
+                            className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 hover:border-[#095c7b] hover:text-[#095c7b] text-xs font-semibold transition-colors cursor-pointer"
                           >
-                            Month End
+                            +2d
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setNextCallbackDate(getOffsetDate(7))}
+                            className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 hover:border-[#095c7b] hover:text-[#095c7b] text-xs font-semibold transition-colors cursor-pointer"
+                          >
+                            +1w
                           </button>
                         </div>
                       </div>
                       <DatePicker
-                        value={promiseToPayDate}
-                        onChange={(_date, dateStr) => setPromiseToPayDate(dateStr)}
+                        value={nextCallbackDate}
+                        onChange={(_date, dateStr) => setNextCallbackDate(dateStr)}
                         placeholder="DD/MM/YYYY"
-                        inputClassName="bg-white text-xs border-emerald-300 focus-visible:ring-emerald-500 rounded-xl h-10 shadow-2xs"
-                      />
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1.5">
-                        <Label className="text-xs font-semibold text-emerald-900 block">
-                          Promised Amount ($ AUD)
-                        </Label>
-                        <button
-                          type="button"
-                          onClick={() => setPromisedAmount(String(account.totalOverdueBalance))}
-                          className="px-2.5 py-0.5 rounded-md bg-white/90 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold transition-colors cursor-pointer"
-                        >
-                          Full (${account.totalOverdueBalance.toLocaleString('en-AU', { maximumFractionDigits: 0 })})
-                        </button>
-                      </div>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        placeholder={account.totalOverdueBalance.toFixed(2)}
-                        value={promisedAmount}
-                        onChange={(e) => setPromisedAmount(e.target.value)}
-                        className="bg-white text-xs border-emerald-300 focus-visible:ring-emerald-500 font-mono rounded-xl h-10 shadow-2xs"
+                        inputClassName="bg-white text-xs border-slate-200 rounded-xl h-10 shadow-2xs"
                       />
                     </div>
                   </div>
-                </div>
 
-                {/* Notes Textarea with Polish with AI */}
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <Label className="text-xs font-bold text-slate-700 block">
-                      Call Notes &amp; Conversation Details
-                    </Label>
+                  {/* Post-Call Contact Update / Confirmation Prompt */}
+                  {postCallContactPrompt !== 'none' && (
+                    <div
+                      className={cn(
+                        'p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3',
+                        postCallContactPrompt === 'left_company'
+                          ? 'bg-rose-50 border-rose-300 text-rose-950'
+                          : 'bg-sky-50 border-sky-200 text-sky-950'
+                      )}
+                    >
+                      <div className="text-xs space-y-0.5">
+                        <div className="font-bold">
+                          {postCallContactPrompt === 'left_company'
+                            ? 'Contact marked outdated — add the new contact now?'
+                            : 'Did you verify the customer contact details on this call?'}
+                        </div>
+                        <p className="opacity-85">
+                          {postCallContactPrompt === 'left_company'
+                            ? 'Capture the replacement contact name, phone, or email while it is fresh.'
+                            : 'Confirming keeps the 30-day contact verification schedule up to date.'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            setPostCallContactPrompt('none');
+                            handleOpenAddContact(`Add or update contact details for ${account.companyName}.`);
+                          }}
+                          className="h-8 text-xs font-bold bg-[#095c7b] hover:bg-[#074760] text-white gap-1.5 cursor-pointer"
+                        >
+                          <UserPlus className="w-3.5 h-3.5" />
+                          <span>Add / Update Contact</span>
+                        </Button>
+                        {postCallContactPrompt === 'confirm_due' && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={isConfirmingContacts}
+                            onClick={handleConfirmContactsVerified}
+                            className="h-8 text-xs font-bold bg-white border-sky-300 text-sky-900 hover:bg-sky-100 gap-1.5 cursor-pointer"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Confirm Valid</span>
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setPostCallContactPrompt('none')}
+                          className="h-8 text-xs cursor-pointer"
+                        >
+                          Dismiss
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Promise to Pay Container */}
+                  <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 space-y-3.5">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        <span className="text-xs font-bold text-emerald-950 uppercase tracking-wide">
+                          Promise to Pay Commitment (Optional)
+                        </span>
+                      </div>
+                      <span className="text-xs text-emerald-700 font-semibold">Secures timeline &amp; halts escalation</span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <Label className="text-xs font-semibold text-emerald-900 block">
+                            Promise to Pay Date
+                          </Label>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setPromiseToPayDate(getUpcomingFriday())}
+                              className="px-2.5 py-0.5 rounded-md bg-white/90 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold transition-colors cursor-pointer"
+                            >
+                              This Friday
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPromiseToPayDate(getEndOfMonth())}
+                              className="px-2.5 py-0.5 rounded-md bg-white/90 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold transition-colors cursor-pointer"
+                            >
+                              Month End
+                            </button>
+                          </div>
+                        </div>
+                        <DatePicker
+                          value={promiseToPayDate}
+                          onChange={(_date, dateStr) => setPromiseToPayDate(dateStr)}
+                          placeholder="DD/MM/YYYY"
+                          inputClassName="bg-white text-xs border-emerald-300 focus-visible:ring-emerald-500 rounded-xl h-10 shadow-2xs"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                          <Label className="text-xs font-semibold text-emerald-900 block">
+                            Promised Amount ($ AUD)
+                          </Label>
+                          <button
+                            type="button"
+                            onClick={() => setPromisedAmount(String(account.totalOverdueBalance))}
+                            className="px-2.5 py-0.5 rounded-md bg-white/90 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 text-xs font-semibold transition-colors cursor-pointer"
+                          >
+                            Full (${account.totalOverdueBalance.toLocaleString('en-AU', { maximumFractionDigits: 0 })})
+                          </button>
+                        </div>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          placeholder={account.totalOverdueBalance.toFixed(2)}
+                          value={promisedAmount}
+                          onChange={(e) => setPromisedAmount(e.target.value)}
+                          className="bg-white text-xs border-emerald-300 focus-visible:ring-emerald-500 font-mono rounded-xl h-10 shadow-2xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Notes Textarea with Polish with AI */}
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <Label className="text-xs font-bold text-slate-700 block">
+                        Call Notes &amp; Conversation Details
+                      </Label>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleAnalyzeWithAI('rough_notes')}
+                        disabled={isAnalyzingAI || !noteText.trim()}
+                        className="h-8 text-xs font-bold text-[#095c7b] border-[#095c7b]/30 bg-[#095c7b]/5 hover:bg-[#095c7b]/10 rounded-xl gap-1.5 transition-all shadow-2xs cursor-pointer"
+                        title="Transforms rough bullet points or shorthand into a structured credit audit note with auto-detected outcome and dates"
+                      >
+                        {isAnalyzingAI ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#095c7b]" />
+                            <span>Polishing...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Wand2 className="w-3.5 h-3.5 text-[#095c7b]" />
+                            <span>Polish with AI</span>
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                    <Textarea
+                      rows={5}
+                      value={noteText}
+                      onChange={(e) => setNoteText(e.target.value)}
+                      placeholder="e.g. Spoke to Jane in accounts. Confirmed invoice received. Scheduled EFT payment for Friday... (Or type rough bullet points and click 'Polish with AI')"
+                      className="bg-white text-xs border-slate-200 focus-visible:ring-[#095c7b] rounded-2xl resize-y p-3.5 shadow-2xs leading-relaxed"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap justify-end items-center gap-3 pt-1">
                     <Button
                       type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleAnalyzeWithAI('rough_notes')}
-                      disabled={isAnalyzingAI || !noteText.trim()}
-                      className="h-8 text-xs font-bold text-[#095c7b] border-[#095c7b]/30 bg-[#095c7b]/5 hover:bg-[#095c7b]/10 rounded-xl gap-1.5 transition-all shadow-2xs cursor-pointer"
-                      title="Transforms rough bullet points or shorthand into a structured credit audit note with auto-detected outcome and dates"
+                      onClick={handleSaveNote}
+                      disabled={isSavingNote || !noteText.trim()}
+                      className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl px-5 py-2 h-9 gap-2 shadow-xs transition-all disabled:opacity-50 cursor-pointer"
                     >
-                      {isAnalyzingAI ? (
+                      {isSavingNote ? (
                         <>
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#095c7b]" />
-                          <span>Polishing...</span>
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                          Saving Call Log...
                         </>
                       ) : (
                         <>
-                          <Wand2 className="w-3.5 h-3.5 text-[#095c7b]" />
-                          <span>⚡ Polish with AI</span>
+                          <Save className="w-4 h-4" />
+                          Save Call Note &amp; Schedule
                         </>
                       )}
                     </Button>
                   </div>
-                  <Textarea
-                    rows={5}
-                    value={noteText}
-                    onChange={(e) => setNoteText(e.target.value)}
-                    placeholder="e.g. Spoke to Jane in accounts. Confirmed invoice received. Scheduled EFT payment for Friday... (Or type rough bullet points and click 'Polish with AI')"
-                    className="bg-white text-xs border-slate-200 focus-visible:ring-[#095c7b] rounded-2xl resize-y p-3.5 shadow-2xs leading-relaxed"
-                  />
-                </div>
-
-                <div className="flex flex-wrap justify-between items-center gap-3 pt-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setShowCancelModal(true)}
-                    className="border border-rose-200 bg-rose-50/80 text-rose-700 hover:bg-rose-100 hover:text-rose-800 hover:border-rose-300 text-xs font-semibold rounded-xl px-4 py-2.5 h-10 gap-2 shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
-                  >
-                    <ShieldAlert className="w-4 h-4 text-rose-600" />
-                    Escalate to Sarah (Cancel)
-                  </Button>
-
-                  <Button
-                    type="button"
-                    onClick={handleSaveNote}
-                    disabled={isSavingNote || !noteText.trim()}
-                    className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl px-6 py-2.5 h-10 gap-2 shadow-sm shadow-[#095c7b]/25 active:scale-[0.98] transition-all disabled:opacity-50 cursor-pointer"
-                  >
-                    {isSavingNote ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        Saving Call Log...
-                      </>
-                    ) : (
-                      <>
-                        <Save className="w-4 h-4" />
-                        Save Call Note &amp; Schedule
-                      </>
-                    )}
-                  </Button>
                 </div>
               </div>
             </TabsContent>
@@ -3478,16 +3582,16 @@ export function DebtActionWorkbench({
                             item.source === 'debt_note'
                               ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25'
                               : item.source === 'company_note'
-                              ? 'bg-amber-50 text-amber-800 border-amber-200'
-                              : 'bg-slate-100 text-slate-700 border-slate-200';
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-slate-100 text-slate-700 border-slate-200';
                           const sourceLabel =
                             item.source === 'debt_note'
                               ? 'Debt Note'
                               : item.source === 'company_note'
-                              ? 'Customer Note'
-                              : item.activityType
-                              ? `Activity: ${item.activityType}`
-                              : 'Activity';
+                                ? 'Customer Note'
+                                : item.activityType
+                                  ? `Activity: ${item.activityType}`
+                                  : 'Activity';
                           const isOtherLinkedEntity = item.companyId && item.companyId !== account.companyId;
 
                           return (
@@ -3620,16 +3724,16 @@ export function DebtActionWorkbench({
                             item.source === 'debt_note'
                               ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25'
                               : item.source === 'company_note'
-                              ? 'bg-amber-50 text-amber-800 border-amber-200'
-                              : 'bg-slate-100 text-slate-700 border-slate-200';
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-slate-100 text-slate-700 border-slate-200';
                           const sourceLabel =
                             item.source === 'debt_note'
                               ? 'Debt Note'
                               : item.source === 'company_note'
-                              ? 'Customer Note'
-                              : item.activityType
-                              ? `Activity: ${item.activityType}`
-                              : 'Activity';
+                                ? 'Customer Note'
+                                : item.activityType
+                                  ? `Activity: ${item.activityType}`
+                                  : 'Activity';
                           const isOtherLinkedEntity = item.companyId && item.companyId !== account.companyId;
 
                           return (
@@ -3718,8 +3822,8 @@ export function DebtActionWorkbench({
                           cg.role === 'parent'
                             ? 'Parent'
                             : cg.role === 'current'
-                            ? 'Current'
-                            : 'Sub-Account';
+                              ? 'Current'
+                              : 'Sub-Account';
                         return (
                           <button
                             key={cg.companyId}
@@ -3738,10 +3842,10 @@ export function DebtActionWorkbench({
                                 isSelected
                                   ? 'bg-white/20 text-white'
                                   : cg.role === 'parent'
-                                  ? 'bg-amber-100 text-amber-800'
-                                  : cg.role === 'current'
-                                  ? 'bg-emerald-100 text-emerald-800'
-                                  : 'bg-slate-100 text-slate-600'
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : cg.role === 'current'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-slate-100 text-slate-600'
                               )}
                             >
                               {roleTag}
@@ -3790,16 +3894,16 @@ export function DebtActionWorkbench({
                               item.source === 'debt_note'
                                 ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25'
                                 : item.source === 'company_note'
-                                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                : 'bg-slate-100 text-slate-700 border-slate-200';
+                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                  : 'bg-slate-100 text-slate-700 border-slate-200';
                             const sourceLabel =
                               item.source === 'debt_note'
                                 ? 'Debt Note'
                                 : item.source === 'company_note'
-                                ? 'Customer Note'
-                                : item.activityType
-                                ? `Activity: ${item.activityType}`
-                                : 'Activity';
+                                  ? 'Customer Note'
+                                  : item.activityType
+                                    ? `Activity: ${item.activityType}`
+                                    : 'Activity';
 
                             return (
                               <div
@@ -3864,44 +3968,51 @@ export function DebtActionWorkbench({
               )}
             </TabsContent>
 
-            {/* TAB 4: RATES & CONCESSIONS */}
-            <TabsContent value="concessions" className="space-y-5">
-              <div className="p-4 bg-blue-50/80 border border-blue-200 rounded-2xl text-xs text-blue-950 leading-relaxed">
-                <strong>Admin Fee Concession:</strong> Debt collectors are authorized to waive administrative fees if needed to secure overdue invoice payments. Disabling the Admin Fee will notify <strong>mailplusit@mailplus.com.au</strong>. Fuel Surcharge changes must flow via the <strong>Accounts Enquiry</strong> process.
+            {/* TAB 4: RATES & CONCESSIONS (Flat Swiss Layout) */}
+            <TabsContent value="concessions" className="mt-0 space-y-5">
+              <div className="pb-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <DollarSign className="w-4 h-4 text-[#095c7b]" />
+                    <span>Account Admin Fee Concession</span>
+                  </h4>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Waiving notifies <strong>mailplusit@mailplus.com.au</strong>. Fuel surcharge changes flow via Accounts Enquiry.
+                  </p>
+                </div>
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    'text-xs font-bold',
+                    adminFeeWaivedDraft
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  )}
+                >
+                  {adminFeeWaivedDraft ? 'Waived (Not Applicable)' : 'Active / Charged'}
+                </Badge>
               </div>
 
-              {/* Admin Fee Card */}
-              <div className="p-5 rounded-2xl border border-slate-200/90 bg-slate-50/70 space-y-3.5 shadow-2xs">
-                <div>
-                  <h4 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <DollarSign className="w-4 h-4 text-[#095c7b]" />
-                    Account Admin Fee
-                  </h4>
-                  <div className="text-xs text-slate-500 mt-0.5">
-                    Current Setting: <strong>{adminFeeWaivedDraft ? 'Waived (Not Applicable)' : 'Active / Charged'}</strong>
-                  </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 py-2">
+                <div className="text-xs text-slate-600">
+                  {adminFeeWaivedDraft
+                    ? 'Customer will not be billed future account admin fees.'
+                    : 'Customer is currently billed standard account admin fees.'}
                 </div>
-
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <Button
-                    type="button"
-                    variant={adminFeeWaivedDraft ? 'default' : 'outline'}
-                    size="sm"
-                    onClick={() => setAdminFeeWaivedDraft(!adminFeeWaivedDraft)}
-                    className={`text-xs rounded-xl h-9 cursor-pointer ${
-                      adminFeeWaivedDraft
-                        ? 'bg-emerald-600 hover:bg-emerald-700 text-white font-bold'
-                        : 'bg-white text-slate-700'
-                    }`}
-                  >
-                    {adminFeeWaivedDraft ? '✓ Admin Fee is Waived' : 'Click to Waive Admin Fee'}
-                  </Button>
-                  <span className="text-xs text-slate-500">
-                    {adminFeeWaivedDraft
-                      ? 'Customer will not be billed future account admin fees.'
-                      : 'Customer is currently billed standard admin fees.'}
-                  </span>
-                </div>
+                <Button
+                  type="button"
+                  variant={adminFeeWaivedDraft ? 'default' : 'outline'}
+                  size="sm"
+                  onClick={() => setAdminFeeWaivedDraft(!adminFeeWaivedDraft)}
+                  className={cn(
+                    'text-xs rounded-xl h-9 px-4 cursor-pointer',
+                    adminFeeWaivedDraft
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white font-bold'
+                      : 'bg-white text-slate-700 border-slate-200'
+                  )}
+                >
+                  {adminFeeWaivedDraft ? 'Admin Fee Waived' : 'Waive Admin Fee'}
+                </Button>
               </div>
 
               {/* Audit Rationale */}
@@ -3918,12 +4029,12 @@ export function DebtActionWorkbench({
                 />
               </div>
 
-              <div className="flex justify-end pt-2">
+              <div className="flex justify-end pt-2 border-t border-slate-100">
                 <Button
                   type="button"
                   onClick={handleSavePricing}
                   disabled={isSavingPricing}
-                  className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl px-6 py-2.5 h-10 gap-2 shadow-sm shadow-[#095c7b]/25 active:scale-[0.98] transition-all cursor-pointer"
+                  className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs font-bold rounded-xl px-5 py-2 h-9 gap-2 shadow-xs cursor-pointer"
                 >
                   {isSavingPricing ? (
                     <>
@@ -3933,7 +4044,7 @@ export function DebtActionWorkbench({
                   ) : (
                     <>
                       <Save className="w-4 h-4" />
-                      Save Concessions to Customer Profile
+                      Save Concessions
                     </>
                   )}
                 </Button>
@@ -4067,7 +4178,7 @@ export function DebtActionWorkbench({
                 transcript={selectedTranscript}
                 leadId={account?.companyId || ''}
                 leadName={account?.companyName || 'Customer'}
-                onAnalysisComplete={() => {}}
+                onAnalysisComplete={() => { }}
               />
               <div className="pt-3 border-t border-slate-200 flex items-center justify-end gap-2">
                 <Button

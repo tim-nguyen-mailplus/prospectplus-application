@@ -1230,6 +1230,223 @@ export async function loadOverdueDebtAccounts(
 }
 
 /**
+ * Returns cached overdue debt accounts if warm in memory, otherwise null.
+ */
+export function getCachedDebtAccounts(asOfDate?: string): DebtAccount[] | null {
+  const today = asOfDate || getTodayDateString();
+  const cached = debtAccountsCache.get(today);
+  if (cached && Date.now() - cached.timestamp < DEBT_CACHE_TTL_MS) {
+    return cached.accounts;
+  }
+  return null;
+}
+
+/**
+ * Fast single-company loader for the Work Account page (/admin/debt-management/[companyId]).
+ * Reads only the target company doc, its invoices subcollection (projected), and debt_metadata,
+ * avoiding a full-database invoice scan.
+ */
+export async function loadSingleDebtAccountFast(
+  db: Firestore,
+  companyId: string,
+  asOfDate?: string
+): Promise<DebtAccount | null> {
+  const today = asOfDate || getTodayDateString();
+
+  // 1. Check warm in-memory cache first (<1ms)
+  const cachedAll = getCachedDebtAccounts(today);
+  if (cachedAll) {
+    const found = cachedAll.find((a) => a.companyId === companyId);
+    if (found) return found;
+  }
+
+  // 2. Otherwise read only this company's doc, invoices, and debt_metadata in parallel
+  const [compDoc, invSnap, metaSnap] = await Promise.all([
+    db.collection('companies').doc(companyId).get().catch(() => null),
+    db
+      .collection('companies')
+      .doc(companyId)
+      .collection('invoices')
+      .select(...DEBT_INVOICE_SELECT_FIELDS)
+      .limit(120)
+      .get()
+      .catch(() => ({ docs: [] } as any)),
+    db.collection('debt_metadata').doc(companyId).get().catch(() => null),
+  ]);
+
+  if (!compDoc || !compDoc.exists) return null;
+  const comp = compDoc.data() || {};
+  const meta = metaSnap && metaSnap.exists ? metaSnap.data() || {} : {};
+
+  const rawInvoices: any[] = [];
+  for (const d of invSnap.docs || []) {
+    const invData = d.data() || {};
+    if (invData.isDeleted === true) continue;
+    if (isInvoiceOverdue(invData, today)) {
+      rawInvoices.push({ id: d.id, ...invData });
+    }
+  }
+
+  let totalOverdue = 0;
+  let maxDays = 0;
+  let oldestDue = rawInvoices.length > 0 ? '9999-12-31' : '';
+
+  const invoices: DebtInvoice[] = rawInvoices.map((inv) => {
+    const unpaidEval = evaluateInvoiceUnpaid(inv);
+    const invTotal = unpaidEval.balance;
+    totalOverdue += invTotal;
+
+    const normDue = resolveInvoiceDueDate(inv) || today;
+    const days = calculateDaysOverdue(normDue, today);
+    if (days > maxDays) maxDays = days;
+    if (normDue && (!oldestDue || normDue < oldestDue)) oldestDue = normDue;
+
+    const watchersRaw: any[] = Array.isArray(inv.paymentWatchers) ? inv.paymentWatchers : [];
+    const paymentWatchers: DebtPaymentWatcher[] = watchersRaw
+      .filter((w) => w && w.uid)
+      .map((w) => ({
+        uid: String(w.uid),
+        name: String(w.name || 'Staff'),
+        email: String(w.email || ''),
+        taggedAt: String(w.taggedAt || ''),
+      }));
+
+    return {
+      id: inv.id,
+      invoiceDocumentID: inv.invoiceDocumentID || inv.documentId || inv.invoiceNum || inv.id,
+      invoiceDate: normalizeDateString(inv.invoiceDate || inv.date || inv.periodEndDate) || '',
+      dueDate: normDue,
+      daysOverdue: Math.max(1, days),
+      invoiceTotal: Number(invTotal.toFixed(2)),
+      subtotalExGst: inv.subtotalExGst ? Number(inv.subtotalExGst) : undefined,
+      gstTotal: inv.gstTotal ? Number(inv.gstTotal) : undefined,
+      status: inv.status || 'Unpaid',
+      invoiceStatus: inv.invoiceStatus || 'Open',
+      companyId,
+      companyName:
+        comp.companyName || comp.company || comp.customerName || comp.name || 'Customer ' + companyId,
+      franchiseeId: inv.franchiseeId || comp.franchiseeId || comp.franchisee_id,
+      franchiseeName: inv.franchiseeName || comp.franchiseeName || comp.franchisee || comp.assignedFranchisee,
+      includeFuelSurcharge: inv.includeFuelSurcharge,
+      fuelSurchargePercent: inv.fuelSurchargePercent,
+      fuelSurchargeAmount: inv.fuelSurchargeAmount,
+      includeAdminFee: inv.includeAdminFee,
+      adminFeeRows: inv.adminFeeRows,
+      paymentWatchers,
+    };
+  });
+
+  invoices.sort((a, b) => {
+    const dateA = a.invoiceDate || a.dueDate || '';
+    const dateB = b.invoiceDate || b.dueDate || '';
+    if (dateA && dateB && dateA !== dateB) return dateA.localeCompare(dateB);
+    return b.daysOverdue - a.daysOverdue;
+  });
+
+  const resolvedPhone = resolveCompanyPhoneNumber(comp, rawInvoices[0]);
+  const resolvedEmail =
+    comp.email || comp.billingEmail || comp.accountsEmail || comp.customerEmail || '';
+  const resolvedContactName =
+    comp.contactName || comp.primaryContact || comp.accountsContact || '';
+
+  const resolvedContacts: DebtContact[] = Array.isArray(comp.contacts)
+    ? comp.contacts.map((c: any) => ({
+        id: c.id || String(Math.random()),
+        name: c.name || [c.firstName, c.lastName].filter(Boolean).join(' ') || 'Unnamed Contact',
+        firstName: c.firstName,
+        lastName: c.lastName,
+        title: c.title || c.role || '',
+        email: c.email || '',
+        phone: c.phone || c.phoneNumber || '',
+        mobile: c.mobile || c.mobilePhone || '',
+        isPrimary: Boolean(c.isPrimary),
+        isAccountsPayable: Boolean(c.isAccountsPayable || (c.title || '').toLowerCase().includes('account')),
+        isInactive: Boolean(c.isInactive),
+        inactiveReason: c.inactiveReason || undefined,
+      }))
+    : [];
+
+  if (resolvedContacts.length === 0 && (resolvedPhone || resolvedEmail || resolvedContactName)) {
+    resolvedContacts.push({
+      id: 'primary-fallback',
+      name: resolvedContactName || 'Primary Contact',
+      title: 'Primary Contact',
+      phone: resolvedPhone,
+      email: resolvedEmail,
+      isPrimary: true,
+    });
+  }
+
+  const defaultDebtStatus: DebtStatus =
+    meta.debtStatus ||
+    (meta.promiseToPayDate
+      ? 'Promise to Pay'
+      : meta.nextCallbackDate
+      ? 'Callback Scheduled'
+      : 'Pending Call');
+
+  return {
+    companyId,
+    companyName:
+      comp.companyName || comp.company || comp.customerName || comp.name || 'Customer #' + companyId,
+    companyStatus: String(comp.customerStatus || comp.status || '').trim() || undefined,
+    accountNumber:
+      comp.accountNumber || comp.netsuiteId || comp.customerEntityId || comp.internalId || companyId,
+    phone: resolvedPhone,
+    customerPhone: comp.customerPhone || resolvedPhone,
+    email: resolvedEmail,
+    contactName: resolvedContactName,
+    contacts: resolvedContacts,
+    abn: comp.abn || comp.companyAbn || '',
+    franchiseeId: comp.franchiseeId || comp.franchisee_id,
+    franchiseeName: comp.franchiseeName || comp.franchisee || comp.assignedFranchisee,
+    serviceFuelSurcharge: comp.serviceFuelSurcharge || 'Yes',
+    serviceFuelSurchargeValue: comp.serviceFuelSurchargeValue ?? '',
+    requiresPortalInvoiceSubmission: Boolean(comp.requiresPortalInvoiceSubmission),
+    invoicePortalUrl: comp.invoicePortalUrl || '',
+    accountAdminFee: comp.accountAdminFee || 'Yes',
+    accountAdminFeeNotApplicable: comp.accountAdminFeeNotApplicable || 'No',
+    assignedTo: meta.assignedTo || null,
+    coveredFor: meta.coveredFor || null,
+    debtStatus: defaultDebtStatus,
+    nextCallbackDate: normalizeDateString(meta.nextCallbackDate),
+    promiseToPayDate: normalizeDateString(meta.promiseToPayDate),
+    promisedAmount:
+      meta.promisedAmount !== undefined && meta.promisedAmount !== null
+        ? Number(meta.promisedAmount)
+        : null,
+    totalOverdueBalance: Number(totalOverdue.toFixed(2)),
+    overdueInvoicesCount: invoices.length,
+    oldestDueDate: oldestDue === '9999-12-31' ? '' : oldestDue,
+    maxDaysOverdue: maxDays,
+    agingBucket: getAgingBucket(maxDays),
+    lastContactedAt: meta.lastContactedAt || null,
+    lastContactOutcome: meta.lastContactOutcome || null,
+    lastContactedBy: meta.lastContactedBy || null,
+    lastContactMethod:
+      meta.lastContactMethod ||
+      (meta.lastContactOutcome ? inferContactMethodFromOutcome(meta.lastContactOutcome) : null),
+    lastNoteSnippet: meta.lastNoteSnippet || null,
+    cancellationRequested: Boolean(meta.cancellationRequested || comp.cancellationRequested),
+    cancellationRequestId: meta.cancellationRequestId,
+    mailplusCustomerDeactivated: Boolean(comp.mailplusCustomerDeactivated),
+    mailplusCustomerDeactivatedAt: comp.mailplusCustomerDeactivatedAt || null,
+    mailplusCustomerActivatedAt: comp.mailplusCustomerActivatedAt || null,
+    invoiceTerms: String(comp.invoiceTerms || '').trim() || undefined,
+    customerInvoiceTerms: String(comp.customerInvoiceTerms || '').trim() || undefined,
+    contactsLastVerifiedAt: meta.contactsLastVerifiedAt || null,
+    contactsLastVerifiedBy: meta.contactsLastVerifiedBy || null,
+    contactVerificationStatus:
+      meta.contactVerificationStatus || (meta.contactsLastVerifiedAt ? 'verified' : 'unverified'),
+    contactNeedsUpdateReason: meta.contactNeedsUpdateReason || null,
+    contactFlaggedAt: meta.contactFlaggedAt || null,
+    contactFlaggedBy: meta.contactFlaggedBy || null,
+    invoices,
+    updatedAt: meta.updatedAt || comp.updatedAt,
+  };
+}
+
+/**
  * Logs a collection call attempt and updates customer debt metadata.
  */
 export async function recordDebtCallNote(

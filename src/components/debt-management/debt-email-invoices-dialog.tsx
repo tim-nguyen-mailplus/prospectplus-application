@@ -736,17 +736,17 @@ export function DebtEmailInvoicesDialog({
                       {
                         id: 'statement' as const,
                         label: 'Account Statement',
-                        desc: 'Full NetSuite-style ledger & aging summary',
+                        desc: 'Full NetSuite-style ledger & aging in email body',
                       },
                       {
                         id: 'invoices' as const,
-                        label: 'Selected Invoices Only',
-                        desc: `${selectedInvoices.length} selected overdue invoice(s) only`,
+                        label: 'Selected Invoices (PDF)',
+                        desc: `Attach ${selectedInvoices.length} invoice PDF(s) — not in body`,
                       },
                       {
                         id: 'both' as const,
-                        label: 'Both (Statement + Invoices)',
-                        desc: 'Account statement plus itemized invoice table',
+                        label: 'Both (Statement + PDFs)',
+                        desc: 'Statement in body + selected invoice PDFs attached',
                       },
                     ]
                   ).map((opt) => {

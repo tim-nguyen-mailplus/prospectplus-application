@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
-import { differenceInCalendarDays, parseISO, isValid } from 'date-fns';
+import { differenceInCalendarDays, parseISO, isValid, subMonths, format } from 'date-fns';
 import {
   loadOverdueDebtAccounts,
+  loadSingleDebtAccountFast,
+  getCachedDebtAccounts,
   invalidateDebtAccountsCache,
   computeDebtSummary,
   distributeAccountsEvenly,
@@ -22,6 +24,7 @@ import {
   resolveInvoiceDueDate,
 } from '@/lib/debt-management-server';
 import { sendOverdueInvoicesEmail } from '@/lib/debt-management-email';
+import { buildDebtInvoicePdfDataUri } from '@/lib/debt-invoice-pdf';
 import {
   DebtManagementPostRequest,
   DebtAssignedUser,
@@ -76,7 +79,11 @@ function parseTermsDays(termsStr?: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
-function buildCustomerPaymentStats(compData: any, invoiceDocs: any[]): CustomerPaymentStats {
+function buildCustomerPaymentStats(
+  compData: any,
+  invoiceDocs: any[],
+  cutoffDateStr?: string
+): CustomerPaymentStats {
   const configuredTerms =
     compData?.customerInvoiceTerms || compData?.invoiceTerms || 'Net 15 Days';
   const configuredTermsDays = parseTermsDays(configuredTerms);
@@ -85,6 +92,10 @@ function buildCustomerPaymentStats(compData: any, invoiceDocs: any[]): CustomerP
 
   for (const inv of invoiceDocs) {
     if (inv?.isDeleted === true) continue;
+    const invoiceDate =
+      normalizeDateString(inv.invoiceDate || inv.date || inv.periodEndDate || inv.createdAt) || '';
+    if (cutoffDateStr && invoiceDate && invoiceDate < cutoffDateStr) continue;
+
     const statusLabel = String(inv.status || inv.invoiceStatus || '').trim();
     const rawStatus = statusLabel.toLowerCase();
     const isExplicitlyUnpaid = rawStatus === 'unpaid' || rawStatus.includes('unpaid');
@@ -112,8 +123,6 @@ function buildCustomerPaymentStats(compData: any, invoiceDocs: any[]): CustomerP
 
     if (!isPaid) continue;
 
-    const invoiceDate =
-      normalizeDateString(inv.invoiceDate || inv.date || inv.periodEndDate || inv.createdAt) || '';
     const dueDate = resolveInvoiceDueDate(inv) || '';
     const paidDate =
       normalizeDateString(rawPaidAt || inv.updatedAt || inv.lastModifiedAt) || '';
@@ -592,15 +601,58 @@ export async function GET(req: NextRequest) {
 
       const phone = resolveCompanyPhoneNumber(compData);
       const contacts = Array.isArray(compData.contacts) ? compData.contacts : [];
+      const sixMonthsAgoStr = format(subMonths(new Date(), 6), 'yyyy-MM-dd');
+      const INVOICE_STATS_SELECT = [
+        'invoiceDate',
+        'date',
+        'periodEndDate',
+        'createdAt',
+        'dueDate',
+        'paymentDueDate',
+        'due_date',
+        'invoiceDueDate',
+        'paidAt',
+        'paidDate',
+        'datePaid',
+        'paymentDate',
+        'updatedAt',
+        'lastModifiedAt',
+        'status',
+        'invoiceStatus',
+        'isPaid',
+        'accountingPaid',
+        'isDeleted',
+        'invoiceTotal',
+        'totalIncGst',
+        'totalAmountIncGst',
+        'amount',
+        'total',
+        'invoiceDocumentID',
+        'documentId',
+        'invoiceNum',
+      ];
+
       const [metaSnap, invoicesSnap] = await Promise.all([
         db.collection('debt_metadata').doc(compDoc.id).get().catch(() => null),
         db
           .collection('companies')
           .doc(compDoc.id)
           .collection('invoices')
-          .limit(200)
+          .where('invoiceDate', '>=', sixMonthsAgoStr)
+          .orderBy('invoiceDate', 'desc')
+          .select(...INVOICE_STATS_SELECT)
+          .limit(60)
           .get()
-          .catch(() => ({ docs: [] } as any)),
+          .catch(async () =>
+            db
+              .collection('companies')
+              .doc(compDoc.id)
+              .collection('invoices')
+              .select(...INVOICE_STATS_SELECT)
+              .limit(60)
+              .get()
+              .catch(() => ({ docs: [] } as any))
+          ),
       ]);
       const metaData = metaSnap && metaSnap.exists ? metaSnap.data() || {} : {};
       const invoiceDocs = invoicesSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
@@ -631,7 +683,32 @@ export async function GET(req: NextRequest) {
         invoicePortalUrl: compData.invoicePortalUrl || '',
       };
 
-      const paymentStats = buildCustomerPaymentStats(compData, invoiceDocs);
+      const paymentStats = buildCustomerPaymentStats(compData, invoiceDocs, sixMonthsAgoStr);
+
+      const rawCompanyPhoneFields: Array<{ label: string; value: any }> = [
+        { label: 'Main Phone', value: compData.phone },
+        { label: 'Customer Phone', value: compData.customerPhone },
+        { label: 'Company Phone', value: compData.companyPhone },
+        { label: 'Billing Phone', value: compData.billingPhone },
+        { label: 'Accounts Phone', value: compData.accountsPhone },
+        { label: 'Direct Phone', value: compData.directPhone },
+        { label: 'Mobile', value: compData.mobile },
+        { label: 'Telephone', value: compData.telephone },
+        { label: 'Main Line', value: compData.mainPhone },
+        { label: 'Contact Phone', value: compData.contactPhone },
+      ];
+      const seenPhoneDigits = new Set<string>();
+      const companyPhones: Array<{ label: string; number: string }> = [];
+      for (const field of rawCompanyPhoneFields) {
+        const str = typeof field.value === 'string' || typeof field.value === 'number'
+          ? String(field.value).trim()
+          : '';
+        if (!str) continue;
+        const digits = str.replace(/[^\d+]/g, '');
+        if (!digits || digits.length < 4 || seenPhoneDigits.has(digits)) continue;
+        seenPhoneDigits.add(digits);
+        companyPhones.push({ label: field.label, number: str });
+      }
 
       return NextResponse.json({
         success: true,
@@ -639,6 +716,7 @@ export async function GET(req: NextRequest) {
           id: compDoc.id,
           phone,
           customerPhone: compData.customerPhone || phone,
+          companyPhones,
           contacts,
           companyName: compData.companyName || compData.name || '',
           accountNumber: compData.accountNumber || compData.customerEntityId || compData.netsuiteId || compDoc.id,
@@ -652,6 +730,70 @@ export async function GET(req: NextRequest) {
           invoicingRules,
           paymentStats,
         },
+      });
+    }
+
+    const singleCompanyId = (searchParams.get('companyId') || '').trim();
+    if (singleCompanyId) {
+      let isManager = false;
+      if (callerUid) {
+        isManager = canManageDebtAllocations(resolvedProfile, isSuperAdmin, callerUid);
+      } else if (callerRole) {
+        isManager = canManageDebtAllocations({ role: callerRole as any, email: callerEmail }, false);
+      }
+
+      const [fastAccount, usersSnap] = await Promise.all([
+        loadSingleDebtAccountFast(db, singleCompanyId, searchParams.get('asOfDate') || undefined),
+        db
+          .collection('users')
+          .select('firstName', 'lastName', 'displayName', 'email', 'role', 'activeRole', 'defaultRole', 'assignedRoles', 'disabled')
+          .get()
+          .catch(() => ({ docs: [] } as any)),
+      ]);
+
+      if (!fastAccount) {
+        return NextResponse.json({ success: false, message: 'Account not found.' }, { status: 404 });
+      }
+
+      const teamMembers: DebtAssignedUser[] = [];
+      usersSnap.docs.forEach((d: any) => {
+        const u = d.data() || {};
+        if (u.disabled === true || !isDebtManagementUser(u)) return;
+        const name = `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.displayName || u.email || 'Team Member';
+        const email = u.email || '';
+        const lowerEmail = email.toLowerCase();
+        if (email && !lowerEmail.includes('test') && !lowerEmail.includes('bot')) {
+          teamMembers.push({ uid: d.id, name, email });
+        }
+      });
+      teamMembers.sort((a, b) => a.name.localeCompare(b.name));
+
+      const targetAccount: DebtAccount =
+        callerUid && fastAccount.invoices.length > 0
+          ? {
+              ...fastAccount,
+              invoices: fastAccount.invoices.map((inv) => ({
+                ...inv,
+                isTaggedByCurrentUser: Boolean(inv.paymentWatchers?.some((w) => w.uid === callerUid)),
+              })),
+            }
+          : fastAccount;
+
+      const cachedAll = getCachedDebtAccounts(searchParams.get('asOfDate') || undefined);
+      const prevAcc = cachedAll
+        ? resolvePrevAssignedAccount(cachedAll, targetAccount, callerUid, callerEmail)
+        : null;
+      const nextAcc = cachedAll
+        ? resolveNextAssignedAccount(cachedAll, targetAccount, callerUid, callerEmail)
+        : null;
+
+      return NextResponse.json({
+        success: true,
+        account: targetAccount,
+        teamMembers,
+        canManageAllocations: isManager,
+        prevCompanyId: prevAcc?.companyId || null,
+        nextCompanyId: nextAcc?.companyId || null,
       });
     }
 
@@ -709,90 +851,6 @@ export async function GET(req: NextRequest) {
 
     // Sort team members alphabetically
     teamMembers.sort((a, b) => a.name.localeCompare(b.name));
-
-    const singleCompanyId = (searchParams.get('companyId') || '').trim();
-    if (singleCompanyId) {
-      let targetAccount = allAccounts.find((a) => a.companyId === singleCompanyId) || null;
-
-      if (!targetAccount) {
-        // Fallback: load directly from companies/{singleCompanyId} in case account has 0 overdue invoices
-        const compDoc = await db.collection('companies').doc(singleCompanyId).get().catch(() => null);
-        if (!compDoc || !compDoc.exists) {
-          return NextResponse.json(
-            { success: false, message: 'Account not found.' },
-            { status: 404 }
-          );
-        }
-        const cData = compDoc.data() || {};
-        const metaSnap = await db.collection('debt_metadata').doc(compDoc.id).get().catch(() => null);
-        const mData = metaSnap && metaSnap.exists ? metaSnap.data() || {} : {};
-        const phone = resolveCompanyPhoneNumber(cData);
-        targetAccount = {
-          companyId: compDoc.id,
-          companyName: cData.companyName || cData.name || 'Unknown Company',
-          accountNumber: cData.accountNumber || cData.customerEntityId || cData.netsuiteId || compDoc.id,
-          phone,
-          customerPhone: cData.customerPhone || phone,
-          email: cData.email || cData.billingEmail || cData.accountsEmail || '',
-          contactName: cData.contactName || '',
-          contacts: Array.isArray(cData.contacts) ? cData.contacts : [],
-          abn: cData.abn || '',
-          franchiseeId: cData.franchiseeId || '',
-          franchiseeName: cData.franchiseeName || '',
-          serviceFuelSurcharge: cData.serviceFuelSurcharge || 'Yes',
-          serviceFuelSurchargeValue: cData.serviceFuelSurchargeValue ?? '',
-          requiresPortalInvoiceSubmission: Boolean(cData.requiresPortalInvoiceSubmission),
-          invoicePortalUrl: cData.invoicePortalUrl || '',
-          accountAdminFeeNotApplicable: cData.accountAdminFeeNotApplicable || 'No',
-          assignedTo: mData.assignedTo || null,
-          coveredFor: mData.coveredFor || null,
-          debtStatus: mData.debtStatus || 'Pending Call',
-          nextCallbackDate: mData.nextCallbackDate || null,
-          promiseToPayDate: mData.promiseToPayDate || null,
-          promisedAmount: mData.promisedAmount ?? null,
-          totalOverdueBalance: 0,
-          overdueInvoicesCount: 0,
-          oldestDueDate: '',
-          maxDaysOverdue: 0,
-          agingBucket: '1-15',
-          lastContactedAt: mData.lastContactedAt || null,
-          lastContactOutcome: mData.lastContactOutcome || null,
-          lastContactedBy: mData.lastContactedBy || null,
-          lastContactMethod: mData.lastContactMethod || null,
-          lastNoteSnippet: mData.lastNoteSnippet || null,
-          cancellationRequested: Boolean(mData.cancellationRequested),
-          cancellationRequestId: mData.cancellationRequestId,
-          mailplusCustomerDeactivated: Boolean(cData.mailplusCustomerDeactivated),
-          invoiceTerms: cData.invoiceTerms || '',
-          customerInvoiceTerms: cData.customerInvoiceTerms || '',
-          invoices: [],
-        } as DebtAccount;
-      }
-
-      if (callerUid && targetAccount.invoices.length > 0) {
-        targetAccount = {
-          ...targetAccount,
-          invoices: targetAccount.invoices.map((inv) => ({
-            ...inv,
-            isTaggedByCurrentUser: Boolean(
-              inv.paymentWatchers?.some((w) => w.uid === callerUid)
-            ),
-          })),
-        };
-      }
-
-      const prevAcc = resolvePrevAssignedAccount(allAccounts, targetAccount, callerUid, callerEmail);
-      const nextAcc = resolveNextAssignedAccount(allAccounts, targetAccount, callerUid, callerEmail);
-
-      return NextResponse.json({
-        success: true,
-        account: targetAccount,
-        teamMembers,
-        canManageAllocations: isManager,
-        prevCompanyId: prevAcc?.companyId || null,
-        nextCompanyId: nextAcc?.companyId || null,
-      });
-    }
 
     // 4. Apply filters for the response list
     let filtered = allAccounts;
@@ -1214,14 +1272,18 @@ export async function POST(req: NextRequest) {
           );
         }
 
-        // Lookup MAAP account number from company doc if not provided
+        // Lookup MAAP account number, ABN, and address from company doc
         let maapBankAcctNo = (body as any).maapBankAcctNo;
-        if (!maapBankAcctNo) {
-          const compDoc = await db.collection('companies').doc(companyId).get().catch(() => null);
-          if (compDoc && compDoc.exists) {
-            const cData = compDoc.data();
+        let compAbn = '';
+        let compAddress = '';
+        const compDoc = await db.collection('companies').doc(companyId).get().catch(() => null);
+        if (compDoc && compDoc.exists) {
+          const cData = compDoc.data() || {};
+          if (!maapBankAcctNo) {
             maapBankAcctNo = cData?.maapBankAcctNo || cData?.maap_bank_acct_no || cData?.accountNumber;
           }
+          compAbn = cData?.abn || cData?.companyAbn || '';
+          compAddress = cData?.address || cData?.customerAddress || '';
         }
 
         const calculatedTotal =
@@ -1242,6 +1304,42 @@ export async function POST(req: NextRequest) {
         const validAttachments: Array<{ name: string; url: string }> = Array.isArray(attachments)
           ? attachments.filter((a: any) => a && typeof a.name === 'string' && typeof a.url === 'string')
           : [];
+
+        // Attach selected invoices as PDF files when sendMode is 'invoices' or 'both'
+        if ((sendMode === 'invoices' || sendMode === 'both') && hasInvoices) {
+          const fullInvDocs = await Promise.all(
+            invoices.map((inv: any) =>
+              db
+                .collection('companies')
+                .doc(companyId)
+                .collection('invoices')
+                .doc(String(inv.id))
+                .get()
+                .catch(() => null)
+            )
+          );
+
+          invoices.forEach((inv: any, idx: number) => {
+            const fullData = fullInvDocs[idx]?.exists ? fullInvDocs[idx]!.data() || {} : {};
+            const pdfAtt = buildDebtInvoicePdfDataUri(
+              {
+                ...inv,
+                lines: fullData.lines || inv.lines,
+                customerPO: fullData.customerPO || fullData.customerPo || inv.customerPO,
+                subtotalExGst: inv.subtotalExGst ?? fullData.subtotalExGst,
+                gstTotal: inv.gstTotal ?? fullData.gstTotal,
+              },
+              {
+                companyName: companyName || 'Valued Customer',
+                accountNumber: accountNumber || '',
+                abn: compAbn,
+                address: compAddress,
+                maapBankAcctNo,
+              }
+            );
+            validAttachments.push(pdfAtt);
+          });
+        }
 
         // Dispatch Email
         const dispatchRes = await sendOverdueInvoicesEmail({

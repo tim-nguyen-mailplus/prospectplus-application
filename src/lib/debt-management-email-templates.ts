@@ -237,13 +237,13 @@ export function buildOverdueInvoicesEmailHtml(params: OverdueInvoicesEmailParams
   } = params;
 
   const includeStatement = sendMode === 'statement' || sendMode === 'both';
-  const includeInvoicesBreakdown = sendMode === 'invoices' || sendMode === 'both';
+  const includeInvoicesPdfNotice = sendMode === 'invoices' || sendMode === 'both';
 
   const headerSubBannerLabel =
     sendMode === 'invoices'
-      ? 'Overdue Invoices Notice'
+      ? 'Overdue Tax Invoices (PDF Attached)'
       : sendMode === 'both'
-      ? 'Account Statement &amp; Selected Invoices'
+      ? 'Account Statement &amp; Tax Invoices (PDF Attached)'
       : 'Account Statement';
 
   const effectiveItems: DebtStatementItem[] =
@@ -269,72 +269,27 @@ export function buildOverdueInvoicesEmailHtml(params: OverdueInvoicesEmailParams
     0
   );
 
-  const selectedInvoicesRowsHtml = invoices
-    .map((inv) => {
-      const invBal = Number((inv as any).balanceDue ?? inv.invoiceTotal ?? 0);
-      const gstVal = inv.gstTotal != null ? formatStatementNumber(Number(inv.gstTotal)) : '-';
-      return `
-      <tr style="border-bottom: 1px solid #e5e7eb; background-color: #ffffff;">
-        <td style="padding: 8px 10px; font-size: 12px; font-weight: 700; color: #095c7b; border-right: 1px solid #e2e8f0;">
-          ${escapeHtml(inv.invoiceDocumentID || inv.id)}
-        </td>
-        <td style="padding: 8px 10px; font-size: 12px; color: #374151; white-space: nowrap; border-right: 1px solid #e2e8f0;">
-          ${escapeHtml(inv.invoiceDate || '-')}
-        </td>
-        <td style="padding: 8px 10px; font-size: 12px; color: #374151; white-space: nowrap; border-right: 1px solid #e2e8f0;">
-          ${escapeHtml(inv.dueDate || '-')}
-        </td>
-        <td style="padding: 8px 10px; font-size: 12px; font-weight: 700; color: #b91c1c; text-align: center; border-right: 1px solid #e2e8f0;">
-          ${inv.daysOverdue > 0 ? `${inv.daysOverdue}d` : 'Current'}
-        </td>
-        <td style="padding: 8px 10px; font-size: 12px; color: #374151; text-align: right; border-right: 1px solid #e2e8f0;">
-          ${escapeHtml(gstVal)}
-        </td>
-        <td style="padding: 8px 10px; font-size: 12px; color: #374151; text-align: right; border-right: 1px solid #e2e8f0;">
-          ${formatStatementCurrency(Number(inv.invoiceTotal || 0))}
-        </td>
-        <td style="padding: 8px 10px; font-size: 12px; font-weight: 700; color: #111827; text-align: right;">
-          ${formatStatementCurrency(invBal)}
-        </td>
-      </tr>
-    `;
-    })
-    .join('');
-
   const selectedInvoicesSectionHtml =
-    includeInvoicesBreakdown && invoices.length > 0
+    includeInvoicesPdfNotice && invoices.length > 0
       ? `
-              <!-- Selected Overdue Invoices Table -->
-              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 16px 0 20px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 16px; background-color: #ffffff;">
+              <!-- Attached PDF Invoices Notice (Invoices sent as PDF attachments, not in email body) -->
+              <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin: 16px 0 20px; border: 1px solid #cbd5e1; border-radius: 8px; background-color: #f8fafc;">
                 <tr>
-                  <td>
-                    <div style="font-size: 14px; font-weight: 700; color: #095c7b; margin-bottom: 10px;">
-                      Selected Overdue Invoices (${invoices.length})
+                  <td style="padding: 14px 18px; font-size: 13px; color: #1e293b; line-height: 1.6;">
+                    <div style="font-weight: 700; color: #095c7b; margin-bottom: 6px;">
+                      Attached Tax Invoice PDF${invoices.length > 1 ? 's' : ''} (${invoices.length})
                     </div>
-                    <table width="100%" border="0" cellspacing="0" cellpadding="0" style="border-collapse: collapse; border: 1px solid #cbd5e1;">
-                      <thead>
-                        <tr style="background-color: #095c7b; color: #ffffff;">
-                          <th style="padding: 8px 10px; font-size: 11px; font-weight: 700; text-align: left; border-right: 1px solid #0e7490;">Invoice #</th>
-                          <th style="padding: 8px 10px; font-size: 11px; font-weight: 700; text-align: left; border-right: 1px solid #0e7490;">Invoice Date</th>
-                          <th style="padding: 8px 10px; font-size: 11px; font-weight: 700; text-align: left; border-right: 1px solid #0e7490;">Due Date</th>
-                          <th style="padding: 8px 10px; font-size: 11px; font-weight: 700; text-align: center; border-right: 1px solid #0e7490;">Overdue</th>
-                          <th style="padding: 8px 10px; font-size: 11px; font-weight: 700; text-align: right; border-right: 1px solid #0e7490;">GST</th>
-                          <th style="padding: 8px 10px; font-size: 11px; font-weight: 700; text-align: right; border-right: 1px solid #0e7490;">Total</th>
-                          <th style="padding: 8px 10px; font-size: 11px; font-weight: 700; text-align: right;">Balance Due</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        ${selectedInvoicesRowsHtml}
-                        <tr style="background-color: #f8fafc; border-top: 2px solid #cbd5e1;">
-                          <td colspan="6" style="padding: 9px 10px; font-size: 12px; font-weight: 700; color: #111827; text-align: right; border-right: 1px solid #e2e8f0;">
-                            Total Selected Invoices Due:
-                          </td>
-                          <td style="padding: 9px 10px; font-size: 13px; font-weight: 700; color: #095c7b; text-align: right;">
-                            ${formatStatementCurrency(selectedInvoicesTotal)}
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
+                    <div style="font-size: 12px; color: #475569; margin-bottom: 6px;">
+                      Please find the following overdue tax invoice${invoices.length > 1 ? 's' : ''} attached to this email as PDF document${invoices.length > 1 ? 's' : ''}:
+                    </div>
+                    <div style="font-size: 12px; font-weight: 700; color: #0f172a;">
+                      ${invoices
+                        .map((inv) => escapeHtml(`Invoice-${inv.invoiceDocumentID || inv.id}.pdf`))
+                        .join(' &bull; ')}
+                    </div>
+                    <div style="font-size: 12px; color: #334155; margin-top: 8px;">
+                      <strong>Total Selected Invoices Due:</strong> ${formatStatementCurrency(selectedInvoicesTotal)}
+                    </div>
                   </td>
                 </tr>
               </table>
