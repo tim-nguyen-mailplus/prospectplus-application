@@ -7,7 +7,7 @@ import {
   isFranchiseeRole,
   canFranchiseeAccessLead,
 } from '@/lib/lead-permissions';
-import { isEligibleForCustomerInvoicingList } from '@/lib/special-customer-utils';
+import { isEligibleOrNpCustomerForInvoicing } from '@/lib/special-customer-utils';
 import { getInvoiceLineItems } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -159,8 +159,12 @@ const COMPANY_INVOICING_SELECT_FIELDS = [
   'customerSource',
   'source',
   'leadSource',
+  'accountType',
+  'campaign',
+  'campaignName',
   'netsuiteLeadStatus',
   'bucket',
+  'leadBucket',
   'specialCustomerType',
   'specialBillingRole',
   'linkedSpecialAccountId',
@@ -308,9 +312,15 @@ function mapDocToCompanyLead(id: string, rawDocData: any, fullSanitize = false):
     dateLocalmileAccepted: fullSanitize ? rawData.dateLocalmileAccepted : sanitizeData(rawData.dateLocalmileAccepted),
     localMileAcceptedAt: fullSanitize ? rawData.localMileAcceptedAt : sanitizeData(rawData.localMileAcceptedAt),
     customerSource: rawData.customerSource || rawData.source || rawData.leadSource,
+    source: rawData.source,
+    leadSource: rawData.leadSource,
+    accountType: rawData.accountType,
+    campaign: rawData.campaign,
+    campaignName: rawData.campaignName,
     visitNoteID: rawData.visitNoteID,
     netsuiteLeadStatus: rawData.netsuiteLeadStatus,
     bucket: rawData.bucket || (rawData.fieldSales ? 'field_sales' : 'outbound'),
+    leadBucket: rawData.leadBucket,
     prospectPlusId:
       rawData.prospectPlusId ||
       rawData.prospectplusId ||
@@ -1235,7 +1245,7 @@ export async function GET(request: NextRequest) {
           }
         }
       }
-      if (!isEligibleForCustomerInvoicingList(mapped)) {
+      if (!isEligibleOrNpCustomerForInvoicing(mapped)) {
         continue;
       }
       signedCompanies.push(mapped);

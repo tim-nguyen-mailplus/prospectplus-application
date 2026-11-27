@@ -41,6 +41,7 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import {
   DebtAccount,
   DebtContact,
+  DebtEmailSendMode,
   DebtStatementItem,
   DebtStatementItemType,
   formatCurrency,
@@ -86,6 +87,7 @@ export function DebtEmailInvoicesDialog({
   const { toast } = useToast();
 
   const [activeTab, setActiveTab] = useState<DialogTab>('compose');
+  const [sendMode, setSendMode] = useState<DebtEmailSendMode>('statement');
   const [selectedTemplateId, setSelectedTemplateId] = useState<DebtEmailTemplateId>('standard');
 
   // Recipients
@@ -134,6 +136,7 @@ export function DebtEmailInvoicesDialog({
   useEffect(() => {
     if (account && open) {
       setActiveTab('compose');
+      setSendMode('statement');
       setSelectedTemplateId('standard');
       setIncludePrimaryEmail(Boolean(account.email));
       setSelectedContactEmails([]);
@@ -277,6 +280,7 @@ export function DebtEmailInvoicesDialog({
       totalOverdueBalance: statementSummary.netBalance,
       collectorName: currentUser?.name || 'MailPlus Credit Management',
       collectorEmail: currentUser?.email || 'accounts@mailplus.com.au',
+      sendMode,
     });
   }, [
     account,
@@ -289,6 +293,7 @@ export function DebtEmailInvoicesDialog({
     statementSummary.netBalance,
     currentUser?.name,
     currentUser?.email,
+    sendMode,
   ]);
 
   const handleSelectTemplate = (tplId: DebtEmailTemplateId) => {
@@ -513,6 +518,7 @@ export function DebtEmailInvoicesDialog({
           attachments: attachments.length > 0 ? attachments : undefined,
           templateId: selectedTemplateId,
           totalOverdueBalance: statementSummary.netBalance,
+          sendMode,
         }),
       });
 
@@ -713,6 +719,62 @@ export function DebtEmailInvoicesDialog({
         <div className="flex-1 overflow-y-auto p-6 text-xs text-slate-700">
           {activeTab === 'compose' && (
             <div className="space-y-5">
+              {/* Section 0: Email Content Mode */}
+              <div className="p-4 rounded-xl bg-slate-50/80 border border-slate-200/90 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-[#095c7b]" />
+                    What to Include in Email
+                  </h3>
+                  <span className="text-[11px] text-slate-500">
+                    {selectedInvoices.length} of {account.invoices.length} invoice(s) selected
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {(
+                    [
+                      {
+                        id: 'statement' as const,
+                        label: 'Account Statement',
+                        desc: 'Full NetSuite-style ledger & aging summary',
+                      },
+                      {
+                        id: 'invoices' as const,
+                        label: 'Selected Invoices Only',
+                        desc: `${selectedInvoices.length} selected overdue invoice(s) only`,
+                      },
+                      {
+                        id: 'both' as const,
+                        label: 'Both (Statement + Invoices)',
+                        desc: 'Account statement plus itemized invoice table',
+                      },
+                    ]
+                  ).map((opt) => {
+                    const active = sendMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSendMode(opt.id)}
+                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                          active
+                            ? 'bg-[#095c7b]/8 border-[#095c7b] ring-1 ring-[#095c7b]/30'
+                            : 'bg-white border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className={`text-xs font-bold ${active ? 'text-[#095c7b]' : 'text-slate-800'}`}>
+                            {opt.label}
+                          </span>
+                          {active && <Check className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />}
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{opt.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Section 1: Recipients & Contacts */}
               <div className="p-4 rounded-xl bg-slate-50/80 border border-slate-200/90 space-y-3">
                 <div className="flex items-center justify-between">

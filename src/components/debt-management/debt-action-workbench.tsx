@@ -24,6 +24,10 @@ import {
   DebtOpenTicket,
   DebtContact,
   ContactVerificationStatus,
+  TimelineHistoryItem,
+  LinkedDebtAccountRef,
+  CompanyInvoicingRules,
+  CustomerPaymentStats,
   formatCurrency,
 } from '@/lib/debt-management-types';
 import { evaluateContactVerification } from '@/lib/debt-management/contact-verification';
@@ -76,6 +80,13 @@ import {
   Pencil,
   UserX,
   ShieldCheck,
+  Receipt,
+  Flame,
+  Hash,
+  Globe,
+  Copy,
+  TrendingUp,
+  CalendarDays,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { DebtCancellationDialog } from './debt-cancellation-dialog';
@@ -245,7 +256,24 @@ export function DebtActionWorkbench({
 
   // History & Timeline
   const [callNotes, setCallNotes] = useState<DebtCallNote[]>([]);
+  const [timelineItems, setTimelineItems] = useState<TimelineHistoryItem[]>([]);
+  const [linkedAccounts, setLinkedAccounts] = useState<LinkedDebtAccountRef[]>([]);
   const [isLoadingNotes, setIsLoadingNotes] = useState<boolean>(false);
+  const [isLoadingLinkedNotes, setIsLoadingLinkedNotes] = useState<boolean>(false);
+  const [hasMoreHistory, setHasMoreHistory] = useState<boolean>(false);
+  const [historyLimit, setHistoryLimit] = useState<number>(30);
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState<number>(25);
+  const [historyGroupBy, setHistoryGroupBy] = useState<'date' | 'user' | 'customer'>('date');
+  const [historySourceFilter, setHistorySourceFilter] = useState<'all' | 'debt_note' | 'company_note' | 'activity'>('all');
+  const [selectedUserGroup, setSelectedUserGroup] = useState<string | null>(null);
+  const [selectedCustomerGroup, setSelectedCustomerGroup] = useState<string | null>(null);
+  const [userGroupSortDir, setUserGroupSortDir] = useState<'desc' | 'asc'>('desc');
+  const [customerGroupSortDir, setCustomerGroupSortDir] = useState<'desc' | 'asc'>('desc');
+
+  // Invoicing & Fee Rules + Payment Terms & History
+  const [invoicingRules, setInvoicingRules] = useState<CompanyInvoicingRules | null>(null);
+  const [paymentStats, setPaymentStats] = useState<CustomerPaymentStats | null>(null);
+  const [showAllPaidInvoices, setShowAllPaidInvoices] = useState<boolean>(false);
 
   // Call Activities & Telephony Transcripts
   const [callActivities, setCallActivities] = useState<any[]>([]);
@@ -293,7 +321,7 @@ export function DebtActionWorkbench({
   const [openTickets, setOpenTickets] = useState<DebtOpenTicket[]>([]);
   const [isLoadingTickets, setIsLoadingTickets] = useState(false);
   const [selectedContact, setSelectedContact] = useState<DebtContact | null>(null);
-  const [activeTab, setActiveTab] = useState<string>('call_down');
+  const [activeTab, setActiveTab] = useState<string>('notes_history');
 
   // Contact Verification & Inline Contact Editor States
   const [contactVerificationMeta, setContactVerificationMeta] = useState<{
@@ -378,6 +406,12 @@ export function DebtActionWorkbench({
             contactVerificationStatus: d.company.contactVerificationStatus ?? account?.contactVerificationStatus,
             contactNeedsUpdateReason: d.company.contactNeedsUpdateReason ?? account?.contactNeedsUpdateReason ?? null,
           });
+          if (d.company.invoicingRules) {
+            setInvoicingRules(d.company.invoicingRules);
+          }
+          if (d.company.paymentStats) {
+            setPaymentStats(d.company.paymentStats);
+          }
         }
       }
     } catch (err) {
@@ -392,7 +426,12 @@ export function DebtActionWorkbench({
       setContacts(account.contacts || []);
       setOpenTickets(account.openTickets || []);
       setSelectedContact(null);
-      setActiveTab('call_down');
+      setActiveTab('notes_history');
+      setSelectedUserGroup(null);
+      setSelectedCustomerGroup(null);
+      setVisibleHistoryCount(25);
+      setHistoryLimit(30);
+      setShowAllPaidInvoices(false);
       setPostCallContactPrompt('none');
       setContactVerificationMeta({
         contactsLastVerifiedAt: account.contactsLastVerifiedAt || null,
@@ -632,20 +671,63 @@ export function DebtActionWorkbench({
     });
   };
 
-  const fetchNotes = async (companyId: string) => {
-    setIsLoadingNotes(true);
+  const fetchNotes = async (
+    companyId: string,
+    opts?: { limit?: number; includeLinked?: boolean; silent?: boolean }
+  ) => {
+    const reqLimit = opts?.limit ?? 30;
+    const includeLinked = opts?.includeLinked ?? false;
+    if (!opts?.silent) setIsLoadingNotes(true);
+    if (includeLinked) setIsLoadingLinkedNotes(true);
+
     try {
-      const res = await fetch(`/api/debt-management?notesForCompany=${encodeURIComponent(companyId)}`);
+      const res = await fetch(
+        `/api/debt-management?notesForCompany=${encodeURIComponent(companyId)}&limit=${reqLimit}${
+          includeLinked ? '&includeLinked=1' : ''
+        }`
+      );
       if (res.ok) {
         const data = await res.json();
-        setCallNotes(data.notes || []);
-      } else {
+        const loadedNotes: DebtCallNote[] = data.notes || [];
+        setCallNotes(loadedNotes);
+        setHasMoreHistory(Boolean(data.hasMore));
+        const family: LinkedDebtAccountRef[] = Array.isArray(data.linkedAccounts) ? data.linkedAccounts : [];
+        setLinkedAccounts(family);
+
+        if (Array.isArray(data.timeline)) {
+          setTimelineItems(data.timeline);
+        } else {
+          setTimelineItems(
+            loadedNotes.map((n) => ({
+              id: `debt_${n.id}`,
+              source: 'debt_note' as const,
+              authorName: n.authorName || 'Staff',
+              createdAt: n.createdAt,
+              content: n.note,
+              outcome: n.outcome,
+              promiseToPayDate: n.promiseToPayDate,
+              promisedAmount: n.promisedAmount,
+            }))
+          );
+        }
+
+        // If this account has linked parent/sub-accounts and we haven't loaded them yet,
+        // fetch them asynchronously in the background so initial render stays instant!
+        if (!includeLinked && family.length > 1) {
+          fetchNotes(companyId, { limit: reqLimit, includeLinked: true, silent: true });
+        }
+      } else if (!opts?.silent) {
         setCallNotes([]);
+        setTimelineItems([]);
       }
     } catch {
-      setCallNotes([]);
+      if (!opts?.silent) {
+        setCallNotes([]);
+        setTimelineItems([]);
+      }
     } finally {
-      setIsLoadingNotes(false);
+      if (!opts?.silent) setIsLoadingNotes(false);
+      if (includeLinked) setIsLoadingLinkedNotes(false);
     }
   };
 
@@ -675,6 +757,174 @@ export function DebtActionWorkbench({
     });
     return list;
   }, [account?.invoices, invoiceSortKey, invoiceSortDir]);
+
+  // Filtered & grouped History timeline
+  const filteredTimeline = useMemo(() => {
+    const items =
+      historySourceFilter === 'all'
+        ? timelineItems
+        : timelineItems.filter((item) => item.source === historySourceFilter);
+    return [...items].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }, [timelineItems, historySourceFilter]);
+
+  const groupedTimelineByDate = useMemo(() => {
+    const groups: Array<{ dateKey: string; dateLabel: string; items: TimelineHistoryItem[] }> = [];
+    const map = new Map<string, TimelineHistoryItem[]>();
+    const todayStr = new Date().toLocaleDateString('en-AU', { dateStyle: 'medium' });
+    const yesterdayDate = new Date();
+    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+    const yesterdayStr = yesterdayDate.toLocaleDateString('en-AU', { dateStyle: 'medium' });
+
+    for (const item of filteredTimeline) {
+      const d = new Date(item.createdAt);
+      const key = isNaN(d.getTime())
+        ? 'Unknown Date'
+        : d.toLocaleDateString('en-AU', { dateStyle: 'medium' });
+      const arr = map.get(key) || [];
+      arr.push(item);
+      map.set(key, arr);
+    }
+
+    for (const [dateKey, items] of map.entries()) {
+      const dateLabel =
+        dateKey === todayStr
+          ? `Today · ${dateKey}`
+          : dateKey === yesterdayStr
+          ? `Yesterday · ${dateKey}`
+          : dateKey;
+      groups.push({ dateKey, dateLabel, items });
+    }
+    return groups;
+  }, [filteredTimeline]);
+
+  const groupedTimelineByUser = useMemo(() => {
+    const map = new Map<string, TimelineHistoryItem[]>();
+    for (const item of filteredTimeline) {
+      const author = (item.authorName || 'System').trim() || 'System';
+      const arr = map.get(author) || [];
+      arr.push(item);
+      map.set(author, arr);
+    }
+    const groups = Array.from(map.entries()).map(([authorName, items]) => {
+      const sorted = [...items].sort((a, b) => {
+        const diff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        return userGroupSortDir === 'desc' ? diff : -diff;
+      });
+      const latestAt = items.reduce((max, it) => {
+        const t = new Date(it.createdAt).getTime();
+        return t > max ? t : max;
+      }, 0);
+      return {
+        authorName,
+        count: items.length,
+        latestAt,
+        items: sorted,
+      };
+    });
+    groups.sort((a, b) => b.latestAt - a.latestAt);
+    return groups;
+  }, [filteredTimeline, userGroupSortDir]);
+
+  const activeUserGroup = useMemo(() => {
+    if (groupedTimelineByUser.length === 0) return null;
+    if (selectedUserGroup) {
+      const found = groupedTimelineByUser.find((g) => g.authorName === selectedUserGroup);
+      if (found) return found;
+    }
+    return groupedTimelineByUser[0];
+  }, [groupedTimelineByUser, selectedUserGroup]);
+
+  const groupedTimelineByCustomer = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        companyId: string;
+        companyName: string;
+        role: 'parent' | 'current' | 'subaccount';
+        items: TimelineHistoryItem[];
+      }
+    >();
+
+    // Seed with linkedAccounts so even accounts with 0 notes appear in the selector
+    for (const ref of linkedAccounts) {
+      map.set(ref.companyId, {
+        companyId: ref.companyId,
+        companyName: ref.companyName,
+        role: ref.role,
+        items: [],
+      });
+    }
+
+    for (const item of filteredTimeline) {
+      const cId = item.companyId || account?.companyId || 'current';
+      const cName = item.companyName || account?.companyName || 'Customer';
+      const cRole = item.accountRole || (cId === account?.companyId ? 'current' : 'subaccount');
+      const existing = map.get(cId) || {
+        companyId: cId,
+        companyName: cName,
+        role: cRole,
+        items: [],
+      };
+      existing.items.push(item);
+      map.set(cId, existing);
+    }
+
+    const roleOrder = { parent: 0, current: 1, subaccount: 2 };
+    return Array.from(map.values())
+      .map((g) => ({
+        ...g,
+        count: g.items.length,
+        items: [...g.items].sort((a, b) => {
+          const diff = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+          return customerGroupSortDir === 'desc' ? diff : -diff;
+        }),
+      }))
+      .sort((a, b) => {
+        if (roleOrder[a.role] !== roleOrder[b.role]) return roleOrder[a.role] - roleOrder[b.role];
+        return a.companyName.localeCompare(b.companyName);
+      });
+  }, [filteredTimeline, linkedAccounts, account?.companyId, account?.companyName, customerGroupSortDir]);
+
+  const activeCustomerGroup = useMemo(() => {
+    if (groupedTimelineByCustomer.length === 0) return null;
+    if (selectedCustomerGroup) {
+      const found = groupedTimelineByCustomer.find((g) => g.companyId === selectedCustomerGroup);
+      if (found) return found;
+    }
+    return groupedTimelineByCustomer.find((g) => g.items.length > 0) || groupedTimelineByCustomer[0];
+  }, [groupedTimelineByCustomer, selectedCustomerGroup]);
+
+  const visibleDateGroups = useMemo(() => {
+    let remaining = visibleHistoryCount;
+    const sliced: typeof groupedTimelineByDate = [];
+    for (const g of groupedTimelineByDate) {
+      if (remaining <= 0) break;
+      if (g.items.length <= remaining) {
+        sliced.push(g);
+        remaining -= g.items.length;
+      } else {
+        sliced.push({ ...g, items: g.items.slice(0, remaining) });
+        remaining = 0;
+      }
+    }
+    return sliced;
+  }, [groupedTimelineByDate, visibleHistoryCount]);
+
+  const handleShowMoreHistory = async () => {
+    const nextVisible = visibleHistoryCount + 25;
+    setVisibleHistoryCount(nextVisible);
+    if (nextVisible >= filteredTimeline.length && hasMoreHistory && historyLimit < 200 && account?.companyId) {
+      const nextLimit = Math.min(200, historyLimit + 60);
+      setHistoryLimit(nextLimit);
+      await fetchNotes(account.companyId, {
+        limit: nextLimit,
+        includeLinked: linkedAccounts.length > 1,
+        silent: true,
+      });
+    }
+  };
 
   // Overdue Risk Scoring
   const getRiskLevel = () => {
@@ -910,6 +1160,20 @@ export function DebtActionWorkbench({
       setNoteText('');
       if (data.note) {
         setCallNotes((prev) => [data.note, ...prev]);
+        setTimelineItems((prev) => [
+          {
+            id: `debt_${data.note.id}`,
+            source: 'debt_note',
+            authorName: data.note.authorName || currentUser?.name || 'Staff',
+            createdAt: data.note.createdAt || new Date().toISOString(),
+            content: data.note.note,
+            outcome: data.note.outcome,
+            promiseToPayDate: data.note.promiseToPayDate,
+            promisedAmount: data.note.promisedAmount,
+            nextCallbackDate: data.note.nextCallbackDate,
+          },
+          ...prev,
+        ]);
       }
 
       if (outcome === 'Contact Left / Wrong Number') {
@@ -1125,7 +1389,17 @@ export function DebtActionWorkbench({
         </div>
 
         {/* Queue Navigation & Prev/Next Account Switcher */}
-        <div className="flex items-center gap-2 ml-auto">
+        <div className="flex flex-wrap items-center gap-2 ml-auto">
+          <a
+            href={`/companies/${encodeURIComponent(account.companyId)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-white hover:bg-slate-50 text-[#095c7b] text-xs font-bold border border-[#095c7b]/30 shadow-2xs transition-colors cursor-pointer"
+            title="Open full Customer Profile in a new browser tab"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>Open Customer Profile</span>
+          </a>
           {queueLabel ? (
             <span className="text-xs font-semibold text-slate-700 bg-slate-100 px-3 py-1 rounded-xl border border-slate-200">
               {queueLabel}
@@ -2094,36 +2368,344 @@ export function DebtActionWorkbench({
             </div>
           </div>
 
+          {/* 3. INVOICING & FEE RULES CARD (Mirrors Customer Profile) */}
+          <div className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <Receipt className="w-4 h-4 text-[#095c7b]" />
+                <span>Invoicing &amp; Fee Rules</span>
+              </h3>
+              <a
+                href={`/companies/${encodeURIComponent(account.companyId)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-semibold text-[#095c7b] hover:underline inline-flex items-center gap-1"
+              >
+                <span>Profile</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5 text-slate-400" />
+                  Account Admin Fee Not Applicable
+                </div>
+                <div className="font-semibold text-slate-900">
+                  {(invoicingRules?.accountAdminFeeNotApplicable || account.accountAdminFeeNotApplicable || 'No').toLowerCase() === 'yes'
+                    ? 'Yes (Fee Exempt)'
+                    : 'No (Fee Applicable)'}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                  Customer Invoice Terms
+                </div>
+                <div className="font-semibold text-slate-900">
+                  {invoicingRules?.customerInvoiceTerms || account.customerInvoiceTerms || 'Net 15 Days (Default)'}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                  <CalendarDays className="w-3.5 h-3.5 text-slate-400" />
+                  Invoice Terms
+                </div>
+                <div className="font-semibold text-slate-900">
+                  {invoicingRules?.invoiceTerms || account.invoiceTerms || '-'}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                  <Flame className="w-3.5 h-3.5 text-slate-400" />
+                  Service Fuel Surcharge
+                </div>
+                <div className="font-semibold text-slate-900">
+                  {(invoicingRules?.serviceFuelSurcharge || account.serviceFuelSurcharge || 'Yes').toLowerCase() === 'no'
+                    ? 'No (Exempt)'
+                    : 'Yes (Applied)'}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                  <Percent className="w-3.5 h-3.5 text-slate-400" />
+                  Fuel Surcharge Rate
+                </div>
+                <div className="font-semibold text-slate-900 tabular-nums">
+                  {invoicingRules?.serviceFuelSurchargeValue !== null &&
+                  invoicingRules?.serviceFuelSurchargeValue !== undefined &&
+                  String(invoicingRules.serviceFuelSurchargeValue).trim() !== ''
+                    ? `${String(invoicingRules.serviceFuelSurchargeValue).replace('%', '')}% (Custom Rate)`
+                    : account.serviceFuelSurchargeValue !== undefined &&
+                      account.serviceFuelSurchargeValue !== null &&
+                      String(account.serviceFuelSurchargeValue).trim() !== ''
+                    ? `${String(account.serviceFuelSurchargeValue).replace('%', '')}% (Custom Rate)`
+                    : 'MailPlus Monthly Default'}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                  <Hash className="w-3.5 h-3.5 text-slate-400" />
+                  MAAP Bank Account No.
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-900 font-mono tabular-nums truncate">
+                    {invoicingRules?.maapBankAcctNo || '-'}
+                  </span>
+                  {invoicingRules?.maapBankAcctNo && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(invoicingRules.maapBankAcctNo);
+                        toast({ title: 'Copied MAAP Bank Account No.' });
+                      }}
+                      className="text-slate-400 hover:text-[#095c7b] cursor-pointer shrink-0"
+                      title="Copy MAAP Bank Account No."
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-slate-400" />
+                  Customer PO#
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-900 font-mono truncate">
+                    {invoicingRules?.customerPO || '-'}
+                  </span>
+                  {invoicingRules?.customerPO && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(invoicingRules.customerPO);
+                        toast({ title: 'Copied Customer PO#' });
+                      }}
+                      className="text-slate-400 hover:text-[#095c7b] cursor-pointer shrink-0"
+                      title="Copy Customer PO#"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 space-y-1">
+                <div className="text-[11px] font-medium text-slate-500 flex items-center gap-1.5">
+                  <Globe className="w-3.5 h-3.5 text-slate-400" />
+                  Portal Invoice Submission
+                </div>
+                <div className="font-semibold text-slate-900">
+                  {invoicingRules?.requiresPortalInvoiceSubmission ?? account.requiresPortalInvoiceSubmission ? (
+                    (invoicingRules?.invoicePortalUrl || account.invoicePortalUrl) ? (
+                      <a
+                        href={
+                          /^(https?:\/\/)/i.test((invoicingRules?.invoicePortalUrl || account.invoicePortalUrl || '').trim())
+                            ? (invoicingRules?.invoicePortalUrl || account.invoicePortalUrl || '').trim()
+                            : `https://${(invoicingRules?.invoicePortalUrl || account.invoicePortalUrl || '').trim()}`
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[#095c7b] hover:underline break-all"
+                      >
+                        <span>Open Portal</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                      </a>
+                    ) : (
+                      'Yes (No URL configured)'
+                    )
+                  ) : (
+                    'No — Standard Email'
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 4. PAYMENT TERMS & PREVIOUS INVOICES PAYMENT BEHAVIOR */}
+          <div className="bg-white rounded-3xl border border-slate-200/90 p-5 sm:p-6 shadow-sm space-y-4">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-[#095c7b]" />
+                <span>Payment Terms &amp; Previous Invoices</span>
+              </h3>
+              {paymentStats && (
+                <Badge variant="outline" className="text-xs font-semibold bg-slate-50 text-slate-700 border-slate-200">
+                  {paymentStats.configuredTerms}
+                </Badge>
+              )}
+            </div>
+
+            {!paymentStats ? (
+              <div className="py-6 text-center text-xs text-slate-400">
+                <Loader2 className="w-4 h-4 animate-spin mx-auto mb-1.5 text-[#095c7b]" />
+                Calculating payment behavior...
+              </div>
+            ) : (
+              <>
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500">Avg Days to Pay</div>
+                    <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                      {paymentStats.avgDaysToPay !== null ? `${paymentStats.avgDaysToPay}d` : 'N/A'}
+                    </div>
+                    {paymentStats.avgDaysToPay !== null && paymentStats.configuredTermsDays !== null && (
+                      <div
+                        className={cn(
+                          'text-[10px] font-semibold mt-0.5 tabular-nums',
+                          paymentStats.avgDaysToPay <= paymentStats.configuredTermsDays
+                            ? 'text-emerald-700'
+                            : 'text-rose-700'
+                        )}
+                      >
+                        {paymentStats.avgDaysToPay <= paymentStats.configuredTermsDays
+                          ? `${paymentStats.configuredTermsDays - paymentStats.avgDaysToPay}d faster than terms`
+                          : `+${paymentStats.avgDaysToPay - paymentStats.configuredTermsDays}d over ${paymentStats.configuredTermsDays}d terms`}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500">On-Time Rate</div>
+                    <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                      {paymentStats.onTimeRate !== null ? `${paymentStats.onTimeRate}%` : 'N/A'}
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5 tabular-nums">
+                      {paymentStats.onTimeCount} of {paymentStats.paidInvoicesCount} on time
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-slate-50/90 border border-slate-200/80">
+                    <div className="text-[11px] font-medium text-slate-500">Paid Invoices</div>
+                    <div className="text-lg font-bold text-slate-900 tabular-nums mt-0.5">
+                      {paymentStats.paidInvoicesCount}
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">
+                      {paymentStats.medianDaysToPay !== null ? `Median: ${paymentStats.medianDaysToPay}d` : 'Historical'}
+                    </div>
+                  </div>
+                </div>
+
+                {paymentStats.previousInvoices.length === 0 ? (
+                  <div className="p-4 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
+                    No previous paid invoices recorded for this customer yet.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                            <th className="py-2 px-3">Invoice #</th>
+                            <th className="py-2 px-2">Issued</th>
+                            <th className="py-2 px-2">Paid</th>
+                            <th className="py-2 px-2 text-right">Amount</th>
+                            <th className="py-2 px-3 text-right">Days to Pay</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {(showAllPaidInvoices
+                            ? paymentStats.previousInvoices
+                            : paymentStats.previousInvoices.slice(0, 6)
+                          ).map((inv) => {
+                            const termsDays = paymentStats.configuredTermsDays ?? 15;
+                            const days = inv.daysToPay;
+                            const badgeTone =
+                              days === null
+                                ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                : days <= termsDays
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : days <= termsDays + 14
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-rose-50 text-rose-700 border-rose-200';
+                            return (
+                              <tr key={inv.id} className="hover:bg-slate-50/70">
+                                <td className="py-2 px-3 font-mono font-semibold text-slate-800 tabular-nums">
+                                  {inv.invoiceDocumentID}
+                                </td>
+                                <td className="py-2 px-2 text-slate-500 tabular-nums whitespace-nowrap">
+                                  {inv.invoiceDate || '-'}
+                                </td>
+                                <td className="py-2 px-2 text-slate-600 tabular-nums whitespace-nowrap">
+                                  {inv.paidDate || '-'}
+                                </td>
+                                <td className="py-2 px-2 text-right font-mono font-semibold text-slate-800 tabular-nums">
+                                  {formatCurrency(inv.invoiceTotal)}
+                                </td>
+                                <td className="py-2 px-3 text-right">
+                                  <span
+                                    className={cn(
+                                      'inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border tabular-nums',
+                                      badgeTone
+                                    )}
+                                  >
+                                    {days !== null ? `${days}d` : 'Paid'}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                    {paymentStats.previousInvoices.length > 6 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setShowAllPaidInvoices((prev) => !prev)}
+                        className="w-full h-7 text-xs text-[#095c7b] hover:bg-slate-100 cursor-pointer"
+                      >
+                        {showAllPaidInvoices
+                          ? 'Show fewer invoices'
+                          : `Show all ${paymentStats.previousInvoices.length} previous invoices`}
+                      </Button>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
         </div>
 
         {/* RIGHT COLUMN: ACTION & ENGAGEMENT CENTER (7 COLS) */}
         <div className="xl:col-span-7 bg-white rounded-3xl border border-slate-200/90 p-6 sm:p-7 shadow-sm space-y-5">
-          <Tabs defaultValue="call_down" value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <Tabs defaultValue="notes_history" value={activeTab} onValueChange={setActiveTab} className="w-full">
             <TabsList className="grid grid-cols-4 bg-slate-100 p-1.5 rounded-2xl border border-slate-200/80 mb-6">
               <TabsTrigger
+                value="notes_history"
+                className="rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Clock className="w-4 h-4 text-[#095c7b]" />
+                <span>History ({timelineItems.length})</span>
+              </TabsTrigger>
+              <TabsTrigger
                 value="call_down"
-                className="rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2"
+                className="rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Phone className="w-4 h-4 text-[#095c7b]" />
                 <span>Log Call &amp; Notes</span>
               </TabsTrigger>
               <TabsTrigger
                 value="call_history"
-                className="rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2"
+                className="rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Headphones className="w-4 h-4 text-[#095c7b]" />
                 <span>Audio ({callActivities.length})</span>
               </TabsTrigger>
               <TabsTrigger
-                value="notes_history"
-                className="rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2"
-              >
-                <Clock className="w-4 h-4 text-[#095c7b]" />
-                <span>History ({callNotes.length})</span>
-              </TabsTrigger>
-              <TabsTrigger
                 value="concessions"
-                className="rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2"
+                className="rounded-xl py-2.5 text-xs font-bold transition-all data-[state=active]:bg-white data-[state=active]:text-[#095c7b] data-[state=active]:shadow-xs text-slate-600 hover:text-slate-900 flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Percent className="w-4 h-4 text-[#095c7b]" />
                 <span>Concessions</span>
@@ -2729,26 +3311,137 @@ export function DebtActionWorkbench({
 
             {/* TAB 3: NOTES & AUDIT HISTORY TIMELINE */}
             <TabsContent value="notes_history" className="space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
                 <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-2">
+                  <h4 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <Clock className="w-4 h-4 text-[#095c7b]" />
-                    Contact &amp; Call History Timeline
+                    Customer Notes &amp; Activity History
                   </h4>
-                  <p className="text-xs text-slate-400">Complete log of customer conversations and commitments</p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Unified log of debt collection notes, customer record notes, and account activities
+                  </p>
                 </div>
-                <span className="text-xs px-3 py-1 rounded-full bg-slate-100 text-slate-700 font-bold border border-slate-200">
-                  {callNotes.length} log{callNotes.length !== 1 ? 's' : ''}
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/80">
+                    <button
+                      type="button"
+                      onClick={() => setHistoryGroupBy('date')}
+                      className={cn(
+                        'px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer',
+                        historyGroupBy === 'date'
+                          ? 'bg-white text-[#095c7b] shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      Date &amp; Time
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHistoryGroupBy('user')}
+                      className={cn(
+                        'px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer',
+                        historyGroupBy === 'user'
+                          ? 'bg-white text-[#095c7b] shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      By User
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHistoryGroupBy('customer')}
+                      className={cn(
+                        'px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer inline-flex items-center gap-1',
+                        historyGroupBy === 'customer'
+                          ? 'bg-white text-[#095c7b] shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      )}
+                    >
+                      <span>By Customer</span>
+                      {linkedAccounts.length > 1 && (
+                        <span className="text-[10px] px-1.5 rounded-md bg-[#095c7b]/10 text-[#095c7b] font-bold tabular-nums">
+                          {linkedAccounts.length}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                  <span className="text-xs px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 font-bold border border-slate-200 tabular-nums">
+                    {filteredTimeline.length}
+                  </span>
+                </div>
+              </div>
+
+              {/* Linked Parent / Sub-Account Family Banner */}
+              {linkedAccounts.length > 1 && (
+                <div className="px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200/90 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 text-slate-700">
+                    <Building className="w-3.5 h-3.5 text-[#095c7b] shrink-0" />
+                    <span>
+                      Linked Account Family: <strong className="text-slate-900">{linkedAccounts.length} accounts</strong>{' '}
+                      (Parent &amp; Sub-Accounts included)
+                    </span>
+                  </div>
+                  {isLoadingLinkedNotes ? (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-[#095c7b] font-medium">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Syncing linked account notes...
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setHistoryGroupBy('customer')}
+                      className="text-[11px] font-bold text-[#095c7b] hover:underline cursor-pointer"
+                    >
+                      Group by Customer Name
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Source Filter Strip */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'All Records' },
+                    { id: 'debt_note', label: 'Debt Notes' },
+                    { id: 'company_note', label: 'Customer Notes' },
+                    { id: 'activity', label: 'Activities' },
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      setHistorySourceFilter(f.id);
+                      setVisibleHistoryCount(25);
+                    }}
+                    className={cn(
+                      'px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer',
+                      historySourceFilter === f.id
+                        ? 'bg-[#095c7b] text-white border-[#095c7b]'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                    )}
+                  >
+                    {f.label}
+                  </button>
+                ))}
               </div>
 
               {isLoadingNotes ? (
-                <div className="py-10 text-center text-xs text-slate-400">
-                  <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#095c7b]" />
-                  Loading history...
+                <div className="space-y-3 py-2" aria-busy="true" aria-label="Loading customer history">
+                  {[1, 2, 3].map((i) => (
+                    <div key={i} className="p-4 rounded-2xl border border-slate-200 bg-slate-50/70 animate-pulse space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <div className="h-4 w-28 bg-slate-200 rounded-md" />
+                        <div className="h-3 w-16 bg-slate-200 rounded-md" />
+                      </div>
+                      <div className="h-3.5 w-full bg-slate-200 rounded-md" />
+                      <div className="h-3.5 w-2/3 bg-slate-200 rounded-md" />
+                    </div>
+                  ))}
                 </div>
-              ) : callNotes.length === 0 ? (
-                <div className="p-8 rounded-2xl border border-dashed border-slate-200 text-center text-xs text-slate-400">
+              ) : filteredTimeline.length === 0 ? (
+                <div className="p-8 rounded-2xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
                   {account.lastNoteSnippet ? (
                     <div className="text-left bg-slate-50 p-4 rounded-xl border border-slate-200 text-slate-700">
                       <div className="text-xs font-bold text-slate-500 mb-1">
@@ -2762,41 +3455,411 @@ export function DebtActionWorkbench({
                       )}
                     </div>
                   ) : (
-                    'No previous call logs recorded. Log your first call attempt in the "Log Call & Notes" tab.'
+                    'No notes or activities recorded for this filter. Log a call attempt in the "Log Call & Notes" tab.'
                   )}
                 </div>
-              ) : (
-                <div className="relative pl-6 space-y-4 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
-                  {callNotes.map((note) => (
-                    <div
-                      key={note.id}
-                      className="relative p-4 rounded-2xl border border-slate-200 bg-white shadow-2xs text-xs space-y-2.5 hover:border-slate-300 transition-colors"
-                    >
-                      <span className="absolute -left-[27px] top-4 w-3 h-3 rounded-full bg-[#095c7b] ring-4 ring-white" />
-                      <div className="flex items-center justify-between">
-                        <Badge variant="outline" className={`text-xs font-bold ${getOutcomeBadgeStyle(note.outcome)}`}>
-                          {note.outcome}
-                        </Badge>
-                        <span className="text-xs text-slate-400 font-medium">
-                          {new Date(note.createdAt).toLocaleString('en-AU', {
-                            dateStyle: 'medium',
-                            timeStyle: 'short',
-                          })}
+              ) : historyGroupBy === 'date' ? (
+                <div className="space-y-5">
+                  {visibleDateGroups.map((group) => (
+                    <div key={group.dateKey} className="space-y-2.5">
+                      <div className="sticky top-0 z-10 flex items-center justify-between bg-slate-50/95 backdrop-blur-xs px-3 py-1.5 rounded-xl border border-slate-200/80">
+                        <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                          <Calendar className="w-3.5 h-3.5 text-[#095c7b]" />
+                          {group.dateLabel}
+                        </span>
+                        <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                          {group.items.length} item{group.items.length !== 1 ? 's' : ''}
                         </span>
                       </div>
-                      <p className="text-slate-800 whitespace-pre-wrap leading-relaxed text-xs">
-                        {note.note}
-                      </p>
-                      <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                        <span>Logged by: <strong className="text-slate-800">{note.authorName}</strong></span>
-                        {note.promiseToPayDate && (
-                          <span className="text-emerald-800 font-bold font-mono bg-emerald-50 px-2.5 py-0.5 rounded-lg border border-emerald-200">
-                            Promise: {note.promiseToPayDate} ({formatCurrency(note.promisedAmount ?? 0)})
-                          </span>
-                        )}
+
+                      <div className="relative pl-6 space-y-3 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
+                        {group.items.map((item) => {
+                          const sourceBadge =
+                            item.source === 'debt_note'
+                              ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25'
+                              : item.source === 'company_note'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-slate-100 text-slate-700 border-slate-200';
+                          const sourceLabel =
+                            item.source === 'debt_note'
+                              ? 'Debt Note'
+                              : item.source === 'company_note'
+                              ? 'Customer Note'
+                              : item.activityType
+                              ? `Activity: ${item.activityType}`
+                              : 'Activity';
+                          const isOtherLinkedEntity = item.companyId && item.companyId !== account.companyId;
+
+                          return (
+                            <div
+                              key={item.id}
+                              className="relative p-4 rounded-2xl border border-slate-200 bg-white shadow-2xs text-xs space-y-2 hover:border-slate-300 transition-colors"
+                            >
+                              <span className="absolute -left-[27px] top-4 w-3 h-3 rounded-full bg-[#095c7b] ring-4 ring-white" />
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <Badge variant="outline" className={cn('text-[10px] font-bold', sourceBadge)}>
+                                    {sourceLabel}
+                                  </Badge>
+                                  {isOtherLinkedEntity && item.companyName && (
+                                    <Badge variant="outline" className="text-[10px] font-semibold bg-emerald-50 text-emerald-800 border-emerald-200">
+                                      {item.accountRole === 'parent' ? 'Parent: ' : 'Sub: '}
+                                      {item.companyName}
+                                    </Badge>
+                                  )}
+                                  {item.outcome && (
+                                    <Badge variant="outline" className={`text-[11px] font-bold ${getOutcomeBadgeStyle(item.outcome as DebtCallOutcome)}`}>
+                                      {item.outcome}
+                                    </Badge>
+                                  )}
+                                  {item.title && !item.outcome && (
+                                    <span className="text-xs font-semibold text-slate-700">{item.title}</span>
+                                  )}
+                                </div>
+                                <span className="text-xs text-slate-500 font-medium tabular-nums">
+                                  {new Date(item.createdAt).toLocaleTimeString('en-AU', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              </div>
+                              <p className="text-slate-800 whitespace-pre-wrap leading-relaxed text-xs">
+                                {item.content}
+                              </p>
+                              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                                <span>
+                                  Created by: <strong className="text-slate-800">{item.authorName}</strong>
+                                </span>
+                                {item.promiseToPayDate && (
+                                  <span className="text-emerald-800 font-bold font-mono bg-emerald-50 px-2.5 py-0.5 rounded-lg border border-emerald-200 tabular-nums">
+                                    Promise: {item.promiseToPayDate} ({formatCurrency(item.promisedAmount ?? 0)})
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   ))}
+
+                  {(visibleHistoryCount < filteredTimeline.length || hasMoreHistory) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleShowMoreHistory}
+                      className="w-full h-9 rounded-xl text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Load More History ({Math.max(0, filteredTimeline.length - visibleHistoryCount)} more loaded
+                      {hasMoreHistory ? ' + older records available' : ''})
+                    </Button>
+                  )}
+                </div>
+              ) : historyGroupBy === 'user' ? (
+                /* GROUPED BY USER */
+                <div className="space-y-4">
+                  <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                        <Users className="w-3.5 h-3.5 text-[#095c7b]" />
+                        Select User Group ({groupedTimelineByUser.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setUserGroupSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#095c7b] hover:underline cursor-pointer"
+                      >
+                        <ArrowUpDown className="w-3 h-3" />
+                        <span>{userGroupSortDir === 'desc' ? 'Newest First' : 'Oldest First'}</span>
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {groupedTimelineByUser.map((ug) => {
+                        const isSelected = activeUserGroup?.authorName === ug.authorName;
+                        return (
+                          <button
+                            key={ug.authorName}
+                            type="button"
+                            onClick={() => setSelectedUserGroup(ug.authorName)}
+                            className={cn(
+                              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer',
+                              isSelected
+                                ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-2xs'
+                                : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                            )}
+                          >
+                            <User className="w-3 h-3" />
+                            <span>{ug.authorName}</span>
+                            <span
+                              className={cn(
+                                'text-[10px] px-1.5 py-0.2 rounded-md font-bold tabular-nums',
+                                isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                              )}
+                            >
+                              {ug.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {activeUserGroup && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between px-1 text-xs text-slate-500">
+                        <span>
+                          Showing <strong className="text-slate-900">{activeUserGroup.items.length}</strong> record(s) by{' '}
+                          <strong className="text-slate-900">{activeUserGroup.authorName}</strong>
+                        </span>
+                        <span>Sorted by Date &amp; Time ({userGroupSortDir === 'desc' ? 'Newest first' : 'Oldest first'})</span>
+                      </div>
+                      <div className="relative pl-6 space-y-3 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
+                        {activeUserGroup.items.slice(0, visibleHistoryCount).map((item) => {
+                          const sourceBadge =
+                            item.source === 'debt_note'
+                              ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25'
+                              : item.source === 'company_note'
+                              ? 'bg-amber-50 text-amber-800 border-amber-200'
+                              : 'bg-slate-100 text-slate-700 border-slate-200';
+                          const sourceLabel =
+                            item.source === 'debt_note'
+                              ? 'Debt Note'
+                              : item.source === 'company_note'
+                              ? 'Customer Note'
+                              : item.activityType
+                              ? `Activity: ${item.activityType}`
+                              : 'Activity';
+                          const isOtherLinkedEntity = item.companyId && item.companyId !== account.companyId;
+
+                          return (
+                            <div
+                              key={item.id}
+                              className="relative p-4 rounded-2xl border border-slate-200 bg-white shadow-2xs text-xs space-y-2 hover:border-slate-300 transition-colors"
+                            >
+                              <span className="absolute -left-[27px] top-4 w-3 h-3 rounded-full bg-[#095c7b] ring-4 ring-white" />
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <Badge variant="outline" className={cn('text-[10px] font-bold', sourceBadge)}>
+                                    {sourceLabel}
+                                  </Badge>
+                                  {isOtherLinkedEntity && item.companyName && (
+                                    <Badge variant="outline" className="text-[10px] font-semibold bg-emerald-50 text-emerald-800 border-emerald-200">
+                                      {item.accountRole === 'parent' ? 'Parent: ' : 'Sub: '}
+                                      {item.companyName}
+                                    </Badge>
+                                  )}
+                                  {item.outcome && (
+                                    <Badge variant="outline" className={`text-[11px] font-bold ${getOutcomeBadgeStyle(item.outcome as DebtCallOutcome)}`}>
+                                      {item.outcome}
+                                    </Badge>
+                                  )}
+                                  {item.title && !item.outcome && (
+                                    <span className="text-xs font-semibold text-slate-700">{item.title}</span>
+                                  )}
+                                </div>
+                                <span className="text-xs text-slate-500 font-medium tabular-nums">
+                                  {new Date(item.createdAt).toLocaleString('en-AU', {
+                                    dateStyle: 'medium',
+                                    timeStyle: 'short',
+                                  })}
+                                </span>
+                              </div>
+                              <p className="text-slate-800 whitespace-pre-wrap leading-relaxed text-xs">
+                                {item.content}
+                              </p>
+                              {item.promiseToPayDate && (
+                                <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
+                                  <span className="text-emerald-800 font-bold font-mono bg-emerald-50 px-2.5 py-0.5 rounded-lg border border-emerald-200 tabular-nums">
+                                    Promise: {item.promiseToPayDate} ({formatCurrency(item.promisedAmount ?? 0)})
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                      {activeUserGroup.items.length > visibleHistoryCount && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleShowMoreHistory}
+                          className="w-full h-9 rounded-xl text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-slate-50 cursor-pointer"
+                        >
+                          Show More ({activeUserGroup.items.length - visibleHistoryCount} remaining)
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                /* GROUPED BY CUSTOMER NAME (Parent & Sub-Accounts) */
+                <div className="space-y-4">
+                  <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                        <Building className="w-3.5 h-3.5 text-[#095c7b]" />
+                        Customer Accounts ({groupedTimelineByCustomer.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setCustomerGroupSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#095c7b] hover:underline cursor-pointer"
+                      >
+                        <ArrowUpDown className="w-3 h-3" />
+                        <span>{customerGroupSortDir === 'desc' ? 'Newest First' : 'Oldest First'}</span>
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {groupedTimelineByCustomer.map((cg) => {
+                        const isSelected = activeCustomerGroup?.companyId === cg.companyId;
+                        const roleTag =
+                          cg.role === 'parent'
+                            ? 'Parent'
+                            : cg.role === 'current'
+                            ? 'Current'
+                            : 'Sub-Account';
+                        return (
+                          <button
+                            key={cg.companyId}
+                            type="button"
+                            onClick={() => setSelectedCustomerGroup(cg.companyId)}
+                            className={cn(
+                              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer',
+                              isSelected
+                                ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-2xs'
+                                : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                            )}
+                          >
+                            <span
+                              className={cn(
+                                'text-[10px] px-1.5 py-0.2 rounded font-bold uppercase',
+                                isSelected
+                                  ? 'bg-white/20 text-white'
+                                  : cg.role === 'parent'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : cg.role === 'current'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-slate-100 text-slate-600'
+                              )}
+                            >
+                              {roleTag}
+                            </span>
+                            <span className="truncate max-w-[180px]">{cg.companyName}</span>
+                            <span
+                              className={cn(
+                                'text-[10px] px-1.5 py-0.2 rounded-md font-bold tabular-nums',
+                                isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                              )}
+                            >
+                              {cg.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {activeCustomerGroup && (
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500">
+                        <span>
+                          Showing <strong className="text-slate-900">{activeCustomerGroup.items.length}</strong> record(s) for{' '}
+                          <strong className="text-slate-900">{activeCustomerGroup.companyName}</strong>
+                        </span>
+                        <a
+                          href={`/companies/${encodeURIComponent(activeCustomerGroup.companyId)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[#095c7b] font-semibold hover:underline"
+                        >
+                          <span>Open Profile</span>
+                          <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
+
+                      {activeCustomerGroup.items.length === 0 ? (
+                        <div className="p-6 rounded-2xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
+                          No notes or activities recorded for {activeCustomerGroup.companyName}.
+                        </div>
+                      ) : (
+                        <div className="relative pl-6 space-y-3 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
+                          {activeCustomerGroup.items.slice(0, visibleHistoryCount).map((item) => {
+                            const sourceBadge =
+                              item.source === 'debt_note'
+                                ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25'
+                                : item.source === 'company_note'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : 'bg-slate-100 text-slate-700 border-slate-200';
+                            const sourceLabel =
+                              item.source === 'debt_note'
+                                ? 'Debt Note'
+                                : item.source === 'company_note'
+                                ? 'Customer Note'
+                                : item.activityType
+                                ? `Activity: ${item.activityType}`
+                                : 'Activity';
+
+                            return (
+                              <div
+                                key={item.id}
+                                className="relative p-4 rounded-2xl border border-slate-200 bg-white shadow-2xs text-xs space-y-2 hover:border-slate-300 transition-colors"
+                              >
+                                <span className="absolute -left-[27px] top-4 w-3 h-3 rounded-full bg-[#095c7b] ring-4 ring-white" />
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <Badge variant="outline" className={cn('text-[10px] font-bold', sourceBadge)}>
+                                      {sourceLabel}
+                                    </Badge>
+                                    {item.outcome && (
+                                      <Badge variant="outline" className={`text-[11px] font-bold ${getOutcomeBadgeStyle(item.outcome as DebtCallOutcome)}`}>
+                                        {item.outcome}
+                                      </Badge>
+                                    )}
+                                    {item.title && !item.outcome && (
+                                      <span className="text-xs font-semibold text-slate-700">{item.title}</span>
+                                    )}
+                                  </div>
+                                  <span className="text-xs text-slate-500 font-medium tabular-nums">
+                                    {new Date(item.createdAt).toLocaleString('en-AU', {
+                                      dateStyle: 'medium',
+                                      timeStyle: 'short',
+                                    })}
+                                  </span>
+                                </div>
+                                <p className="text-slate-800 whitespace-pre-wrap leading-relaxed text-xs">
+                                  {item.content}
+                                </p>
+                                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+                                  <span>
+                                    Created by: <strong className="text-slate-800">{item.authorName}</strong>
+                                  </span>
+                                  {item.promiseToPayDate && (
+                                    <span className="text-emerald-800 font-bold font-mono bg-emerald-50 px-2.5 py-0.5 rounded-lg border border-emerald-200 tabular-nums">
+                                      Promise: {item.promiseToPayDate} ({formatCurrency(item.promisedAmount ?? 0)})
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {activeCustomerGroup.items.length > visibleHistoryCount && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleShowMoreHistory}
+                          className="w-full h-9 rounded-xl text-xs font-semibold text-[#095c7b] border-slate-200 hover:bg-slate-50 cursor-pointer"
+                        >
+                          Show More ({activeCustomerGroup.items.length - visibleHistoryCount} remaining)
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
             </TabsContent>

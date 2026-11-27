@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
+import { differenceInCalendarDays, parseISO, isValid } from 'date-fns';
 import {
   loadOverdueDebtAccounts,
   invalidateDebtAccountsCache,
@@ -17,15 +18,402 @@ import {
   confirmContactsVerified,
   flagContactNeedsUpdate,
   upsertDebtContact,
+  normalizeDateString,
+  resolveInvoiceDueDate,
 } from '@/lib/debt-management-server';
 import { sendOverdueInvoicesEmail } from '@/lib/debt-management-email';
-import { DebtManagementPostRequest, DebtAssignedUser } from '@/lib/debt-management-types';
+import {
+  DebtManagementPostRequest,
+  DebtAssignedUser,
+  DebtAccount,
+  TimelineHistoryItem,
+  LinkedDebtAccountRef,
+  PaidInvoiceHistoryItem,
+  CustomerPaymentStats,
+  CompanyInvoicingRules,
+  resolveNextAssignedAccount,
+  resolvePrevAssignedAccount,
+} from '@/lib/debt-management-types';
 import { canManageDebtAllocations, canAccessDebtManagement, canFranchiseeAccessLead, isFranchiseeRole } from '@/lib/lead-permissions';
 import { isDebtManagementUser } from '@/lib/debt-management/debt-overview-metrics';
 
 export const dynamic = 'force-dynamic';
 
 const db = getFirestore(adminApp);
+
+function toIsoTimestamp(val: any): string {
+  if (!val) return '';
+  if (typeof val === 'string') {
+    const d = new Date(val);
+    return isNaN(d.getTime()) ? val : d.toISOString();
+  }
+  if (typeof val === 'object' && typeof val.toDate === 'function') {
+    try {
+      return val.toDate().toISOString();
+    } catch {
+      return '';
+    }
+  }
+  if (typeof val === 'object') {
+    const sec = val._seconds ?? val.seconds;
+    if (typeof sec === 'number' && !isNaN(sec)) {
+      return new Date(sec * 1000).toISOString();
+    }
+  }
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return val.toISOString();
+  }
+  return '';
+}
+
+function parseTermsDays(termsStr?: string): number | null {
+  if (!termsStr) return null;
+  const lower = termsStr.toLowerCase();
+  if (lower.includes('due on receipt') || lower.includes('cod') || lower.includes('immediate')) {
+    return 0;
+  }
+  const match = termsStr.match(/(\d+)/);
+  return match ? Number(match[1]) : null;
+}
+
+function buildCustomerPaymentStats(compData: any, invoiceDocs: any[]): CustomerPaymentStats {
+  const configuredTerms =
+    compData?.customerInvoiceTerms || compData?.invoiceTerms || 'Net 15 Days';
+  const configuredTermsDays = parseTermsDays(configuredTerms);
+
+  const previousInvoices: PaidInvoiceHistoryItem[] = [];
+
+  for (const inv of invoiceDocs) {
+    if (inv?.isDeleted === true) continue;
+    const statusLabel = String(inv.status || inv.invoiceStatus || '').trim();
+    const rawStatus = statusLabel.toLowerCase();
+    const isExplicitlyUnpaid = rawStatus === 'unpaid' || rawStatus.includes('unpaid');
+    const isPaidStatus =
+      !isExplicitlyUnpaid &&
+      (rawStatus === 'paid' ||
+        rawStatus === 'paid in full' ||
+        rawStatus === 'fully paid' ||
+        rawStatus === 'settled' ||
+        rawStatus.startsWith('paid') ||
+        rawStatus.endsWith('paid') ||
+        rawStatus.includes('paid in full') ||
+        rawStatus.includes('closed - paid'));
+
+    const rawPaidAt =
+      inv.paidAt || inv.paidDate || inv.datePaid || inv.paymentDate || null;
+
+    const isPaid =
+      isPaidStatus ||
+      Boolean(rawPaidAt) ||
+      inv.isPaid === true ||
+      inv.isPaid === 'yes' ||
+      inv.isPaid === 'Yes' ||
+      inv.accountingPaid === true;
+
+    if (!isPaid) continue;
+
+    const invoiceDate =
+      normalizeDateString(inv.invoiceDate || inv.date || inv.periodEndDate || inv.createdAt) || '';
+    const dueDate = resolveInvoiceDueDate(inv) || '';
+    const paidDate =
+      normalizeDateString(rawPaidAt || inv.updatedAt || inv.lastModifiedAt) || '';
+
+    let daysToPay: number | null = null;
+    if (invoiceDate && paidDate) {
+      const dInv = parseISO(invoiceDate);
+      const dPaid = parseISO(paidDate);
+      if (isValid(dInv) && isValid(dPaid)) {
+        const diff = differenceInCalendarDays(dPaid, dInv);
+        daysToPay = diff >= 0 ? diff : 0;
+      }
+    }
+
+    let daysFromDue: number | null = null;
+    if (dueDate && paidDate) {
+      const dDue = parseISO(dueDate);
+      const dPaid = parseISO(paidDate);
+      if (isValid(dDue) && isValid(dPaid)) {
+        daysFromDue = differenceInCalendarDays(dPaid, dDue);
+      }
+    }
+
+    const total = Number(
+      inv.invoiceTotal ?? inv.totalIncGst ?? inv.totalAmountIncGst ?? inv.amount ?? inv.total ?? 0
+    );
+
+    previousInvoices.push({
+      id: inv.id,
+      invoiceDocumentID:
+        String(inv.invoiceDocumentID || inv.documentId || inv.invoiceNum || inv.id),
+      invoiceDate,
+      dueDate,
+      paidDate,
+      invoiceTotal: total,
+      daysToPay,
+      daysFromDue,
+      status: statusLabel || 'Paid',
+    });
+  }
+
+  previousInvoices.sort((a, b) => (b.invoiceDate || '').localeCompare(a.invoiceDate || ''));
+
+  const validDays = previousInvoices
+    .map((p) => p.daysToPay)
+    .filter((d): d is number => d !== null);
+
+  const avgDaysToPay =
+    validDays.length > 0
+      ? Math.round(validDays.reduce((s, d) => s + d, 0) / validDays.length)
+      : null;
+
+  let medianDaysToPay: number | null = null;
+  if (validDays.length > 0) {
+    const sorted = [...validDays].sort((a, b) => a - b);
+    const mid = Math.floor(sorted.length / 2);
+    medianDaysToPay =
+      sorted.length % 2 !== 0
+        ? sorted[mid]
+        : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+  }
+
+  const withDueComparison = previousInvoices.filter((p) => p.daysFromDue !== null);
+  const onTimeCount = withDueComparison.filter((p) => (p.daysFromDue ?? 0) <= 0).length;
+  const onTimeRate =
+    withDueComparison.length > 0
+      ? Math.round((onTimeCount / withDueComparison.length) * 100)
+      : null;
+
+  return {
+    configuredTerms,
+    configuredTermsDays,
+    avgDaysToPay,
+    medianDaysToPay,
+    paidInvoicesCount: previousInvoices.length,
+    onTimeCount,
+    onTimeRate,
+    previousInvoices: previousInvoices.slice(0, 50),
+  };
+}
+
+async function resolveLinkedAccountFamily(
+  firestoreDb: FirebaseFirestore.Firestore,
+  companyId: string
+): Promise<LinkedDebtAccountRef[]> {
+  const currentDoc = await firestoreDb.collection('companies').doc(companyId).get().catch(() => null);
+  const currentData = currentDoc && currentDoc.exists ? currentDoc.data() || {} : {};
+  const currentName = currentData.companyName || currentData.name || companyId;
+  const currentAccNum = currentData.accountNumber || currentData.customerEntityId || currentData.netsuiteId || '';
+
+  const familyMap = new Map<string, LinkedDebtAccountRef>();
+  familyMap.set(companyId, {
+    companyId,
+    companyName: currentName,
+    accountNumber: currentAccNum,
+    role: 'current',
+  });
+
+  // Check if current company has a parent
+  const candidateParentId =
+    currentData.parentCompanyId ||
+    currentData.parentLeadId ||
+    currentData.createdParentLeadId ||
+    currentData.ausPostParentLpoId ||
+    null;
+
+  let rootParentId: string = companyId;
+  let rootParentData: any = currentData;
+
+  if (candidateParentId && String(candidateParentId).trim() !== companyId) {
+    const pIdStr = String(candidateParentId).trim();
+    let parentDoc = await firestoreDb.collection('companies').doc(pIdStr).get().catch(() => null);
+    if (!parentDoc || !parentDoc.exists) {
+      const byInternal = await firestoreDb
+        .collection('companies')
+        .where('internalId', '==', pIdStr)
+        .limit(1)
+        .get()
+        .catch(() => null);
+      if (byInternal && !byInternal.empty) parentDoc = byInternal.docs[0] as any;
+    }
+    if (parentDoc && parentDoc.exists) {
+      rootParentId = parentDoc.id;
+      rootParentData = parentDoc.data() || {};
+      familyMap.set(parentDoc.id, {
+        companyId: parentDoc.id,
+        companyName: rootParentData.companyName || rootParentData.name || parentDoc.id,
+        accountNumber: rootParentData.accountNumber || rootParentData.customerEntityId || rootParentData.netsuiteId || '',
+        role: 'parent',
+      });
+    }
+  }
+
+  // Collect all candidate IDs for the root parent to discover all sub-accounts
+  const parentMatchIds = Array.from(
+    new Set(
+      [
+        rootParentId,
+        rootParentData?.internalId,
+        rootParentData?.prospectPlusId,
+        rootParentData?.lpoLeadId,
+        rootParentData?.ausPostParentLpoId,
+      ]
+        .filter(Boolean)
+        .map((v) => String(v).trim())
+    )
+  );
+
+  const subAccountQueries: Promise<any>[] = [];
+  for (const pId of parentMatchIds) {
+    subAccountQueries.push(
+      firestoreDb.collection('companies').where('parentCompanyId', '==', pId).limit(40).get().catch(() => ({ docs: [] })),
+      firestoreDb.collection('companies').where('parentLeadId', '==', pId).limit(40).get().catch(() => ({ docs: [] })),
+      firestoreDb.collection('companies').where('createdParentLeadId', '==', pId).limit(40).get().catch(() => ({ docs: [] })),
+      firestoreDb.collection('companies').where('ausPostParentLpoId', '==', pId).limit(40).get().catch(() => ({ docs: [] }))
+    );
+  }
+
+  const subSnaps = await Promise.all(subAccountQueries);
+  for (const snap of subSnaps) {
+    for (const d of snap.docs || []) {
+      if (familyMap.has(d.id)) continue;
+      const dData = d.data() || {};
+      familyMap.set(d.id, {
+        companyId: d.id,
+        companyName: dData.companyName || dData.name || d.id,
+        accountNumber: dData.accountNumber || dData.customerEntityId || dData.netsuiteId || '',
+        role: 'subaccount',
+      });
+    }
+  }
+
+  // Sort: parent first, then current, then subaccounts alphabetically
+  const roleOrder = { parent: 0, current: 1, subaccount: 2 };
+  return Array.from(familyMap.values()).sort((a, b) => {
+    if (roleOrder[a.role] !== roleOrder[b.role]) return roleOrder[a.role] - roleOrder[b.role];
+    return a.companyName.localeCompare(b.companyName);
+  });
+}
+
+async function fetchCompanyTimelineItems(
+  firestoreDb: FirebaseFirestore.Firestore,
+  ref: LinkedDebtAccountRef,
+  perCollectionLimit: number
+): Promise<{ notes: any[]; timeline: TimelineHistoryItem[]; hasMore: boolean }> {
+  const [debtNotesSnap, companyNotesSnap, activitySnap] = await Promise.all([
+    firestoreDb
+      .collection('companies')
+      .doc(ref.companyId)
+      .collection('debt_notes')
+      .orderBy('createdAt', 'desc')
+      .limit(perCollectionLimit)
+      .get()
+      .catch(() => ({ docs: [] } as any)),
+    firestoreDb
+      .collection('companies')
+      .doc(ref.companyId)
+      .collection('notes')
+      .limit(perCollectionLimit)
+      .get()
+      .catch(() => ({ docs: [] } as any)),
+    firestoreDb
+      .collection('companies')
+      .doc(ref.companyId)
+      .collection('activity')
+      .limit(perCollectionLimit)
+      .get()
+      .catch(() => ({ docs: [] } as any)),
+  ]);
+
+  const hasMore =
+    debtNotesSnap.docs.length >= perCollectionLimit ||
+    companyNotesSnap.docs.length >= perCollectionLimit ||
+    activitySnap.docs.length >= perCollectionLimit;
+
+  const notes = debtNotesSnap.docs.map((d: any) => ({
+    id: d.id,
+    ...d.data(),
+  }));
+
+  const debtNoteSignatures = new Set<string>();
+  const timeline: TimelineHistoryItem[] = [];
+
+  for (const n of notes) {
+    const createdAt = toIsoTimestamp(n.createdAt) || new Date().toISOString();
+    const sig = `${(n.note || '').trim().slice(0, 80)}|${createdAt.slice(0, 13)}`;
+    debtNoteSignatures.add(sig);
+    timeline.push({
+      id: `debt_${ref.companyId}_${n.id}`,
+      source: 'debt_note',
+      authorName: n.authorName || 'Debt Staff',
+      createdAt,
+      content: n.note || '',
+      companyId: ref.companyId,
+      companyName: ref.companyName,
+      accountRole: ref.role,
+      outcome: n.outcome || undefined,
+      contactMethod: n.contactMethod || undefined,
+      promiseToPayDate: n.promiseToPayDate || null,
+      promisedAmount: n.promisedAmount ?? null,
+      nextCallbackDate: n.nextCallbackDate || null,
+    });
+  }
+
+  for (const d of companyNotesSnap.docs) {
+    const data = d.data() || {};
+    const content = (data.content || data.note || data.text || '').trim();
+    if (!content) continue;
+    const createdAt =
+      toIsoTimestamp(data.date || data.createdAt || data.timestamp) ||
+      new Date().toISOString();
+
+    if (data.source === 'debt_management') {
+      const sig = `${content.slice(0, 80)}|${createdAt.slice(0, 13)}`;
+      if (debtNoteSignatures.has(sig)) continue;
+    }
+
+    timeline.push({
+      id: `note_${ref.companyId}_${d.id}`,
+      source: 'company_note',
+      authorName: data.author || data.authorName || data.createdBy || 'Staff',
+      createdAt,
+      content,
+      companyId: ref.companyId,
+      companyName: ref.companyName,
+      accountRole: ref.role,
+      title: data.title || 'Customer Note',
+    });
+  }
+
+  for (const d of activitySnap.docs) {
+    const data = d.data() || {};
+    const createdAt =
+      toIsoTimestamp(data.date || data.timestamp || data.createdAt) ||
+      new Date().toISOString();
+    const actType = String(data.type || 'activity');
+    const notesText = (data.notes || data.description || data.summary || data.title || '').trim();
+    const fallbackLabel =
+      actType === 'call'
+        ? `${data.direction === 'inbound' ? 'Inbound' : 'Outbound'} call${data.duration ? ` (${data.duration})` : ''}`
+        : `Activity: ${actType}`;
+
+    timeline.push({
+      id: `act_${ref.companyId}_${d.id}`,
+      source: 'activity',
+      authorName: data.author || data.authorName || data.userName || 'System',
+      createdAt,
+      content: notesText || fallbackLabel,
+      companyId: ref.companyId,
+      companyName: ref.companyName,
+      accountRole: ref.role,
+      title: data.title || undefined,
+      activityType: actType,
+      direction: data.direction || undefined,
+      duration: data.duration ? String(data.duration) : undefined,
+    });
+  }
+
+  return { notes, timeline, hasMore };
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -74,15 +462,11 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      const [notesSnap, metaSnap] = await Promise.all([
-        db
-          .collection('companies')
-          .doc(notesForCompany)
-          .collection('debt_notes')
-          .orderBy('createdAt', 'desc')
-          .limit(100)
-          .get()
-          .catch(() => ({ docs: [] } as any)),
+      const perCollectionLimit = Math.min(200, Math.max(15, Number(searchParams.get('limit')) || 30));
+      const includeLinked = searchParams.get('includeLinked') === '1';
+
+      const [linkedAccounts, metaSnap] = await Promise.all([
+        resolveLinkedAccountFamily(db, notesForCompany),
         db
           .collection('debt_metadata')
           .doc(notesForCompany)
@@ -90,15 +474,37 @@ export async function GET(req: NextRequest) {
           .catch(() => null),
       ]);
 
-      const notes = notesSnap.docs.map((d: any) => ({
-        id: d.id,
-        ...d.data(),
-      }));
+      const targetsToFetch = includeLinked
+        ? linkedAccounts
+        : linkedAccounts.filter((a) => a.companyId === notesForCompany);
+
+      const results = await Promise.all(
+        targetsToFetch.map((ref) =>
+          fetchCompanyTimelineItems(
+            db,
+            ref,
+            ref.companyId === notesForCompany ? perCollectionLimit : Math.min(perCollectionLimit, 25)
+          )
+        )
+      );
+
+      const currentIdx = targetsToFetch.findIndex((a) => a.companyId === notesForCompany);
+      const notes = currentIdx >= 0 ? results[currentIdx].notes : [];
+      const hasMore = results.some((r) => r.hasMore);
+      const timeline = results.flatMap((r) => r.timeline);
+
+      timeline.sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      );
+
       const metaData = metaSnap && metaSnap.exists ? metaSnap.data() || {} : {};
 
       return NextResponse.json({
         success: true,
         notes,
+        timeline,
+        linkedAccounts,
+        hasMore,
         lastContactedAt: metaData.lastContactedAt || null,
         lastContactOutcome: metaData.lastContactOutcome || null,
         lastContactedBy: metaData.lastContactedBy || null,
@@ -186,8 +592,46 @@ export async function GET(req: NextRequest) {
 
       const phone = resolveCompanyPhoneNumber(compData);
       const contacts = Array.isArray(compData.contacts) ? compData.contacts : [];
-      const metaSnap = await db.collection('debt_metadata').doc(compDoc.id).get().catch(() => null);
+      const [metaSnap, invoicesSnap] = await Promise.all([
+        db.collection('debt_metadata').doc(compDoc.id).get().catch(() => null),
+        db
+          .collection('companies')
+          .doc(compDoc.id)
+          .collection('invoices')
+          .limit(200)
+          .get()
+          .catch(() => ({ docs: [] } as any)),
+      ]);
       const metaData = metaSnap && metaSnap.exists ? metaSnap.data() || {} : {};
+      const invoiceDocs = invoicesSnap.docs.map((d: any) => ({ id: d.id, ...d.data() }));
+
+      const invoicingRules: CompanyInvoicingRules = {
+        accountAdminFeeNotApplicable: compData.accountAdminFeeNotApplicable || 'No',
+        customerInvoiceTerms: compData.customerInvoiceTerms || 'Net 15 Days (Default)',
+        invoiceTerms: compData.invoiceTerms || '-',
+        serviceFuelSurcharge: compData.serviceFuelSurcharge || 'Yes',
+        serviceFuelSurchargeValue:
+          compData.serviceFuelSurchargeValue !== undefined &&
+          compData.serviceFuelSurchargeValue !== null &&
+          String(compData.serviceFuelSurchargeValue).trim() !== ''
+            ? compData.serviceFuelSurchargeValue
+            : null,
+        maapBankAcctNo:
+          compData.maapBankAcctNo ||
+          compData.maap_bank_acct_no ||
+          compData.maapBankAccountNo ||
+          '',
+        customerPO:
+          compData.customerPO ||
+          compData.customerPo ||
+          compData.poNumber ||
+          compData.purchaseOrderNumber ||
+          '',
+        requiresPortalInvoiceSubmission: Boolean(compData.requiresPortalInvoiceSubmission),
+        invoicePortalUrl: compData.invoicePortalUrl || '',
+      };
+
+      const paymentStats = buildCustomerPaymentStats(compData, invoiceDocs);
 
       return NextResponse.json({
         success: true,
@@ -205,6 +649,8 @@ export async function GET(req: NextRequest) {
           contactsLastVerifiedBy: metaData.contactsLastVerifiedBy || null,
           contactVerificationStatus: metaData.contactVerificationStatus || (metaData.contactsLastVerifiedAt ? 'verified' : 'unverified'),
           contactNeedsUpdateReason: metaData.contactNeedsUpdateReason || null,
+          invoicingRules,
+          paymentStats,
         },
       });
     }
@@ -263,6 +709,90 @@ export async function GET(req: NextRequest) {
 
     // Sort team members alphabetically
     teamMembers.sort((a, b) => a.name.localeCompare(b.name));
+
+    const singleCompanyId = (searchParams.get('companyId') || '').trim();
+    if (singleCompanyId) {
+      let targetAccount = allAccounts.find((a) => a.companyId === singleCompanyId) || null;
+
+      if (!targetAccount) {
+        // Fallback: load directly from companies/{singleCompanyId} in case account has 0 overdue invoices
+        const compDoc = await db.collection('companies').doc(singleCompanyId).get().catch(() => null);
+        if (!compDoc || !compDoc.exists) {
+          return NextResponse.json(
+            { success: false, message: 'Account not found.' },
+            { status: 404 }
+          );
+        }
+        const cData = compDoc.data() || {};
+        const metaSnap = await db.collection('debt_metadata').doc(compDoc.id).get().catch(() => null);
+        const mData = metaSnap && metaSnap.exists ? metaSnap.data() || {} : {};
+        const phone = resolveCompanyPhoneNumber(cData);
+        targetAccount = {
+          companyId: compDoc.id,
+          companyName: cData.companyName || cData.name || 'Unknown Company',
+          accountNumber: cData.accountNumber || cData.customerEntityId || cData.netsuiteId || compDoc.id,
+          phone,
+          customerPhone: cData.customerPhone || phone,
+          email: cData.email || cData.billingEmail || cData.accountsEmail || '',
+          contactName: cData.contactName || '',
+          contacts: Array.isArray(cData.contacts) ? cData.contacts : [],
+          abn: cData.abn || '',
+          franchiseeId: cData.franchiseeId || '',
+          franchiseeName: cData.franchiseeName || '',
+          serviceFuelSurcharge: cData.serviceFuelSurcharge || 'Yes',
+          serviceFuelSurchargeValue: cData.serviceFuelSurchargeValue ?? '',
+          requiresPortalInvoiceSubmission: Boolean(cData.requiresPortalInvoiceSubmission),
+          invoicePortalUrl: cData.invoicePortalUrl || '',
+          accountAdminFeeNotApplicable: cData.accountAdminFeeNotApplicable || 'No',
+          assignedTo: mData.assignedTo || null,
+          coveredFor: mData.coveredFor || null,
+          debtStatus: mData.debtStatus || 'Pending Call',
+          nextCallbackDate: mData.nextCallbackDate || null,
+          promiseToPayDate: mData.promiseToPayDate || null,
+          promisedAmount: mData.promisedAmount ?? null,
+          totalOverdueBalance: 0,
+          overdueInvoicesCount: 0,
+          oldestDueDate: '',
+          maxDaysOverdue: 0,
+          agingBucket: '1-15',
+          lastContactedAt: mData.lastContactedAt || null,
+          lastContactOutcome: mData.lastContactOutcome || null,
+          lastContactedBy: mData.lastContactedBy || null,
+          lastContactMethod: mData.lastContactMethod || null,
+          lastNoteSnippet: mData.lastNoteSnippet || null,
+          cancellationRequested: Boolean(mData.cancellationRequested),
+          cancellationRequestId: mData.cancellationRequestId,
+          mailplusCustomerDeactivated: Boolean(cData.mailplusCustomerDeactivated),
+          invoiceTerms: cData.invoiceTerms || '',
+          customerInvoiceTerms: cData.customerInvoiceTerms || '',
+          invoices: [],
+        } as DebtAccount;
+      }
+
+      if (callerUid && targetAccount.invoices.length > 0) {
+        targetAccount = {
+          ...targetAccount,
+          invoices: targetAccount.invoices.map((inv) => ({
+            ...inv,
+            isTaggedByCurrentUser: Boolean(
+              inv.paymentWatchers?.some((w) => w.uid === callerUid)
+            ),
+          })),
+        };
+      }
+
+      const prevAcc = resolvePrevAssignedAccount(allAccounts, targetAccount, callerUid, callerEmail);
+      const nextAcc = resolveNextAssignedAccount(allAccounts, targetAccount, callerUid, callerEmail);
+
+      return NextResponse.json({
+        success: true,
+        account: targetAccount,
+        teamMembers,
+        canManageAllocations: isManager,
+        prevCompanyId: prevAcc?.companyId || null,
+        nextCompanyId: nextAcc?.companyId || null,
+      });
+    }
 
     // 4. Apply filters for the response list
     let filtered = allAccounts;
@@ -657,6 +1187,7 @@ export async function POST(req: NextRequest) {
           statementItems,
           attachments,
           totalOverdueBalance,
+          sendMode = 'statement',
         } = body as any;
 
         if (!companyId) {
@@ -728,6 +1259,7 @@ export async function POST(req: NextRequest) {
           collectorName: author.name || 'MailPlus Credit Management',
           collectorEmail: author.email || 'accounts@mailplus.com.au',
           maapBankAcctNo,
+          sendMode,
         });
 
         // Record a DebtCallNote in the audit trail
@@ -735,7 +1267,13 @@ export async function POST(req: NextRequest) {
           validAttachments.length > 0
             ? ` | Attachments (${validAttachments.length}): ${validAttachments.map((a) => a.name).join(', ')}`
             : '';
-        const noteText = `Emailed statement with ${itemCount} item(s) [${itemRefsList}] totaling $${calculatedTotal.toFixed(
+        const modeLabel =
+          sendMode === 'invoices'
+            ? 'selected invoice(s)'
+            : sendMode === 'both'
+            ? 'statement & selected invoice(s)'
+            : 'statement';
+        const noteText = `Emailed ${modeLabel} with ${itemCount} item(s) [${itemRefsList}] totaling $${calculatedTotal.toFixed(
           2
         )} to ${recipientEmails.join(', ')}${ccEmails?.length ? ` (CC: ${ccEmails.join(', ')})` : ''}${attachmentNote}.${customMessage ? `\n\nNotes: "${customMessage}"` : ''
           }`;

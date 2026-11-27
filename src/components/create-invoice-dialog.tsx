@@ -1766,7 +1766,7 @@ export function CreateInvoiceWorkbench({
           qty: computedQty,
           rate: rate,
           amount: computedAmount,
-          itemDetails: seg.itemDetailsLabel || '',
+          itemDetails: '',
           isAutoCalculated: !isExtra && Boolean(freq) && !isAdhocFreq,
           calcBreakdown: calc,
           billingTarget,
@@ -1979,6 +1979,14 @@ export function CreateInvoiceWorkbench({
         const isAllowedOnParent = isSecureCashParentAllowedService(resolvedCode || resolvedItemName);
         const target: 'parent' | 'linked' = isSecureCashParent ? (isAllowedOnParent ? 'parent' : 'linked') : 'parent';
 
+        const matchingTmplLine = mappedLines.find(
+          ml =>
+            ml.itemType === 'service' &&
+            ((resolvedItemId && ml.itemId === resolvedItemId) ||
+              (resolvedCode && ml.itemCode === resolvedCode) ||
+              (resolvedItemName && ml.itemName === resolvedItemName))
+        );
+
         return {
           id: `line-tmpl-seg-${idx}-${resolvedItemId || resolvedCode}-${seg.segmentStartYmd}`,
           itemId: resolvedItemId,
@@ -1991,7 +1999,7 @@ export function CreateInvoiceWorkbench({
           qty,
           rate,
           amount: Number((qty * rate).toFixed(2)),
-          itemDetails: seg.itemDetailsLabel || '',
+          itemDetails: matchingTmplLine?.itemDetails || '',
           isAutoCalculated: Boolean(freq) && !isAdhocFreq,
           calcBreakdown: calc,
           billingTarget: target,
@@ -6670,8 +6678,8 @@ export function CreateInvoiceWorkbench({
                                       {isGstApplied ? '10% GST' : 'GST Free'}
                                     </span>
                                   </div>
-                                  {l.itemDetails && (
-                                    <div className="text-[10px] text-slate-500 leading-tight">{l.itemDetails}</div>
+                                  {l.itemDetails?.trim() && (
+                                    <div className="text-[10px] text-slate-500 leading-tight">{l.itemDetails.trim()}</div>
                                   )}
                                   {l.itemType === 'service' && l.frequency && (
                                     <div className="text-[9px] text-[#095c7b] font-medium leading-tight">

@@ -538,3 +538,70 @@ export function resolvePrevAssignedAccount(
   const globalIdx = accounts.findIndex((a) => a.companyId === currentAccount.companyId);
   return globalIdx > 0 ? accounts[globalIdx - 1] : null;
 }
+
+export type DebtEmailSendMode = 'statement' | 'invoices' | 'both';
+
+export type TimelineHistorySource = 'debt_note' | 'company_note' | 'activity';
+
+export interface LinkedDebtAccountRef {
+  companyId: string;
+  companyName: string;
+  accountNumber?: string;
+  role: 'parent' | 'current' | 'subaccount';
+}
+
+export interface TimelineHistoryItem {
+  id: string;
+  source: TimelineHistorySource;
+  authorName: string;
+  createdAt: string;
+  content: string;
+  companyId?: string;
+  companyName?: string;
+  accountRole?: 'parent' | 'current' | 'subaccount';
+  title?: string;
+  outcome?: string;
+  activityType?: string;
+  direction?: string;
+  duration?: string;
+  contactMethod?: string;
+  promiseToPayDate?: string | null;
+  promisedAmount?: number | null;
+  nextCallbackDate?: string | null;
+}
+
+export interface CompanyInvoicingRules {
+  accountAdminFeeNotApplicable: string;
+  customerInvoiceTerms: string;
+  invoiceTerms: string;
+  serviceFuelSurcharge: string;
+  serviceFuelSurchargeValue: string | number | null;
+  maapBankAcctNo: string;
+  customerPO: string;
+  requiresPortalInvoiceSubmission: boolean;
+  invoicePortalUrl: string;
+}
+
+export interface PaidInvoiceHistoryItem {
+  id: string;
+  invoiceDocumentID: string;
+  invoiceDate: string;
+  dueDate: string;
+  paidDate: string;
+  invoiceTotal: number;
+  daysToPay: number | null;
+  daysFromDue: number | null;
+  status: string;
+}
+
+export interface CustomerPaymentStats {
+  configuredTerms: string;
+  configuredTermsDays: number | null;
+  avgDaysToPay: number | null;
+  medianDaysToPay: number | null;
+  paidInvoicesCount: number;
+  onTimeCount: number;
+  onTimeRate: number | null;
+  previousInvoices: PaidInvoiceHistoryItem[];
+}
+

@@ -131,14 +131,17 @@ export async function createCustomerInvoiceInNetSuite(
       periodEndDate: String(payload.periodEndDate).trim(),
       ...(payload.invoiceDate || payload.tranDate ? { invoiceDate: String(payload.invoiceDate || payload.tranDate).trim(), tranDate: String(payload.tranDate || payload.invoiceDate).trim() } : {}),
       ...(payload.invoiceType ? { invoiceType: String(payload.invoiceType).trim() } : {}),
-      lines: sanitizedLines.map(line => ({
-        qty: String(line.qty ?? '1'),
-        amount: typeof line.amount === 'number' ? line.amount.toFixed(2) : String(line.amount || '0.00'),
-        itemId: String(line.itemId || '').trim(),
-        itemName: String(line.itemName || '').trim(),
-        rate: typeof line.rate === 'number' ? line.rate.toFixed(2) : String(line.rate || '0.00'),
-        itemDetails: String(line.itemDetails || '').trim()
-      })),
+      lines: sanitizedLines.map(line => {
+        const cleanItemDetails = String(line.itemDetails || '').trim();
+        return {
+          qty: String(line.qty ?? '1'),
+          amount: typeof line.amount === 'number' ? line.amount.toFixed(2) : String(line.amount || '0.00'),
+          itemId: String(line.itemId || '').trim(),
+          itemName: String(line.itemName || '').trim(),
+          rate: typeof line.rate === 'number' ? line.rate.toFixed(2) : String(line.rate || '0.00'),
+          ...(cleanItemDetails ? { itemDetails: cleanItemDetails } : {})
+        };
+      }),
       adminFeeRows: (payload.adminFeeRows || []).map(row => ({
         qty: String(row.qty ?? '1'),
         rate: typeof row.rate === 'number' ? row.rate.toFixed(2) : String(row.rate || '9.00')
@@ -265,13 +268,15 @@ export async function updateCustomerInvoiceInNetSuite(
                 ? Number(parseFloat(String(line.amount)) || 0).toFixed(2)
                 : (safeQty * safeRate).toFixed(2);
 
+        const cleanItemDetails = String(line.itemDetails || '').trim();
+
         return {
           qty: String(safeQty),
           amount: computedAmt,
           itemId: String(line.itemId || '').trim(),
           itemName: String(line.itemName || '').trim(),
           rate: safeRate.toFixed(2),
-          itemDetails: String(line.itemDetails || '').trim()
+          ...(cleanItemDetails ? { itemDetails: cleanItemDetails } : {})
         };
       }),
       adminFeeRows: (payload.adminFeeRows || []).map(row => ({

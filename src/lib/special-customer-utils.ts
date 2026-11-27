@@ -130,14 +130,22 @@ export function resolveSpecialCustomerInfo(leadOrCompany?: Partial<Lead> | any):
 }
 
 /**
+ * Returns true if a company name begins with "NP -" (NeoPost).
+ */
+export function isNpPrefixedCustomer(leadOrCompany?: Partial<Lead> | any): boolean {
+  if (!leadOrCompany) return false;
+  const rawName = String(leadOrCompany.companyName || leadOrCompany.name || '').trim();
+  return /^np\s*-/i.test(rawName);
+}
+
+/**
  * Returns true if a company should appear in the Customer Invoicing list.
  * Excludes companies whose name begins with "NP -" (their linked MailPlus accounts remain),
  * and for Secure Cash only includes Parent Company accounts.
  */
 export function isEligibleForCustomerInvoicingList(leadOrCompany?: Partial<Lead> | any): boolean {
   if (!leadOrCompany) return false;
-  const rawName = String(leadOrCompany.companyName || leadOrCompany.name || '').trim();
-  if (/^np\s*-/i.test(rawName)) {
+  if (isNpPrefixedCustomer(leadOrCompany)) {
     return false;
   }
   const specInfo = resolveSpecialCustomerInfo(leadOrCompany);
@@ -148,4 +156,14 @@ export function isEligibleForCustomerInvoicingList(leadOrCompany?: Partial<Lead>
     );
   }
   return true;
+}
+
+/**
+ * Returns true if a company is eligible for Customer Invoicing OR is an "NP -" customer
+ * (so we can still fetch and display invoices already created for NP - customers).
+ */
+export function isEligibleOrNpCustomerForInvoicing(leadOrCompany?: Partial<Lead> | any): boolean {
+  if (!leadOrCompany) return false;
+  if (isNpPrefixedCustomer(leadOrCompany)) return true;
+  return isEligibleForCustomerInvoicingList(leadOrCompany);
 }

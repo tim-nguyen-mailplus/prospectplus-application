@@ -14,7 +14,8 @@ import {
   calculateFuelSurchargeAmount,
 } from '@/lib/invoice-services-catalog';
 import { calculateMonthlyValue } from '@/lib/mrr';
-import { canAccessCustomerInvoicing } from '@/lib/lead-permissions';
+import { canAccessCustomerInvoicing, isFranchiseeRole } from '@/lib/lead-permissions';
+import { isNpPrefixedCustomer } from '@/lib/special-customer-utils';
 import { getInvoiceLineItems } from '@/lib/utils';
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 
@@ -424,6 +425,22 @@ export async function POST(req: NextRequest) {
     }
 
     const companyData = companyDocSnap.exists ? companyDocSnap.data() || {} : {};
+
+    const isFranchiseeRequestor = isFranchiseeRole(
+      requestorUserData || {
+        role: requestorRole as any,
+        activeRole: requestorRole as any,
+      }
+    );
+    if (isFranchiseeRequestor && isNpPrefixedCustomer(companyData)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Franchisee users are not permitted to create invoices for NP - customers.',
+        },
+        { status: 403 }
+      );
+    }
     const finalPoNumber = (
       resolvedPoNumber ||
       companyData.customerPO ||
@@ -535,14 +552,17 @@ export async function POST(req: NextRequest) {
       invoiceType: normalizeInvoiceTypeValue(invoiceType),
       lines: resolvedLines
         .filter((l: any) => !isFuelSurchargeItem(l))
-        .map((l: any) => ({
-          qty: l.qty,
-          amount: l.amount,
-          itemId: l.itemId,
-          itemName: l.itemName,
-          rate: l.rate,
-          itemDetails: l.itemDetails
-        })),
+        .map((l: any) => {
+          const cleanItemDetails = String(l.itemDetails || '').trim();
+          return {
+            qty: l.qty,
+            amount: l.amount,
+            itemId: l.itemId,
+            itemName: l.itemName,
+            rate: l.rate,
+            ...(cleanItemDetails ? { itemDetails: cleanItemDetails } : {})
+          };
+        }),
       adminFeeRows: Array.isArray(adminFeeRows) ? adminFeeRows : []
     };
 

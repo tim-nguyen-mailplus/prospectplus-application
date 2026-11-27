@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
 import { useExportAccess } from '@/hooks/use-export-access';
 import { ExportRestrictedBanner, ExportRequestDialog } from '@/components/shared/export-request-dialog';
@@ -60,6 +61,7 @@ import {
   X,
   UserPlus,
   Sliders,
+  ChevronDown,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -100,6 +102,7 @@ export default function DebtManagementDashboard() {
   const [summary, setSummary] = useState<DebtAgingSummary | null>(null);
   const [teamMembers, setTeamMembers] = useState<DebtAssignedUser[]>([]);
   const [loading, setLoading] = useState(true);
+  const router = useRouter();
   const [refreshing, setRefreshing] = useState(false);
 
   // Workflow Tabs & Filters
@@ -189,6 +192,14 @@ export default function DebtManagementDashboard() {
   // Copied indicator
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [showCharts, setShowCharts] = useState<boolean>(true);
+  const [expandedCompanyIds, setExpandedCompanyIds] = useState<Record<string, boolean>>({});
+
+  const toggleExpandRow = (companyId: string) => {
+    setExpandedCompanyIds((prev) => ({
+      ...prev,
+      [companyId]: !prev[companyId],
+    }));
+  };
 
   const fetchAccounts = async (isManualRefresh = false) => {
     if (isManualRefresh) setRefreshing(true);
@@ -516,9 +527,7 @@ export default function DebtManagementDashboard() {
   };
 
   const openActionDrawer = (account: DebtAccount) => {
-    setActiveAccount(account);
-    setViewMode('workbench');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    router.push(`/admin/debt-management/${encodeURIComponent(account.companyId)}`);
   };
 
   // Queue Index & Quick Switcher for Workbench View (Prioritizes assigned accounts)
@@ -1710,509 +1719,641 @@ export default function DebtManagementDashboard() {
               ) : (
                 paginatedAccounts.map((acc) => {
                   const isSelected = selectedCompanyIds.includes(acc.companyId);
+                  const isExpanded = Boolean(expandedCompanyIds[acc.companyId]);
                   return (
-                    <tr
-                      key={acc.companyId}
-                      className={`hover:bg-slate-50/90 transition-colors duration-150 ${isSelected ? 'bg-[#095c7b]/[0.06] ring-1 ring-inset ring-[#095c7b]/20' : ''
-                        }`}
-                    >
-                      {canDistribute && (
-                        <td className="py-3 px-4 w-10">
-                          <Checkbox
-                            checked={isSelected}
-                            onCheckedChange={() => toggleSelectRow(acc.companyId)}
-                            aria-label={`Select ${acc.companyName}`}
-                          />
-                        </td>
-                      )}
+                    <React.Fragment key={acc.companyId}>
+                      <tr
+                        className={`hover:bg-slate-50/90 transition-colors duration-150 ${isSelected ? 'bg-[#095c7b]/[0.06] ring-1 ring-inset ring-[#095c7b]/20' : ''
+                          }`}
+                      >
+                        {canDistribute && (
+                          <td className="py-3 px-4 w-10">
+                            <Checkbox
+                              checked={isSelected}
+                              onCheckedChange={() => toggleSelectRow(acc.companyId)}
+                              aria-label={`Select ${acc.companyName}`}
+                            />
+                          </td>
+                        )}
 
-                      {/* Customer Name & Account */}
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2.5">
-                          {/* Company Initials Avatar */}
-                          <div
-                            onClick={() => openActionDrawer(acc)}
-                            className="w-8 h-8 rounded-lg bg-[#095c7b]/10 text-[#095c7b] border border-[#095c7b]/20 font-black text-xs flex items-center justify-center shrink-0 select-none cursor-pointer hover:bg-[#095c7b]/20 transition-colors"
-                            title={`Open ${acc.companyName}`}
-                          >
-                            {getInitials(acc.companyName)}
-                          </div>
-
-                          <div className="min-w-0">
-                            <div
-                              className="font-bold text-slate-900 hover:text-[#095c7b] cursor-pointer leading-tight flex items-center gap-1.5 text-xs group"
-                              onClick={() => openActionDrawer(acc)}
-                              title={acc.companyName}
+                        {/* Customer Name & Account */}
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleExpandRow(acc.companyId);
+                              }}
+                              className={`w-6 h-6 rounded-md border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${isExpanded
+                                  ? 'bg-[#095c7b] text-white border-[#095c7b]'
+                                  : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-100 hover:text-slate-800'
+                                }`}
+                              title={
+                                isExpanded
+                                  ? 'Hide unpaid invoices'
+                                  : `Show ${acc.invoices.length} unpaid invoice${acc.invoices.length === 1 ? '' : 's'}`
+                              }
+                              aria-expanded={isExpanded}
+                              aria-label={isExpanded ? `Collapse invoices for ${acc.companyName}` : `Expand invoices for ${acc.companyName}`}
                             >
-                              <span className="truncate max-w-[260px] group-hover:underline">
-                                {acc.companyName}
-                              </span>
-                              {acc.companyStatus && (
-                                <span
-                                  className="shrink-0 inline-flex items-center [&_div>div]:text-[10px] [&_div>div]:px-1.5 [&_div>div]:py-0 [&_div>div]:h-4 [&_div>div]:leading-none"
-                                  title={`Company Status: ${acc.companyStatus}`}
-                                >
-                                  <LeadStatusBadge status={acc.companyStatus as LeadStatus} />
-                                </span>
+                              {isExpanded ? (
+                                <ChevronDown className="w-3.5 h-3.5" />
+                              ) : (
+                                <ChevronRight className="w-3.5 h-3.5" />
                               )}
-                              {acc.cancellationRequested && (
-                                <Badge
-                                  variant="destructive"
-                                  className="text-[9px] uppercase px-1.5 py-0 h-4 font-black tracking-wider animate-pulse shrink-0"
-                                >
-                                  Cancellation Req
-                                </Badge>
-                              )}
+                            </button>
+
+                            {/* Company Initials Avatar */}
+                            <div
+                              onClick={() => openActionDrawer(acc)}
+                              className="w-8 h-8 rounded-lg bg-[#095c7b]/10 text-[#095c7b] border border-[#095c7b]/20 font-black text-xs flex items-center justify-center shrink-0 select-none cursor-pointer hover:bg-[#095c7b]/20 transition-colors"
+                              title={`Open ${acc.companyName}`}
+                            >
+                              {getInitials(acc.companyName)}
                             </div>
 
-                            <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 font-medium">
-                              {/* Account Number Copy Pill */}
-                              <span
-                                onClick={() => copyToClipboard(acc.accountNumber, acc.accountNumber)}
-                                className="font-mono text-slate-700 hover:text-[#095c7b] cursor-pointer inline-flex items-center gap-0.5 font-bold bg-slate-100 hover:bg-slate-200/90 px-1.5 py-0.2 rounded text-[10.5px] border border-slate-200/80 transition-colors"
-                                title="Click to copy account number"
+                            <div className="min-w-0">
+                              <div
+                                className="font-bold text-slate-900 hover:text-[#095c7b] cursor-pointer leading-tight flex items-center gap-1.5 text-xs group"
+                                onClick={() => openActionDrawer(acc)}
+                                title={acc.companyName}
                               >
-                                {acc.accountNumber}
-                                {copiedId === acc.accountNumber ? (
-                                  <Check className="w-2.5 h-2.5 text-emerald-600" />
-                                ) : (
-                                  <Copy className="w-2.5 h-2.5 text-slate-400 opacity-60" />
-                                )}
-                              </span>
-                              <span className="text-slate-300">•</span>
-                              <span
-                                className="text-slate-600 text-[11px] truncate max-w-[130px]"
-                                title={acc.franchiseeName || 'MailPlus'}
-                              >
-                                {acc.franchiseeName || 'MailPlus'}
-                              </span>
-                              {(acc.phone || acc.customerPhone) && (
-                                <>
-                                  <span className="text-slate-300">•</span>
-                                  <a
-                                    href={`tel:${(acc.phone || acc.customerPhone || '').replace(/\s+/g, '')}`}
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="font-semibold text-slate-700 hover:text-[#095c7b] inline-flex items-center gap-1 hover:underline transition-colors"
-                                    title={`Call ${acc.phone || acc.customerPhone}`}
+                                <span className="truncate max-w-[260px] group-hover:underline">
+                                  {acc.companyName}
+                                </span>
+                                {acc.companyStatus && (
+                                  <span
+                                    className="shrink-0 inline-flex items-center [&_div>div]:text-[10px] [&_div>div]:px-1.5 [&_div>div]:py-0 [&_div>div]:h-4 [&_div>div]:leading-none"
+                                    title={`Company Status: ${acc.companyStatus}`}
                                   >
-                                    <Phone className="w-2.5 h-2.5 text-slate-400" />
-                                    <span>{acc.phone || acc.customerPhone}</span>
-                                  </a>
-                                </>
-                              )}
-                              {(() => {
-                                const cv = evaluateContactVerification(acc);
-                                if (!cv.isReminderDue) return null;
-                                return (
+                                    <LeadStatusBadge status={acc.companyStatus as LeadStatus} />
+                                  </span>
+                                )}
+                                {acc.cancellationRequested && (
+                                  <Badge
+                                    variant="destructive"
+                                    className="text-[9px] uppercase px-1.5 py-0 h-4 font-black tracking-wider animate-pulse shrink-0"
+                                  >
+                                    Cancellation Req
+                                  </Badge>
+                                )}
+                              </div>
+
+                              <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5 font-medium">
+                                {/* Account Number Copy Pill */}
+                                <span
+                                  onClick={() => copyToClipboard(acc.accountNumber, acc.accountNumber)}
+                                  className="font-mono text-slate-700 hover:text-[#095c7b] cursor-pointer inline-flex items-center gap-0.5 font-bold bg-slate-100 hover:bg-slate-200/90 px-1.5 py-0.2 rounded text-[10.5px] border border-slate-200/80 transition-colors"
+                                  title="Click to copy account number"
+                                >
+                                  {acc.accountNumber}
+                                  {copiedId === acc.accountNumber ? (
+                                    <Check className="w-2.5 h-2.5 text-emerald-600" />
+                                  ) : (
+                                    <Copy className="w-2.5 h-2.5 text-slate-400 opacity-60" />
+                                  )}
+                                </span>
+                                <span className="text-slate-300">•</span>
+                                <span
+                                  className="text-slate-600 text-[11px] truncate max-w-[130px]"
+                                  title={acc.franchiseeName || 'MailPlus'}
+                                >
+                                  {acc.franchiseeName || 'MailPlus'}
+                                </span>
+                                {(acc.phone || acc.customerPhone) && (
                                   <>
                                     <span className="text-slate-300">•</span>
-                                    <span
-                                      className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold border ${
-                                        cv.state === 'needs_update'
-                                          ? 'bg-rose-50 text-rose-700 border-rose-200'
-                                          : 'bg-amber-50 text-amber-700 border-amber-200'
-                                      }`}
-                                      title={cv.description}
+                                    <a
+                                      href={`tel:${(acc.phone || acc.customerPhone || '').replace(/\s+/g, '')}`}
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="font-semibold text-slate-700 hover:text-[#095c7b] inline-flex items-center gap-1 hover:underline transition-colors"
+                                      title={`Call ${acc.phone || acc.customerPhone}`}
                                     >
-                                      {cv.badgeLabel}
-                                    </span>
+                                      <Phone className="w-2.5 h-2.5 text-slate-400" />
+                                      <span>{acc.phone || acc.customerPhone}</span>
+                                    </a>
                                   </>
-                                );
-                              })()}
+                                )}
+                                {(() => {
+                                  const cv = evaluateContactVerification(acc);
+                                  if (!cv.isReminderDue) return null;
+                                  return (
+                                    <>
+                                      <span className="text-slate-300">•</span>
+                                      <span
+                                        className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold border ${cv.state === 'needs_update'
+                                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                                          }`}
+                                        title={cv.description}
+                                      >
+                                        {cv.badgeLabel}
+                                      </span>
+                                    </>
+                                  );
+                                })()}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </td>
+                        </td>
 
-                      {/* Overdue Balance */}
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="font-black text-slate-900 text-sm font-mono tracking-tight">
-                          ${acc.totalOverdueBalance.toLocaleString('en-AU', {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })}
-                        </div>
-                        <div className="text-[10px] text-slate-400 uppercase font-semibold tracking-wider">
-                          inc GST
-                        </div>
-                      </td>
+                        {/* Overdue Balance */}
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="font-black text-slate-900 text-sm font-mono tracking-tight">
+                            ${acc.totalOverdueBalance.toLocaleString('en-AU', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                          </div>
+                          <div className="text-[10px] text-slate-400 uppercase font-semibold tracking-wider">
+                            inc GST
+                          </div>
+                        </td>
 
-                      {/* Overdue Invoice ID(s) */}
-                      <td className="py-3 px-4">
-                        {acc.invoices && acc.invoices.length > 0 ? (
-                          <div className="flex flex-col items-start gap-1">
-                            <div className="flex flex-wrap items-center gap-1.5 max-w-[250px]">
-                              {acc.invoices.slice(0, 2).map((inv) => (
-                                <div
-                                  key={inv.id}
-                                  className="inline-flex items-center rounded-md border border-slate-200/90 overflow-hidden shadow-2xs bg-white text-xs"
-                                >
-                                  {/* 1-Click Copy Badge */}
+                        {/* Overdue Invoice ID(s) */}
+                        <td className="py-3 px-4">
+                          {acc.invoices && acc.invoices.length > 0 ? (
+                            <div className="flex flex-col items-start gap-1">
+                              <div className="flex flex-wrap items-center gap-1.5 max-w-[250px]">
+                                {acc.invoices.slice(0, 2).map((inv) => (
+                                  <div
+                                    key={inv.id}
+                                    className="inline-flex items-center rounded-md border border-slate-200/90 overflow-hidden shadow-2xs bg-white text-xs"
+                                  >
+                                    {/* 1-Click Copy Badge */}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        copyToClipboard(inv.invoiceDocumentID, inv.invoiceDocumentID);
+                                      }}
+                                      className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 px-2 py-0.5 cursor-pointer transition-colors active:scale-95"
+                                      title={`Click to copy Invoice ID: ${inv.invoiceDocumentID}`}
+                                    >
+                                      <Receipt className="w-2.5 h-2.5 text-[#095c7b]" />
+                                      <span>{inv.invoiceDocumentID}</span>
+                                      {copiedId === inv.invoiceDocumentID ? (
+                                        <Check className="w-2.5 h-2.5 text-emerald-600" />
+                                      ) : (
+                                        <Copy className="w-2.5 h-2.5 text-slate-400 opacity-60" />
+                                      )}
+                                    </button>
+
+                                    {/* Tag / Watch Bell Button */}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleToggleWatch(acc.companyId, inv.id, inv.invoiceDocumentID);
+                                      }}
+                                      className={`inline-flex items-center justify-center px-1.5 py-0.5 border-l cursor-pointer transition-colors active:scale-95 ${inv.isTaggedByCurrentUser
+                                        ? 'bg-emerald-100 border-emerald-300 text-emerald-800 hover:bg-emerald-200'
+                                        : 'bg-slate-100/90 border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-200'
+                                        }`}
+                                      title={
+                                        inv.isTaggedByCurrentUser
+                                          ? `🔔 Alert active! You will be emailed and notified when #${inv.invoiceDocumentID} is paid. Click to untag.`
+                                          : `Tag #${inv.invoiceDocumentID} to get notified via email & in-app when paid.`
+                                      }
+                                    >
+                                      {inv.isTaggedByCurrentUser ? (
+                                        <BellRing className="w-2.5 h-2.5 text-emerald-700" />
+                                      ) : (
+                                        <Bell className="w-2.5 h-2.5" />
+                                      )}
+                                    </button>
+                                  </div>
+                                ))}
+
+                                {acc.invoices.length > 2 && (
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      copyToClipboard(inv.invoiceDocumentID, inv.invoiceDocumentID);
+                                      openActionDrawer(acc);
                                     }}
-                                    className="inline-flex items-center gap-1 font-mono text-[11px] font-bold text-slate-800 bg-slate-100 hover:bg-slate-200 px-2 py-0.5 cursor-pointer transition-colors active:scale-95"
-                                    title={`Click to copy Invoice ID: ${inv.invoiceDocumentID}`}
+                                    className="text-[10px] font-extrabold text-[#095c7b] bg-[#095c7b]/10 hover:bg-[#095c7b]/20 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+                                    title={`Click to view all ${acc.invoices.length} invoices: ${acc.invoices.map((i) => i.invoiceDocumentID).join(', ')}`}
                                   >
-                                    <Receipt className="w-2.5 h-2.5 text-[#095c7b]" />
-                                    <span>{inv.invoiceDocumentID}</span>
-                                    {copiedId === inv.invoiceDocumentID ? (
-                                      <Check className="w-2.5 h-2.5 text-emerald-600" />
-                                    ) : (
-                                      <Copy className="w-2.5 h-2.5 text-slate-400 opacity-60" />
-                                    )}
+                                    +{acc.invoices.length - 2} more
                                   </button>
+                                )}
+                              </div>
 
-                                  {/* Tag / Watch Bell Button */}
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleToggleWatch(acc.companyId, inv.id, inv.invoiceDocumentID);
-                                    }}
-                                    className={`inline-flex items-center justify-center px-1.5 py-0.5 border-l cursor-pointer transition-colors active:scale-95 ${inv.isTaggedByCurrentUser
-                                      ? 'bg-emerald-100 border-emerald-300 text-emerald-800 hover:bg-emerald-200'
-                                      : 'bg-slate-100/90 border-slate-200 text-slate-400 hover:text-slate-700 hover:bg-slate-200'
-                                      }`}
-                                    title={
-                                      inv.isTaggedByCurrentUser
-                                        ? `🔔 Alert active! You will be emailed and notified when #${inv.invoiceDocumentID} is paid. Click to untag.`
-                                        : `Tag #${inv.invoiceDocumentID} to get notified via email & in-app when paid.`
-                                    }
-                                  >
-                                    {inv.isTaggedByCurrentUser ? (
-                                      <BellRing className="w-2.5 h-2.5 text-emerald-700" />
-                                    ) : (
-                                      <Bell className="w-2.5 h-2.5" />
-                                    )}
-                                  </button>
-                                </div>
-                              ))}
-
-                              {acc.invoices.length > 2 && (
+                              <div className="text-[10px] text-slate-400 flex items-center gap-1.5 font-medium">
+                                <span className="font-semibold text-slate-600">
+                                  {acc.overdueInvoicesCount} {acc.overdueInvoicesCount === 1 ? 'inv' : 'invs'}
+                                </span>
+                                <span>•</span>
                                 <button
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    openActionDrawer(acc);
+                                    toggleSort('oldest_due_date');
                                   }}
-                                  className="text-[10px] font-extrabold text-[#095c7b] bg-[#095c7b]/10 hover:bg-[#095c7b]/20 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
-                                  title={`Click to view all ${acc.invoices.length} invoices: ${acc.invoices.map((i) => i.invoiceDocumentID).join(', ')}`}
+                                  className="hover:text-[#095c7b] hover:underline cursor-pointer transition-colors"
+                                  title="Click to sort table by oldest due date"
                                 >
-                                  +{acc.invoices.length - 2} more
+                                  Due {acc.oldestDueDate}
                                 </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-400 italic font-mono">No invoice ID</span>
+                          )}
+                        </td>
+
+                        {/* Aging Badge */}
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <span
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border shadow-2xs ${getAgingBadgeClass(
+                              acc.agingBucket
+                            )}`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${acc.agingBucket === '60+'
+                                ? 'bg-white animate-pulse'
+                                : acc.agingBucket === '31-60'
+                                  ? 'bg-rose-500'
+                                  : acc.agingBucket === '16-30'
+                                    ? 'bg-orange-500'
+                                    : 'bg-amber-500'
+                                }`}
+                            />
+                            <span>{acc.maxDaysOverdue}d overdue</span>
+                          </span>
+                        </td>
+
+                        {/* Invoice Terms */}
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          {acc.invoiceTerms ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium">
+                              {acc.invoiceTerms}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">—</span>
+                          )}
+                        </td>
+
+                        {/* Customer Invoice Terms */}
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          {acc.customerInvoiceTerms ? (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-[#095c7b] border border-blue-200/80 text-[11px] font-semibold">
+                              {acc.customerInvoiceTerms}
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">—</span>
+                          )}
+                        </td>
+
+                        {/* Invoice Portal */}
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <InvoicePortalEditor
+                            companyId={acc.companyId}
+                            companyName={acc.companyName}
+                            requiresPortalInvoiceSubmission={acc.requiresPortalInvoiceSubmission}
+                            invoicePortalUrl={acc.invoicePortalUrl}
+                            currentUser={{
+                              name: userProfile?.displayName || user?.displayName || userProfile?.firstName || 'Staff',
+                              email: userProfile?.email || user?.email || '',
+                              uid: user?.uid,
+                            }}
+                            variant="compact"
+                            onUpdated={(next) => {
+                              setAccounts((prev) =>
+                                prev.map((item) =>
+                                  item.companyId === next.companyId
+                                    ? {
+                                      ...item,
+                                      requiresPortalInvoiceSubmission:
+                                        next.requiresPortalInvoiceSubmission,
+                                      invoicePortalUrl: next.invoicePortalUrl,
+                                    }
+                                    : item
+                                )
+                              );
+                            }}
+                          />
+                        </td>
+
+                        {/* Debtor Days */}
+                        <td
+                          className="py-3 px-4 text-right whitespace-nowrap"
+                          title={
+                            acc.debtorDays != null
+                              ? `Outstanding Debt (inc GST): ${formatCurrency(acc.outstandingDebtIncGst ?? acc.totalOverdueBalance)} | Past 12m Revenue (inc GST): ${formatCurrency(acc.past12MonthsRevenueIncGst ?? 0)}`
+                              : 'No revenue in the past 12 months to compute Debtor Days'
+                          }
+                        >
+                          {acc.debtorDays != null ? (
+                            <div className="flex flex-col items-end">
+                              <span
+                                className={`text-xs font-extrabold tabular-nums ${acc.debtorDays > 60
+                                  ? 'text-rose-700'
+                                  : acc.debtorDays > 30
+                                    ? 'text-amber-700'
+                                    : 'text-emerald-700'
+                                  }`}
+                              >
+                                {acc.debtorDays.toFixed(1)}d
+                              </span>
+                              <span className="text-[10px] text-slate-400 tabular-nums">
+                                12m: {formatCurrencyRounded(acc.past12MonthsRevenueIncGst ?? 0)}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">—</span>
+                          )}
+                        </td>
+
+                        {/* Assigned Collector / Inline Reassignment */}
+                        <td className="py-3 px-4">
+                          {canDistribute ? (
+                            <div className="flex flex-col items-start gap-1">
+                              <Select
+                                value={acc.assignedTo?.uid || 'none'}
+                                onValueChange={(val) => handleInlineReassign(acc.companyId, val)}
+                              >
+                                <SelectTrigger className="h-7.5 text-xs bg-white border-slate-200 w-36 shadow-2xs hover:border-slate-300">
+                                  <SelectValue placeholder="Unassigned" />
+                                </SelectTrigger>
+                                <SelectContent className="bg-white">
+                                  <SelectItem value="none" className="text-xs text-amber-800 font-semibold">
+                                    Unassigned
+                                  </SelectItem>
+                                  {teamMembers.map((m) => (
+                                    <SelectItem key={m.uid} value={m.uid} className="text-xs">
+                                      <div className="flex items-center gap-1.5">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                        <span>{m.name}</span>
+                                      </div>
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                              {acc.assignedTo?.uid !== user?.uid && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  disabled={addingToListId === acc.companyId}
+                                  onClick={() => handleAddToMyList(acc.companyId)}
+                                  className="h-6 px-2 text-[11px] font-semibold text-[#095c7b] hover:text-[#074760] hover:bg-[#095c7b]/10 gap-1 cursor-pointer"
+                                >
+                                  <UserPlus className="w-3 h-3" />
+                                  <span>{addingToListId === acc.companyId ? 'Adding...' : 'Add to My List'}</span>
+                                </Button>
                               )}
                             </div>
-
-                            <div className="text-[10px] text-slate-400 flex items-center gap-1.5 font-medium">
-                              <span className="font-semibold text-slate-600">
-                                {acc.overdueInvoicesCount} {acc.overdueInvoicesCount === 1 ? 'inv' : 'invs'}
-                              </span>
-                              <span>•</span>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  toggleSort('oldest_due_date');
-                                }}
-                                className="hover:text-[#095c7b] hover:underline cursor-pointer transition-colors"
-                                title="Click to sort table by oldest due date"
-                              >
-                                Due {acc.oldestDueDate}
-                              </button>
+                          ) : (
+                            <div className="flex flex-col items-start gap-1.5">
+                              {acc.assignedTo ? (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                                  <span className="font-semibold text-slate-800 text-xs truncate max-w-[130px]">
+                                    {acc.assignedTo.uid === user?.uid ? 'Assigned to You' : acc.assignedTo.name}
+                                  </span>
+                                </div>
+                              ) : (
+                                <Badge variant="outline" className="text-[10px] text-amber-800 border-amber-200 bg-amber-50">
+                                  Unassigned
+                                </Badge>
+                              )}
+                              {acc.assignedTo?.uid !== user?.uid && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={addingToListId === acc.companyId}
+                                  onClick={() => handleAddToMyList(acc.companyId)}
+                                  className="h-6.5 px-2 text-[11px] font-semibold bg-white hover:bg-[#095c7b]/5 text-[#095c7b] border-[#095c7b]/30 gap-1 cursor-pointer"
+                                >
+                                  <UserPlus className="w-3 h-3" />
+                                  <span>{addingToListId === acc.companyId ? 'Adding...' : 'Add to My List'}</span>
+                                </Button>
+                              )}
                             </div>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 italic font-mono">No invoice ID</span>
-                        )}
-                      </td>
+                          )}
+                        </td>
 
-                      {/* Aging Badge */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border shadow-2xs ${getAgingBadgeClass(
-                            acc.agingBucket
-                          )}`}
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${acc.agingBucket === '60+'
-                              ? 'bg-white animate-pulse'
-                              : acc.agingBucket === '31-60'
-                                ? 'bg-rose-500'
-                                : acc.agingBucket === '16-30'
-                                  ? 'bg-orange-500'
-                                  : 'bg-amber-500'
-                              }`}
-                          />
-                          <span>{acc.maxDaysOverdue}d overdue</span>
-                        </span>
-                      </td>
-
-                      {/* Invoice Terms */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {acc.invoiceTerms ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-medium">
-                            {acc.invoiceTerms}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-slate-400">—</span>
-                        )}
-                      </td>
-
-                      {/* Customer Invoice Terms */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {acc.customerInvoiceTerms ? (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-[#095c7b] border border-blue-200/80 text-[11px] font-semibold">
-                            {acc.customerInvoiceTerms}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-slate-400">—</span>
-                        )}
-                      </td>
-
-                      {/* Invoice Portal */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        <InvoicePortalEditor
-                          companyId={acc.companyId}
-                          companyName={acc.companyName}
-                          requiresPortalInvoiceSubmission={acc.requiresPortalInvoiceSubmission}
-                          invoicePortalUrl={acc.invoicePortalUrl}
-                          currentUser={{
-                            name: userProfile?.displayName || user?.displayName || userProfile?.firstName || 'Staff',
-                            email: userProfile?.email || user?.email || '',
-                            uid: user?.uid,
-                          }}
-                          variant="compact"
-                          onUpdated={(next) => {
-                            setAccounts((prev) =>
-                              prev.map((item) =>
-                                item.companyId === next.companyId
-                                  ? {
-                                    ...item,
-                                    requiresPortalInvoiceSubmission:
-                                      next.requiresPortalInvoiceSubmission,
-                                    invoicePortalUrl: next.invoicePortalUrl,
-                                  }
-                                  : item
-                              )
+                        {/* Last Contacted */}
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          {(() => {
+                            const lc = evaluateLastContact(acc.lastContactedAt);
+                            const pillClass =
+                              lc.status === 'never'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : lc.status === 'stale'
+                                  ? 'bg-rose-50 text-rose-800 border-rose-200'
+                                  : lc.status === 'aging'
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    : 'bg-emerald-50 text-emerald-800 border-emerald-200';
+                            const titleParts = [
+                              lc.formattedDateTime ? `Last contacted: ${lc.formattedDateTime}` : 'Never contacted by Debt Management',
+                              acc.lastContactOutcome ? `Outcome: ${acc.lastContactOutcome}` : null,
+                              acc.lastContactedBy?.name ? `By: ${acc.lastContactedBy.name}` : null,
+                            ].filter(Boolean);
+                            return (
+                              <div className="space-y-0.5" title={titleParts.join(' • ')}>
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold ${pillClass}`}
+                                >
+                                  <Clock className="w-3 h-3 shrink-0" />
+                                  <span>{lc.label}</span>
+                                </span>
+                                {lc.formattedDate && (
+                                  <div className="text-[10px] text-slate-500 font-medium truncate max-w-[140px]">
+                                    {lc.formattedDate}
+                                    {acc.lastContactedBy?.name ? ` • ${acc.lastContactedBy.name.split(' ')[0]}` : ''}
+                                  </div>
+                                )}
+                              </div>
                             );
-                          }}
-                        />
-                      </td>
+                          })()}
+                        </td>
 
-                      {/* Debtor Days */}
-                      <td
-                        className="py-3 px-4 text-right whitespace-nowrap"
-                        title={
-                          acc.debtorDays != null
-                            ? `Outstanding Debt (inc GST): ${formatCurrency(acc.outstandingDebtIncGst ?? acc.totalOverdueBalance)} | Past 12m Revenue (inc GST): ${formatCurrency(acc.past12MonthsRevenueIncGst ?? 0)}`
-                            : 'No revenue in the past 12 months to compute Debtor Days'
-                        }
-                      >
-                        {acc.debtorDays != null ? (
-                          <div className="flex flex-col items-end">
-                            <span
-                              className={`text-xs font-extrabold tabular-nums ${acc.debtorDays > 60
-                                ? 'text-rose-700'
-                                : acc.debtorDays > 30
-                                  ? 'text-amber-700'
-                                  : 'text-emerald-700'
+                        {/* Follow-up / Promise */}
+                        <td className="py-3 px-4 min-w-[130px]">
+                          {acc.promiseToPayDate ? (
+                            <div
+                              className={`p-1.5 rounded-lg border text-xs ${acc.promiseToPayDate < todayStr
+                                ? 'bg-rose-50/90 border-rose-200 text-rose-950'
+                                : acc.promiseToPayDate === todayStr
+                                  ? 'bg-amber-50/90 border-amber-200 text-amber-950 font-bold'
+                                  : 'bg-emerald-50/90 border-emerald-200 text-emerald-950'
                                 }`}
                             >
-                              {acc.debtorDays.toFixed(1)}d
-                            </span>
-                            <span className="text-[10px] text-slate-400 tabular-nums">
-                              12m: {formatCurrencyRounded(acc.past12MonthsRevenueIncGst ?? 0)}
-                            </span>
-                          </div>
-                        ) : (
-                          <span className="text-[11px] text-slate-400">—</span>
-                        )}
-                      </td>
-
-                      {/* Assigned Collector / Inline Reassignment */}
-                      <td className="py-3 px-4">
-                        {canDistribute ? (
-                          <div className="flex flex-col items-start gap-1">
-                            <Select
-                              value={acc.assignedTo?.uid || 'none'}
-                              onValueChange={(val) => handleInlineReassign(acc.companyId, val)}
-                            >
-                              <SelectTrigger className="h-7.5 text-xs bg-white border-slate-200 w-36 shadow-2xs hover:border-slate-300">
-                                <SelectValue placeholder="Unassigned" />
-                              </SelectTrigger>
-                              <SelectContent className="bg-white">
-                                <SelectItem value="none" className="text-xs text-amber-800 font-semibold">
-                                  Unassigned
-                                </SelectItem>
-                                {teamMembers.map((m) => (
-                                  <SelectItem key={m.uid} value={m.uid} className="text-xs">
-                                    <div className="flex items-center gap-1.5">
-                                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                                      <span>{m.name}</span>
-                                    </div>
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            {acc.assignedTo?.uid !== user?.uid && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                disabled={addingToListId === acc.companyId}
-                                onClick={() => handleAddToMyList(acc.companyId)}
-                                className="h-6 px-2 text-[11px] font-semibold text-[#095c7b] hover:text-[#074760] hover:bg-[#095c7b]/10 gap-1 cursor-pointer"
-                              >
-                                <UserPlus className="w-3 h-3" />
-                                <span>{addingToListId === acc.companyId ? 'Adding...' : 'Add to My List'}</span>
-                              </Button>
-                            )}
-                          </div>
-                        ) : (
-                          <div className="flex flex-col items-start gap-1.5">
-                            {acc.assignedTo ? (
-                              <div className="flex items-center gap-1.5">
-                                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                                <span className="font-semibold text-slate-800 text-xs truncate max-w-[130px]">
-                                  {acc.assignedTo.uid === user?.uid ? 'Assigned to You' : acc.assignedTo.name}
-                                </span>
+                              <div className="font-bold flex items-center gap-1 text-[11px]">
+                                <CheckCircle2
+                                  className={`w-3 h-3 shrink-0 ${acc.promiseToPayDate < todayStr ? 'text-rose-600' : 'text-emerald-600'
+                                    }`}
+                                />
+                                <span>Pay: {acc.promiseToPayDate}</span>
                               </div>
-                            ) : (
-                              <Badge variant="outline" className="text-[10px] text-amber-800 border-amber-200 bg-amber-50">
-                                Unassigned
-                              </Badge>
-                            )}
-                            {acc.assignedTo?.uid !== user?.uid && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                disabled={addingToListId === acc.companyId}
-                                onClick={() => handleAddToMyList(acc.companyId)}
-                                className="h-6.5 px-2 text-[11px] font-semibold bg-white hover:bg-[#095c7b]/5 text-[#095c7b] border-[#095c7b]/30 gap-1 cursor-pointer"
-                              >
-                                <UserPlus className="w-3 h-3" />
-                                <span>{addingToListId === acc.companyId ? 'Adding...' : 'Add to My List'}</span>
-                              </Button>
-                            )}
-                          </div>
-                        )}
-                      </td>
+                              <div className="text-[10px] font-mono font-bold mt-0.5 text-slate-700">
+                                {formatCurrency(acc.promisedAmount ?? acc.totalOverdueBalance)}
+                              </div>
+                            </div>
+                          ) : acc.nextCallbackDate ? (
+                            <div
+                              className={`p-1.5 rounded-lg border text-xs ${acc.nextCallbackDate < todayStr
+                                ? 'bg-rose-50/90 border-rose-200 text-rose-950'
+                                : acc.nextCallbackDate === todayStr
+                                  ? 'bg-sky-50/90 border-sky-300 text-sky-950 font-bold'
+                                  : 'bg-slate-50 border-slate-200 text-slate-800'
+                                }`}
+                            >
+                              <div className="font-bold flex items-center gap-1 text-[11px]">
+                                <Clock className="w-3 h-3 text-sky-600 shrink-0" />
+                                <span>Call: {acc.nextCallbackDate}</span>
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400 italic text-[11px]">No follow-up set</span>
+                          )}
+                        </td>
 
-                      {/* Last Contacted */}
-                      <td className="py-3 px-4 whitespace-nowrap">
-                        {(() => {
-                          const lc = evaluateLastContact(acc.lastContactedAt);
-                          const pillClass =
-                            lc.status === 'never'
-                              ? 'bg-rose-50 text-rose-700 border-rose-200'
-                              : lc.status === 'stale'
-                                ? 'bg-rose-50 text-rose-800 border-rose-200'
-                                : lc.status === 'aging'
-                                  ? 'bg-amber-50 text-amber-800 border-amber-200'
-                                  : 'bg-emerald-50 text-emerald-800 border-emerald-200';
-                          const titleParts = [
-                            lc.formattedDateTime ? `Last contacted: ${lc.formattedDateTime}` : 'Never contacted by Debt Management',
-                            acc.lastContactOutcome ? `Outcome: ${acc.lastContactOutcome}` : null,
-                            acc.lastContactedBy?.name ? `By: ${acc.lastContactedBy.name}` : null,
-                          ].filter(Boolean);
-                          return (
-                            <div className="space-y-0.5" title={titleParts.join(' • ')}>
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold ${pillClass}`}
-                              >
-                                <Clock className="w-3 h-3 shrink-0" />
-                                <span>{lc.label}</span>
-                              </span>
-                              {lc.formattedDate && (
-                                <div className="text-[10px] text-slate-500 font-medium truncate max-w-[140px]">
-                                  {lc.formattedDate}
-                                  {acc.lastContactedBy?.name ? ` • ${acc.lastContactedBy.name.split(' ')[0]}` : ''}
+                        {/* Status */}
+                        <td className="py-3 px-4 text-center whitespace-nowrap">
+                          {getStatusBadge(acc.debtStatus)}
+                        </td>
+
+                        {/* Action */}
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setEnquiryAccount(acc);
+                                setIsLogEnquiryOpen(true);
+                              }}
+                              className="bg-white hover:bg-slate-50 text-[#095c7b] border-[#095c7b]/30 text-xs h-8 px-2.5 font-semibold shadow-2xs active:scale-95 transition-all cursor-pointer"
+                              title="Raise an Accounts Enquiry directly for this customer"
+                            >
+                              Raise Enquiry
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={() => openActionDrawer(acc)}
+                              className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs h-8 px-3 font-bold shadow-xs gap-1.5 active:scale-95 transition-all cursor-pointer"
+                            >
+                              <PhoneCall className="w-3 h-3" />
+                              <span>Work Account</span>
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                      {isExpanded && (
+                        <tr className="bg-slate-50/80 border-b border-slate-200">
+                          <td colSpan={canDistribute ? 14 : 13} className="px-6 py-3">
+                            <div className="rounded-lg border border-slate-200 bg-white overflow-hidden shadow-2xs">
+                              <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-xs">
+                                <div className="font-bold text-slate-800 flex items-center gap-2">
+                                  <Receipt className="w-3.5 h-3.5 text-[#095c7b]" />
+                                  <span>
+                                    Unpaid Overdue Invoices for {acc.companyName} ({acc.invoices.length})
+                                  </span>
                                 </div>
-                              )}
+                                <div className="text-[11px] font-semibold text-slate-600">
+                                  Total Overdue:{' '}
+                                  <span className="font-mono font-bold text-slate-900">
+                                    {formatCurrency(acc.totalOverdueBalance)}
+                                  </span>
+                                </div>
+                              </div>
+                              <table className="w-full text-xs text-left">
+                                <thead className="bg-slate-50/70 text-[11px] font-semibold text-slate-500 border-b border-slate-100">
+                                  <tr>
+                                    <th className="py-2 px-3.5">Invoice #</th>
+                                    <th className="py-2 px-3.5">Invoice Date</th>
+                                    <th className="py-2 px-3.5">Due Date</th>
+                                    <th className="py-2 px-3.5">Days Overdue</th>
+                                    <th className="py-2 px-3.5">Status</th>
+                                    <th className="py-2 px-3.5 text-right">Amount (inc GST)</th>
+                                    <th className="py-2 px-3.5 text-right">Watch Alert</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {acc.invoices.map((inv) => (
+                                    <tr key={inv.id} className="hover:bg-slate-50/80">
+                                      <td className="py-2 px-3.5 font-mono font-bold text-slate-800">
+                                        <button
+                                          type="button"
+                                          onClick={() => copyToClipboard(inv.invoiceDocumentID, inv.invoiceDocumentID)}
+                                          className="inline-flex items-center gap-1.5 hover:text-[#095c7b] cursor-pointer"
+                                          title={`Copy Invoice ID ${inv.invoiceDocumentID}`}
+                                        >
+                                          <span>{inv.invoiceDocumentID}</span>
+                                          {copiedId === inv.invoiceDocumentID ? (
+                                            <Check className="w-3 h-3 text-emerald-600" />
+                                          ) : (
+                                            <Copy className="w-3 h-3 text-slate-400" />
+                                          )}
+                                        </button>
+                                      </td>
+                                      <td className="py-2 px-3.5 text-slate-600">
+                                        {inv.invoiceDate || '—'}
+                                      </td>
+                                      <td className="py-2 px-3.5 text-slate-600">
+                                        {inv.dueDate || '—'}
+                                      </td>
+                                      <td className="py-2 px-3.5">
+                                        <span
+                                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${inv.daysOverdue >= 60
+                                              ? 'bg-rose-600 text-white border-rose-700'
+                                              : inv.daysOverdue >= 31
+                                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                                : inv.daysOverdue >= 16
+                                                  ? 'bg-orange-50 text-orange-700 border-orange-200'
+                                                  : 'bg-amber-50 text-amber-700 border-amber-200'
+                                            }`}
+                                        >
+                                          {inv.daysOverdue}d overdue
+                                        </span>
+                                      </td>
+                                      <td className="py-2 px-3.5">
+                                        <Badge variant="outline" className="text-[10px] font-semibold bg-white">
+                                          {inv.invoiceStatus || inv.status || 'Open'}
+                                        </Badge>
+                                      </td>
+                                      <td className="py-2 px-3.5 text-right font-mono font-bold text-slate-900">
+                                        {formatCurrency(inv.invoiceTotal)}
+                                      </td>
+                                      <td className="py-2 px-3.5 text-right">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleToggleWatch(acc.companyId, inv.id, inv.invoiceDocumentID)}
+                                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-semibold cursor-pointer transition-colors ${inv.isTaggedByCurrentUser
+                                              ? 'bg-emerald-100 border-emerald-300 text-emerald-800 hover:bg-emerald-200'
+                                              : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                                            }`}
+                                        >
+                                          {inv.isTaggedByCurrentUser ? (
+                                            <>
+                                              <BellRing className="w-3 h-3 text-emerald-700" />
+                                              <span>Watching</span>
+                                            </>
+                                          ) : (
+                                            <>
+                                              <Bell className="w-3 h-3" />
+                                              <span>Watch</span>
+                                            </>
+                                          )}
+                                        </button>
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
                             </div>
-                          );
-                        })()}
-                      </td>
-
-                      {/* Follow-up / Promise */}
-                      <td className="py-3 px-4 min-w-[130px]">
-                        {acc.promiseToPayDate ? (
-                          <div
-                            className={`p-1.5 rounded-lg border text-xs ${acc.promiseToPayDate < todayStr
-                              ? 'bg-rose-50/90 border-rose-200 text-rose-950'
-                              : acc.promiseToPayDate === todayStr
-                                ? 'bg-amber-50/90 border-amber-200 text-amber-950 font-bold'
-                                : 'bg-emerald-50/90 border-emerald-200 text-emerald-950'
-                              }`}
-                          >
-                            <div className="font-bold flex items-center gap-1 text-[11px]">
-                              <CheckCircle2
-                                className={`w-3 h-3 shrink-0 ${acc.promiseToPayDate < todayStr ? 'text-rose-600' : 'text-emerald-600'
-                                  }`}
-                              />
-                              <span>Pay: {acc.promiseToPayDate}</span>
-                            </div>
-                            <div className="text-[10px] font-mono font-bold mt-0.5 text-slate-700">
-                              {formatCurrency(acc.promisedAmount ?? acc.totalOverdueBalance)}
-                            </div>
-                          </div>
-                        ) : acc.nextCallbackDate ? (
-                          <div
-                            className={`p-1.5 rounded-lg border text-xs ${acc.nextCallbackDate < todayStr
-                              ? 'bg-rose-50/90 border-rose-200 text-rose-950'
-                              : acc.nextCallbackDate === todayStr
-                                ? 'bg-sky-50/90 border-sky-300 text-sky-950 font-bold'
-                                : 'bg-slate-50 border-slate-200 text-slate-800'
-                              }`}
-                          >
-                            <div className="font-bold flex items-center gap-1 text-[11px]">
-                              <Clock className="w-3 h-3 text-sky-600 shrink-0" />
-                              <span>Call: {acc.nextCallbackDate}</span>
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 italic text-[11px]">No follow-up set</span>
-                        )}
-                      </td>
-
-                      {/* Status */}
-                      <td className="py-3 px-4 text-center whitespace-nowrap">
-                        {getStatusBadge(acc.debtStatus)}
-                      </td>
-
-                      {/* Action */}
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setEnquiryAccount(acc);
-                              setIsLogEnquiryOpen(true);
-                            }}
-                            className="bg-white hover:bg-slate-50 text-[#095c7b] border-[#095c7b]/30 text-xs h-8 px-2.5 font-semibold shadow-2xs active:scale-95 transition-all cursor-pointer"
-                            title="Raise an Accounts Enquiry directly for this customer"
-                          >
-                            Raise Enquiry
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => openActionDrawer(acc)}
-                            className="bg-[#095c7b] hover:bg-[#074760] text-white text-xs h-8 px-3 font-bold shadow-xs gap-1.5 active:scale-95 transition-all cursor-pointer"
-                          >
-                            <PhoneCall className="w-3 h-3" />
-                            <span>Work Account</span>
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   );
                 })
               )}

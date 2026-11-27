@@ -18,7 +18,7 @@ import {
   isFranchiseeRole,
 } from '@/lib/lead-permissions';
 import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog';
-import { resolveSpecialCustomerInfo, isEligibleForCustomerInvoicingList } from '@/lib/special-customer-utils';
+import { resolveSpecialCustomerInfo, isEligibleForCustomerInvoicingList, isNpPrefixedCustomer } from '@/lib/special-customer-utils';
 import type { Lead, Invoice } from '@/lib/types';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useAuth } from '@/hooks/use-auth';
@@ -398,6 +398,12 @@ export default function CreateCompanyInvoicePage() {
     return <AccessDenied customPageName={`Company: ${company.companyName || company.id}`} />;
   }
 
+  const isFranchiseeUser = Boolean(userProfile && isFranchiseeRole(userProfile) && !isSuperAdmin);
+  const isNpCustomer = isNpPrefixedCustomer(company);
+  if (isFranchiseeUser && isNpCustomer && !existingMonthInvoice) {
+    return <AccessDenied customPageName="NP - Customer Invoicing (Admin Only)" />;
+  }
+
   const returnPath = `/${company.isCompany ? 'companies' : 'leads'}/${company.id}?tab=invoices`;
 
   return (
@@ -406,7 +412,7 @@ export default function CreateCompanyInvoicePage() {
       isStandalonePage={true}
       initialBillingMonth={activeMonth}
       existingMonthInvoice={existingMonthInvoice}
-      isMonthLocked={isMonthLocked}
+      isMonthLocked={isMonthLocked || (isFranchiseeUser && isNpCustomer)}
       customerQueue={customerQueue}
       onNavigateCustomer={handleNavigateCustomer}
       onBackToInvoicingHub={handleBackToInvoicingHub}
