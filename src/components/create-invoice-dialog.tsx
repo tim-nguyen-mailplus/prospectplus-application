@@ -139,11 +139,16 @@ import {
   resolveCompanyCancellationYmd,
   isEligibleCustomerForBillingMonth,
   ymdToDmy,
+  type CustomerQueueItem,
   type ServiceHistorySnapshot,
   type ScheduledServiceChangeInput,
   type ServiceSegmentTag,
 } from '@/lib/service-period-proration';
-import { isSignedOrWonCompany, canEditCompanyInvoicingAndFuelRules } from '@/lib/lead-permissions';
+import { isSignedOrWonCompany, isLostCustomerOrLead, canEditCompanyInvoicingAndFuelRules } from '@/lib/lead-permissions';
+import {
+  calculateBillableLineItemsTotal,
+  validateInvoiceLineItemsTotal,
+} from '@/lib/invoice-line-validation';
 import { format, startOfMonth, endOfMonth, subMonths, addDays } from 'date-fns';
 
 /**
@@ -205,12 +210,7 @@ interface InvoiceLineDraft {
   segmentTag?: ServiceSegmentTag;
 }
 
-export interface CustomerQueueItem {
-  id: string;
-  companyName: string;
-  entityId?: string;
-  isInvoiced?: boolean;
-}
+export type { CustomerQueueItem };
 
 export interface CreateInvoiceWorkbenchProps {
   open?: boolean;
@@ -711,14 +711,16 @@ export function CreateInvoiceWorkbench({
 
   const nextUninvoicedCustomer = useMemo(() => {
     if (!customerQueue || customerQueue.length === 0) return null;
+    const isActionable = (item: CustomerQueueItem) =>
+      !item.isInvoiced && item.isEligible !== false && item.id !== company.id;
     const startIdx = currentQueueIndex >= 0 ? currentQueueIndex + 1 : 0;
     for (let i = startIdx; i < customerQueue.length; i++) {
-      if (!customerQueue[i].isInvoiced && customerQueue[i].id !== company.id) {
+      if (isActionable(customerQueue[i])) {
         return customerQueue[i];
       }
     }
     for (let i = 0; i < startIdx; i++) {
-      if (!customerQueue[i].isInvoiced && customerQueue[i].id !== company.id) {
+      if (isActionable(customerQueue[i])) {
         return customerQueue[i];
       }
     }
@@ -743,14 +745,20 @@ export function CreateInvoiceWorkbench({
 
   const queueStats = useMemo(() => {
     let invoiced = 0;
+    let cancelled = 0;
     for (const item of customerQueue) {
       const isDone = Boolean(item.isInvoiced || (item.id === company.id && isInvoiceLocked));
-      if (isDone) invoiced++;
+      if (isDone) {
+        invoiced++;
+      } else if (item.isEligible === false) {
+        cancelled++;
+      }
     }
     return {
       total: customerQueue.length,
       invoiced,
-      pending: Math.max(0, customerQueue.length - invoiced),
+      cancelled,
+      pending: Math.max(0, customerQueue.length - invoiced - cancelled),
     };
   }, [customerQueue, company.id, isInvoiceLocked]);
 
@@ -758,7 +766,8 @@ export function CreateInvoiceWorkbench({
     const q = customerSwitcherQuery.trim().toLowerCase();
     return customerQueue.filter((c) => {
       const isDone = Boolean(c.isInvoiced || (c.id === company.id && isInvoiceLocked));
-      if (queueFilterTab === 'pending' && isDone) return false;
+      const isCancelledIneligible = !isDone && c.isEligible === false;
+      if (queueFilterTab === 'pending' && (isDone || isCancelledIneligible)) return false;
       if (queueFilterTab === 'invoiced' && !isDone) return false;
       if (!q) return true;
       return (
@@ -1009,6 +1018,8 @@ export function CreateInvoiceWorkbench({
   const [expandedMemoRowIds, setExpandedMemoRowIds] = useState<Record<string, boolean>>({});
   const [rateDecisionByLineId, setRateDecisionByLineId] = useState<Record<string, 'moving_forward' | 'one_off'>>({});
   const [isRateDiffDialogOpen, setIsRateDiffDialogOpen] = useState<boolean>(false);
+  const [isZeroLineTotalDialogOpen, setIsZeroLineTotalDialogOpen] = useState<boolean>(false);
+  const lineItemsCardRef = useRef<HTMLDivElement | null>(null);
 
   // Company-scoped addresses (Only addresses belonging to this company and its sites/branches/parent)
   const [companyAddresses, setCompanyAddresses] = useState<Array<{
@@ -2920,6 +2931,22 @@ export function CreateInvoiceWorkbench({
     return lines.reduce((acc, l) => acc + (Number(l.amount) || 0), 0);
   }, [lines]);
 
+  const billableLineItemsSummary = useMemo(() => {
+    return calculateBillableLineItemsTotal(lines);
+  }, [lines]);
+
+  const isZeroBillableLinesTotal = useMemo(() => {
+    if (isEditingExistingInvoice || hasExistingInvoice || isPeriodCompletedLocked) return false;
+    if (lines.length === 0) return false;
+    return billableLineItemsSummary.billableLinesTotal <= 0;
+  }, [
+    isEditingExistingInvoice,
+    hasExistingInvoice,
+    isPeriodCompletedLocked,
+    lines.length,
+    billableLineItemsSummary.billableLinesTotal,
+  ]);
+
   const adminFeeTotal = useMemo(() => {
     if (!includeAdminFee) return 0;
     return (Number(adminFeeQty) || 1) * (Number(adminFeeRate) || 0);
@@ -3315,6 +3342,18 @@ export function CreateInvoiceWorkbench({
     if (!isEditingExistingInvoice && nonFuelLines.length === 0) {
       setErrorMessage('Invoices cannot be created with only an administration fee or fuel surcharge. Please add at least one service or extra line item.');
       return;
+    }
+
+    if (!isEditingExistingInvoice) {
+      const lineValidation = validateInvoiceLineItemsTotal(lines);
+      const hasZeroSecureCashSplit =
+        isSecureCashParent &&
+        ((parentLines.length > 0 && Number(parentLinesSubtotal.toFixed(2)) <= 0) ||
+          (linkedLines.length > 0 && Number(linkedLinesSubtotal.toFixed(2)) <= 0));
+      if (!lineValidation.valid || hasZeroSecureCashSplit) {
+        setIsZeroLineTotalDialogOpen(true);
+        return;
+      }
     }
 
     setSubmitting(true);
@@ -4121,6 +4160,18 @@ export function CreateInvoiceWorkbench({
   const handleSubmitInvoice = async () => {
     if (isInvoiceLocked) return;
 
+    if (!isEditingExistingInvoice) {
+      const lineValidation = validateInvoiceLineItemsTotal(lines);
+      const hasZeroSecureCashSplit =
+        isSecureCashParent &&
+        ((parentLines.length > 0 && Number(parentLinesSubtotal.toFixed(2)) <= 0) ||
+          (linkedLines.length > 0 && Number(linkedLinesSubtotal.toFixed(2)) <= 0));
+      if (!lineValidation.valid || hasZeroSecureCashSplit) {
+        setIsZeroLineTotalDialogOpen(true);
+        return;
+      }
+    }
+
     const undecidedLines = differingServiceLines.filter(
       ({ line }) => !rateDecisionByLineId[line.id]
     );
@@ -4315,34 +4366,488 @@ export function CreateInvoiceWorkbench({
         (companyCancellationYmd ? companyCancellationYmd.slice(0, 7) : undefined)
     );
 
+  const renderQueueSwitcher = () => {
+    if (!customerQueue || customerQueue.length === 0 || !onNavigateCustomer) {
+      return null;
+    }
+    return (
+      <div className="flex items-center gap-1.5 bg-slate-100/90 border border-slate-200/90 rounded-xl p-1">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={!prevCustomer}
+          onClick={() => prevCustomer && onNavigateCustomer(prevCustomer.id)}
+          className="h-8 px-2.5 text-xs font-medium text-slate-700 hover:bg-white disabled:opacity-40"
+          title={prevCustomer ? `Previous: ${prevCustomer.companyName}` : 'First customer in list'}
+        >
+          <ChevronLeft className="w-4 h-4 mr-0.5" />
+          <span className="hidden xl:inline">Prev</span>
+        </Button>
+
+        <Popover open={isCustomerSwitcherOpen} onOpenChange={setIsCustomerSwitcherOpen}>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 min-w-[200px] max-w-[290px] justify-between bg-white border-slate-200 text-xs font-semibold text-slate-800 px-3"
+            >
+              <span className="truncate flex items-center gap-1.5">
+                {currentQueueIndex >= 0 && (
+                  <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
+                    {currentQueueIndex + 1}/{customerQueue.length}
+                  </span>
+                )}
+                <span className="truncate">{company.companyName}</span>
+              </span>
+              <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400 ml-1.5 shrink-0" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-[360px] p-2.5 bg-white shadow-xl border border-slate-200 z-50" align="center">
+            <div className="space-y-2">
+              {/* Queue Progress Header & Filter Tabs */}
+              <div className="flex items-center justify-between text-[11px] text-slate-600 px-0.5">
+                <span className="font-semibold text-slate-800">
+                  Queue Progress: {queueStats.invoiced}/{queueStats.total} Invoiced
+                  {queueStats.cancelled > 0 && (
+                    <span className="text-rose-600 font-normal ml-1">
+                      ({queueStats.cancelled} cancelled)
+                    </span>
+                  )}
+                </span>
+                <span className="font-mono text-[10px] text-emerald-700 font-bold">
+                  {queueStats.total > 0
+                    ? `${Math.round((queueStats.invoiced / queueStats.total) * 100)}%`
+                    : '0%'}
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-1 bg-slate-100 p-0.5 rounded-lg text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setQueueFilterTab('all')}
+                  className={`py-1 rounded-md font-semibold transition-colors ${queueFilterTab === 'all'
+                    ? 'bg-white text-slate-900 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                  All ({queueStats.total})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQueueFilterTab('pending')}
+                  className={`py-1 rounded-md font-semibold transition-colors ${queueFilterTab === 'pending'
+                    ? 'bg-white text-amber-700 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                  Pending ({queueStats.pending})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQueueFilterTab('invoiced')}
+                  className={`py-1 rounded-md font-semibold transition-colors ${queueFilterTab === 'invoiced'
+                    ? 'bg-white text-emerald-700 shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                >
+                  Done ({queueStats.invoiced})
+                </button>
+              </div>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
+                <Input
+                  value={customerSwitcherQuery}
+                  onChange={(e) => setCustomerSwitcherQuery(e.target.value)}
+                  placeholder="Jump to customer name or ID..."
+                  className="h-8 pl-8 text-xs bg-slate-50"
+                />
+              </div>
+              <div className="max-h-[280px] overflow-y-auto divide-y divide-slate-100">
+                {filteredQueueCustomers.slice(0, 100).map((item, idx) => {
+                  const isCurrent = item.id === company.id;
+                  const isDone = Boolean(item.isInvoiced || (isCurrent && isInvoiceLocked));
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setIsCustomerSwitcherOpen(false);
+                        if (!isCurrent) {
+                          onNavigateCustomer(item.id);
+                        }
+                      }}
+                      className={`w-full text-left px-2.5 py-2 text-xs flex items-center justify-between gap-2 rounded-md transition-colors ${isCurrent
+                        ? 'bg-[#095c7b]/10 text-[#095c7b] font-bold'
+                        : 'hover:bg-slate-50 text-slate-700'
+                        }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium">
+                          {idx + 1}. {item.companyName}
+                        </div>
+                        {item.entityId && (
+                          <div className="text-[10px] text-slate-400 font-mono">
+                            #{item.entityId}
+                          </div>
+                        )}
+                      </div>
+                      {isDone ? (
+                        <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px] px-1.5 py-0 shrink-0">
+                          ✓ Invoiced
+                        </Badge>
+                      ) : item.isEligible === false ? (
+                        <Badge variant="outline" className="text-rose-700 border-rose-200 bg-rose-50 text-[10px] px-1.5 py-0 shrink-0 gap-1">
+                          <CalendarOff className="w-2.5 h-2.5" aria-hidden="true" />
+                          Cancelled
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="text-amber-700 border-amber-200 bg-amber-50 text-[10px] px-1.5 py-0 shrink-0">
+                          Pending
+                        </Badge>
+                      )}
+                    </button>
+                  );
+                })}
+                {filteredQueueCustomers.length > 100 && (
+                  <div className="px-2.5 py-1.5 text-[10px] text-slate-500 text-center bg-slate-50">
+                    Showing first 100 of {filteredQueueCustomers.length} — type above to search
+                  </div>
+                )}
+              </div>
+              <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-2 text-[10px] text-slate-400 px-0.5">
+                <span>Shortcuts: Alt+←/→ • Alt+N</span>
+                <button
+                  type="button"
+                  onClick={handleToggleAutoAdvance}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer ${autoAdvanceQueue
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
+                    }`}
+                >
+                  <Zap className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                  <span>Auto-Advance: {autoAdvanceQueue ? 'ON' : 'OFF'}</span>
+                </button>
+              </div>
+            </div>
+          </PopoverContent>
+        </Popover>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={!nextCustomer}
+          onClick={() => {
+            cancelPendingAutoAdvance();
+            if (nextCustomer) onNavigateCustomer(nextCustomer.id);
+          }}
+          className="h-8 px-2.5 text-xs font-medium text-slate-700 hover:bg-white disabled:opacity-40"
+          title={nextCustomer ? `Next: ${nextCustomer.companyName}` : 'Last customer in list'}
+        >
+          <span className="hidden xl:inline">Next</span>
+          <ChevronRight className="w-4 h-4 ml-0.5" />
+        </Button>
+
+        {nextUninvoicedCustomer && (
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => {
+              cancelPendingAutoAdvance();
+              onNavigateCustomer(nextUninvoicedCustomer.id);
+            }}
+            className="h-8 px-3 text-xs font-semibold bg-white text-[#095c7b] hover:bg-sky-50 border border-sky-200 shadow-2xs gap-1"
+            title={`Jump to next uninvoiced customer: ${nextUninvoicedCustomer.companyName}`}
+          >
+            <SkipForward className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">Next Uninvoiced</span>
+          </Button>
+        )}
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={autoAdvanceQueue}
+          onClick={handleToggleAutoAdvance}
+          title={
+            autoAdvanceQueue
+              ? 'Auto-Advance ON: Automatically jumps to next uninvoiced customer 1.5s after submitting'
+              : 'Auto-Advance OFF: Click to automatically jump to next uninvoiced customer after submitting'
+          }
+          className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-all cursor-pointer ${autoAdvanceQueue
+            ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs hover:bg-emerald-700'
+            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
+            }`}
+        >
+          <Zap
+            className={`w-3.5 h-3.5 shrink-0 ${autoAdvanceQueue ? 'text-[#eaf143] fill-[#eaf143]' : 'text-slate-400'
+              }`}
+            aria-hidden="true"
+          />
+          <span className="hidden xl:inline">Auto-Next</span>
+          <span
+            className={`text-[10px] font-mono px-1 py-0.2 rounded ${autoAdvanceQueue
+              ? 'bg-emerald-800/70 text-[#eaf143]'
+              : 'bg-slate-100 text-slate-500'
+              }`}
+          >
+            {autoAdvanceQueue ? 'ON' : 'OFF'}
+          </span>
+        </button>
+      </div>
+    );
+  };
+
   if (company && !canInvoiceCompany) {
+    const isCancelledRecord = isLostCustomerOrLead(company as Partial<Lead>) || Boolean(companyCancellationYmd);
+    const displayCustomerName = company.companyName || 'Unknown Customer';
+    const displayCustomerId = company.entityId || company.id || customerId;
+    const rawStatusLabel = company.customerStatus || company.status || (isCancelledRecord ? 'Cancelled' : 'Ineligible');
+    const cancellationDateLabel = companyCancellationYmd ? ymdToDmy(companyCancellationYmd) : null;
+
     if (isStandalonePage) {
       return (
-        <div className="min-h-screen bg-[#d0dfcd] flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-6 shadow-sm text-center space-y-4">
-            <div className="w-12 h-12 rounded-full bg-red-50 text-red-600 flex items-center justify-center mx-auto">
-              <AlertCircle className="w-6 h-6" />
+        <div id="create-invoice-dialog-container" className="min-h-screen bg-[#d0dfcd] flex flex-col">
+          {/* Keep Sticky Top Command Bar so queue navigation remains accessible */}
+          <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-8 py-3 shadow-xs">
+            <div className="max-w-[1700px] mx-auto flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3 sm:gap-4">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={onBackToInvoicingHub || handleClose}
+                  className="gap-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 font-medium h-9 text-xs"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span className="font-semibold text-slate-800">
+                    {onBackToInvoicingHub ? 'Customer Invoicing' : displayCustomerName}
+                  </span>
+                </Button>
+                <div className="h-5 w-px bg-slate-200 hidden sm:block" />
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+                      {displayCustomerName}
+                    </h1>
+                    <Badge variant="outline" className="bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/30 font-semibold text-[11px] hidden md:inline-flex">
+                      {currentBillingMonth}
+                    </Badge>
+                    <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-200 font-semibold text-[11px] gap-1">
+                      <CalendarOff className="w-3 h-3" aria-hidden="true" />
+                      {isCancelledRecord ? 'Cancelled' : rawStatusLabel}
+                    </Badge>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500 mt-0.5">
+                    <span>Customer ID: <strong className="text-slate-700 font-mono">{displayCustomerId}</strong></span>
+                    <span>&bull;</span>
+                    <span>Territory: <strong className="text-slate-700">{franchiseeName || 'Standard'}</strong></span>
+                    <span>&bull;</span>
+                    <span>State: <strong className="text-slate-700">{customerState}</strong></span>
+                  </div>
+                </div>
+              </div>
+
+              {renderQueueSwitcher()}
+
+              <div className="flex items-center gap-2">
+                {onBackToInvoicingHub && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={onBackToInvoicingHub}
+                    className="text-xs font-medium text-slate-700 border-slate-200 hover:bg-slate-100 h-9"
+                  >
+                    Invoicing Hub
+                  </Button>
+                )}
+              </div>
             </div>
-            <h2 className="text-lg font-bold text-slate-900">Invoicing Restricted</h2>
-            <p className="text-xs text-slate-600">
-              Invoices can only be created for companies with status Signed or Won.
-            </p>
-            <Button variant="outline" onClick={handleClose} className="w-full">
-              Back to Company Profile
-            </Button>
+          </div>
+
+          <div className="flex-1 flex items-center justify-center p-6">
+            <div
+              role="alert"
+              className="max-w-lg w-full bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 shadow-sm space-y-5"
+            >
+              <div className="flex items-start gap-4">
+                <div className="w-12 h-12 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
+                  {isCancelledRecord ? (
+                    <CalendarOff className="w-6 h-6" aria-hidden="true" />
+                  ) : (
+                    <AlertCircle className="w-6 h-6" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg font-bold text-slate-900 leading-snug">
+                      {isCancelledRecord ? 'Customer Cancelled — Cannot Be Invoiced' : 'Invoicing Restricted'}
+                    </h2>
+                    {currentQueueIndex >= 0 && (
+                      <span className="text-[11px] font-mono bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md border border-slate-200">
+                        Queue {currentQueueIndex + 1} of {customerQueue.length}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
+                    <span className="font-semibold text-slate-900">{displayCustomerName}</span>
+                    <span className="text-slate-300">&bull;</span>
+                    <span className="font-mono text-slate-600">ID: {displayCustomerId}</span>
+                  </div>
+                  <div className="pt-0.5">
+                    <Badge variant="outline" className="bg-rose-50 text-rose-800 border-rose-200 text-[11px] font-semibold gap-1.5">
+                      <CalendarOff className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      {cancellationDateLabel
+                        ? `Cancelled · Last Day of Service: ${cancellationDateLabel}`
+                        : `Status: ${rawStatusLabel}`}
+                    </Badge>
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 border border-slate-200/80 rounded-lg p-3.5">
+                {isCancelledRecord ? (
+                  <>
+                    <strong className="text-slate-900">{displayCustomerName}</strong> is cancelled
+                    {cancellationDateLabel ? (
+                      <> (last day of service <strong className="text-slate-900">{cancellationDateLabel}</strong>)</>
+                    ) : null}{' '}
+                    and has no billable service days in <strong className="text-slate-900">{currentBillingMonth}</strong>.
+                  </>
+                ) : (
+                  <>
+                    <strong className="text-slate-900">{displayCustomerName}</strong> currently has status{' '}
+                    <strong className="text-slate-900">{rawStatusLabel}</strong>. Invoices can only be created for active Signed or Won customers, or cancelled customers within their final service month.
+                  </>
+                )}
+              </p>
+
+              <div className="space-y-2.5">
+                {nextUninvoicedCustomer && onNavigateCustomer ? (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      cancelPendingAutoAdvance();
+                      onNavigateCustomer(nextUninvoicedCustomer.id);
+                    }}
+                    className="w-full h-10 bg-[#095c7b] hover:bg-[#07475f] text-white font-semibold text-xs gap-2 shadow-xs focus-visible:ring-2 focus-visible:ring-[#095c7b]"
+                  >
+                    <SkipForward className="w-4 h-4 text-[#eaf143] shrink-0" aria-hidden="true" />
+                    <span className="truncate">
+                      Skip to Next Uninvoiced: {nextUninvoicedCustomer.companyName}
+                    </span>
+                  </Button>
+                ) : nextCustomer && onNavigateCustomer ? (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      cancelPendingAutoAdvance();
+                      onNavigateCustomer(nextCustomer.id);
+                    }}
+                    className="w-full h-10 bg-[#095c7b] hover:bg-[#07475f] text-white font-semibold text-xs gap-2 shadow-xs focus-visible:ring-2 focus-visible:ring-[#095c7b]"
+                  >
+                    <span>Move to Next Customer: {nextCustomer.companyName}</span>
+                    <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  </Button>
+                ) : null}
+
+                {customerQueue && customerQueue.length > 0 && onNavigateCustomer && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!prevCustomer}
+                      onClick={() => prevCustomer && onNavigateCustomer(prevCustomer.id)}
+                      className="h-9 text-xs font-medium text-slate-700 border-slate-200 hover:bg-slate-50 gap-1.5"
+                    >
+                      <ChevronLeft className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        {prevCustomer ? `Prev: ${prevCustomer.companyName}` : 'No Previous'}
+                      </span>
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={!nextCustomer}
+                      onClick={() => nextCustomer && onNavigateCustomer(nextCustomer.id)}
+                      className="h-9 text-xs font-medium text-slate-700 border-slate-200 hover:bg-slate-50 gap-1.5"
+                    >
+                      <span className="truncate">
+                        {nextCustomer ? `Next: ${nextCustomer.companyName}` : 'No Next'}
+                      </span>
+                      <ChevronRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    </Button>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  {onBackToInvoicingHub && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={onBackToInvoicingHub}
+                      className="h-9 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                    >
+                      Back to Customer Invoicing
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={handleClose}
+                    className={`h-9 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 ${!onBackToInvoicingHub ? 'sm:col-span-2' : ''}`}
+                  >
+                    View Company Profile
+                  </Button>
+                </div>
+              </div>
+
+              {customerQueue && customerQueue.length > 0 && onNavigateCustomer && (
+                <p className="text-[11px] text-slate-400 text-center pt-1 border-t border-slate-100">
+                  Keyboard shortcuts: <kbd className="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded font-mono text-[10px]">Alt+N</kbd> Next Uninvoiced &bull;{' '}
+                  <kbd className="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded font-mono text-[10px]">Alt+←/→</kbd> Prev / Next
+                </p>
+              )}
+            </div>
           </div>
         </div>
       );
     }
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-md bg-white">
           <DialogHeader>
             <DialogTitle className="text-destructive flex items-center gap-2">
-              <AlertCircle className="w-5 h-5" /> Invoicing Restricted
+              {isCancelledRecord ? (
+                <CalendarOff className="w-5 h-5 shrink-0" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="w-5 h-5 shrink-0" aria-hidden="true" />
+              )}
+              {isCancelledRecord ? 'Customer Cancelled — Cannot Be Invoiced' : 'Invoicing Restricted'}
             </DialogTitle>
-            <DialogDescription>
-              Invoices can only be created for companies with status Signed or Won.
+            <DialogDescription asChild>
+              <div className="space-y-2.5 pt-1 text-xs text-slate-600">
+                <div className="flex flex-wrap items-center gap-1.5 text-slate-800">
+                  <span className="font-semibold">{displayCustomerName}</span>
+                  <span className="text-slate-300">&bull;</span>
+                  <span className="font-mono text-slate-500">ID: {displayCustomerId}</span>
+                </div>
+                <div>
+                  <Badge variant="outline" className="bg-rose-50 text-rose-800 border-rose-200 text-[11px] font-semibold gap-1">
+                    <CalendarOff className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    {cancellationDateLabel
+                      ? `Cancelled · Last Day: ${cancellationDateLabel}`
+                      : `Status: ${rawStatusLabel}`}
+                  </Badge>
+                </div>
+                <p>
+                  {isCancelledRecord
+                    ? `${displayCustomerName} is cancelled and has no billable service days in ${currentBillingMonth}.`
+                    : `Invoices can only be created for companies with status Signed or Won.`}
+                </p>
+              </div>
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -5739,7 +6244,11 @@ export function CreateInvoiceWorkbench({
           </div>
 
           {/* Card 3: Line Items Editor (High-Density Table View) */}
-          <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm">
+          <div
+            id="invoice-line-items-editor"
+            ref={lineItemsCardRef}
+            className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm"
+          >
             {isSecureCashParent ? (
               <>
                 {/* Secure Cash Dual-Account Notice Banner */}
@@ -6315,6 +6824,24 @@ export function CreateInvoiceWorkbench({
                 )}
               </>
             )}
+
+            {isZeroBillableLinesTotal && (
+              <div
+                role="alert"
+                aria-live="polite"
+                className="border-t border-amber-200 bg-amber-50/90 px-4 py-3 flex items-start gap-2.5"
+              >
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div className="space-y-0.5 text-xs">
+                  <p className="font-semibold text-amber-950">
+                    Line items total is $0.00 (excluding fuel surcharge &amp; admin fee)
+                  </p>
+                  <p className="text-amber-800 leading-relaxed">
+                    An invoice cannot be submitted when service and extra line items total $0.00. Update a line item&apos;s quantity, scheduled days, or unit rate above, or add an extra line item.
+                  </p>
+                </div>
+              </div>
+            )}
           </div>
 
 
@@ -6395,11 +6922,11 @@ export function CreateInvoiceWorkbench({
               </div>
             )}
 
-            {isAdminFeeAllowed && includeAdminFee && lines.length === 0 && (
+            {isAdminFeeAllowed && includeAdminFee && (lines.length === 0 || isZeroBillableLinesTotal) && (
               <div className="flex items-center gap-1.5 text-[11px] text-amber-700 bg-amber-50 border border-amber-200/80 rounded px-2.5 py-1.5">
                 <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                 <span>
-                  Invoices cannot be created with only an administration fee. Please add at least one service or extra line item above.
+                  Invoices cannot be created with only an administration fee. Please ensure at least one service or extra line item above has an amount greater than $0.00.
                 </span>
               </div>
             )}
@@ -7172,6 +7699,71 @@ export function CreateInvoiceWorkbench({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* $0.00 Billable Line Items Validation Modal */}
+      <AlertDialog open={isZeroLineTotalDialogOpen} onOpenChange={setIsZeroLineTotalDialogOpen}>
+        <AlertDialogContent className="max-w-md bg-white">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
+              <span className="p-1.5 rounded-lg bg-red-100 text-red-600 shrink-0">
+                <AlertCircle className="w-4 h-4" />
+              </span>
+              Cannot Create $0.00 Invoice
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="text-xs text-slate-600 leading-relaxed space-y-3 pt-1">
+                <p>
+                  The total amount of all service and extra line items (excluding fuel surcharge and administration fee) is{' '}
+                  <strong className="text-red-700">$0.00</strong>. Line items totalling $0.00 cannot be submitted and no invoice can be created.
+                </p>
+
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-700 font-medium">Service &amp; Extra Line Items</span>
+                    <span className="font-mono font-bold text-red-700">
+                      ${billableLineItemsSummary.billableLinesTotal.toFixed(2)}
+                    </span>
+                  </div>
+                  {includeAdminFee && (
+                    <div className="flex items-center justify-between text-slate-500">
+                      <span>Account Admin Fee (excluded)</span>
+                      <span className="font-mono">${adminFeeTotal.toFixed(2)}</span>
+                    </div>
+                  )}
+                  {includeFuelSurcharge && (
+                    <div className="flex items-center justify-between text-slate-500">
+                      <span>Fuel Surcharge (excluded)</span>
+                      <span className="font-mono">${fuelSurchargeAmount.toFixed(2)}</span>
+                    </div>
+                  )}
+                </div>
+
+                {isSecureCashParent && billableLineItemsSummary.billableLinesTotal > 0 && (
+                  <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-2 font-medium">
+                    For Secure Cash split invoicing, both the Parent account (Counter Banking) and Linked account line items must total more than $0.00 when present.
+                  </p>
+                )}
+
+                <p className="text-slate-700 font-medium">
+                  Update a line item&apos;s quantity, scheduled days, or unit rate, or add an extra line item with an amount greater than $0.00 to continue.
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <Button
+              type="button"
+              onClick={() => {
+                setIsZeroLineTotalDialogOpen(false);
+                lineItemsCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
+              className="bg-[#095c7b] hover:bg-[#07475f] text-white font-semibold text-xs"
+            >
+              Review Line Items
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 
@@ -7222,223 +7814,7 @@ export function CreateInvoiceWorkbench({
             </div>
 
             {/* Center: Sequential Customer-to-Customer Switcher */}
-            {customerQueue && customerQueue.length > 0 && onNavigateCustomer && (
-              <div className="flex items-center gap-1.5 bg-slate-100/90 border border-slate-200/90 rounded-xl p-1">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={!prevCustomer}
-                  onClick={() => prevCustomer && onNavigateCustomer(prevCustomer.id)}
-                  className="h-8 px-2.5 text-xs font-medium text-slate-700 hover:bg-white disabled:opacity-40"
-                  title={prevCustomer ? `Previous: ${prevCustomer.companyName}` : 'First customer in list'}
-                >
-                  <ChevronLeft className="w-4 h-4 mr-0.5" />
-                  <span className="hidden xl:inline">Prev</span>
-                </Button>
-
-                <Popover open={isCustomerSwitcherOpen} onOpenChange={setIsCustomerSwitcherOpen}>
-                  <PopoverTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-8 min-w-[200px] max-w-[290px] justify-between bg-white border-slate-200 text-xs font-semibold text-slate-800 px-3"
-                    >
-                      <span className="truncate flex items-center gap-1.5">
-                        {currentQueueIndex >= 0 && (
-                          <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
-                            {currentQueueIndex + 1}/{customerQueue.length}
-                          </span>
-                        )}
-                        <span className="truncate">{company.companyName}</span>
-                      </span>
-                      <ChevronsUpDown className="w-3.5 h-3.5 text-slate-400 ml-1.5 shrink-0" />
-                    </Button>
-                  </PopoverTrigger>
-                  <PopoverContent className="w-[360px] p-2.5 bg-white shadow-xl border border-slate-200 z-50" align="center">
-                    <div className="space-y-2">
-                      {/* Queue Progress Header & Filter Tabs */}
-                      <div className="flex items-center justify-between text-[11px] text-slate-600 px-0.5">
-                        <span className="font-semibold text-slate-800">
-                          Queue Progress: {queueStats.invoiced}/{queueStats.total} Invoiced
-                        </span>
-                        <span className="font-mono text-[10px] text-emerald-700 font-bold">
-                          {queueStats.total > 0
-                            ? `${Math.round((queueStats.invoiced / queueStats.total) * 100)}%`
-                            : '0%'}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-3 gap-1 bg-slate-100 p-0.5 rounded-lg text-[11px]">
-                        <button
-                          type="button"
-                          onClick={() => setQueueFilterTab('all')}
-                          className={`py-1 rounded-md font-semibold transition-colors ${queueFilterTab === 'all'
-                            ? 'bg-white text-slate-900 shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                        >
-                          All ({queueStats.total})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setQueueFilterTab('pending')}
-                          className={`py-1 rounded-md font-semibold transition-colors ${queueFilterTab === 'pending'
-                            ? 'bg-white text-amber-700 shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                        >
-                          Pending ({queueStats.pending})
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setQueueFilterTab('invoiced')}
-                          className={`py-1 rounded-md font-semibold transition-colors ${queueFilterTab === 'invoiced'
-                            ? 'bg-white text-emerald-700 shadow-2xs'
-                            : 'text-slate-600 hover:text-slate-900'
-                            }`}
-                        >
-                          Done ({queueStats.invoiced})
-                        </button>
-                      </div>
-                      <div className="relative">
-                        <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-                        <Input
-                          value={customerSwitcherQuery}
-                          onChange={(e) => setCustomerSwitcherQuery(e.target.value)}
-                          placeholder="Jump to customer name or ID..."
-                          className="h-8 pl-8 text-xs bg-slate-50"
-                        />
-                      </div>
-                      <div className="max-h-[280px] overflow-y-auto divide-y divide-slate-100">
-                        {filteredQueueCustomers.slice(0, 100).map((item, idx) => {
-                          const isCurrent = item.id === company.id;
-                          const isDone = Boolean(item.isInvoiced || (isCurrent && isInvoiceLocked));
-                          return (
-                            <button
-                              key={item.id}
-                              type="button"
-                              onClick={() => {
-                                setIsCustomerSwitcherOpen(false);
-                                if (!isCurrent) {
-                                  onNavigateCustomer(item.id);
-                                }
-                              }}
-                              className={`w-full text-left px-2.5 py-2 text-xs flex items-center justify-between gap-2 rounded-md transition-colors ${isCurrent
-                                ? 'bg-[#095c7b]/10 text-[#095c7b] font-bold'
-                                : 'hover:bg-slate-50 text-slate-700'
-                                }`}
-                            >
-                              <div className="min-w-0 flex-1">
-                                <div className="truncate font-medium">
-                                  {idx + 1}. {item.companyName}
-                                </div>
-                                {item.entityId && (
-                                  <div className="text-[10px] text-slate-400 font-mono">
-                                    #{item.entityId}
-                                  </div>
-                                )}
-                              </div>
-                              {isDone ? (
-                                <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px] px-1.5 py-0 shrink-0">
-                                  ✓ Invoiced
-                                </Badge>
-                              ) : (
-                                <Badge variant="outline" className="text-amber-700 border-amber-200 bg-amber-50 text-[10px] px-1.5 py-0 shrink-0">
-                                  Pending
-                                </Badge>
-                              )}
-                            </button>
-                          );
-                        })}
-                        {filteredQueueCustomers.length > 100 && (
-                          <div className="px-2.5 py-1.5 text-[10px] text-slate-500 text-center bg-slate-50">
-                            Showing first 100 of {filteredQueueCustomers.length} — type above to search
-                          </div>
-                        )}
-                      </div>
-                      <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between gap-2 text-[10px] text-slate-400 px-0.5">
-                        <span>Shortcuts: Alt+←/→ • Alt+N</span>
-                        <button
-                          type="button"
-                          onClick={handleToggleAutoAdvance}
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold transition-colors cursor-pointer ${autoAdvanceQueue
-                            ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 border border-slate-200'
-                            }`}
-                        >
-                          <Zap className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
-                          <span>Auto-Advance: {autoAdvanceQueue ? 'ON' : 'OFF'}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </PopoverContent>
-                </Popover>
-
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={!nextCustomer}
-                  onClick={() => {
-                    cancelPendingAutoAdvance();
-                    if (nextCustomer) onNavigateCustomer(nextCustomer.id);
-                  }}
-                  className="h-8 px-2.5 text-xs font-medium text-slate-700 hover:bg-white disabled:opacity-40"
-                  title={nextCustomer ? `Next: ${nextCustomer.companyName}` : 'Last customer in list'}
-                >
-                  <span className="hidden xl:inline">Next</span>
-                  <ChevronRight className="w-4 h-4 ml-0.5" />
-                </Button>
-
-                {nextUninvoicedCustomer && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => {
-                      cancelPendingAutoAdvance();
-                      onNavigateCustomer(nextUninvoicedCustomer.id);
-                    }}
-                    className="h-8 px-3 text-xs font-semibold bg-white text-[#095c7b] hover:bg-sky-50 border border-sky-200 shadow-2xs gap-1"
-                    title={`Jump to next uninvoiced customer: ${nextUninvoicedCustomer.companyName}`}
-                  >
-                    <SkipForward className="w-3.5 h-3.5" />
-                    <span className="hidden md:inline">Next Uninvoiced</span>
-                  </Button>
-                )}
-
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={autoAdvanceQueue}
-                  onClick={handleToggleAutoAdvance}
-                  title={
-                    autoAdvanceQueue
-                      ? 'Auto-Advance ON: Automatically jumps to next uninvoiced customer 1.5s after submitting'
-                      : 'Auto-Advance OFF: Click to automatically jump to next uninvoiced customer after submitting'
-                  }
-                  className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-all cursor-pointer ${autoAdvanceQueue
-                    ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs hover:bg-emerald-700'
-                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
-                    }`}
-                >
-                  <Zap
-                    className={`w-3.5 h-3.5 shrink-0 ${autoAdvanceQueue ? 'text-[#eaf143] fill-[#eaf143]' : 'text-slate-400'
-                      }`}
-                    aria-hidden="true"
-                  />
-                  <span className="hidden xl:inline">Auto-Next</span>
-                  <span
-                    className={`text-[10px] font-mono px-1 py-0.2 rounded ${autoAdvanceQueue
-                      ? 'bg-emerald-800/70 text-[#eaf143]'
-                      : 'bg-slate-100 text-slate-500'
-                      }`}
-                  >
-                    {autoAdvanceQueue ? 'ON' : 'OFF'}
-                  </span>
-                </button>
-              </div>
-            )}
+            {renderQueueSwitcher()}
 
             {/* Right: Quick Action Controls */}
             <div className="flex items-center gap-2 sm:gap-2.5">

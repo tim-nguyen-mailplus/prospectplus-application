@@ -18,7 +18,7 @@ import {
   isFranchiseeRole,
 } from '@/lib/lead-permissions';
 import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog';
-import { isEligibleCustomerForBillingMonth } from '@/lib/service-period-proration';
+import { isEligibleCustomerForBillingMonth, buildCustomerQueueItem } from '@/lib/service-period-proration';
 import { resolveSpecialCustomerInfo, isEligibleForCustomerInvoicingList, isNpPrefixedCustomer } from '@/lib/special-customer-utils';
 import type { Lead, Invoice } from '@/lib/types';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
@@ -159,9 +159,20 @@ export default function CreateCompanyInvoicePage() {
               Array.isArray(parsed.customers) &&
               parsed.customers.some((c: any) => c.id === id)
             ) {
+              const freshItem = buildCustomerQueueItem(companyData, Boolean(monthInv), activeMonth);
               loadedQueue = parsed.customers.map((c: any) =>
-                c.id === id && monthInv ? { ...c, isInvoiced: true } : c
+                c.id === id ? { ...c, ...freshItem } : c
               );
+              try {
+                sessionStorage.setItem(
+                  INVOICING_QUEUE_STORAGE_KEY,
+                  JSON.stringify({
+                    ...parsed,
+                    customers: loadedQueue,
+                    updatedAt: Date.now(),
+                  })
+                );
+              } catch {}
             }
           }
         } catch (storageErr) {
@@ -171,7 +182,7 @@ export default function CreateCompanyInvoicePage() {
         if (loadedQueue.length > 0) {
           setCustomerQueue(loadedQueue);
         } else {
-          // Build queue from franchisee's signed companies
+          // Build queue from franchisee's eligible companies for activeMonth
           const targetFranchisee =
             companyData.franchisee ||
             (isFranchiseeRole(userProfile) ? userProfile.franchisee : undefined);
@@ -183,6 +194,7 @@ export default function CreateCompanyInvoicePage() {
                 if (userProfile?.uid) qParams.set('uid', userProfile.uid);
                 if (userProfile?.email) qParams.set('email', userProfile.email);
                 qParams.set('franchisee', targetFranchisee);
+                qParams.set('billingMonth', activeMonth);
                 qParams.set(
                   'isFranchisee',
                   isFranchiseeRole(userProfile) && !isSuperAdmin ? 'true' : 'false'
@@ -199,7 +211,16 @@ export default function CreateCompanyInvoicePage() {
                 if (qRes && qRes.ok) {
                   const qData = await qRes.json();
                   if (qData?.success && Array.isArray(qData.companies)) {
-                    signed = qData.companies;
+                    signed = qData.companies
+                      .filter(
+                        (c: Lead) =>
+                          isEligibleCustomerForBillingMonth(c, activeMonth) &&
+                          isEligibleForCustomerInvoicingList(c) &&
+                          !isNpPrefixedCustomer(c)
+                      )
+                      .sort((a: Lead, b: Lead) =>
+                        (a.companyName || '').localeCompare(b.companyName || '')
+                      );
                     const resolved = resolveInvoicesForMonthFromGrouped(
                       qData.groupedInvoices || {},
                       signed.map((c) => c.id),
@@ -216,12 +237,14 @@ export default function CreateCompanyInvoicePage() {
                   });
                   if (!isMounted) return;
                   signed = allComps.filter((c) =>
-                    isSignedOrWonCompany(c) || isEligibleCustomerForBillingMonth(c, activeMonth)
+                    isEligibleCustomerForBillingMonth(c, activeMonth)
                   );
                   if (isFranchiseeRole(userProfile) && !isSuperAdmin) {
                     signed = signed.filter((c) => canFranchiseeAccessLead(c, userProfile));
                   }
-                  signed = signed.filter((c) => isEligibleForCustomerInvoicingList(c));
+                  signed = signed.filter(
+                    (c) => isEligibleForCustomerInvoicingList(c) && !isNpPrefixedCustomer(c)
+                  );
                   signed.sort((a, b) =>
                     (a.companyName || '').localeCompare(b.companyName || '')
                   );
@@ -233,14 +256,9 @@ export default function CreateCompanyInvoicePage() {
                 }
 
                 if (!isMounted) return;
-                const builtQueue: CustomerQueueItem[] = signed.map((c) => ({
-                  id: c.id,
-                  companyName: c.companyName || 'Unknown Customer',
-                  entityId: String(
-                    c.entityId || c.prospectPlusId || c.internalId || c.internalid || c.id
-                  ),
-                  isInvoiced: Boolean(monthInvoicesMap[c.id]),
-                }));
+                const builtQueue: CustomerQueueItem[] = signed.map((c) =>
+                  buildCustomerQueueItem(c, Boolean(monthInvoicesMap[c.id]), activeMonth)
+                );
 
                 setCustomerQueue(builtQueue);
                 try {

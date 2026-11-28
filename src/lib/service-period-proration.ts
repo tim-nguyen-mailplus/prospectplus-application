@@ -552,3 +552,46 @@ export function isEligibleCustomerForBillingMonth(
   const monthStartYmd = `${billingMonth.trim()}-01`;
   return cancellationYmd >= monthStartYmd;
 }
+
+export interface CustomerQueueItem {
+  id: string;
+  companyName: string;
+  entityId?: string;
+  isInvoiced?: boolean;
+  isEligible?: boolean;
+  isCancelled?: boolean;
+  cancellationYmd?: string | null;
+}
+
+/**
+ * Builds a queue item for the sequential invoicing workbench, capturing
+ * cancellation and billing-month eligibility so ineligible/cancelled accounts
+ * can be surfaced clearly and skipped by Next Uninvoiced.
+ */
+export function buildCustomerQueueItem(
+  company: Partial<Lead> & { id: string },
+  isInvoiced: boolean,
+  billingMonth?: string | null
+): CustomerQueueItem {
+  const raw = company as Record<string, any>;
+  const cancellationYmd = resolveCompanyCancellationYmd(company);
+  const isCancelled = isLostCustomerOrLead(company as Partial<Lead>);
+  const isEligible =
+    isSignedOrWonCompany(company as Partial<Lead>) ||
+    isEligibleCustomerForBillingMonth(
+      company,
+      billingMonth || (cancellationYmd ? cancellationYmd.slice(0, 7) : undefined)
+    );
+
+  return {
+    id: company.id,
+    companyName: company.companyName || 'Unknown Customer',
+    entityId: String(
+      raw.entityId || raw.prospectPlusId || raw.internalId || raw.internalid || company.id
+    ),
+    isInvoiced,
+    isEligible,
+    isCancelled,
+    cancellationYmd,
+  };
+}

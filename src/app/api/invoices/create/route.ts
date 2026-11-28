@@ -17,6 +17,7 @@ import { calculateMonthlyValue } from '@/lib/mrr';
 import { canAccessCustomerInvoicing, isFranchiseeRole, isLostCustomerOrLead } from '@/lib/lead-permissions';
 import { isNpPrefixedCustomer } from '@/lib/special-customer-utils';
 import { getInvoiceLineItems } from '@/lib/utils';
+import { validateInvoiceLineItemsTotal } from '@/lib/invoice-line-validation';
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 
 export const dynamic = 'force-dynamic';
@@ -305,9 +306,10 @@ export async function POST(req: NextRequest) {
     // Filter out any fuel surcharge line item so it is NOT passed to NetSuite API
     const nonFuelLines = (Array.isArray(lines) ? lines : []).filter((l: any) => !isFuelSurchargeItem(l));
 
-    if (nonFuelLines.length === 0) {
+    const lineValidation = validateInvoiceLineItemsTotal(lines);
+    if (!lineValidation.valid) {
       return NextResponse.json(
-        { success: false, error: 'At least one service or extra line item is required. Invoices cannot be created with only an administration fee or fuel surcharge.' },
+        { success: false, error: lineValidation.error },
         { status: 400 }
       );
     }

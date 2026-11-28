@@ -29,7 +29,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { Lead, Invoice, Franchisee } from '@/lib/types';
 import { isFranchiseeRole, isSignedOrWonCompany, canFranchiseeAccessLead } from '@/lib/lead-permissions';
-import { isEligibleCustomerForBillingMonth } from '@/lib/service-period-proration';
+import { isEligibleCustomerForBillingMonth, buildCustomerQueueItem } from '@/lib/service-period-proration';
 import { isEligibleForCustomerInvoicingList } from '@/lib/special-customer-utils';
 import { buildFranchiseeLookup, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import {
@@ -1009,14 +1009,9 @@ export function CompleteMonthlyInvoicingPageClient() {
 
   const handleInvoiceCustomerNow = (company: Lead) => {
     try {
-      const queueList = franchiseeScopedCompanies.map((c) => ({
-        id: c.id,
-        companyName: c.companyName || 'Unknown Customer',
-        entityId: String(
-          c.entityId || (c as any).prospectPlusId || (c as any).internalId || c.id
-        ),
-        isInvoiced: Boolean(monthInvoicesMap[c.id]),
-      }));
+      const queueList = franchiseeScopedCompanies.map((c) =>
+        buildCustomerQueueItem(c, Boolean(monthInvoicesMap[c.id]), billingMonth)
+      );
       sessionStorage.setItem(
         INVOICING_QUEUE_STORAGE_KEY,
         JSON.stringify({

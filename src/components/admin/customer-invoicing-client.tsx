@@ -87,6 +87,7 @@ import {
 } from '@/lib/lead-permissions';
 import {
   isEligibleCustomerForBillingMonth,
+  buildCustomerQueueItem,
   resolveCompanyCancellationYmd,
   ymdToDmy,
 } from '@/lib/service-period-proration';
@@ -2003,16 +2004,7 @@ export function CustomerInvoicingClient() {
       try {
         const queueList = (sourceList.length > 0 ? sourceList : visibleFranchiseeScopedCompanies)
           .filter((c) => !isNpPrefixedCustomer(c))
-          .map(
-          (c) => ({
-            id: c.id,
-            companyName: c.companyName || 'Unknown Customer',
-            entityId: String(
-              c.entityId || c.prospectPlusId || c.internalId || c.internalid || c.id
-            ),
-            isInvoiced: Boolean(monthInvoicesMap[c.id]),
-          })
-        );
+          .map((c) => buildCustomerQueueItem(c, Boolean(monthInvoicesMap[c.id]), selectedMonth));
         sessionStorage.setItem(
           INVOICING_QUEUE_STORAGE_KEY,
           JSON.stringify({
