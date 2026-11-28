@@ -228,6 +228,10 @@ const INVOICE_SUMMARY_SELECT_FIELDS = [
   'leadId',
   'items',
   'lineItems',
+  'source',
+  'appCreated',
+  'createdByUser',
+  'createdBy',
   'createdAt',
   'updatedAt',
 ] as const;

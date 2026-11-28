@@ -1,0 +1,229 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { canViewInvoiceCreationDate } from './lead-permissions';
+import {
+  getInvoiceCreationDateRaw,
+  parseFlexibleDateTimestamp,
+  matchesInvoiceCreatedDateRange,
+  sortCustomerInvoicingCompanies,
+} from './customer-invoicing-utils';
+import type { Invoice, Lead } from './types';
+
+function makeInvoice(overrides: Partial<Invoice> = {}): Invoice {
+  return {
+    id: 'inv-1',
+    invoiceTotal: 100,
+    invoiceType: 'Service',
+    ...overrides,
+  };
+}
+
+function makeCompany(overrides: Partial<Lead> = {}): Lead {
+  return {
+    id: 'comp-1',
+    companyName: 'Alpha Logistics',
+    status: 'Won',
+    ...overrides,
+  } as Lead;
+}
+
+describe('canViewInvoiceCreationDate', () => {
+  it('allows admin, superadmin, finance, and finance manager roles', () => {
+    assert.equal(canViewInvoiceCreationDate({ role: 'admin' }, false), true);
+    assert.equal(canViewInvoiceCreationDate({ role: 'superadmin' as any }, true), true);
+    assert.equal(canViewInvoiceCreationDate({ role: 'Finance' }, false), true);
+    assert.equal(canViewInvoiceCreationDate({ role: 'Finance Manager' }, false), true);
+    assert.equal(canViewInvoiceCreationDate({ activeRole: 'finance' as any }, false), true);
+  });
+
+  it('denies franchisee, debt management, sales, and superadmin switched to franchisee', () => {
+    assert.equal(canViewInvoiceCreationDate({ role: 'franchisee' as any }, false), false);
+    assert.equal(canViewInvoiceCreationDate({ role: 'Debt Management' }, false), false);
+    assert.equal(canViewInvoiceCreationDate({ role: 'Sales Manager' }, false), false);
+    assert.equal(
+      canViewInvoiceCreationDate(
+        { role: 'superadmin' as any, activeRole: 'franchisee' as any },
+        true
+      ),
+      false
+    );
+  });
+});
+
+describe('getInvoiceCreationDateRaw & parseFlexibleDateTimestamp', () => {
+  it('prefers createdAt over invoiceDate', () => {
+    const inv = makeInvoice({
+      createdAt: '2026-11-15T10:30:00.000Z',
+      invoiceDate: '2026-11-30',
+    });
+    assert.equal(getInvoiceCreationDateRaw(inv), '2026-11-15T10:30:00.000Z');
+  });
+
+  it('falls back to invoiceDate when createdAt is missing', () => {
+    const inv = makeInvoice({ invoiceDate: '2026-11-28' });
+    assert.equal(getInvoiceCreationDateRaw(inv), '2026-11-28');
+  });
+
+  it('parses YYYY-MM-DD, DD/MM/YYYY, Firestore timestamps, and ISO strings', () => {
+    const isoTs = parseFlexibleDateTimestamp('2026-11-15T10:30:00.000Z');
+    assert.equal(isoTs, Date.parse('2026-11-15T10:30:00.000Z'));
+
+    const ymdTs = parseFlexibleDateTimestamp('2026-11-15');
+    assert.equal(ymdTs, new Date(2026, 10, 15).getTime());
+
+    const dmyTs = parseFlexibleDateTimestamp('15/11/2026');
+    assert.equal(dmyTs, new Date(2026, 10, 15).getTime());
+
+    const fsTs = parseFlexibleDateTimestamp({ seconds: 1700000000, nanoseconds: 0 });
+    assert.equal(fsTs, 1700000000 * 1000);
+
+    assert.equal(parseFlexibleDateTimestamp(''), 0);
+    assert.equal(parseFlexibleDateTimestamp(null), 0);
+  });
+});
+
+describe('matchesInvoiceCreatedDateRange', () => {
+  it('returns true when no range is specified', () => {
+    assert.equal(matchesInvoiceCreatedDateRange(null, '', ''), true);
+    assert.equal(
+      matchesInvoiceCreatedDateRange(makeInvoice({ createdAt: '2026-11-10' }), '', ''),
+      true
+    );
+  });
+
+  it('filters out missing invoices when a date bound is active', () => {
+    assert.equal(matchesInvoiceCreatedDateRange(null, '2026-11-01', ''), false);
+    assert.equal(matchesInvoiceCreatedDateRange(undefined, '', '2026-11-30'), false);
+  });
+
+  it('matches inclusive from and to date bounds', () => {
+    const inv = makeInvoice({ createdAt: '2026-11-15' });
+    assert.equal(matchesInvoiceCreatedDateRange(inv, '2026-11-15', '2026-11-15'), true);
+    assert.equal(matchesInvoiceCreatedDateRange(inv, '2026-11-01', '2026-11-14'), false);
+    assert.equal(matchesInvoiceCreatedDateRange(inv, '2026-11-16', '2026-11-30'), false);
+  });
+});
+
+describe('sortCustomerInvoicingCompanies', () => {
+  const c1 = makeCompany({ id: 'c1', entityId: '10', companyName: 'Zebra Co', franchisee: 'Sydney' });
+  const c2 = makeCompany({ id: 'c2', entityId: '2', companyName: 'Alpha Co', franchisee: 'Melbourne' });
+  const c3 = makeCompany({ id: 'c3', entityId: '30', companyName: 'Beta Co', franchisee: 'Brisbane' });
+
+  const monthInvoicesMap: Record<string, Invoice | null> = {
+    c1: makeInvoice({ id: 'i1', createdAt: '2026-11-05T08:00:00.000Z' }),
+    c2: null,
+    c3: makeInvoice({ id: 'i3', createdAt: '2026-11-20T08:00:00.000Z' }),
+  };
+
+  const lastInvoicesMap: Record<string, Invoice | null> = {
+    c1: makeInvoice({ id: 'l1', invoiceDate: '2026-10-01' }),
+    c2: makeInvoice({ id: 'l2', invoiceDate: '2026-10-15' }),
+    c3: null,
+  };
+
+  it('sorts numerically by companyId', () => {
+    const asc = sortCustomerInvoicingCompanies({
+      companies: [c1, c2, c3],
+      sortColumn: 'companyId',
+      sortDirection: 'asc',
+      monthInvoicesMap,
+      lastInvoicesMap,
+      reconciliationByCompanyId: {},
+      resolveFranchiseeName: (c) => c.franchisee || '',
+    });
+    assert.deepEqual(
+      asc.map((c) => c.id),
+      ['c2', 'c1', 'c3']
+    );
+  });
+
+  it('sorts alphabetically by companyName and franchisee', () => {
+    const byName = sortCustomerInvoicingCompanies({
+      companies: [c1, c2, c3],
+      sortColumn: 'companyName',
+      sortDirection: 'asc',
+      monthInvoicesMap,
+      lastInvoicesMap,
+      reconciliationByCompanyId: {},
+      resolveFranchiseeName: (c) => c.franchisee || '',
+    });
+    assert.deepEqual(
+      byName.map((c) => c.id),
+      ['c2', 'c3', 'c1']
+    );
+
+    const byFranDesc = sortCustomerInvoicingCompanies({
+      companies: [c1, c2, c3],
+      sortColumn: 'franchisee',
+      sortDirection: 'desc',
+      monthInvoicesMap,
+      lastInvoicesMap,
+      reconciliationByCompanyId: {},
+      resolveFranchiseeName: (c) => c.franchisee || '',
+    });
+    assert.deepEqual(
+      byFranDesc.map((c) => c.id),
+      ['c1', 'c2', 'c3']
+    );
+  });
+
+  it('sorts by status', () => {
+    const byStatus = sortCustomerInvoicingCompanies({
+      companies: [c1, c2, c3],
+      sortColumn: 'status',
+      sortDirection: 'asc',
+      monthInvoicesMap,
+      lastInvoicesMap,
+      reconciliationByCompanyId: {},
+      resolveFranchiseeName: (c) => c.franchisee || '',
+    });
+    assert.deepEqual(
+      byStatus.map((c) => c.id),
+      ['c3', 'c1', 'c2']
+    );
+  });
+
+  it('sorts by invoiceCreated and lastInvoice with missing dates always at the bottom', () => {
+    const createdDesc = sortCustomerInvoicingCompanies({
+      companies: [c1, c2, c3],
+      sortColumn: 'invoiceCreated',
+      sortDirection: 'desc',
+      monthInvoicesMap,
+      lastInvoicesMap,
+      reconciliationByCompanyId: {},
+      resolveFranchiseeName: (c) => c.franchisee || '',
+    });
+    assert.deepEqual(
+      createdDesc.map((c) => c.id),
+      ['c3', 'c1', 'c2']
+    );
+
+    const createdAsc = sortCustomerInvoicingCompanies({
+      companies: [c1, c2, c3],
+      sortColumn: 'invoiceCreated',
+      sortDirection: 'asc',
+      monthInvoicesMap,
+      lastInvoicesMap,
+      reconciliationByCompanyId: {},
+      resolveFranchiseeName: (c) => c.franchisee || '',
+    });
+    assert.deepEqual(
+      createdAsc.map((c) => c.id),
+      ['c1', 'c3', 'c2']
+    );
+
+    const lastInvDesc = sortCustomerInvoicingCompanies({
+      companies: [c1, c2, c3],
+      sortColumn: 'lastInvoice',
+      sortDirection: 'desc',
+      monthInvoicesMap,
+      lastInvoicesMap,
+      reconciliationByCompanyId: {},
+      resolveFranchiseeName: (c) => c.franchisee || '',
+    });
+    assert.deepEqual(
+      lastInvDesc.map((c) => c.id),
+      ['c2', 'c1', 'c3']
+    );
+  });
+});

@@ -49,6 +49,9 @@ import {
   LifeBuoy,
   PhoneForwarded,
   Package,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -84,7 +87,16 @@ import {
   isFranchiseeRole,
   canFranchiseeAccessLead,
   canManageInvoiceTemplatesImport,
+  canViewInvoiceCreationDate,
 } from '@/lib/lead-permissions';
+import {
+  getInvoiceCreationDateRaw,
+  parseFlexibleDateTimestamp,
+  matchesInvoiceCreatedDateRange,
+  sortCustomerInvoicingCompanies,
+  type InvoicingSortColumn,
+  type InvoicingSortDirection,
+} from '@/lib/customer-invoicing-utils';
 import {
   isEligibleCustomerForBillingMonth,
   buildCustomerQueueItem,
@@ -129,6 +141,8 @@ export interface FilterState {
   invoiceType: string;
   partnerProgram: string;
   invoiceSource: 'all' | InvoiceOriginKey;
+  invoiceCreatedFrom: string;
+  invoiceCreatedTo: string;
 }
 
 const DEFAULT_FILTERS: FilterState = {
@@ -140,6 +154,8 @@ const DEFAULT_FILTERS: FilterState = {
   invoiceType: 'all',
   partnerProgram: 'all',
   invoiceSource: 'all',
+  invoiceCreatedFrom: '',
+  invoiceCreatedTo: '',
 };
 
 const VALID_INVOICE_SOURCES: ReadonlyArray<FilterState['invoiceSource']> = [
@@ -228,6 +244,18 @@ export function readPersistedInvoicingState(
     ? (rawInvoiceSource as FilterState['invoiceSource'])
     : 'all';
 
+  const rawCreatedFrom = searchParams?.get('invoiceCreatedFrom') ?? storedFilters.invoiceCreatedFrom ?? '';
+  const invoiceCreatedFrom =
+    !isFranchisee && typeof rawCreatedFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawCreatedFrom.trim())
+      ? rawCreatedFrom.trim()
+      : '';
+
+  const rawCreatedTo = searchParams?.get('invoiceCreatedTo') ?? storedFilters.invoiceCreatedTo ?? '';
+  const invoiceCreatedTo =
+    !isFranchisee && typeof rawCreatedTo === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawCreatedTo.trim())
+      ? rawCreatedTo.trim()
+      : '';
+
   const rawPage = Number(searchParams?.get('page') ?? stored?.currentPage ?? 1);
   const currentPage = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
 
@@ -247,6 +275,8 @@ export function readPersistedInvoicingState(
       invoiceType,
       partnerProgram,
       invoiceSource,
+      invoiceCreatedFrom,
+      invoiceCreatedTo,
     },
     currentPage,
     pageSize,
@@ -301,6 +331,12 @@ export function buildCustomerInvoicingQueryString(
     if (filters.invoiceSource && filters.invoiceSource !== 'all') {
       params.set('invoiceSource', filters.invoiceSource);
     }
+    if (filters.invoiceCreatedFrom && filters.invoiceCreatedFrom.trim() !== '') {
+      params.set('invoiceCreatedFrom', filters.invoiceCreatedFrom.trim());
+    }
+    if (filters.invoiceCreatedTo && filters.invoiceCreatedTo.trim() !== '') {
+      params.set('invoiceCreatedTo', filters.invoiceCreatedTo.trim());
+    }
   }
   if (currentPage && currentPage > 1) {
     params.set('page', String(currentPage));
@@ -328,6 +364,7 @@ export function resolveInvoiceOrigin(inv: Invoice | null | undefined): {
     rawSource === 'prospectplus_app' ||
     rawSource === 'manual_invoice_creation' ||
     rawSource === 'manual_invoice_update' ||
+    (inv as any)?.appCreated === true ||
     Boolean(inv?.createdByUser?.uid || inv?.createdByUser?.name || (inv as any)?.createdBy)
   ) {
     return {
@@ -439,6 +476,11 @@ export function CustomerInvoicingClient() {
     isSuperAdmin,
     user?.uid
   );
+  const canSeeInvoiceCreationDate = canViewInvoiceCreationDate(
+    userProfile,
+    isSuperAdmin,
+    user?.uid
+  );
 
   // Billing month & filter state (restores from URL query params or sessionStorage)
   const defaultMonthInfo = useMemo(() => getDefaultBillingMonth(), []);
@@ -540,9 +582,37 @@ export function CustomerInvoicingClient() {
     });
   }, []);
 
-  // Pagination state (filter state is managed by useStagedFilters above)
+  // Pagination & Sorting state (filter state is managed by useStagedFilters above)
   const [currentPage, setCurrentPage] = useState<number>(initialPersistedState.currentPage);
   const [pageSize, setPageSize] = useState<number>(initialPersistedState.pageSize);
+  const [sortColumn, setSortColumn] = useState<InvoicingSortColumn | null>(null);
+  const [sortDirection, setSortDirection] = useState<InvoicingSortDirection>('asc');
+
+  const handleSort = useCallback((col: InvoicingSortColumn) => {
+    setSortColumn((prevCol) => {
+      if (prevCol === col) {
+        setSortDirection((prevDir) => (prevDir === 'asc' ? 'desc' : 'asc'));
+        return prevCol;
+      }
+      setSortDirection(col === 'invoiceCreated' || col === 'lastInvoice' ? 'desc' : 'asc');
+      return col;
+    });
+    setCurrentPage(1);
+  }, []);
+
+  const renderSortIcon = useCallback(
+    (col: InvoicingSortColumn) => {
+      if (sortColumn !== col) {
+        return <ArrowUpDown className="h-3.5 w-3.5 opacity-45 shrink-0" aria-hidden="true" />;
+      }
+      return sortDirection === 'asc' ? (
+        <ArrowUp className="h-3.5 w-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
+      ) : (
+        <ArrowDown className="h-3.5 w-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
+      );
+    },
+    [sortColumn, sortDirection]
+  );
 
   // Persist active filters, selectedMonth, currentPage, and pageSize so returning from invoice creation restores them
   useEffect(() => {
@@ -969,7 +1039,12 @@ export function CustomerInvoicingClient() {
               .slice(pageStart, pageStart + pageSizeRef.current)
               .map((c) => c.id);
 
-        if (activeFilters.invoiceStatus !== 'all' || activeFilters.invoiceType !== 'all') {
+        if (
+          activeFilters.invoiceStatus !== 'all' ||
+          activeFilters.invoiceType !== 'all' ||
+          activeFilters.invoiceCreatedFrom !== '' ||
+          activeFilters.invoiceCreatedTo !== ''
+        ) {
           await Promise.all([
             fetchInvoicesForCompanyIds(initialTargetIds, true),
             fetchGlobalInvoicesSummary(selectedMonthRef.current),
@@ -1319,12 +1394,36 @@ export function CustomerInvoicingClient() {
         return resolveInvoiceOrigin(monthInv).key === filters.invoiceSource;
       });
     }
+    if (
+      canSeeInvoiceCreationDate &&
+      (filters.invoiceCreatedFrom.trim() !== '' || filters.invoiceCreatedTo.trim() !== '')
+    ) {
+      list = list.filter((c) => {
+        if (filters.invoiceType !== 'all') {
+          return getMatchingMonthInvoicesForType(c.id, filters.invoiceType).some((inv) =>
+            matchesInvoiceCreatedDateRange(
+              inv,
+              filters.invoiceCreatedFrom,
+              filters.invoiceCreatedTo
+            )
+          );
+        }
+        return matchesInvoiceCreatedDateRange(
+          monthInvoicesMap[c.id],
+          filters.invoiceCreatedFrom,
+          filters.invoiceCreatedTo
+        );
+      });
+    }
     return list;
   }, [
     searchFilteredCompanies,
     filters.invoiceType,
     filters.partnerProgram,
     filters.invoiceSource,
+    filters.invoiceCreatedFrom,
+    filters.invoiceCreatedTo,
+    canSeeInvoiceCreationDate,
     getMatchingMonthInvoicesForType,
     monthInvoicesMap,
     resolveInvoicedPartnerProgram,
@@ -1607,21 +1706,43 @@ export function CustomerInvoicingClient() {
     }
   }, [loading, loadingInvoices, filters.partnerProgram, partnerProgramBreakdown.items]);
 
+  // Sort filtered companies when a column header sort is active
+  const sortedCompanies = useMemo(() => {
+    return sortCustomerInvoicingCompanies({
+      companies: filteredCompanies,
+      sortColumn,
+      sortDirection,
+      monthInvoicesMap,
+      lastInvoicesMap,
+      reconciliationByCompanyId,
+      resolveFranchiseeName: (c) =>
+        resolveFranchiseeDisplayName(c.franchisee, c, franchisees) || c.franchisee || 'Unassigned',
+    });
+  }, [
+    filteredCompanies,
+    sortColumn,
+    sortDirection,
+    monthInvoicesMap,
+    lastInvoicesMap,
+    reconciliationByCompanyId,
+    franchisees,
+  ]);
+
   // Total pages and Paginated subset
-  const totalPages = Math.max(1, Math.ceil(filteredCompanies.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(sortedCompanies.length / pageSize));
 
   // Clamp currentPage if restored page exceeds totalPages once data has loaded
   useEffect(() => {
-    if (!loading && !loadingInvoices && filteredCompanies.length > 0 && currentPage > totalPages) {
+    if (!loading && !loadingInvoices && sortedCompanies.length > 0 && currentPage > totalPages) {
       setCurrentPage(totalPages);
     }
-  }, [loading, loadingInvoices, filteredCompanies.length, currentPage, totalPages]);
+  }, [loading, loadingInvoices, sortedCompanies.length, currentPage, totalPages]);
 
   const paginatedCompanies = useMemo(() => {
     const safePage = Math.min(currentPage, totalPages);
     const start = (safePage - 1) * pageSize;
-    return filteredCompanies.slice(start, start + pageSize);
-  }, [filteredCompanies, currentPage, totalPages, pageSize]);
+    return sortedCompanies.slice(start, start + pageSize);
+  }, [sortedCompanies, currentPage, totalPages, pageSize]);
 
   // On-demand invoice fetch when Admin pages through companies or filters by a specific Franchisee
   useEffect(() => {
@@ -2075,6 +2196,8 @@ export function CustomerInvoicingClient() {
         invoiceType: 'all',
         partnerProgram: 'all',
         invoiceSource: 'all',
+        invoiceCreatedFrom: '',
+        invoiceCreatedTo: '',
       },
       trackerStatusFilter: 'pending',
     });
@@ -2089,7 +2212,9 @@ export function CustomerInvoicingClient() {
     filters.invoiceStatus !== 'all' ||
     filters.invoiceType !== 'all' ||
     filters.partnerProgram !== 'all' ||
-    filters.invoiceSource !== 'all';
+    filters.invoiceSource !== 'all' ||
+    (canSeeInvoiceCreationDate &&
+      (filters.invoiceCreatedFrom.trim() !== '' || filters.invoiceCreatedTo.trim() !== ''));
 
   const handleExportCsv = useCallback(() => {
     if (filteredCompanies.length === 0) {
@@ -2122,6 +2247,7 @@ export function CustomerInvoicingClient() {
       `${selectedMonthLabel} Invoice Number`,
       `${selectedMonthLabel} Invoice Type`,
       `${selectedMonthLabel} Invoice Date`,
+      ...(canSeeInvoiceCreationDate ? [`${selectedMonthLabel} Invoice Created`] : []),
       `${selectedMonthLabel} Invoice Total ($)`,
       'Last Invoice Number',
       'Last Invoice Type',
@@ -2129,7 +2255,7 @@ export function CustomerInvoicingClient() {
       'Last Invoice Total ($)',
     ];
 
-    const rows = filteredCompanies.map((company) => {
+    const rows = sortedCompanies.map((company) => {
       const primaryId =
         company.entityId ||
         company.prospectPlusId ||
@@ -2243,6 +2369,10 @@ export function CustomerInvoicingClient() {
         (primaryMonthInvoice as any)?.tranDate ||
         (primaryMonthInvoice as any)?.createdAt;
       const monthInvoiceDateStr = monthInvoiceDateRaw ? safeFormatDate(monthInvoiceDateRaw) : '';
+      const monthInvoiceCreatedRaw = getInvoiceCreationDateRaw(primaryMonthInvoice);
+      const monthInvoiceCreatedStr = monthInvoiceCreatedRaw
+        ? safeFormatDate(monthInvoiceCreatedRaw, 'MMM d, yyyy h:mm a')
+        : '';
 
       const monthInvoiceTotalVal =
         companyMonthInvoices.length > 1
@@ -2291,6 +2421,7 @@ export function CustomerInvoicingClient() {
         escapeCsvCell(monthInvoiceNumbers),
         escapeCsvCell(monthInvoiceTypes),
         escapeCsvCell(monthInvoiceDateStr),
+        ...(canSeeInvoiceCreationDate ? [escapeCsvCell(monthInvoiceCreatedStr)] : []),
         escapeCsvCell(monthInvoiceTotalVal),
         escapeCsvCell(lastInvoiceDocId),
         escapeCsvCell(lastInvoiceTypeLabel),
@@ -2329,7 +2460,9 @@ export function CustomerInvoicingClient() {
     }
   }, [
     exportAccess,
-    filteredCompanies,
+    sortedCompanies,
+    filteredCompanies.length,
+    canSeeInvoiceCreationDate,
     selectedMonth,
     selectedMonthLabel,
     groupedInvoices,
@@ -3571,6 +3704,55 @@ export function CustomerInvoicingClient() {
                 </SelectContent>
               </Select>
             </div>
+
+            {/* 7. Invoice Creation Date Range Filter (Admins, SuperAdmins, Finance, Finance Managers only) */}
+            {canSeeInvoiceCreationDate && (
+              <>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                    Invoice Created From
+                  </label>
+                  <div className="relative">
+                    <Input
+                      type="date"
+                      value={draftInvoicingState.filters.invoiceCreatedFrom}
+                      onChange={(e) => {
+                        setDraftInvoicingState((prev) => ({
+                          ...prev,
+                          filters: { ...prev.filters, invoiceCreatedFrom: e.target.value },
+                        }));
+                      }}
+                      onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setCurrentPage(1); })}
+                      className="h-9 bg-white border-slate-200 text-xs tabular-nums"
+                      aria-label="Invoice created from date"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                    <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                    Invoice Created To
+                  </label>
+                  <div className="relative">
+                    <Input
+                      type="date"
+                      value={draftInvoicingState.filters.invoiceCreatedTo}
+                      onChange={(e) => {
+                        setDraftInvoicingState((prev) => ({
+                          ...prev,
+                          filters: { ...prev.filters, invoiceCreatedTo: e.target.value },
+                        }));
+                      }}
+                      onKeyDown={(e) => onFilterKeyDown(e, () => { applyFilters(); setCurrentPage(1); })}
+                      className="h-9 bg-white border-slate-200 text-xs tabular-nums"
+                      aria-label="Invoice created to date"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Active Filter Pills Strip */}
@@ -3754,6 +3936,50 @@ export function CustomerInvoicingClient() {
                   </button>
                 </Badge>
               )}
+              {canSeeInvoiceCreationDate && filters.invoiceCreatedFrom.trim() !== '' && (
+                <Badge
+                  variant="secondary"
+                  className="bg-sky-50 text-[#095c7b] border border-sky-200 text-xs font-medium gap-1.5 pr-1.5"
+                >
+                  <span>Created From: {safeFormatDate(filters.invoiceCreatedFrom)}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyFilters((prev) => ({
+                        ...prev,
+                        filters: { ...prev.filters, invoiceCreatedFrom: '' },
+                      }));
+                      setCurrentPage(1);
+                    }}
+                    className="hover:bg-sky-200/60 rounded-full p-0.5"
+                    aria-label="Remove invoice created from filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {canSeeInvoiceCreationDate && filters.invoiceCreatedTo.trim() !== '' && (
+                <Badge
+                  variant="secondary"
+                  className="bg-sky-50 text-[#095c7b] border border-sky-200 text-xs font-medium gap-1.5 pr-1.5"
+                >
+                  <span>Created To: {safeFormatDate(filters.invoiceCreatedTo)}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyFilters((prev) => ({
+                        ...prev,
+                        filters: { ...prev.filters, invoiceCreatedTo: '' },
+                      }));
+                      setCurrentPage(1);
+                    }}
+                    className="hover:bg-sky-200/60 rounded-full p-0.5"
+                    aria-label="Remove invoice created to filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
             </div>
           )}
         </CardContent>
@@ -3820,19 +4046,66 @@ export function CustomerInvoicingClient() {
               <TableHeader className="bg-slate-50/80">
                 <TableRow className="hover:bg-transparent">
                   <TableHead className="w-[130px] font-bold text-slate-700 text-xs uppercase tracking-wider">
-                    Company ID
+                    <button
+                      type="button"
+                      onClick={() => handleSort('companyId')}
+                      className="inline-flex items-center gap-1 hover:text-[#095c7b] transition-colors cursor-pointer select-none uppercase"
+                    >
+                      <span>Company ID</span>
+                      {renderSortIcon('companyId')}
+                    </button>
                   </TableHead>
                   <TableHead className="font-bold text-slate-700 text-xs uppercase tracking-wider">
-                    Company Name & Suburb
+                    <button
+                      type="button"
+                      onClick={() => handleSort('companyName')}
+                      className="inline-flex items-center gap-1 hover:text-[#095c7b] transition-colors cursor-pointer select-none uppercase"
+                    >
+                      <span>Company Name &amp; Suburb</span>
+                      {renderSortIcon('companyName')}
+                    </button>
                   </TableHead>
                   <TableHead className="font-bold text-slate-700 text-xs uppercase tracking-wider">
-                    Franchisee
+                    <button
+                      type="button"
+                      onClick={() => handleSort('franchisee')}
+                      className="inline-flex items-center gap-1 hover:text-[#095c7b] transition-colors cursor-pointer select-none uppercase"
+                    >
+                      <span>Franchisee</span>
+                      {renderSortIcon('franchisee')}
+                    </button>
                   </TableHead>
                   <TableHead className="font-bold text-slate-700 text-xs uppercase tracking-wider">
-                    {selectedMonthLabel} Status
+                    <button
+                      type="button"
+                      onClick={() => handleSort('status')}
+                      className="inline-flex items-center gap-1 hover:text-[#095c7b] transition-colors cursor-pointer select-none uppercase"
+                    >
+                      <span>{selectedMonthLabel} Status</span>
+                      {renderSortIcon('status')}
+                    </button>
                   </TableHead>
+                  {canSeeInvoiceCreationDate && (
+                    <TableHead className="font-bold text-slate-700 text-xs uppercase tracking-wider">
+                      <button
+                        type="button"
+                        onClick={() => handleSort('invoiceCreated')}
+                        className="inline-flex items-center gap-1 hover:text-[#095c7b] transition-colors cursor-pointer select-none uppercase"
+                      >
+                        <span>Invoice Created</span>
+                        {renderSortIcon('invoiceCreated')}
+                      </button>
+                    </TableHead>
+                  )}
                   <TableHead className="font-bold text-slate-700 text-xs uppercase tracking-wider">
-                    Last Invoice
+                    <button
+                      type="button"
+                      onClick={() => handleSort('lastInvoice')}
+                      className="inline-flex items-center gap-1 hover:text-[#095c7b] transition-colors cursor-pointer select-none uppercase"
+                    >
+                      <span>Last Invoice</span>
+                      {renderSortIcon('lastInvoice')}
+                    </button>
                   </TableHead>
                   <TableHead className="text-right font-bold text-slate-700 text-xs uppercase tracking-wider w-[190px]">
                     Action
@@ -3856,6 +4129,11 @@ export function CustomerInvoicingClient() {
                       <TableCell>
                         <Skeleton className="h-5 w-28" />
                       </TableCell>
+                      {canSeeInvoiceCreationDate && (
+                        <TableCell>
+                          <Skeleton className="h-5 w-24" />
+                        </TableCell>
+                      )}
                       <TableCell>
                         <Skeleton className="h-5 w-28" />
                       </TableCell>
@@ -3866,7 +4144,7 @@ export function CustomerInvoicingClient() {
                   ))
                 ) : paginatedCompanies.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={6} className="h-48 text-center">
+                    <TableCell colSpan={canSeeInvoiceCreationDate ? 7 : 6} className="h-48 text-center">
                       <div className="flex flex-col items-center justify-center text-slate-500">
                         <Building2 className="h-10 w-10 text-slate-300 mb-2" />
                         <p className="font-semibold text-slate-700 text-base">
@@ -4200,6 +4478,41 @@ export function CustomerInvoicingClient() {
                             </div>
                           )}
                         </TableCell>
+
+                        {/* Invoice Created (Admins, SuperAdmins, Finance, Finance Managers only) */}
+                        {canSeeInvoiceCreationDate && (
+                          <TableCell>
+                            {loadingInvoices ? (
+                              <Skeleton className="h-4 w-24" />
+                            ) : monthInvoice ? (
+                              (() => {
+                                const createdRaw = getInvoiceCreationDateRaw(monthInvoice);
+                                const createdTs = parseFlexibleDateTimestamp(createdRaw);
+                                const hasTime =
+                                  typeof createdRaw === 'string' && createdRaw.includes('T');
+                                if (!createdRaw || createdTs <= 0) {
+                                  return (
+                                    <span className="text-xs text-slate-400 italic">—</span>
+                                  );
+                                }
+                                return (
+                                  <div className="flex flex-col gap-0.5 tabular-nums">
+                                    <span className="text-xs font-medium text-slate-800">
+                                      {safeFormatDate(createdRaw, 'MMM d, yyyy')}
+                                    </span>
+                                    {hasTime && (
+                                      <span className="text-[11px] text-slate-500">
+                                        {format(new Date(createdTs), 'h:mm a')}
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })()
+                            ) : (
+                              <span className="text-xs text-slate-400 italic">—</span>
+                            )}
+                          </TableCell>
+                        )}
 
                         {/* Last Invoice */}
                         <TableCell>

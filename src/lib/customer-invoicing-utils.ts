@@ -1,0 +1,242 @@
+import type { Invoice, Lead } from '@/lib/types';
+
+export type InvoicingSortColumn =
+  | 'companyId'
+  | 'companyName'
+  | 'franchisee'
+  | 'status'
+  | 'invoiceCreated'
+  | 'lastInvoice';
+
+export type InvoicingSortDirection = 'asc' | 'desc';
+
+/**
+ * Resolves the raw creation date value from an invoice record,
+ * preferring explicit creation timestamps (`createdAt` / `dateCreated`)
+ * and falling back to `invoiceDate` / `tranDate`.
+ */
+export function getInvoiceCreationDateRaw(inv: Invoice | null | undefined): unknown {
+  if (!inv) return null;
+  return inv.createdAt || (inv as any).dateCreated || inv.invoiceDate || (inv as any).tranDate || null;
+}
+
+/**
+ * Parses flexible date representations (Date, Firestore Timestamp, YYYY-MM-DD,
+ * DD/MM/YYYY, or ISO string) into a local epoch timestamp in milliseconds.
+ * Returns 0 when missing or unparseable.
+ */
+export function parseFlexibleDateTimestamp(raw: unknown): number {
+  if (!raw) return 0;
+  if (raw instanceof Date) return isNaN(raw.getTime()) ? 0 : raw.getTime();
+  if (typeof raw === 'object' && raw !== null) {
+    if (typeof (raw as any).toDate === 'function') {
+      try {
+        const dt = (raw as any).toDate();
+        return dt instanceof Date && !isNaN(dt.getTime()) ? dt.getTime() : 0;
+      } catch {
+        return 0;
+      }
+    }
+    const secs = (raw as any).seconds ?? (raw as any)._seconds;
+    if (secs !== undefined && secs !== null) {
+      const n = Number(secs);
+      return isNaN(n) ? 0 : n * 1000;
+    }
+  }
+
+  const s = String(raw).trim();
+  if (!s) return 0;
+
+  // Date-only ISO string (YYYY-MM-DD): interpret as local calendar midnight
+  const isoDateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (isoDateOnly) {
+    const y = parseInt(isoDateOnly[1], 10);
+    const m = parseInt(isoDateOnly[2], 10) - 1;
+    const d = parseInt(isoDateOnly[3], 10);
+    const dt = new Date(y, m, d);
+    return isNaN(dt.getTime()) ? 0 : dt.getTime();
+  }
+
+  // DD/MM/YYYY or DD/MM/YY
+  const slashDate = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(s);
+  if (slashDate) {
+    const d = parseInt(slashDate[1], 10);
+    const m = parseInt(slashDate[2], 10) - 1;
+    const y = slashDate[3].length === 2 ? 2000 + parseInt(slashDate[3], 10) : parseInt(slashDate[3], 10);
+    const dt = new Date(y, m, d);
+    return isNaN(dt.getTime()) ? 0 : dt.getTime();
+  }
+
+  const parsed = Date.parse(s);
+  return isNaN(parsed) ? 0 : parsed;
+}
+
+function parseYmdBounds(ymd: string, endOfDay: boolean): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(ymd || '').trim());
+  if (!m) return null;
+  const year = parseInt(m[1], 10);
+  const month = parseInt(m[2], 10) - 1;
+  const day = parseInt(m[3], 10);
+  const dt = endOfDay
+    ? new Date(year, month, day, 23, 59, 59, 999)
+    : new Date(year, month, day, 0, 0, 0, 0);
+  return isNaN(dt.getTime()) ? null : dt.getTime();
+}
+
+/**
+ * Checks whether an invoice's creation date falls within the inclusive
+ * [fromYmd, toYmd] local calendar date range.
+ */
+export function matchesInvoiceCreatedDateRange(
+  inv: Invoice | null | undefined,
+  fromYmd: string,
+  toYmd: string
+): boolean {
+  const fromMs = parseYmdBounds(fromYmd, false);
+  const toMs = parseYmdBounds(toYmd, true);
+  if (fromMs === null && toMs === null) return true;
+  if (!inv) return false;
+
+  const ts = parseFlexibleDateTimestamp(getInvoiceCreationDateRaw(inv));
+  if (ts <= 0) return false;
+  if (fromMs !== null && ts < fromMs) return false;
+  if (toMs !== null && ts > toMs) return false;
+  return true;
+}
+
+export interface SortCustomerInvoicingParams {
+  companies: Lead[];
+  sortColumn: InvoicingSortColumn | null;
+  sortDirection: InvoicingSortDirection;
+  monthInvoicesMap: Record<string, Invoice | null>;
+  lastInvoicesMap: Record<string, Invoice | null>;
+  reconciliationByCompanyId: Record<string, { action?: string } | undefined>;
+  resolveFranchiseeName: (company: Lead) => string;
+}
+
+function getPrimaryCompanyId(company: Lead): string {
+  return String(
+    company.entityId ||
+      company.prospectPlusId ||
+      company.internalId ||
+      company.internalid ||
+      company.id ||
+      ''
+  );
+}
+
+function getStatusSortLabel(
+  company: Lead,
+  monthInvoice: Invoice | null | undefined,
+  reconciledAction?: string
+): string {
+  if (monthInvoice) return 'Invoiced';
+  if (
+    (company as any).cancellationRequested === true ||
+    company.customerStatus === 'Cancellation Requested' ||
+    reconciledAction === 'cancel'
+  ) {
+    return 'Cancellation Requested';
+  }
+  if (reconciledAction === 'accounts_assistance') return 'Assistance from Accounts';
+  if (reconciledAction === 'sales_followup') return 'Follow-up from Sales';
+  if (reconciledAction === 'no_services') return 'No Services';
+  return 'Needs Invoicing';
+}
+
+function compareNullableTimestamps(aTs: number, bTs: number, dir: number): number {
+  const aMissing = aTs <= 0;
+  const bMissing = bTs <= 0;
+  if (aMissing && bMissing) return 0;
+  if (aMissing) return 1;
+  if (bMissing) return -1;
+  return (aTs - bTs) * dir;
+}
+
+/**
+ * Sorts customer invoicing rows by any supported table column.
+ * Rows without a date are always placed after rows with dates when sorting date columns.
+ */
+export function sortCustomerInvoicingCompanies({
+  companies,
+  sortColumn,
+  sortDirection,
+  monthInvoicesMap,
+  lastInvoicesMap,
+  reconciliationByCompanyId,
+  resolveFranchiseeName,
+}: SortCustomerInvoicingParams): Lead[] {
+  if (!sortColumn) return companies;
+
+  const dir = sortDirection === 'asc' ? 1 : -1;
+  const copy = [...companies];
+
+  copy.sort((a, b) => {
+    let cmp = 0;
+
+    switch (sortColumn) {
+      case 'companyId':
+        cmp =
+          getPrimaryCompanyId(a).localeCompare(getPrimaryCompanyId(b), undefined, {
+            numeric: true,
+            sensitivity: 'base',
+          }) * dir;
+        break;
+
+      case 'companyName':
+        cmp =
+          String(a.companyName || '').localeCompare(String(b.companyName || ''), undefined, {
+            sensitivity: 'base',
+          }) * dir;
+        break;
+
+      case 'franchisee':
+        cmp =
+          resolveFranchiseeName(a).localeCompare(resolveFranchiseeName(b), undefined, {
+            numeric: true,
+            sensitivity: 'base',
+          }) * dir;
+        break;
+
+      case 'status': {
+        const labelA = getStatusSortLabel(
+          a,
+          monthInvoicesMap[a.id],
+          reconciliationByCompanyId[a.id]?.action
+        );
+        const labelB = getStatusSortLabel(
+          b,
+          monthInvoicesMap[b.id],
+          reconciliationByCompanyId[b.id]?.action
+        );
+        cmp = labelA.localeCompare(labelB, undefined, { sensitivity: 'base' }) * dir;
+        break;
+      }
+
+      case 'invoiceCreated': {
+        const tsA = parseFlexibleDateTimestamp(getInvoiceCreationDateRaw(monthInvoicesMap[a.id]));
+        const tsB = parseFlexibleDateTimestamp(getInvoiceCreationDateRaw(monthInvoicesMap[b.id]));
+        cmp = compareNullableTimestamps(tsA, tsB, dir);
+        break;
+      }
+
+      case 'lastInvoice': {
+        const invA = lastInvoicesMap[a.id];
+        const invB = lastInvoicesMap[b.id];
+        const rawA = invA?.invoiceDate || (invA as any)?.tranDate || invA?.createdAt;
+        const rawB = invB?.invoiceDate || (invB as any)?.tranDate || invB?.createdAt;
+        const tsA = parseFlexibleDateTimestamp(rawA);
+        const tsB = parseFlexibleDateTimestamp(rawB);
+        cmp = compareNullableTimestamps(tsA, tsB, dir);
+        break;
+      }
+    }
+
+    if (cmp !== 0) return cmp;
+    return String(a.companyName || '').localeCompare(String(b.companyName || ''), undefined, {
+      sensitivity: 'base',
+    });
+  });
+
+  return copy;
+}
