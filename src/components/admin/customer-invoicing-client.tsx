@@ -2349,108 +2349,111 @@ export function CustomerInvoicingClient() {
 
   return (
     <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
-      {/* Top Banner & Heading */}
+      {/* Top Heading & Actions */}
       <PageHeader
-        eyebrow={
-          <>
-            <Badge className="bg-[#eaf143] text-[#095c7b] font-bold text-xs hover:bg-[#eaf143]/90">
-              {isFranchisee ? 'Franchisee Invoicing Portal' : 'Customer Invoicing Hub'}
-            </Badge>
-            <Badge className="bg-white text-[#1A3D33] border border-[#1A3D33]/10 text-xs font-medium">
-              Billing Period: {selectedMonthLabel}
-            </Badge>
-            {defaultMonthInfo.isFirstTwoWeeksRule &&
-              selectedMonth === defaultMonthInfo.yearMonth && (
-                <Badge className="bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-medium">
-                  <Clock className="h-3 w-3 mr-1" />
-                  Auto-selected previous month (1st 2 weeks of month)
-                </Badge>
-              )}
-          </>
-        }
         title={`Customer Invoicing — ${selectedMonthLabel}`}
         description={
           <>
-            Review signed customers requiring invoicing for <strong>{selectedMonthLabel}</strong>.
-            Once an invoice is submitted for a customer, it is locked. When finished, click{' '}
-            <strong>Complete Invoicing</strong> to reconcile uninvoiced accounts and notify Accounts.
+            Review signed customers requiring invoicing for{' '}
+            <strong className="font-semibold text-[#1A3D33]">{selectedMonthLabel}</strong>. Once an
+            invoice is submitted for a customer, it is locked. When finished, click{' '}
+            <strong className="font-semibold text-[#1A3D33]">Complete Invoicing</strong> to
+            reconcile uninvoiced accounts and notify Accounts.
+            {defaultMonthInfo.isFirstTwoWeeksRule &&
+              selectedMonth === defaultMonthInfo.yearMonth && (
+                <span className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-amber-200/80 bg-amber-50/90 px-2.5 py-0.5 text-xs font-medium text-amber-900">
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                  Auto-selected previous month (first 2 weeks of month)
+                </span>
+              )}
           </>
         }
+        actionsClassName="lg:flex-col lg:items-end gap-2"
         actions={
           <>
-            {firstUninvoicedCustomer && (
+            <div className="flex flex-wrap items-center gap-2">
+              {firstUninvoicedCustomer && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    navigateToCustomerInvoiceWorkbench(
+                      firstUninvoicedCustomer,
+                      franchiseeScopedCompanies
+                    )
+                  }
+                  className="bg-white text-[#095c7b] hover:bg-[#095c7b]/5 border-[#095c7b]/25 font-semibold text-xs h-9 px-3.5 shadow-xs transition-colors"
+                >
+                  <Play className="h-3.5 w-3.5 mr-1.5 fill-[#095c7b]" aria-hidden="true" />
+                  {monthlyStats.invoicedCount > 0
+                    ? 'Continue Invoicing Queue'
+                    : 'Start Invoicing Queue'}
+                </Button>
+              )}
+
               <Button
                 size="sm"
-                onClick={() =>
-                  navigateToCustomerInvoiceWorkbench(
-                    firstUninvoicedCustomer,
-                    franchiseeScopedCompanies
-                  )
-                }
-                className="bg-white text-[#095c7b] hover:bg-sky-50 border border-[#1A3D33]/15 font-bold text-xs h-9 px-3.5 shadow-xs"
+                onClick={navigateToCompleteInvoicing}
+                disabled={loading || loadingInvoices || franchiseeScopedCompanies.length === 0}
+                className="bg-[#095c7b] hover:bg-[#07465e] text-white font-semibold text-xs h-9 px-4 shadow-xs transition-colors"
               >
-                <Play className="h-3.5 w-3.5 mr-1.5 fill-[#095c7b]" />
-                {monthlyStats.invoicedCount > 0
-                  ? 'Continue Invoicing Queue'
-                  : 'Start Invoicing Queue'}
+                <MailCheck className="h-4 w-4 mr-1.5" aria-hidden="true" />
+                {monthCompletion
+                  ? `Completed (${selectedMonthLabel})`
+                  : `Complete Invoicing for ${selectedMonthLabel}`}
               </Button>
-            )}
+            </div>
 
-            <Button
-              size="sm"
-              onClick={navigateToCompleteInvoicing}
-              disabled={loading || loadingInvoices || franchiseeScopedCompanies.length === 0}
-              className="bg-[#095c7b] hover:bg-[#07465e] text-white font-bold text-xs h-9 px-4 shadow-xs"
+            <div
+              className="inline-flex items-center rounded-lg border border-[#1A3D33]/15 bg-white shadow-xs divide-x divide-[#1A3D33]/10 overflow-hidden"
+              role="group"
+              aria-label="Invoicing utilities"
             >
-              <MailCheck className="h-4 w-4 mr-1.5" />
-              {monthCompletion
-                ? `Completed (${selectedMonthLabel})`
-                : `Complete Invoicing for ${selectedMonthLabel}`}
-            </Button>
+              {canImportTemplates && (
+                <button
+                  type="button"
+                  onClick={() => setIsImportTemplatesDialogOpen(true)}
+                  disabled={loading || loadingInvoices}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-[#1A3D33] hover:bg-slate-50 disabled:opacity-50 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#095c7b]"
+                  title="Bulk import customer invoicing templates via CSV (Admin, SuperAdmin, Finance Manager only)"
+                >
+                  <Bookmark className="h-3.5 w-3.5 text-[#095c7b]" aria-hidden="true" />
+                  <span>Import Templates</span>
+                </button>
+              )}
 
-            {canImportTemplates && (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setIsImportTemplatesDialogOpen(true)}
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                disabled={loading || loadingInvoices || filteredCompanies.length === 0}
+                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-[#1A3D33] hover:bg-slate-50 disabled:opacity-50 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#095c7b]"
+                title="Export filtered customer invoicing records to CSV"
+              >
+                <Download className="h-3.5 w-3.5 text-[#2A4E43]" aria-hidden="true" />
+                <span>
+                  {exportAccess.canExport || exportAccess.getApprovedGrant('Customer Invoicing CSV')
+                    ? 'Export CSV'
+                    : 'Request Export'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  fetchCompanies();
+                  fetchMonthCompletionStatus();
+                }}
                 disabled={loading || loadingInvoices}
-                className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 font-semibold h-9"
-                title="Bulk import customer invoicing templates via CSV (Admin, SuperAdmin, Finance Manager only)"
+                className="inline-flex items-center gap-1.5 h-8 px-3 text-xs font-medium text-[#1A3D33] hover:bg-slate-50 disabled:opacity-50 disabled:pointer-events-none transition-colors focus-visible:outline-none focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-[#095c7b]"
+                title="Refresh customer invoicing data"
               >
-                <Bookmark className="h-4 w-4 mr-1.5 text-[#095c7b]" aria-hidden="true" />
-                Import Templates
-              </Button>
-            )}
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleExportCsv}
-              disabled={loading || loadingInvoices || filteredCompanies.length === 0}
-              className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 font-medium h-9"
-              title="Export filtered customer invoicing records to CSV"
-            >
-              <Download className="h-4 w-4 mr-1.5" />
-              {exportAccess.canExport || exportAccess.getApprovedGrant('Customer Invoicing CSV')
-                ? 'Export CSV'
-                : 'Request Export'}
-            </Button>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                fetchCompanies();
-                fetchMonthCompletionStatus();
-              }}
-              disabled={loading || loadingInvoices}
-              className="bg-white hover:bg-slate-50 text-[#1A3D33] border-[#1A3D33]/15 font-medium h-9"
-            >
-              <RefreshCw
-                className={`h-4 w-4 mr-1.5 ${loading || loadingInvoices ? 'animate-spin' : ''}`}
-              />
-              Refresh
-            </Button>
+                <RefreshCw
+                  className={`h-3.5 w-3.5 text-[#2A4E43] ${loading || loadingInvoices ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Refresh</span>
+              </button>
+            </div>
           </>
         }
       />
