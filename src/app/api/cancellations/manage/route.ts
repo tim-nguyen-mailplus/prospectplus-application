@@ -9,6 +9,7 @@ import { reactivateLocalMileCompany } from '@/services/localmile-company-service
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 import { processLpoCancellationCascade } from '@/services/lpo-cancellation-cascade-server';
 import { syncCsOutcomeToAccountsEnquiry } from '@/lib/accounts-enquiry-server';
+import { CLEAR_CANCELLATION_FIELDS } from '@/lib/scheduled-cancellation-helper';
 import { RETENTION_STRATEGIES } from '@/lib/types';
 
 const ALLOWED_ROLES = new Set([
@@ -463,27 +464,11 @@ export async function POST(req: NextRequest) {
       ]);
 
       const saveUpdates: Record<string, any> = {
+        ...CLEAR_CANCELLATION_FIELDS,
         status: 'Won',
         customerStatus: 'Won',
         netsuiteLeadStatus: 'CUSTOMER - Signed',
         bucket: 'customer_success',
-        cancellationRequested: false,
-        scheduledCancellation: null,
-        cancellationDate: null,
-        cancellationdate: null,
-        cancellationReason: null,
-        cancellationReasonId: null,
-        cancellationTheme: null,
-        cancellationThemeId: null,
-        cancellationCategory: null,
-        cancellationWhyId: null,
-        cancellationType: null,
-        cancellationProcessedAt: null,
-        cancellationProcessedBy: null,
-        serviceCancelledOnDate: null,
-        serviceCancelledBy: null,
-        cancellationReminderSent: false,
-        statusReason: null,
         updatedAt: nowIso,
       };
 

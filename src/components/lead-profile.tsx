@@ -13,6 +13,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { SpecialCustomerBanner } from '@/components/special-customer-banner'
 import { isSpecialCustomer, resolveSpecialCustomerInfo, getSpecialCustomerPrefix } from '@/lib/special-customer-utils'
 import { extractCancellationAttachments, getScheduledCancellationFinishInfo, isScheduledCancellationActive } from '@/lib/scheduled-cancellation-helper'
+import { RetentionHistoryCard } from '@/components/customer-success/retention-history-card'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts'
 import Link from 'next/link'
 import {
@@ -434,6 +435,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   const [activeCsRequest, setActiveCsRequest] = useState<any | null>(null);
   const [activeCancellationRequest, setActiveCancellationRequest] = useState<any | null>(null);
   const [processedCancellationRecord, setProcessedCancellationRecord] = useState<any | null>(null);
+  const [savedCancellationHistory, setSavedCancellationHistory] = useState<any[]>([]);
   const [isWithdrawingCancelReq, setIsWithdrawingCancelReq] = useState(false);
   const [isActiveCsDialogOpen, setIsActiveCsDialogOpen] = useState(false);
 
@@ -449,6 +451,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
             setActiveCsRequest(data.activeRequest || null);
             setActiveCancellationRequest(data.activeCancellationRequest || null);
             setProcessedCancellationRecord(data.processedCancellationRequest || null);
+            setSavedCancellationHistory(Array.isArray(data.savedCancellationHistory) ? data.savedCancellationHistory : []);
           }
         }
       } catch (e) {
@@ -8145,6 +8148,9 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
               </div>
 
               <TabsContent value="profile" className="flex flex-col gap-5 mt-0">
+                {savedCancellationHistory.length > 0 && (
+                  <RetentionHistoryCard savedRecords={savedCancellationHistory} />
+                )}
                 {/* 1. Company Details Card (Prospect+ ID & Customer ID Always Visible) */}
                 <Card className="border-slate-200/80 shadow-xs overflow-hidden">
                   <CardHeader className="py-3.5 px-5 bg-slate-50/50 dark:bg-slate-900/30 border-b border-slate-100 flex flex-row flex-wrap items-center justify-between gap-2">

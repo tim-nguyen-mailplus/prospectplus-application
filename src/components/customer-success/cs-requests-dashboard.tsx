@@ -37,6 +37,7 @@ import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button
 import { sendFieldSalesOutcomeToNetSuite } from '@/services/netsuite-field-sales-proxy';
 import { ServiceSelectionDialog } from '@/components/service-selection-dialog';
 import { ManageCancellationDialog } from '@/components/customer-success/manage-cancellation-dialog';
+import { CLEAR_CANCELLATION_FIELDS } from '@/lib/scheduled-cancellation-helper';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
 import { useStagedFilters } from '@/hooks/use-staged-filters';
@@ -1839,13 +1840,11 @@ export default function CSRequestsDashboard() {
         ]);
 
         const saveUpdates: any = {
+          ...CLEAR_CANCELLATION_FIELDS,
           services: editServices,
-          cancellationRequested: false,
           serviceChangeRequested: false,
-          scheduledCancellation: null,
           customerStatus: 'Won',
           bucket: 'customer_success',
-          cancellationType: selectedCancellationType,
         };
 
         if (retentionAcceptanceMode === 'offline_upload' && uploadedDocUrl) {

@@ -523,18 +523,32 @@ export async function GET(request: Request) {
       return getT(b) - getT(a);
     });
 
+    const NON_CANCELLED_STATUSES = new Set([
+      'Saved',
+      'Withdrawn',
+      'Rejected',
+      'Pending',
+      'In Progress',
+      'Save Stage',
+    ]);
+
     const processedCancellationRequest =
-      allCancellationDocs.find(
-        r => r.status === 'Cancelled' || r.status === 'Completed' || r.processedAt || r.cancelledAt || r.serviceCancelledOnDate
-      ) ||
-      allCancellationDocs[0] ||
-      null;
+      allCancellationDocs.find((r) => {
+        const st = String(r.status || '').trim();
+        if (NON_CANCELLED_STATUSES.has(st)) return false;
+        return st === 'Cancelled' || st === 'Completed' || Boolean(r.processedAt || r.cancelledAt || r.serviceCancelledOnDate);
+      }) || null;
+
+    const savedCancellationHistory = allCancellationDocs.filter(
+      (r) => String(r.status || '').trim() === 'Saved'
+    );
 
     return NextResponse.json({
       success: true,
       activeRequest: activeRequests[0] || null,
       activeCancellationRequest,
       processedCancellationRequest,
+      savedCancellationHistory,
       requests: allRequests,
     });
   } catch (error: any) {

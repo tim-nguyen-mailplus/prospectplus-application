@@ -56,6 +56,27 @@ function runTests() {
   );
   passed++;
 
+  // 4b. Saved customer with processedAt & cancellationDate on the Saved request must NOT be active
+  assert.equal(
+    isScheduledCancellationActive(
+      {
+        id: '1782694',
+        status: 'Won',
+        customerStatus: 'Signed',
+        cancellationdate: '2026-11-01',
+      },
+      {
+        status: 'Saved',
+        cancellationDate: '2026-11-01',
+        trueServiceCancellationDate: '2026-11-01',
+        processedAt: '2026-10-27T02:00:00.000Z',
+        savedDate: '2026-10-27',
+      }
+    ),
+    false
+  );
+  passed++;
+
   // 5. Finish date countdown formatting
   const ref = new Date(2026, 10, 17); // Nov 17, 2026
   const future = getScheduledCancellationFinishInfo('2026-11-30', ref);

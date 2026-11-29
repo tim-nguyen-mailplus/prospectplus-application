@@ -112,6 +112,7 @@ import { MobileCallQrButton } from '@/components/telephony/mobile-call-qr-button
 import { formatInTimezone, parseDateString, safeFormatDate, getLeadDisplayDateValue, getLeadDisplayDateLabel, getInvoiceLineItems } from '@/lib/utils'
 import { getMergedCancellationHierarchy, autoMapLostOutcome, getCancellationTypeInfo } from '@/lib/cancellation-reasons-mapper'
 import { extractCancellationAttachments, getScheduledCancellationFinishInfo, isScheduledCancellationActive } from '@/lib/scheduled-cancellation-helper'
+import { RetentionHistoryCard } from '@/components/customer-success/retention-history-card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './ui/dialog'
 import { Label } from './ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
@@ -348,6 +349,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
   const [activeCsRequest, setActiveCsRequest] = useState<any | null>(null);
   const [activeCancellationRequest, setActiveCancellationRequest] = useState<any | null>(null);
   const [processedCancellationRecord, setProcessedCancellationRecord] = useState<any | null>(null);
+  const [savedCancellationHistory, setSavedCancellationHistory] = useState<any[]>([]);
   const [isWithdrawingCancelReq, setIsWithdrawingCancelReq] = useState(false);
   const [isActiveCsDialogOpen, setIsActiveCsDialogOpen] = useState(false);
 
@@ -363,6 +365,7 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
             setActiveCsRequest(data.activeRequest || null);
             setActiveCancellationRequest(data.activeCancellationRequest || null);
             setProcessedCancellationRecord(data.processedCancellationRequest || null);
+            setSavedCancellationHistory(Array.isArray(data.savedCancellationHistory) ? data.savedCancellationHistory : []);
           }
         }
       } catch (e) {
@@ -2579,6 +2582,9 @@ export function CompanyProfile({ initialCompany, onNoteLogged }: CompanyProfileP
 
         <main className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2 flex flex-col gap-6">
+            {savedCancellationHistory.length > 0 && (
+              <RetentionHistoryCard savedRecords={savedCancellationHistory} />
+            )}
             {resolvedCancellation && (resolvedCancellation.isLost || resolvedCancellation.isScheduled) && (
               <Card className="border-rose-200 bg-gradient-to-br from-rose-50/70 via-slate-50/50 to-amber-50/30 dark:from-rose-950/20 dark:via-slate-900/30 dark:to-amber-950/10 shadow-sm overflow-hidden">
                 <CardHeader className="pb-3 border-b border-rose-100 dark:border-rose-900/40 flex flex-row items-center justify-between flex-wrap gap-2 bg-white/60 dark:bg-slate-900/60">

@@ -6,6 +6,38 @@ export interface ScheduledCancellationFinishInfo {
   countdownLabel: string;
 }
 
+export const CLEAR_CANCELLATION_FIELDS: Record<string, null | boolean> = {
+  cancellationRequested: false,
+  cancellationReminderSent: false,
+  scheduledCancellation: null,
+  cancellationDate: null,
+  cancellationdate: null,
+  trueServiceCancellationDate: null,
+  cancellationProcessedAt: null,
+  cancellationProcessedBy: null,
+  serviceCancelledOnDate: null,
+  serviceCancelledBy: null,
+  cancellationTheme: null,
+  cancellationThemeId: null,
+  cancellationCategory: null,
+  cancellationWhy: null,
+  cancellationWhyId: null,
+  cancellationReason: null,
+  cancellationReasonId: null,
+  cancellationType: null,
+  cancellationNotes: null,
+  statusReason: null,
+};
+
+const NON_CANCELLED_REQUEST_STATUSES = new Set([
+  'Saved',
+  'Withdrawn',
+  'Rejected',
+  'Pending',
+  'In Progress',
+  'Save Stage',
+]);
+
 /**
  * Returns true if an active (non-Lost) customer/lead has a processed,
  * future-dated / scheduled cancellation recorded on the company/lead document
@@ -27,8 +59,12 @@ export function isScheduledCancellationActive(
   }
 
   const proc = processedCancellationRecord;
-  if (proc && typeof proc === 'object') {
-    const procStatus = String(proc.status || '').trim();
+  const procStatus = proc && typeof proc === 'object' ? String(proc.status || '').trim() : '';
+  if (procStatus === 'Saved' || procStatus === 'Withdrawn' || procStatus === 'Rejected') {
+    return false;
+  }
+
+  if (proc && typeof proc === 'object' && !NON_CANCELLED_REQUEST_STATUSES.has(procStatus)) {
     const isProcessed =
       procStatus === 'Cancelled' ||
       procStatus === 'Completed' ||
