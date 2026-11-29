@@ -782,10 +782,13 @@ export function CreateInvoiceWorkbench({
     });
   }, [customerQueue, customerSwitcherQuery, queueFilterTab, company.id, isInvoiceLocked]);
 
+  const submitInFlightRef = useRef<boolean>(false);
+
   // Keyboard shortcuts for sequential queue navigation on standalone page (Alt+Left, Alt+Right, Alt+N)
   useEffect(() => {
     if (!isStandalonePage || !onNavigateCustomer) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (submitInFlightRef.current) return;
       if (!e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === 'ArrowLeft' && prevCustomer) {
         e.preventDefault();
@@ -803,6 +806,7 @@ export function CreateInvoiceWorkbench({
   }, [isStandalonePage, onNavigateCustomer, prevCustomer, nextCustomer, nextUninvoicedCustomer]);
 
   const handleClose = () => {
+    if (submitting || submitInFlightRef.current) return;
     if (onCancel) {
       onCancel();
     }
@@ -1008,6 +1012,21 @@ export function CreateInvoiceWorkbench({
 
   // Submission state & error diagnostics
   const [submitting, setSubmitting] = useState<boolean>(false);
+  const updateSubmitting = useCallback((next: boolean) => {
+    submitInFlightRef.current = next;
+    setSubmitting(next);
+  }, []);
+
+  useEffect(() => {
+    if (!submitting) return;
+    setIsCustomerSwitcherOpen(false);
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [submitting]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [errorDetails, setErrorDetails] = useState<{
     message: string;
@@ -2065,7 +2084,7 @@ export function CreateInvoiceWorkbench({
         const resolvedFrequency = isAdhocFreq ? 'Adhoc' : (l.frequency || '');
         const resolvedRateType: 'per_service' | 'monthly' =
           resolvedItemType === 'service' &&
-          (l.rateType === 'monthly' || getCompanyServiceRateType(resolvedCode || resolvedItemName) === 'monthly')
+            (l.rateType === 'monthly' || getCompanyServiceRateType(resolvedCode || resolvedItemName) === 'monthly')
             ? 'monthly'
             : 'per_service';
 
@@ -3495,6 +3514,8 @@ export function CreateInvoiceWorkbench({
   const executeSubmitInvoice = async (
     overrideDecisions?: Record<string, 'moving_forward' | 'one_off'>
   ) => {
+    if (submitting || submitInFlightRef.current) return;
+
     const effectiveDecisions = overrideDecisions || rateDecisionByLineId;
     const shouldUpdateLineRateMovingForward = (lineId: string): boolean => {
       return (effectiveDecisions[lineId] ?? 'moving_forward') !== 'one_off';
@@ -3563,7 +3584,7 @@ export function CreateInvoiceWorkbench({
       }
     }
 
-    setSubmitting(true);
+    updateSubmitting(true);
 
     const targetCustomerId = String(company.id || customerId).trim();
 
@@ -3774,7 +3795,7 @@ export function CreateInvoiceWorkbench({
           variant: 'destructive',
         });
       } finally {
-        setSubmitting(false);
+        updateSubmitting(false);
       }
       return;
     }
@@ -3800,7 +3821,7 @@ export function CreateInvoiceWorkbench({
             description: dupMsg,
             variant: 'destructive',
           });
-          setSubmitting(false);
+          updateSubmitting(false);
           return;
         }
       }
@@ -3819,7 +3840,7 @@ export function CreateInvoiceWorkbench({
         setErrorMessage(
           `Cannot bill other services: No linked end-customer account was found for ${company.companyName || 'this customer'}. Please link an account first or remove non-Counter Banking line items.`
         );
-        setSubmitting(false);
+        updateSubmitting(false);
         return;
       }
 
@@ -4116,7 +4137,7 @@ export function CreateInvoiceWorkbench({
           variant: 'destructive'
         });
       } finally {
-        setSubmitting(false);
+        updateSubmitting(false);
       }
       return;
     }
@@ -4371,13 +4392,13 @@ export function CreateInvoiceWorkbench({
         variant: 'destructive'
       });
     } finally {
-      setSubmitting(false);
+      updateSubmitting(false);
     }
   };
 
   // Pre-submit check: if any service line rate differs from the companies collection and hasn't been decided, prompt user
   const handleSubmitInvoice = async () => {
-    if (isInvoiceLocked) return;
+    if (isInvoiceLocked || submitting || submitInFlightRef.current) return;
 
     if (!isEditingExistingInvoice) {
       const lineValidation = validateInvoiceLineItemsTotal(lines);
@@ -4595,8 +4616,8 @@ export function CreateInvoiceWorkbench({
           type="button"
           variant="ghost"
           size="sm"
-          disabled={!prevCustomer}
-          onClick={() => prevCustomer && onNavigateCustomer(prevCustomer.id)}
+          disabled={!prevCustomer || submitting}
+          onClick={() => !submitting && prevCustomer && onNavigateCustomer(prevCustomer.id)}
           className="h-8 px-2.5 text-xs font-medium text-slate-700 hover:bg-white disabled:opacity-40"
           title={prevCustomer ? `Previous: ${prevCustomer.companyName}` : 'First customer in list'}
         >
@@ -4604,13 +4625,19 @@ export function CreateInvoiceWorkbench({
           <span className="hidden xl:inline">Prev</span>
         </Button>
 
-        <Popover open={isCustomerSwitcherOpen} onOpenChange={setIsCustomerSwitcherOpen}>
+        <Popover
+          open={isCustomerSwitcherOpen && !submitting}
+          onOpenChange={(nextOpen) => {
+            if (!submitting) setIsCustomerSwitcherOpen(nextOpen);
+          }}
+        >
           <PopoverTrigger asChild>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              className="h-8 min-w-[200px] max-w-[290px] justify-between bg-white border-slate-200 text-xs font-semibold text-slate-800 px-3"
+              disabled={submitting}
+              className="h-8 min-w-[200px] max-w-[290px] justify-between bg-white border-slate-200 text-xs font-semibold text-slate-800 px-3 disabled:opacity-60"
             >
               <span className="truncate flex items-center gap-1.5">
                 {currentQueueIndex >= 0 && (
@@ -4756,8 +4783,9 @@ export function CreateInvoiceWorkbench({
           type="button"
           variant="ghost"
           size="sm"
-          disabled={!nextCustomer}
+          disabled={!nextCustomer || submitting}
           onClick={() => {
+            if (submitting) return;
             cancelPendingAutoAdvance();
             if (nextCustomer) onNavigateCustomer(nextCustomer.id);
           }}
@@ -4772,11 +4800,13 @@ export function CreateInvoiceWorkbench({
           <Button
             type="button"
             size="sm"
+            disabled={submitting}
             onClick={() => {
+              if (submitting) return;
               cancelPendingAutoAdvance();
               onNavigateCustomer(nextUninvoicedCustomer.id);
             }}
-            className="h-8 px-3 text-xs font-semibold bg-white text-[#095c7b] hover:bg-sky-50 border border-sky-200 shadow-2xs gap-1"
+            className="h-8 px-3 text-xs font-semibold bg-white text-[#095c7b] hover:bg-sky-50 border border-sky-200 shadow-2xs gap-1 disabled:opacity-40"
             title={`Jump to next uninvoiced customer: ${nextUninvoicedCustomer.companyName}`}
           >
             <SkipForward className="w-3.5 h-3.5" />
@@ -4788,13 +4818,14 @@ export function CreateInvoiceWorkbench({
           type="button"
           role="switch"
           aria-checked={autoAdvanceQueue}
+          disabled={submitting}
           onClick={handleToggleAutoAdvance}
           title={
             autoAdvanceQueue
               ? 'Auto-Advance ON: Automatically jumps to next uninvoiced customer 1.5s after submitting'
               : 'Auto-Advance OFF: Click to automatically jump to next uninvoiced customer after submitting'
           }
-          className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-all cursor-pointer ${autoAdvanceQueue
+          className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1.5 border transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${autoAdvanceQueue
             ? 'bg-emerald-600 text-white border-emerald-700 shadow-2xs hover:bg-emerald-700'
             : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:text-slate-900'
             }`}
@@ -5402,8 +5433,8 @@ export function CreateInvoiceWorkbench({
                     <Badge
                       variant="outline"
                       className={`text-[10px] font-semibold px-2 py-0.5 whitespace-nowrap ${line.segmentTag === 'previous_rate' || line.segmentTag === 'cancelled'
-                          ? 'bg-amber-50 text-amber-800 border-amber-200'
-                          : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-emerald-50 text-emerald-800 border-emerald-200'
                         }`}
                     >
                       {line.segmentStartDate.slice(0, 5)}–{line.segmentEndDate.slice(0, 5)} ·{' '}
@@ -5992,7 +6023,7 @@ export function CreateInvoiceWorkbench({
       {/* 2-Column Split-View: Left Form Editor, Right Live Invoice Document */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 pt-3">
         {/* ================= LEFT COLUMN: FORM EDITOR (7 Cols) ================= */}
-        <div className={`lg:col-span-7 space-y-4 ${isInvoiceLocked ? 'pointer-events-none opacity-75 select-none' : ''}`}>
+        <div className={`lg:col-span-7 space-y-4 ${isInvoiceLocked || submitting ? 'pointer-events-none opacity-75 select-none' : ''}`}>
           {/* Card 1: Customer Details */}
           <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-3">
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
@@ -7031,7 +7062,7 @@ export function CreateInvoiceWorkbench({
                         size="sm"
                         variant="outline"
                         onClick={handleSaveTemplate}
-                        disabled={savingTemplate || lines.length === 0}
+                        disabled={savingTemplate || submitting || lines.length === 0}
                         className="h-7 text-xs gap-1.5 border-teal-300 hover:bg-teal-50 text-teal-800 font-semibold"
                         title="Save current invoice lines and settings as customer template"
                       >
@@ -7085,7 +7116,7 @@ export function CreateInvoiceWorkbench({
                         size="sm"
                         variant="outline"
                         onClick={handleSaveTemplate}
-                        disabled={savingTemplate || lines.length === 0}
+                        disabled={savingTemplate || submitting || lines.length === 0}
                         className="h-6 text-[11px] px-2 gap-1 border-teal-300 bg-white hover:bg-teal-50 text-teal-800 font-semibold"
                         title="Update template with current line items and rates"
                       >
@@ -8087,6 +8118,7 @@ export function CreateInvoiceWorkbench({
                 type="button"
                 variant="ghost"
                 size="sm"
+                disabled={submitting}
                 onClick={onBackToInvoicingHub || handleClose}
                 className="gap-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 font-medium h-9 text-xs"
               >
@@ -8126,6 +8158,13 @@ export function CreateInvoiceWorkbench({
 
             {/* Right: Quick Action Controls */}
             <div className="flex items-center gap-2 sm:gap-2.5">
+              {submitting && (
+                <Badge className="h-9 px-3 bg-amber-50 text-amber-900 border border-amber-300 font-semibold text-xs gap-1.5 animate-pulse">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-700" />
+                  <span className="hidden md:inline">Submitting to NetSuite — navigation locked</span>
+                  <span className="md:hidden">Submitting...</span>
+                </Badge>
+              )}
               {loadingServices && (
                 <div className="flex items-center gap-1.5 text-xs text-slate-400 mr-2">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -8266,8 +8305,23 @@ export function CreateInvoiceWorkbench({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent id="create-invoice-dialog-container" className="max-w-7xl w-[96vw] max-h-[94vh] overflow-y-auto p-4 sm:p-6 bg-[#d0dfcd]">
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (submitting && !nextOpen) return;
+        onOpenChange?.(nextOpen);
+      }}
+    >
+      <DialogContent
+        id="create-invoice-dialog-container"
+        className="max-w-7xl w-[96vw] max-h-[94vh] overflow-y-auto p-4 sm:p-6 bg-[#d0dfcd]"
+        onInteractOutside={(e) => {
+          if (submitting) e.preventDefault();
+        }}
+        onEscapeKeyDown={(e) => {
+          if (submitting) e.preventDefault();
+        }}
+      >
         {/* Header */}
         <DialogHeader className="border-b border-slate-200 pb-3.5 bg-white -mx-4 -mt-4 sm:-mx-6 sm:-mt-6 px-4 py-4 sm:px-6 rounded-t-lg">
           <div className="flex flex-wrap items-center justify-between gap-3">
