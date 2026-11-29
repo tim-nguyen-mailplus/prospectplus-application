@@ -108,6 +108,7 @@ import {
   isEligibleForCustomerInvoicingList,
   isEligibleOrNpCustomerForInvoicing,
   isNpPrefixedCustomer,
+  isDashbackCustomer,
 } from '@/lib/special-customer-utils';
 import {
   resolveCustomerPartnerChannel,
@@ -1887,7 +1888,12 @@ export function CustomerInvoicingClient() {
         const amt = Number(inv.invoiceTotal ?? (inv as any).totalAmount ?? 0);
         if (!isNaN(amt)) totalInvoicedAmount += amt;
       } else {
-        uninvoicedList.push(c);
+        const lastInv = lastInvoicesMap[c.id];
+        const isRestrictedForFranchisee =
+          isFranchisee && (isNpPrefixedCustomer(c) || isDashbackCustomer(c, lastInv));
+        if (!isRestrictedForFranchisee) {
+          uninvoicedList.push(c);
+        }
       }
     }
 
@@ -1898,7 +1904,7 @@ export function CustomerInvoicingClient() {
       totalInvoicedAmount,
       uninvoicedList,
     };
-  }, [visibleFranchiseeScopedCompanies, monthInvoicesMap]);
+  }, [visibleFranchiseeScopedCompanies, monthInvoicesMap, lastInvoicesMap, isFranchisee]);
 
   // Filtered monthly statistics for the KPI cards & filter-region status tabs (respects all active filters except `invoiceStatus`)
   const filteredMonthlyStats = useMemo(() => {
@@ -2216,7 +2222,16 @@ export function CustomerInvoicingClient() {
 
       try {
         const queueList = (sourceList.length > 0 ? sourceList : visibleFranchiseeScopedCompanies)
-          .filter((c) => !isNpPrefixedCustomer(c))
+          .filter((c) => {
+            if (isNpPrefixedCustomer(c)) return false;
+            if (
+              isFranchisee &&
+              isDashbackCustomer(c, monthInvoicesMap[c.id] || lastInvoicesMap[c.id])
+            ) {
+              return false;
+            }
+            return true;
+          })
           .map((c) => buildCustomerQueueItem(c, Boolean(monthInvoicesMap[c.id]), selectedMonth));
         sessionStorage.setItem(
           INVOICING_QUEUE_STORAGE_KEY,
@@ -4817,16 +4832,20 @@ export function CustomerInvoicingClient() {
                                 </Button>
                               )}
                             </div>
-                          ) : isFranchisee && isNpCustomer ? (
+                          ) : isFranchisee && (isNpCustomer || isDashbackAccount) ? (
                             <Button
                               size="sm"
                               variant="outline"
                               disabled
-                              title="Franchisee users cannot create invoices for NP - customers"
+                              title={
+                                isDashbackAccount
+                                  ? 'Dashback invoices are auto-generated in NetSuite — franchisee users cannot create or edit them'
+                                  : 'Franchisee users cannot create invoices for NP - customers'
+                              }
                               className="border-slate-200 bg-slate-50 text-slate-400 font-medium text-xs h-8 px-3 cursor-not-allowed"
                             >
                               <Ban className="h-3.5 w-3.5 mr-1.5" />
-                              Admin Only
+                              {isDashbackAccount ? 'NS Auto Only' : 'Admin Only'}
                             </Button>
                           ) : monthCompletion ? (
                             <Button

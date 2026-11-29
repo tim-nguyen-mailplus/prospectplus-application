@@ -24,7 +24,8 @@ import {
   canFranchiseeAccessLead,
   hasFranchiseeCustomerInvoicingAccess,
 } from '@/lib/lead-permissions';
-import { resolveSpecialCustomerInfo } from '@/lib/special-customer-utils';
+import { resolveSpecialCustomerInfo, isNpPrefixedCustomer } from '@/lib/special-customer-utils';
+import { isEligibleCustomerForBillingMonth } from '@/lib/service-period-proration';
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -390,12 +391,12 @@ export default function FranchiseeHomeClient() {
       franchisee: hasExplicitActiveFran ? activeFranName : userProfile.franchisee,
       linkedFranchisees: hasExplicitActiveFran
         ? [
-            {
-              franchiseeId: String(currentFranId || ''),
-              franchiseeName: activeFranName,
-              relationship: 'owner',
-            },
-          ]
+          {
+            franchiseeId: String(currentFranId || ''),
+            franchiseeName: activeFranName,
+            relationship: 'owner',
+          },
+        ]
         : userProfile.linkedFranchisees,
     });
   }, [userProfile, activeFranName, currentFranId]);
@@ -452,7 +453,7 @@ export default function FranchiseeHomeClient() {
         setAppointments(fetchedAppts);
 
         // Background call to process day-of email reminders for training sessions
-        fetch('/api/calendar/training-reminders').catch(() => {});
+        fetch('/api/calendar/training-reminders').catch(() => { });
       } catch (error) {
         console.error('Failed to load franchisee home data:', error);
       } finally {
@@ -486,8 +487,8 @@ export default function FranchiseeHomeClient() {
 
         const franName =
           activeFranName &&
-          activeFranName !== 'Franchise Territory' &&
-          activeFranName !== 'My Franchise'
+            activeFranName !== 'Franchise Territory' &&
+            activeFranName !== 'My Franchise'
             ? activeFranName
             : userProfile?.franchisee || '';
 
@@ -503,8 +504,7 @@ export default function FranchiseeHomeClient() {
           fetch(
             `/api/invoices/customer-invoicing?franchisee=${encodeURIComponent(
               franName
-            )}&isFranchisee=true&includeInvoices=true${
-              userProfile?.uid ? `&uid=${encodeURIComponent(userProfile.uid)}` : ''
+            )}&isFranchisee=true&includeInvoices=true${userProfile?.uid ? `&uid=${encodeURIComponent(userProfile.uid)}` : ''
             }${userProfile?.email ? `&email=${encodeURIComponent(userProfile.email)}` : ''}`,
             { cache: 'no-store' }
           ).catch(() => null),
@@ -654,22 +654,25 @@ export default function FranchiseeHomeClient() {
     }
   }, [user, userProfile, authLoading, currentFranId, activeFranName, isInvoicingEnabled]);
 
-  // Scope signed companies to active franchisee
+  // Scope signed companies to active franchisee and activeYearMonth eligibility
   const franchiseeScopedCompanies = useMemo(() => {
+    const monthEligible = signedCompanies.filter((c) =>
+      isEligibleCustomerForBillingMonth(c, activeYearMonth)
+    );
     const targetName = (activeFranName !== 'Franchise Territory' && activeFranName !== 'My Franchise'
       ? activeFranName
       : resolvedFranchiseeName || userProfile?.franchisee || ''
     ).trim().toLowerCase();
     const targetId = String(currentFranId || '').trim().toLowerCase();
-    if (!targetName && !targetId) return signedCompanies;
-    return signedCompanies.filter((c) => {
+    if (!targetName && !targetId) return monthEligible;
+    return monthEligible.filter((c) => {
       const cName = String(c.franchisee || '').trim().toLowerCase();
       const cId = String(c.franchisee_id || (c as any).franchiseeId || (c as any).franchiseeInternalId || '').trim().toLowerCase();
       if (targetName && cName) return cName === targetName;
       if (targetId && cId) return cId === targetId;
       return targetName ? cName === targetName : true;
     });
-  }, [signedCompanies, activeFranName, resolvedFranchiseeName, userProfile?.franchisee, currentFranId]);
+  }, [signedCompanies, activeYearMonth, activeFranName, resolvedFranchiseeName, userProfile?.franchisee, currentFranId]);
 
   const companyByIdMap = useMemo(() => {
     return new Map(franchiseeScopedCompanies.map((c) => [c.id, c]));
@@ -803,7 +806,10 @@ export default function FranchiseeHomeClient() {
         return b.totalAmount - a.totalAmount;
       });
 
-    const totalSignedCustomers = franchiseeScopedCompanies.length;
+    const visibleCompanies = franchiseeScopedCompanies.filter(
+      (c) => !isNpPrefixedCustomer(c) || invoicedCompanyIds.has(c.id)
+    );
+    const totalSignedCustomers = visibleCompanies.length;
     const invoicedCustomersCount = invoicedCompanyIds.size;
     const uninvoicedCustomersCount = Math.max(0, totalSignedCustomers - invoicedCustomersCount);
     const completionPct =
@@ -1466,8 +1472,8 @@ export default function FranchiseeHomeClient() {
   const userFirstName = userProfile?.displayName
     ? userProfile.displayName.split(' ')[0]
     : user?.displayName
-    ? user.displayName.split(' ')[0]
-    : 'Franchisee';
+      ? user.displayName.split(' ')[0]
+      : 'Franchisee';
 
   const openQuickView = (type: 'won' | 'quotes' | 'trials' | 'appointments' | 'invoices') => {
     setQuickViewSearch('');
@@ -1630,31 +1636,28 @@ export default function FranchiseeHomeClient() {
           invoicingReminderState.totalSigned > 0 && (
             <section
               aria-label={`Mandatory Monthly Customer Invoicing Alert for ${invoicingReminderState.billingMonthLabel}`}
-              className={`rounded-2xl border bg-white p-5 sm:p-6 shadow-sm transition-all ${
-                invoicingReminderState.uninvoicedCount === 0
+              className={`rounded-2xl border bg-white p-5 sm:p-6 shadow-sm transition-all ${invoicingReminderState.uninvoicedCount === 0
                   ? 'border-rose-300 border-l-4 border-l-rose-600'
                   : 'border-amber-300 border-l-4 border-l-amber-500'
-              }`}
+                }`}
             >
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div className="flex items-start gap-3.5">
                   <div
-                    className={`h-11 w-11 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-                      invoicingReminderState.uninvoicedCount === 0
+                    className={`h-11 w-11 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${invoicingReminderState.uninvoicedCount === 0
                         ? 'bg-rose-100 text-rose-700'
                         : 'bg-amber-100 text-amber-700'
-                    }`}
+                      }`}
                   >
                     <AlertTriangle className="h-5 w-5" aria-hidden="true" />
                   </div>
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-2 flex-wrap">
                       <Badge
-                        className={`text-[10px] font-bold uppercase tracking-wider border-0 ${
-                          invoicingReminderState.uninvoicedCount === 0
+                        className={`text-[10px] font-bold uppercase tracking-wider border-0 ${invoicingReminderState.uninvoicedCount === 0
                             ? 'bg-rose-600 text-white animate-pulse'
                             : 'bg-amber-500 text-white'
-                        }`}
+                          }`}
                       >
                         Mandatory Monthly Task Pending
                       </Badge>
@@ -1912,11 +1915,10 @@ export default function FranchiseeHomeClient() {
                 openQuickView('invoices');
               }
             }}
-            className={`group relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm transition-all duration-200 sm:col-span-2 lg:col-span-1 ${
-              isInvoicingEnabled
+            className={`group relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-sm transition-all duration-200 sm:col-span-2 lg:col-span-1 ${isInvoicingEnabled
                 ? 'hover:shadow-md hover:border-cyan-600/60 hover:-translate-y-0.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-2'
                 : 'opacity-95'
-            }`}
+              }`}
           >
             <div className="h-1 w-full bg-gradient-to-r from-[#095c7b] via-cyan-600 to-emerald-500" aria-hidden="true" />
             <CardContent className="p-5 flex flex-col justify-between gap-4">
@@ -2135,11 +2137,10 @@ export default function FranchiseeHomeClient() {
                         <div
                           className="w-full h-full origin-left bg-sky-600 rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
                           style={{
-                            transform: `scaleX(${
-                              monthlyInvoiceAnalytics.totalInvoicedAmount > 0
+                            transform: `scaleX(${monthlyInvoiceAnalytics.totalInvoicedAmount > 0
                                 ? Math.min(100, Math.round((monthlyInvoiceAnalytics.servicesLineRevenue / monthlyInvoiceAnalytics.totalInvoicedAmount) * 100)) / 100
                                 : 0
-                            })`,
+                              })`,
                           }}
                         />
                       </div>
@@ -2174,11 +2175,10 @@ export default function FranchiseeHomeClient() {
                         <div
                           className="w-full h-full origin-left bg-violet-600 rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
                           style={{
-                            transform: `scaleX(${
-                              monthlyInvoiceAnalytics.totalInvoicedAmount > 0
+                            transform: `scaleX(${monthlyInvoiceAnalytics.totalInvoicedAmount > 0
                                 ? Math.min(100, Math.round((monthlyInvoiceAnalytics.productsLineRevenue / monthlyInvoiceAnalytics.totalInvoicedAmount) * 100)) / 100
                                 : 0
-                            })`,
+                              })`,
                           }}
                         />
                       </div>
@@ -2216,11 +2216,10 @@ export default function FranchiseeHomeClient() {
                         <div
                           className="w-full h-full origin-left bg-emerald-600 rounded-full transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]"
                           style={{
-                            transform: `scaleX(${
-                              monthlyInvoiceAnalytics.totalSignedCustomers > 0
+                            transform: `scaleX(${monthlyInvoiceAnalytics.totalSignedCustomers > 0
                                 ? Math.min(100, Math.round((monthlyInvoiceAnalytics.invoicedCustomersCount / monthlyInvoiceAnalytics.totalSignedCustomers) * 100)) / 100
                                 : 0
-                            })`,
+                              })`,
                           }}
                         />
                       </div>
@@ -2248,11 +2247,10 @@ export default function FranchiseeHomeClient() {
                       <button
                         type="button"
                         onClick={() => applyInvoiceFilters((prev) => ({ ...prev, selectedInvoiceTypeFilter: 'all' }))}
-                        className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-                          invoiceDraftFilters.selectedInvoiceTypeFilter === 'all'
+                        className={`text-left p-3.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-2 ${invoiceDraftFilters.selectedInvoiceTypeFilter === 'all'
                             ? 'bg-[#095c7b] text-white border-[#095c7b] shadow-sm ring-2 ring-[#095c7b]/30'
                             : 'bg-slate-50/80 hover:bg-white text-slate-800 border-slate-200/90 hover:border-[#095c7b]/40'
-                        }`}
+                          }`}
                       >
                         <div className="flex items-center justify-between gap-1.5">
                           <span className={`text-xs font-extrabold truncate ${invoiceDraftFilters.selectedInvoiceTypeFilter === 'all' ? 'text-white' : 'text-slate-800'}`}>
@@ -2260,9 +2258,8 @@ export default function FranchiseeHomeClient() {
                           </span>
                           <Badge
                             variant="secondary"
-                            className={`text-[10px] font-bold px-1.5 py-0 tabular-nums ${
-                              invoiceDraftFilters.selectedInvoiceTypeFilter === 'all' ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-700'
-                            }`}
+                            className={`text-[10px] font-bold px-1.5 py-0 tabular-nums ${invoiceDraftFilters.selectedInvoiceTypeFilter === 'all' ? 'bg-white/20 text-white' : 'bg-slate-200/80 text-slate-700'
+                              }`}
                           >
                             {monthlyInvoiceAnalytics.totalInvoicesCount}
                           </Badge>
@@ -2330,19 +2327,17 @@ export default function FranchiseeHomeClient() {
                           >
                             <div className="flex items-center justify-between gap-1.5">
                               <span
-                                className={`text-xs font-extrabold truncate ${
-                                  isSelected ? 'text-white' : 'text-slate-800'
-                                }`}
+                                className={`text-xs font-extrabold truncate ${isSelected ? 'text-white' : 'text-slate-800'
+                                  }`}
                               >
                                 {item.type}
                               </span>
                               <Badge
                                 variant="outline"
-                                className={`text-[10px] font-bold px-1.5 py-0 tabular-nums ${
-                                  isSelected
+                                className={`text-[10px] font-bold px-1.5 py-0 tabular-nums ${isSelected
                                     ? 'bg-white/20 text-white border-white/30'
                                     : badgeClasses
-                                }`}
+                                  }`}
                               >
                                 {item.count}
                               </Badge>
@@ -2350,9 +2345,8 @@ export default function FranchiseeHomeClient() {
 
                             <div className="space-y-1.5">
                               <div
-                                className={`text-lg font-extrabold tabular-nums tracking-tight ${
-                                  isSelected ? 'text-[#eaf143]' : amountColor
-                                }`}
+                                className={`text-lg font-extrabold tabular-nums tracking-tight ${isSelected ? 'text-[#eaf143]' : amountColor
+                                  }`}
                               >
                                 ${item.totalAmount.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                               </div>
@@ -3234,11 +3228,10 @@ export default function FranchiseeHomeClient() {
                                 type="button"
                                 variant={selectedSlot === slotLabel ? 'default' : 'outline'}
                                 onClick={() => setSelectedSlot(slotLabel)}
-                                className={`text-xs font-bold justify-center h-10 ${
-                                  selectedSlot === slotLabel
+                                className={`text-xs font-bold justify-center h-10 ${selectedSlot === slotLabel
                                     ? 'bg-[#095c7b] text-white'
                                     : 'border-slate-300 hover:border-[#095c7b] text-slate-700'
-                                }`}
+                                  }`}
                               >
                                 <Clock className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
                                 {slotLabel}
@@ -3378,8 +3371,8 @@ export default function FranchiseeHomeClient() {
                         {activeQuickViewModal === 'appointments'
                           ? 'Appointments'
                           : activeQuickViewModal === 'invoices'
-                          ? 'Invoices'
-                          : 'Leads'}
+                            ? 'Invoices'
+                            : 'Leads'}
                       </Badge>
                     </div>
 
@@ -3389,13 +3382,12 @@ export default function FranchiseeHomeClient() {
                       <Input
                         type="text"
                         aria-label="Search records"
-                        placeholder={`Search ${
-                          activeQuickViewModal === 'appointments'
+                        placeholder={`Search ${activeQuickViewModal === 'appointments'
                             ? 'appointments or leads'
                             : activeQuickViewModal === 'invoices'
-                            ? 'customer, invoice # or type'
-                            : 'company, contact or status'
-                        }...`}
+                              ? 'customer, invoice # or type'
+                              : 'company, contact or status'
+                          }...`}
                         value={quickViewSearch}
                         onChange={(e) => setQuickViewSearch(e.target.value)}
                         className="pl-9 text-xs h-9 bg-slate-50 border-slate-200"

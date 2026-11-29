@@ -19,7 +19,12 @@ import {
 } from '@/lib/lead-permissions';
 import { canCreateCustomerInvoice } from '@/lib/invoice-services-catalog';
 import { isEligibleCustomerForBillingMonth, buildCustomerQueueItem } from '@/lib/service-period-proration';
-import { resolveSpecialCustomerInfo, isEligibleForCustomerInvoicingList, isNpPrefixedCustomer } from '@/lib/special-customer-utils';
+import {
+  resolveSpecialCustomerInfo,
+  isEligibleForCustomerInvoicingList,
+  isNpPrefixedCustomer,
+  isDashbackCustomer,
+} from '@/lib/special-customer-utils';
 import type { Lead, Invoice } from '@/lib/types';
 import { Loader, FullScreenLoader } from '@/components/ui/loader';
 import { useAuth } from '@/hooks/use-auth';
@@ -148,6 +153,7 @@ export default function CreateCompanyInvoicePage() {
         if (isMounted) setIsMonthLocked(locked);
 
         // Load or construct sequential customer queue
+        const isFranUser = Boolean(userProfile && isFranchiseeRole(userProfile) && !isSuperAdmin);
         let loadedQueue: CustomerQueueItem[] = [];
         try {
           const rawStored = sessionStorage.getItem(INVOICING_QUEUE_STORAGE_KEY);
@@ -160,9 +166,15 @@ export default function CreateCompanyInvoicePage() {
               parsed.customers.some((c: any) => c.id === id)
             ) {
               const freshItem = buildCustomerQueueItem(companyData, Boolean(monthInv), activeMonth);
-              loadedQueue = parsed.customers.map((c: any) =>
-                c.id === id ? { ...c, ...freshItem } : c
-              );
+              loadedQueue = parsed.customers
+                .map((c: any) => (c.id === id ? { ...c, ...freshItem } : c))
+                .filter((c: any) => {
+                  if (c.isNpCustomer || /^np\s*-/i.test(c.companyName || '')) return false;
+                  if (isFranUser && (c.isDashback || /^\[?dashback\]?\s*[-:–—]/i.test(c.companyName || ''))) {
+                    return false;
+                  }
+                  return true;
+                });
               try {
                 sessionStorage.setItem(
                   INVOICING_QUEUE_STORAGE_KEY,
@@ -211,7 +223,7 @@ export default function CreateCompanyInvoicePage() {
                 if (qRes && qRes.ok) {
                   const qData = await qRes.json();
                   if (qData?.success && Array.isArray(qData.companies)) {
-                    signed = qData.companies
+                    const prelimSigned = qData.companies
                       .filter(
                         (c: Lead) =>
                           isEligibleCustomerForBillingMonth(c, activeMonth) &&
@@ -223,10 +235,15 @@ export default function CreateCompanyInvoicePage() {
                       );
                     const resolved = resolveInvoicesForMonthFromGrouped(
                       qData.groupedInvoices || {},
-                      signed.map((c) => c.id),
+                      prelimSigned.map((c: Lead) => c.id),
                       activeMonth
                     );
                     monthInvoicesMap = resolved.monthInvoicesMap;
+                    signed = isFranUser
+                      ? prelimSigned.filter(
+                          (c: Lead) => !isDashbackCustomer(c, monthInvoicesMap[c.id])
+                        )
+                      : prelimSigned;
                   }
                 }
 
@@ -253,6 +270,11 @@ export default function CreateCompanyInvoicePage() {
                     activeMonth
                   );
                   monthInvoicesMap = invMaps.monthInvoicesMap;
+                  if (isFranUser) {
+                    signed = signed.filter(
+                      (c) => !isDashbackCustomer(c, monthInvoicesMap[c.id])
+                    );
+                  }
                 }
 
                 if (!isMounted) return;
@@ -421,8 +443,12 @@ export default function CreateCompanyInvoicePage() {
 
   const isFranchiseeUser = Boolean(userProfile && isFranchiseeRole(userProfile) && !isSuperAdmin);
   const isNpCustomer = isNpPrefixedCustomer(company);
+  const isDashbackAccount = isDashbackCustomer(company, existingMonthInvoice);
   if (isFranchiseeUser && isNpCustomer && !existingMonthInvoice) {
     return <AccessDenied customPageName="NP - Customer Invoicing (Admin Only)" />;
+  }
+  if (isFranchiseeUser && isDashbackAccount && !existingMonthInvoice) {
+    return <AccessDenied customPageName="Dashback Invoicing (NetSuite Auto-Generated)" />;
   }
 
   const returnPath = `/${company.isCompany ? 'companies' : 'leads'}/${company.id}?tab=invoices`;
@@ -433,7 +459,7 @@ export default function CreateCompanyInvoicePage() {
       isStandalonePage={true}
       initialBillingMonth={activeMonth}
       existingMonthInvoice={existingMonthInvoice}
-      isMonthLocked={isMonthLocked || (isFranchiseeUser && isNpCustomer)}
+      isMonthLocked={isMonthLocked || (isFranchiseeUser && (isNpCustomer || isDashbackAccount))}
       customerQueue={customerQueue}
       onNavigateCustomer={handleNavigateCustomer}
       onBackToInvoicingHub={handleBackToInvoicingHub}

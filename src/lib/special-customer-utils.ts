@@ -1,4 +1,5 @@
 import { Lead, SpecialCustomerType, SpecialBillingRole } from './types';
+import { resolveCustomerPartnerChannel } from './financial-reporting-helper';
 
 export type { SpecialCustomerType, SpecialBillingRole };
 
@@ -136,6 +137,18 @@ export function isNpPrefixedCustomer(leadOrCompany?: Partial<Lead> | any): boole
   if (!leadOrCompany) return false;
   const rawName = String(leadOrCompany.companyName || leadOrCompany.name || '').trim();
   return /^np\s*-/i.test(rawName);
+}
+
+/**
+ * Returns true if a company or invoice belongs to the Dashback partner channel.
+ * Dashback service invoices are auto-generated in NetSuite and cannot be created or edited by franchisees.
+ */
+export function isDashbackCustomer(
+  leadOrCompany?: Partial<Lead> | any,
+  invoiceData?: any
+): boolean {
+  if (!leadOrCompany && !invoiceData) return false;
+  return resolveCustomerPartnerChannel(leadOrCompany || {}, invoiceData || {}) === 'Dashback';
 }
 
 /**

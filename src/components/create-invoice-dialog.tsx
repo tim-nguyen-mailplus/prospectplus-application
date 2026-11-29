@@ -135,7 +135,13 @@ import {
   calculateFuelSurchargeBaseSubtotal,
   calculateFuelSurchargeAmount
 } from '@/lib/invoice-services-catalog';
-import { resolveSpecialCustomerInfo, cleanSpecialCustomerName, isSpecialCustomer } from '@/lib/special-customer-utils';
+import {
+  resolveSpecialCustomerInfo,
+  cleanSpecialCustomerName,
+  isSpecialCustomer,
+  isDashbackCustomer,
+  isNpPrefixedCustomer,
+} from '@/lib/special-customer-utils';
 import {
   resolveServiceBillingSegments,
   resolveCompanyCancellationYmd,
@@ -146,7 +152,7 @@ import {
   type ScheduledServiceChangeInput,
   type ServiceSegmentTag,
 } from '@/lib/service-period-proration';
-import { isSignedOrWonCompany, isLostCustomerOrLead, canEditCompanyInvoicingAndFuelRules } from '@/lib/lead-permissions';
+import { isSignedOrWonCompany, isLostCustomerOrLead, canEditCompanyInvoicingAndFuelRules, isFranchiseeRole as checkIsFranchiseeRole } from '@/lib/lead-permissions';
 import {
   calculateBillableLineItemsTotal,
   validateInvoiceLineItemsTotal,
@@ -690,47 +696,69 @@ export function CreateInvoiceWorkbench({
     }
   }, [company?.id, activeBillingYearMonth, validExistingMonthInvoice, deletedInvoiceOverride]);
 
+  const isFranchiseeUser = Boolean(
+    userProfile && checkIsFranchiseeRole(userProfile) && !isSuperAdmin
+  );
+  const isRestrictedPartnerForFranchisee = Boolean(
+    isFranchiseeUser &&
+      (isNpPrefixedCustomer(company) ||
+        isDashbackCustomer(company, validExistingMonthInvoice))
+  );
+
   const hasExistingInvoice = Boolean(submittedInvoiceId || validExistingMonthInvoice);
   const isPeriodCompletedLocked = Boolean(
-    isMonthLocked || (validExistingMonthInvoice as any)?.isLocked
+    isMonthLocked ||
+      (validExistingMonthInvoice as any)?.isLocked ||
+      isRestrictedPartnerForFranchisee
   );
   const isInvoiceLocked = Boolean(
     (hasExistingInvoice && !isEditingExistingInvoice) || isPeriodCompletedLocked
   );
 
   // Customer Queue Navigation Helpers
+  const effectiveCustomerQueue = useMemo(() => {
+    if (!customerQueue || customerQueue.length === 0) return [];
+    return customerQueue.filter((c) => {
+      if (c.isNpCustomer || /^np\s*-/i.test(c.companyName || '')) return false;
+      if (isFranchiseeUser && (c.isDashback || /^\[?dashback\]?\s*[-:–—]/i.test(c.companyName || ''))) {
+        return false;
+      }
+      return true;
+    });
+  }, [customerQueue, isFranchiseeUser]);
+
   const currentQueueIndex = useMemo(() => {
-    if (!customerQueue || customerQueue.length === 0) return -1;
-    return customerQueue.findIndex((c) => c.id === company.id);
-  }, [customerQueue, company.id]);
+    if (!effectiveCustomerQueue || effectiveCustomerQueue.length === 0) return -1;
+    return effectiveCustomerQueue.findIndex((c) => c.id === company.id);
+  }, [effectiveCustomerQueue, company.id]);
 
   const prevCustomer = useMemo(() => {
     if (currentQueueIndex <= 0) return null;
-    return customerQueue[currentQueueIndex - 1] || null;
-  }, [customerQueue, currentQueueIndex]);
+    return effectiveCustomerQueue[currentQueueIndex - 1] || null;
+  }, [effectiveCustomerQueue, currentQueueIndex]);
 
   const nextCustomer = useMemo(() => {
-    if (currentQueueIndex < 0 || currentQueueIndex >= customerQueue.length - 1) return null;
-    return customerQueue[currentQueueIndex + 1] || null;
-  }, [customerQueue, currentQueueIndex]);
+    if (currentQueueIndex < 0 || currentQueueIndex >= effectiveCustomerQueue.length - 1) return null;
+    return effectiveCustomerQueue[currentQueueIndex + 1] || null;
+  }, [effectiveCustomerQueue, currentQueueIndex]);
 
   const nextUninvoicedCustomer = useMemo(() => {
-    if (!customerQueue || customerQueue.length === 0) return null;
+    if (!effectiveCustomerQueue || effectiveCustomerQueue.length === 0) return null;
     const isActionable = (item: CustomerQueueItem) =>
       !item.isInvoiced && item.isEligible !== false && item.id !== company.id;
     const startIdx = currentQueueIndex >= 0 ? currentQueueIndex + 1 : 0;
-    for (let i = startIdx; i < customerQueue.length; i++) {
-      if (isActionable(customerQueue[i])) {
-        return customerQueue[i];
+    for (let i = startIdx; i < effectiveCustomerQueue.length; i++) {
+      if (isActionable(effectiveCustomerQueue[i])) {
+        return effectiveCustomerQueue[i];
       }
     }
     for (let i = 0; i < startIdx; i++) {
-      if (isActionable(customerQueue[i])) {
-        return customerQueue[i];
+      if (isActionable(effectiveCustomerQueue[i])) {
+        return effectiveCustomerQueue[i];
       }
     }
     return null;
-  }, [customerQueue, currentQueueIndex, company.id]);
+  }, [effectiveCustomerQueue, currentQueueIndex, company.id]);
 
   const triggerAutoAdvanceIfEnabled = () => {
     if (!isStandalonePage || !autoAdvanceQueue || !nextUninvoicedCustomer || !onNavigateCustomer) {
@@ -751,7 +779,7 @@ export function CreateInvoiceWorkbench({
   const queueStats = useMemo(() => {
     let invoiced = 0;
     let cancelled = 0;
-    for (const item of customerQueue) {
+    for (const item of effectiveCustomerQueue) {
       const isDone = Boolean(item.isInvoiced || (item.id === company.id && isInvoiceLocked));
       if (isDone) {
         invoiced++;
@@ -760,16 +788,16 @@ export function CreateInvoiceWorkbench({
       }
     }
     return {
-      total: customerQueue.length,
+      total: effectiveCustomerQueue.length,
       invoiced,
       cancelled,
-      pending: Math.max(0, customerQueue.length - invoiced - cancelled),
+      pending: Math.max(0, effectiveCustomerQueue.length - invoiced - cancelled),
     };
-  }, [customerQueue, company.id, isInvoiceLocked]);
+  }, [effectiveCustomerQueue, company.id, isInvoiceLocked]);
 
   const filteredQueueCustomers = useMemo(() => {
     const q = customerSwitcherQuery.trim().toLowerCase();
-    return customerQueue.filter((c) => {
+    return effectiveCustomerQueue.filter((c) => {
       const isDone = Boolean(c.isInvoiced || (c.id === company.id && isInvoiceLocked));
       const isCancelledIneligible = !isDone && c.isEligible === false;
       if (queueFilterTab === 'pending' && (isDone || isCancelledIneligible)) return false;
@@ -780,7 +808,7 @@ export function CreateInvoiceWorkbench({
         String(c.entityId || c.id || '').toLowerCase().includes(q)
       );
     });
-  }, [customerQueue, customerSwitcherQuery, queueFilterTab, company.id, isInvoiceLocked]);
+  }, [effectiveCustomerQueue, customerSwitcherQuery, queueFilterTab, company.id, isInvoiceLocked]);
 
   const submitInFlightRef = useRef<boolean>(false);
 
@@ -4607,7 +4635,7 @@ export function CreateInvoiceWorkbench({
     );
 
   const renderQueueSwitcher = () => {
-    if (!customerQueue || customerQueue.length === 0 || !onNavigateCustomer) {
+    if (!effectiveCustomerQueue || effectiveCustomerQueue.length === 0 || !onNavigateCustomer) {
       return null;
     }
     return (
@@ -4642,7 +4670,7 @@ export function CreateInvoiceWorkbench({
               <span className="truncate flex items-center gap-1.5">
                 {currentQueueIndex >= 0 && (
                   <span className="text-[10px] font-mono bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded">
-                    {currentQueueIndex + 1}/{customerQueue.length}
+                    {currentQueueIndex + 1}/{effectiveCustomerQueue.length}
                   </span>
                 )}
                 <span className="truncate">{company.companyName}</span>
@@ -4937,7 +4965,7 @@ export function CreateInvoiceWorkbench({
                     </h2>
                     {currentQueueIndex >= 0 && (
                       <span className="text-[11px] font-mono bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md border border-slate-200">
-                        Queue {currentQueueIndex + 1} of {customerQueue.length}
+                        Queue {currentQueueIndex + 1} of {effectiveCustomerQueue.length}
                       </span>
                     )}
                   </div>
@@ -5003,7 +5031,7 @@ export function CreateInvoiceWorkbench({
                   </Button>
                 ) : null}
 
-                {customerQueue && customerQueue.length > 0 && onNavigateCustomer && (
+                {effectiveCustomerQueue && effectiveCustomerQueue.length > 0 && onNavigateCustomer && (
                   <div className="grid grid-cols-2 gap-2">
                     <Button
                       type="button"
@@ -5054,7 +5082,7 @@ export function CreateInvoiceWorkbench({
                 </div>
               </div>
 
-              {customerQueue && customerQueue.length > 0 && onNavigateCustomer && (
+              {effectiveCustomerQueue && effectiveCustomerQueue.length > 0 && onNavigateCustomer && (
                 <p className="text-[11px] text-slate-400 text-center pt-1 border-t border-slate-100">
                   Keyboard shortcuts: <kbd className="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded font-mono text-[10px]">Alt+N</kbd> Next Uninvoiced &bull;{' '}
                   <kbd className="px-1.5 py-0.5 bg-slate-100 text-slate-600 rounded font-mono text-[10px]">Alt+←/→</kbd> Prev / Next

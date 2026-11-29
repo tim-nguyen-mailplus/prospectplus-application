@@ -15,7 +15,7 @@ import {
 } from '@/lib/invoice-services-catalog';
 import { calculateMonthlyValue } from '@/lib/mrr';
 import { canAccessCustomerInvoicing, isFranchiseeRole, isLostCustomerOrLead } from '@/lib/lead-permissions';
-import { isNpPrefixedCustomer } from '@/lib/special-customer-utils';
+import { isDashbackCustomer, isNpPrefixedCustomer } from '@/lib/special-customer-utils';
 import { getInvoiceLineItems } from '@/lib/utils';
 import { validateInvoiceLineItemsTotal } from '@/lib/invoice-line-validation';
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
@@ -440,6 +440,16 @@ export async function POST(req: NextRequest) {
         {
           success: false,
           error: 'Franchisee users are not permitted to create invoices for NP - customers.',
+        },
+        { status: 403 }
+      );
+    }
+    if (isFranchiseeRequestor && isDashbackCustomer(companyData, body)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            'Dashback service invoices are auto-generated in NetSuite and cannot be created or edited by franchisee users.',
         },
         { status: 403 }
       );

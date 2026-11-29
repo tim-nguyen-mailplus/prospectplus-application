@@ -17,7 +17,8 @@ import {
   calculateFuelSurchargeAmount,
 } from '@/lib/invoice-services-catalog';
 import { calculateMonthlyValue } from '@/lib/mrr';
-import { canAccessCustomerInvoicing, isLostCustomerOrLead } from '@/lib/lead-permissions';
+import { canAccessCustomerInvoicing, isFranchiseeRole, isLostCustomerOrLead } from '@/lib/lead-permissions';
+import { isDashbackCustomer, isNpPrefixedCustomer } from '@/lib/special-customer-utils';
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 import { markCapturedExtrasAsInvoiced } from '@/lib/captured-extras-server';
 
@@ -96,6 +97,7 @@ async function handleInvoiceUpdate(req: NextRequest) {
     const API_KEY = process.env.PROSPECTPLUS_API_KEY || process.env.NETSUITE_API_KEY;
 
     let isAllowedUser = Boolean(API_KEY && providedKey === API_KEY);
+    let requestorUserData: any = null;
 
     if (!isAllowedUser) {
       const normalizedRole = String(requestorRole || '').trim().toLowerCase();
@@ -108,6 +110,7 @@ async function handleInvoiceUpdate(req: NextRequest) {
         const userDoc = await db.collection('users').doc(requestorUid).get();
         if (userDoc.exists) {
           const userData = { uid: requestorUid, ...userDoc.data() };
+          requestorUserData = userData;
           isAllowedUser =
             canCreateCustomerInvoice(userData as any) ||
             canAccessCustomerInvoicing(userData as any) ||
@@ -253,6 +256,39 @@ async function handleInvoiceUpdate(req: NextRequest) {
       } catch (cgErr) {
         console.warn('[API /api/invoices/update] collectionGroup fallback warning:', cgErr);
       }
+    }
+
+    // 3a. Enforce Franchisee restrictions on NP - and Dashback invoices
+    const compDataForAuth = companyDocSnap?.exists ? companyDocSnap.data() || {} : {};
+    const isFranchiseeRequestor = isFranchiseeRole(
+      requestorUserData || {
+        role: requestorRole as any,
+        activeRole: requestorRole as any,
+      }
+    );
+    if (isFranchiseeRequestor && isNpPrefixedCustomer(compDataForAuth)) {
+      return NextResponse.json(
+        {
+          success: false,
+          isLocked: true,
+          error: 'Franchisee users are not permitted to edit invoices for NP - customers.',
+        },
+        { status: 403 }
+      );
+    }
+    if (
+      isFranchiseeRequestor &&
+      isDashbackCustomer(compDataForAuth, existingInvoiceData)
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          isLocked: true,
+          error:
+            'Dashback service invoices are auto-generated in NetSuite and cannot be edited by franchisee users.',
+        },
+        { status: 403 }
+      );
     }
 
     // 3b. Enforce Monthly Invoicing Lock: locked invoices cannot be changed or updated

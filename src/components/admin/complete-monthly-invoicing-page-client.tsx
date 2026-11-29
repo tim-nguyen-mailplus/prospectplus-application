@@ -30,7 +30,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { Lead, Invoice, Franchisee } from '@/lib/types';
 import { isFranchiseeRole, isSignedOrWonCompany, canFranchiseeAccessLead } from '@/lib/lead-permissions';
 import { isEligibleCustomerForBillingMonth, buildCustomerQueueItem } from '@/lib/service-period-proration';
-import { isEligibleForCustomerInvoicingList, isNpPrefixedCustomer } from '@/lib/special-customer-utils';
+import { isEligibleForCustomerInvoicingList, isNpPrefixedCustomer, isDashbackCustomer } from '@/lib/special-customer-utils';
 import { buildFranchiseeLookup, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import {
   getCompaniesFromFirebase,
@@ -494,7 +494,7 @@ export function CompleteMonthlyInvoicingPageClient() {
         invoiced++;
         const amt = Number(inv.invoiceTotal ?? (inv as any).totalAmount ?? 0);
         if (!isNaN(amt)) totalAmt += amt;
-      } else {
+      } else if (!(isFranchisee && isDashbackCustomer(c))) {
         uninvoiced.push(c);
       }
     }
@@ -504,7 +504,7 @@ export function CompleteMonthlyInvoicingPageClient() {
       totalInvoicedAmount: totalAmt,
       uninvoicedCustomers: uninvoiced,
     };
-  }, [franchiseeScopedCompanies, monthInvoicesMap]);
+  }, [franchiseeScopedCompanies, monthInvoicesMap, isFranchisee]);
 
   const isCompletedAndLocked = Boolean(existingCompletion);
 
@@ -1022,9 +1022,13 @@ export function CompleteMonthlyInvoicingPageClient() {
 
   const handleInvoiceCustomerNow = (company: Lead) => {
     try {
-      const queueList = franchiseeScopedCompanies.map((c) =>
-        buildCustomerQueueItem(c, Boolean(monthInvoicesMap[c.id]), billingMonth)
-      );
+      const queueList = franchiseeScopedCompanies
+        .filter((c) => {
+          if (isNpPrefixedCustomer(c)) return false;
+          if (isFranchisee && isDashbackCustomer(c, monthInvoicesMap[c.id])) return false;
+          return true;
+        })
+        .map((c) => buildCustomerQueueItem(c, Boolean(monthInvoicesMap[c.id]), billingMonth));
       sessionStorage.setItem(
         INVOICING_QUEUE_STORAGE_KEY,
         JSON.stringify({

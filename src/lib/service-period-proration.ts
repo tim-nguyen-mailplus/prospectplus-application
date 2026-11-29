@@ -7,6 +7,7 @@ import {
 } from '@/lib/invoice-services-catalog';
 import { normalizeFrequencyDays } from '@/lib/australian-state-holidays';
 import { isLostCustomerOrLead, isSignedOrWonCompany } from '@/lib/lead-permissions';
+import { isDashbackCustomer, isNpPrefixedCustomer } from '@/lib/special-customer-utils';
 
 export interface ServiceHistorySnapshot {
   services?: ServiceSelection[];
@@ -561,6 +562,8 @@ export interface CustomerQueueItem {
   isEligible?: boolean;
   isCancelled?: boolean;
   cancellationYmd?: string | null;
+  isDashback?: boolean;
+  isNpCustomer?: boolean;
 }
 
 /**
@@ -593,5 +596,7 @@ export function buildCustomerQueueItem(
     isEligible,
     isCancelled,
     cancellationYmd,
+    isDashback: isDashbackCustomer(company),
+    isNpCustomer: isNpPrefixedCustomer(company),
   };
 }
