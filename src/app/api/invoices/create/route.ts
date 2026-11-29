@@ -19,6 +19,7 @@ import { isNpPrefixedCustomer } from '@/lib/special-customer-utils';
 import { getInvoiceLineItems } from '@/lib/utils';
 import { validateInvoiceLineItemsTotal } from '@/lib/invoice-line-validation';
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
+import { markCapturedExtrasAsInvoiced } from '@/lib/captured-extras-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -871,6 +872,17 @@ export async function POST(req: NextRequest) {
       linkedBillData = syncResult.bill;
     } catch (billErr) {
       console.warn('[Invoice Create API] Could not sync linked franchisee bill:', billErr);
+    }
+
+    // 5c. Mark any mobile-captured extras included on this invoice as 'invoiced'
+    try {
+      await markCapturedExtrasAsInvoiced(db, {
+        capturedExtraIds: body.capturedExtraIds,
+        items: Array.isArray(body.items) ? body.items : [],
+        invoiceId: String(invoiceId),
+      });
+    } catch (capErr) {
+      console.warn('[Invoice Create API] Could not mark captured_extras as invoiced:', capErr);
     }
 
     // Also mirror the frozen invoice document into leads/{id}/invoices if a matching lead record exists

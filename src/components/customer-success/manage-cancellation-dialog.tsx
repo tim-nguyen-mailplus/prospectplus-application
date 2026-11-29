@@ -28,6 +28,7 @@ import { useToast } from '@/hooks/use-toast';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs } from 'firebase/firestore';
 import { getMergedCancellationHierarchy } from '@/lib/cancellation-reasons-mapper';
+import { isFranchiseeRole } from '@/lib/lead-permissions';
 import { RETENTION_STRATEGIES } from '@/lib/types';
 import {
   AlertTriangle,
@@ -94,6 +95,7 @@ export function ManageCancellationDialog({
 }: ManageCancellationDialogProps) {
   const { user, userProfile } = useAuth();
   const { toast } = useToast();
+  const isFranchiseeUser = isFranchiseeRole(userProfile);
 
   const defaultMode: ManageCancellationMode =
     initialMode || (currentStatus === 'Saved' ? 'mark_cancelled' : 'edit_date');
@@ -222,6 +224,14 @@ export function ManageCancellationDialog({
 
   const handleSubmit = async () => {
     if (!leadId) return;
+    if (isFranchiseeUser) {
+      toast({
+        variant: 'destructive',
+        title: 'Permission Denied',
+        description: 'Franchisees are not permitted to edit cancellation details.',
+      });
+      return;
+    }
 
     if ((mode === 'edit_date' || mode === 'mark_cancelled') && !cancellationDate) {
       toast({
@@ -338,6 +348,10 @@ export function ManageCancellationDialog({
       setSubmitting(false);
     }
   };
+
+  if (isFranchiseeUser) {
+    return null;
+  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

@@ -247,24 +247,7 @@ export async function PATCH(
       });
     }
 
-    // Send franchisee notification email
-    try {
-      const { sendFranchiseeCancellationOutcomeEmail } = await import('@/lib/cancellation-franchisee-email');
-      await sendFranchiseeCancellationOutcomeEmail({
-        outcome: 'Cancelled',
-        leadId: companyId,
-        companyName,
-        cancellationTheme: cancellationTheme || '',
-        cancellationWhy: cancellationCategory || '',
-        cancellationReason: cancellationReason || 'Other',
-        cancellationDate,
-        trueServiceCancellationDate: cancellationDate,
-        cancellationNotes: notes || '',
-        processedBy: cancelledBy,
-      });
-    } catch (franEmailErr) {
-      console.error('[Companies Lost Route] Error sending franchisee cancellation notification email:', franEmailErr);
-    }
+    // Franchisee cancellation outcome email is not sent from the API/CRON /lost endpoint.
 
     // If cancellation date is today or earlier, deactivate in MailPlus and run LPO cancellation cascade immediately
     if (!isFutureCancellation) {

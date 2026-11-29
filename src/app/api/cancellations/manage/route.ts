@@ -58,11 +58,18 @@ async function verifyCaller(uid?: string | null, role?: string | null): Promise<
   const cleanUid = String(uid || '').trim();
   const cleanRole = String(role || '').trim().toLowerCase();
 
+  if (cleanRole === 'franchisee') {
+    return false;
+  }
+
   if (cleanUid) {
     const userDoc = await adminDb.collection('users').doc(cleanUid).get().catch(() => null);
     if (userDoc && userDoc.exists) {
       const uData = userDoc.data() || {};
       const r = String(uData.activeRole || uData.role || '').trim().toLowerCase();
+      if (r === 'franchisee') {
+        return false;
+      }
       if (ALLOWED_ROLES.has(r) || uData.isSuperAdmin === true || uData.isAdmin === true) {
         return true;
       }

@@ -955,7 +955,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
   };
 
   const handleSaveLossReason = async (themeId: string, whyId: string, reasonId: string) => {
-    if (!lead.id) return;
+    if (!lead.id || isFranchiseeUser) return;
 
     const saveAction = async () => {
       setIsSavingLossReason(true);
@@ -12993,30 +12993,34 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
                               {resolvedCancellation.typeInfo.label}
                             </Badge>
                           )}
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setManageCancellationMode('edit_date');
-                              setIsManageCancellationOpen(true);
-                            }}
-                            className="h-8 text-xs border-rose-200 hover:bg-rose-100/50 text-rose-900 font-medium"
-                          >
-                            <Edit className="w-3.5 h-3.5 mr-1 text-rose-600" aria-hidden="true" />
-                            Edit Date &amp; Details
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setManageCancellationMode('mark_saved');
-                              setIsManageCancellationOpen(true);
-                            }}
-                            className="h-8 text-xs border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 font-semibold"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5 mr-1 text-emerald-700" aria-hidden="true" />
-                            Mark as Saved
-                          </Button>
+                          {!isFranchiseeUser && (
+                            <>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setManageCancellationMode('edit_date');
+                                  setIsManageCancellationOpen(true);
+                                }}
+                                className="h-8 text-xs border-rose-200 hover:bg-rose-100/50 text-rose-900 font-medium"
+                              >
+                                <Edit className="w-3.5 h-3.5 mr-1 text-rose-600" aria-hidden="true" />
+                                Edit Date &amp; Details
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setManageCancellationMode('mark_saved');
+                                  setIsManageCancellationOpen(true);
+                                }}
+                                className="h-8 text-xs border-emerald-300 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 font-semibold"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5 mr-1 text-emerald-700" aria-hidden="true" />
+                                Mark as Saved
+                              </Button>
+                            </>
+                          )}
                         </div>
                       </CardHeader>
                       <CardContent className="pt-5 pb-5">
@@ -15761,7 +15765,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       </Dialog>
 
       {/* Manage Cancellation (Edit Date / Details or Mark as Saved) */}
-      {resolvedCancellation && (resolvedCancellation.isLost || resolvedCancellation.isScheduled) && (
+      {!isFranchiseeUser && resolvedCancellation && (resolvedCancellation.isLost || resolvedCancellation.isScheduled) && (
         <ManageCancellationDialog
           open={isManageCancellationOpen}
           onOpenChange={setIsManageCancellationOpen}
@@ -15793,7 +15797,7 @@ export function LeadProfile({ initialLead }: LeadProfileProps) {
       )}
 
       {/* Edit Loss & Cancellation Reason Dialog */}
-      <Dialog open={isEditingLossReason} onOpenChange={setIsEditingLossReason}>
+      <Dialog open={!isFranchiseeUser && isEditingLossReason} onOpenChange={setIsEditingLossReason}>
         <DialogContent className="max-w-xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-rose-900">

@@ -522,7 +522,7 @@ export function CustomerInvoicingClient() {
   } = useStagedFilters({
     selectedMonth: initialPersistedState.selectedMonth,
     filters: initialPersistedState.filters,
-    trackerStatusFilter: 'pending' as 'all' | 'pending' | 'completed',
+    trackerStatusFilter: 'pending' as 'all' | 'pending' | 'started_prospect_plus' | 'completed',
   });
   const { selectedMonth, filters, trackerStatusFilter } = appliedInvoicingState;
 
@@ -768,6 +768,30 @@ export function CustomerInvoicingClient() {
   filtersRef.current = filters;
   const currentPageRef = useRef<number>(currentPage);
   currentPageRef.current = currentPage;
+
+  const [pendingCapturedExtrasByCompanyId, setPendingCapturedExtrasByCompanyId] = useState<
+    Record<string, { count: number; totalQty: number; totalAmount: number }>
+  >({});
+
+  const fetchPendingCapturedExtrasSummary = useCallback((month: string) => {
+    if (!month) return;
+    fetch(`/api/invoices/captured-extras?billingMonth=${encodeURIComponent(month)}&status=pending`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.summaryByCompanyId && typeof data.summaryByCompanyId === 'object') {
+          setPendingCapturedExtrasByCompanyId(data.summaryByCompanyId);
+        } else {
+          setPendingCapturedExtrasByCompanyId({});
+        }
+      })
+      .catch(() => {
+        // Non-blocking badge fetch
+      });
+  }, []);
+
+  useEffect(() => {
+    fetchPendingCapturedExtrasSummary(selectedMonth);
+  }, [selectedMonth, fetchPendingCapturedExtrasSummary]);
 
   const mergeGroupedInvoices = useCallback((incoming: Record<string, Invoice[]>) => {
     if (!incoming || Object.keys(incoming).length === 0) return;
@@ -1922,6 +1946,7 @@ export function CustomerInvoicingClient() {
         name: string;
         totalSigned: number;
         invoicedCount: number;
+        prospectPlusInvoicedCount: number;
         totalAmount: number;
       }
     > = {};
@@ -1931,6 +1956,7 @@ export function CustomerInvoicingClient() {
         name: f.name,
         totalSigned: 0,
         invoicedCount: 0,
+        prospectPlusInvoicedCount: 0,
         totalAmount: 0,
       };
     }
@@ -1951,6 +1977,15 @@ export function CustomerInvoicingClient() {
       if (monthInv) {
         byFranchisee[fName].invoicedCount += 1;
         byFranchisee[fName].totalAmount += parseInvoiceAmount(monthInv);
+        const hasProspectPlusMonthInv = invs.some(
+          (inv) =>
+            !isExcludedCustomerInvoicingInvoice(inv) &&
+            extractInvoiceYearMonth(inv).includes(selectedMonth) &&
+            resolveInvoiceOrigin(inv).key === 'prospectplus_app'
+        );
+        if (hasProspectPlusMonthInv) {
+          byFranchisee[fName].prospectPlusInvoicedCount += 1;
+        }
       }
     }
 
@@ -1997,7 +2032,10 @@ export function CustomerInvoicingClient() {
     const readyButUnmarked = adminFranchiseeTrackerList.filter(
       (f) => !f.isCompleted && f.totalSigned > 0 && f.invoicedCount > 0
     ).length;
-    return { total, completed, pending, readyButUnmarked };
+    const startedProspectPlus = adminFranchiseeTrackerList.filter(
+      (f) => !f.isCompleted && f.prospectPlusInvoicedCount > 0
+    ).length;
+    return { total, completed, pending, readyButUnmarked, startedProspectPlus };
   }, [adminFranchiseeTrackerList]);
 
   const handleSendFranchiseeReminder = useCallback(
@@ -2788,6 +2826,11 @@ export function CustomerInvoicingClient() {
                   <Badge className="bg-amber-100 text-amber-800 hover:bg-amber-100 border-0 text-[10px] font-bold">
                     {adminTrackerSummary.pending} Pending Completion
                   </Badge>
+                  {adminTrackerSummary.startedProspectPlus > 0 && (
+                    <Badge className="bg-sky-100 text-[#095c7b] hover:bg-sky-100 border-0 text-[10px] font-bold">
+                      {adminTrackerSummary.startedProspectPlus} Started in Prospect+
+                    </Badge>
+                  )}
                   {adminTrackerSummary.readyButUnmarked > 0 && (
                     <Badge className="bg-rose-100 text-rose-800 hover:bg-rose-100 border-0 text-[10px] font-bold">
                       {adminTrackerSummary.readyButUnmarked} Invoiced &amp; Unsubmitted
@@ -2861,6 +2904,16 @@ export function CustomerInvoicingClient() {
                     </button>
                     <button
                       type="button"
+                      onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'started_prospect_plus' }))}
+                      className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'started_prospect_plus'
+                        ? 'bg-white text-[#095c7b] shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                    >
+                      Started in Prospect+ ({adminTrackerSummary.startedProspectPlus})
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setDraftInvoicingState((prev) => ({ ...prev, trackerStatusFilter: 'completed' }))}
                       className={`px-3 py-1 rounded-md font-semibold transition-colors ${draftInvoicingState.trackerStatusFilter === 'completed'
                         ? 'bg-white text-emerald-800 shadow-xs'
@@ -2914,16 +2967,29 @@ export function CustomerInvoicingClient() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[360px] overflow-y-auto pr-1">
-                {adminFranchiseeTrackerList
-                  .filter((item) => {
+                {(() => {
+                  const filteredTrackerList = adminFranchiseeTrackerList.filter((item) => {
                     if (trackerStatusFilter === 'pending' && item.isCompleted) return false;
+                    if (
+                      trackerStatusFilter === 'started_prospect_plus' &&
+                      (item.isCompleted || item.prospectPlusInvoicedCount === 0)
+                    ) {
+                      return false;
+                    }
                     if (trackerStatusFilter === 'completed' && !item.isCompleted) return false;
                     if (trackerSearchQuery.trim()) {
                       return item.name.toLowerCase().includes(trackerSearchQuery.trim().toLowerCase());
                     }
                     return true;
-                  })
-                  .map((item) => {
+                  });
+                  if (filteredTrackerList.length === 0) {
+                    return (
+                      <div className="col-span-full py-6 text-center text-xs text-slate-500">
+                        No franchisees match the selected filter.
+                      </div>
+                    );
+                  }
+                  return filteredTrackerList.map((item) => {
                     const isSelectedFran = filters.franchisee === item.name;
                     const isRemindingThis = remindingFranchiseeKey === item.name;
 
@@ -2961,6 +3027,11 @@ export function CustomerInvoicingClient() {
                             <p className="text-[11px] text-slate-500 mt-0.5">
                               {item.invoicedCount} / {item.totalSigned} invoiced ({item.pct}%)
                               {item.totalAmount > 0 ? ` • $${item.totalAmount.toFixed(0)}` : ''}
+                              {item.prospectPlusInvoicedCount > 0 && (
+                                <span className="text-[#095c7b] font-medium">
+                                  {' '}• {item.prospectPlusInvoicedCount} via Prospect+
+                                </span>
+                              )}
                             </p>
                           </div>
 
@@ -3046,7 +3117,8 @@ export function CustomerInvoicingClient() {
                         </div>
                       </div>
                     );
-                  })}
+                  });
+                })()}
               </div>
             </CardContent>
           )}
@@ -4458,6 +4530,17 @@ export function CustomerInvoicingClient() {
                               }
                               return null;
                             })()}
+                            {pendingCapturedExtrasByCompanyId[company.id] && (
+                              <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                <Badge
+                                  variant="outline"
+                                  className="bg-teal-50 text-teal-800 border-teal-300 text-[10px] py-0 h-4 font-semibold gap-1"
+                                  title="Mobile-captured extras pending for this billing month"
+                                >
+                                  +{pendingCapturedExtrasByCompanyId[company.id].count} Mobile Extra{pendingCapturedExtrasByCompanyId[company.id].count === 1 ? '' : 's'} (${pendingCapturedExtrasByCompanyId[company.id].totalAmount.toFixed(2)})
+                                </Badge>
+                              </div>
+                            )}
                             {(() => {
                               const cancelYmd = resolveCompanyCancellationYmd(company);
                               const isLostCancelled =
@@ -4973,6 +5056,7 @@ export function CustomerInvoicingClient() {
             });
             void fetchInvoicesForCompanyIds([createInvoiceCompany.id], true);
             refreshMonthInvoices();
+            fetchPendingCapturedExtrasSummary(selectedMonth);
             setCompanies((prev) =>
               prev.map((c) =>
                 c.id === createInvoiceCompany.id ? { ...c, hasInvoiceTemplate: true } : c

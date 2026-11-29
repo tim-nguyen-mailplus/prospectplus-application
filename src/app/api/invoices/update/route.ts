@@ -19,6 +19,7 @@ import {
 import { calculateMonthlyValue } from '@/lib/mrr';
 import { canAccessCustomerInvoicing, isLostCustomerOrLead } from '@/lib/lead-permissions';
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
+import { markCapturedExtrasAsInvoiced } from '@/lib/captured-extras-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -1089,6 +1090,17 @@ async function handleInvoiceUpdate(req: NextRequest) {
       linkedBillData = syncResult.bill;
     } catch (billErr) {
       console.warn('[API /api/invoices/update] Could not sync linked franchisee bill:', billErr);
+    }
+
+    // Mark any mobile-captured extras included on this invoice update as 'invoiced'
+    try {
+      await markCapturedExtrasAsInvoiced(db, {
+        capturedExtraIds: body.capturedExtraIds,
+        items: Array.isArray(body.items) ? body.items : [],
+        invoiceId: String(netSuiteRes.invoiceId),
+      });
+    } catch (capErr) {
+      console.warn('[API /api/invoices/update] Could not mark captured_extras as invoiced:', capErr);
     }
 
     return NextResponse.json({

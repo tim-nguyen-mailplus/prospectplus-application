@@ -2376,4 +2376,45 @@ export interface ExportRequest {
   rejectionReason?: string;
 }
 
+export type CapturedExtraStatus = 'pending' | 'invoiced' | 'cancelled';
+
+export interface CapturedExtraActor {
+  operatorId?: string;
+  operatorName?: string;
+  franchisee?: string;
+  email?: string;
+  sourceApp?: string;
+}
+
+export interface CapturedExtra {
+  id: string;
+  companyId: string;
+  collectionName: string;
+  companyName: string;
+  netsuiteId?: string;
+  prospectPlusId?: string;
+  franchisee: string;
+  billingMonth: string;
+  serviceDate: string;
+  itemId: string;
+  itemCode: string;
+  itemName: string;
+  itemType: 'extra';
+  isFixedRate: boolean;
+  qty: number;
+  rate: number;
+  amount: number;
+  gstApplicable: 'Yes' | 'No';
+  notes?: string;
+  capturedBy?: CapturedExtraActor;
+  externalCaptureId?: string;
+  rateOverriddenToFixed?: boolean;
+  passedRate?: number;
+  status: CapturedExtraStatus;
+  invoiceId?: string;
+  invoicedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 

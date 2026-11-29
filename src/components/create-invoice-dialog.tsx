@@ -98,7 +98,8 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/use-auth';
 import { firestore } from '@/lib/firebase';
 import { collection, getDocs, query, where, limit, doc, updateDoc, getDoc } from 'firebase/firestore';
-import type { Lead, ServiceSelection, Franchisee, CustomerInvoiceTemplate } from '@/lib/types';
+import type { Lead, ServiceSelection, Franchisee, CustomerInvoiceTemplate, CapturedExtra } from '@/lib/types';
+import { groupCapturedExtrasForInvoice } from '@/lib/captured-extras';
 import {
   getCustomerInvoiceTemplate,
   saveCustomerInvoiceTemplate,
@@ -210,6 +211,8 @@ interface InvoiceLineDraft {
   isHistoricalSegment?: boolean;
   isFutureScheduled?: boolean;
   segmentTag?: ServiceSegmentTag;
+  isMobileCapturedExtra?: boolean;
+  capturedExtraIds?: string[];
 }
 
 export type { CustomerQueueItem };
@@ -1025,6 +1028,8 @@ export function CreateInvoiceWorkbench({
   const [isRateDiffDialogOpen, setIsRateDiffDialogOpen] = useState<boolean>(false);
   const [isZeroLineTotalDialogOpen, setIsZeroLineTotalDialogOpen] = useState<boolean>(false);
   const lineItemsCardRef = useRef<HTMLDivElement | null>(null);
+  const [pendingCapturedExtras, setPendingCapturedExtras] = useState<CapturedExtra[]>([]);
+  const [loadingCapturedExtras, setLoadingCapturedExtras] = useState<boolean>(false);
 
   // Company-scoped addresses (Only addresses belonging to this company and its sites/branches/parent)
   const [companyAddresses, setCompanyAddresses] = useState<Array<{
@@ -1564,6 +1569,97 @@ export function CreateInvoiceWorkbench({
       isMounted = false;
     };
   }, [open]);
+
+  const mergeCapturedExtrasIntoDraftLines = useCallback((
+    currentLines: InvoiceLineDraft[],
+    extras: CapturedExtra[],
+    catalog: ServiceCatalogItem[]
+  ): InvoiceLineDraft[] => {
+    if (!extras || extras.length === 0) return currentLines;
+    const alreadyIncludedIds = new Set<string>();
+    for (const l of currentLines) {
+      if (Array.isArray(l.capturedExtraIds)) {
+        for (const id of l.capturedExtraIds) alreadyIncludedIds.add(id);
+      }
+    }
+    const remaining = extras.filter(ext => !alreadyIncludedIds.has(ext.id));
+    if (remaining.length === 0) return currentLines;
+
+    const grouped = groupCapturedExtrasForInvoice(remaining, catalog);
+    if (grouped.length === 0) return currentLines;
+
+    const appended: InvoiceLineDraft[] = grouped.map((g, idx) => ({
+      id: `line-mobile-extra-${Date.now()}-${idx}-${g.itemId}`,
+      itemId: g.itemId,
+      itemName: g.itemName,
+      itemCode: g.itemCode,
+      displayName: g.itemName,
+      itemType: 'extra',
+      isFixedRate: g.isFixedRate,
+      frequency: 'Adhoc',
+      rateType: 'per_service',
+      qty: g.qty,
+      rate: g.rate,
+      amount: g.amount,
+      itemDetails: g.itemDetails,
+      isAutoCalculated: false,
+      billingTarget: isSecureCashParent ? 'linked' : 'parent',
+      gstApplicable: g.gstApplicable,
+      isMobileCapturedExtra: true,
+      capturedExtraIds: g.capturedExtraIds,
+    }));
+
+    return [...currentLines, ...appended];
+  }, [isSecureCashParent]);
+
+  // Fetch pending mobile-captured extras for this customer & billingMonth
+  useEffect(() => {
+    if (!open || !company?.id || !activeBillingYearMonth) {
+      setPendingCapturedExtras([]);
+      return;
+    }
+
+    let isMounted = true;
+    setLoadingCapturedExtras(true);
+    fetch(
+      `/api/invoices/captured-extras?companyId=${encodeURIComponent(company.id)}&billingMonth=${encodeURIComponent(activeBillingYearMonth)}&status=pending`
+    )
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (!isMounted) return;
+        const extras: CapturedExtra[] = Array.isArray(data?.extras) ? data.extras : [];
+        setPendingCapturedExtras(extras);
+      })
+      .catch(err => {
+        console.warn('[CreateInvoiceDialog] Failed to fetch pending captured extras:', err);
+        if (isMounted) setPendingCapturedExtras([]);
+      })
+      .finally(() => {
+        if (isMounted) setLoadingCapturedExtras(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [open, company?.id, activeBillingYearMonth]);
+
+  // Automatically merge pending mobile-captured extras into new (non-existing) invoices once template/defaults finish loading
+  useEffect(() => {
+    if (!open || loadingTemplate || loadingCapturedExtras) return;
+    if (validExistingMonthInvoice) return;
+    if (pendingCapturedExtras.length === 0) return;
+
+    const activeCatalog = catalogItemsRef.current.length > 0 ? catalogItemsRef.current : catalogItems;
+    setLines(prev => mergeCapturedExtrasIntoDraftLines(prev, pendingCapturedExtras, activeCatalog));
+  }, [
+    open,
+    loadingTemplate,
+    loadingCapturedExtras,
+    validExistingMonthInvoice,
+    pendingCapturedExtras,
+    catalogItems,
+    mergeCapturedExtrasIntoDraftLines,
+  ]);
 
   // Split into available services and available extras
   const availableServices = useMemo(() => {
@@ -3569,6 +3665,7 @@ export function CreateInvoiceWorkbench({
           includeFuelSurcharge,
           fuelSurchargePercent,
           fuelSurchargeAmount,
+          capturedExtraIds: nonFuelLines.flatMap(l => l.capturedExtraIds || []),
           requestorUid: user?.uid,
           requestorName: userProfile?.displayName || userProfile?.name || [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ').trim() || user?.displayName || user?.email || userProfile?.email || 'Administrator',
           requestorRole: userProfile?.activeRole || 'Admin',
@@ -3949,7 +4046,7 @@ export function CreateInvoiceWorkbench({
               adminFeeRate,
               includeFuelSurcharge,
               fuelSurchargePercent,
-              lines: lines.map(l => {
+              lines: lines.filter(l => !l.isMobileCapturedExtra).map(l => {
                 const shouldUpdateRate = shouldUpdateLineRateMovingForward(l.id);
                 const companyStoredRate = l.itemType === 'service' ? getCompanyServiceRate(l.itemCode || l.itemName) : null;
                 const templateRate = shouldUpdateRate || l.itemType === 'extra'
@@ -4086,6 +4183,7 @@ export function CreateInvoiceWorkbench({
         includeFuelSurcharge,
         fuelSurchargePercent,
         fuelSurchargeAmount,
+        capturedExtraIds: lines.flatMap(l => l.capturedExtraIds || []),
         requestorUid: user?.uid,
         requestorName: userProfile?.displayName || userProfile?.name || [userProfile?.firstName, userProfile?.lastName].filter(Boolean).join(' ').trim() || user?.displayName || user?.email || userProfile?.email || 'Administrator',
         requestorRole: userProfile?.activeRole || 'Admin',
@@ -4203,7 +4301,7 @@ export function CreateInvoiceWorkbench({
             adminFeeRate,
             includeFuelSurcharge,
             fuelSurchargePercent,
-            lines: lines.map(l => {
+            lines: lines.filter(l => !l.isMobileCapturedExtra).map(l => {
               const shouldUpdateRate = shouldUpdateLineRateMovingForward(l.id);
               const companyStoredRate = l.itemType === 'service' ? getCompanyServiceRate(l.itemCode || l.itemName) : null;
               const templateRate = shouldUpdateRate || l.itemType === 'extra'
@@ -5502,10 +5600,15 @@ export function CreateInvoiceWorkbench({
                     )}
                   </div>
                 ) : (
-                  <div className="flex items-center">
+                  <div className="flex items-center gap-1.5">
                     <Badge variant="outline" className="bg-amber-50 text-amber-800 border-amber-300 text-[10px] font-normal">
                       Adhoc / Ancillary
                     </Badge>
+                    {line.isMobileCapturedExtra && (
+                      <Badge variant="outline" className="bg-teal-50 text-teal-700 border-teal-300 text-[10px] font-medium">
+                        Mobile App
+                      </Badge>
+                    )}
                   </div>
                 )}
 
@@ -6426,6 +6529,36 @@ export function CreateInvoiceWorkbench({
               </p>
             )}
           </div>
+
+          {/* Pending Mobile-Captured Extras Banner (when an invoice already exists for this month) */}
+          {validExistingMonthInvoice && (() => {
+            const includedIds = new Set(lines.flatMap(l => l.capturedExtraIds || []));
+            const unadded = pendingCapturedExtras.filter(ext => !includedIds.has(ext.id));
+            if (unadded.length === 0) return null;
+            const totalAmt = unadded.reduce((acc, ext) => acc + (ext.amount || 0), 0);
+            return (
+              <div className="p-3 bg-teal-50 border border-teal-200 rounded-xl flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs text-teal-900">
+                  <span className="font-semibold">
+                    {unadded.length} pending mobile-captured extra{unadded.length === 1 ? '' : 's'}
+                  </span>{' '}
+                  found for {activeBillingYearMonth} (${totalAmt.toFixed(2)} ex GST).
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs bg-white border-teal-300 text-teal-800 hover:bg-teal-100"
+                  onClick={() => {
+                    const activeCatalog = catalogItemsRef.current.length > 0 ? catalogItemsRef.current : catalogItems;
+                    setLines(prev => mergeCapturedExtrasIntoDraftLines(prev, unadded, activeCatalog));
+                  }}
+                >
+                  Add Pending Extras to Invoice
+                </Button>
+              </div>
+            );
+          })()}
 
           {/* Card 3: Line Items Editor (High-Density Table View) */}
           <div
