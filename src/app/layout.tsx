@@ -15,6 +15,7 @@ import { SyncProgressWidget } from '@/components/sync/sync-progress-widget'
 import { OnboardingProvider } from '@/components/onboarding/onboarding-provider'
 import { DialingSessionProvider } from '@/hooks/use-dialing-session'
 import { PerformanceProvider } from '@/hooks/use-performance'
+import { BuildVersionChecker } from '@/components/build-version-checker'
 
 const inter = Inter({
   subsets: ['latin'],
@@ -97,6 +98,7 @@ export default function RootLayout({
                       <PerformanceProvider>
                         <AppLayout>{children}</AppLayout>
                       </PerformanceProvider>
+                      <BuildVersionChecker />
                     </DialingSessionProvider>
                   </OnboardingProvider>
                 </PermissionsProvider>

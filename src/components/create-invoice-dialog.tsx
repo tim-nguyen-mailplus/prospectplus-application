@@ -464,7 +464,7 @@ function LineRateInput({
           setLocalStr(finalVal > 0 ? finalVal.toFixed(2) : '');
           onChange(finalVal);
         }}
-        className="w-20 h-full text-xs font-bold text-right px-1.5 focus:outline-none bg-transparent font-mono text-slate-900 placeholder:text-slate-300 placeholder:font-normal"
+        className="w-[72px] h-full text-xs font-bold text-right px-1.5 focus:outline-none bg-transparent font-mono text-slate-900 placeholder:text-slate-300 placeholder:font-normal"
       />
     </div>
   );
@@ -532,7 +532,7 @@ function LineQtyInput({
         setLocalStr(String(finalVal));
         onChange(finalVal);
       }}
-      className="h-7 w-16 text-xs font-bold text-center bg-white border border-slate-300 rounded-md focus:border-[#095c7b] focus:ring-1 focus:ring-[#095c7b]/30 focus:outline-none font-mono text-slate-900"
+      className="h-7 w-14 text-xs font-bold text-center bg-white border border-slate-300 rounded-md focus:border-[#095c7b] focus:ring-1 focus:ring-[#095c7b]/30 focus:outline-none font-mono text-slate-900"
       placeholder="0"
     />
   );
@@ -4363,7 +4363,7 @@ export function CreateInvoiceWorkbench({
     isEligibleCustomerForBillingMonth(
       company,
       initialBillingMonth ||
-        (companyCancellationYmd ? companyCancellationYmd.slice(0, 7) : undefined)
+      (companyCancellationYmd ? companyCancellationYmd.slice(0, 7) : undefined)
     );
 
   const renderQueueSwitcher = () => {
@@ -5049,10 +5049,10 @@ export function CreateInvoiceWorkbench({
           return (
             <div
               key={line.id}
-              className="bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-3 space-y-2 transition-all shadow-xs hover:shadow-sm"
+              className="bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-3 space-y-2.5 transition-all shadow-xs hover:shadow-sm min-w-0"
             >
               {/* Row 1 (Header): Item Badge, Full-Width Item Selector Popover, + Memo Toggle, Delete Action */}
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
                   <Badge
                     variant="outline"
@@ -5182,11 +5182,10 @@ export function CreateInvoiceWorkbench({
                   {line.segmentStartDate && line.segmentEndDate && line.segmentTag && (
                     <Badge
                       variant="outline"
-                      className={`text-[10px] font-semibold px-2 py-0.5 whitespace-nowrap ${
-                        line.segmentTag === 'previous_rate' || line.segmentTag === 'cancelled'
+                      className={`text-[10px] font-semibold px-2 py-0.5 whitespace-nowrap ${line.segmentTag === 'previous_rate' || line.segmentTag === 'cancelled'
                           ? 'bg-amber-50 text-amber-800 border-amber-200'
                           : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                      }`}
+                        }`}
                     >
                       {line.segmentStartDate.slice(0, 5)}–{line.segmentEndDate.slice(0, 5)} ·{' '}
                       {line.segmentTag === 'previous_rate'
@@ -5250,10 +5249,10 @@ export function CreateInvoiceWorkbench({
               </div>
 
               {/* Row 2 (Schedule & Pricing): Weekday Schedule on Left, Calculation Strip on Right */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-slate-100 min-w-0">
                 {/* Schedule Controls for Services, or Adhoc Badge for Extras */}
                 {isService ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                     <div className="flex items-center gap-1">
                       {(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'] as const).map((day, idx) => {
                         const isSelected = Array.isArray(norm) && norm.includes(day);
@@ -5355,7 +5354,7 @@ export function CreateInvoiceWorkbench({
                 )}
 
                 {/* Pricing Calculation Strip */}
-                <div className="flex items-center gap-2 shrink-0 bg-slate-50/90 border border-slate-200 rounded-lg px-2.5 py-1 self-start sm:self-auto sm:ml-auto">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 max-w-full bg-slate-50/90 border border-slate-200 rounded-lg px-2.5 py-1.5 ml-auto">
                   {/* Days / Qty */}
                   <div className="flex flex-col items-center">
                     <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">
@@ -5414,7 +5413,7 @@ export function CreateInvoiceWorkbench({
                   <span className="text-slate-400 font-bold text-xs pt-3 select-none">=</span>
 
                   {/* Line Total */}
-                  <div className="flex flex-col items-end min-w-[85px] pl-1.5 border-l border-slate-200">
+                  <div className="flex flex-col items-end min-w-[78px] pl-2 border-l border-slate-200">
                     <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">
                       Amount (ex)
                     </span>
@@ -5437,7 +5436,7 @@ export function CreateInvoiceWorkbench({
                       Invoice rate <strong className="font-bold">${Number(line.rate || 0).toFixed(2)}</strong> differs from the company record rate (<strong className="font-bold">${rateDiffInfo.companyRate.toFixed(2)}</strong>). Should this rate be updated moving forward or is it a 1-off rate for this invoice only?
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0 self-end sm:self-center">
                     <button
                       type="button"
                       onClick={() =>
@@ -7248,11 +7247,6 @@ export function CreateInvoiceWorkbench({
                                   {l.itemDetails?.trim() && (
                                     <div className="text-[10px] text-slate-500 leading-tight">{l.itemDetails.trim()}</div>
                                   )}
-                                  {l.itemType === 'service' && l.frequency && (
-                                    <div className="text-[9px] text-[#095c7b] font-medium leading-tight">
-                                      Frequency: {l.frequency} {l.calcBreakdown ? `(${l.calcBreakdown.billableDaysCount} working days)` : ''}
-                                    </div>
-                                  )}
                                 </td>
                                 <td className="py-1.5 px-1.5 text-center font-semibold text-slate-800 align-top tabular-nums">
                                   {l.qty || 0}
@@ -7282,7 +7276,6 @@ export function CreateInvoiceWorkbench({
                                     10% GST
                                   </span>
                                 </div>
-                                <div className="text-[9px] text-slate-500 leading-tight">Standard monthly processing</div>
                               </td>
                               <td className="py-1.5 px-1.5 text-center font-semibold text-slate-800 align-top tabular-nums">
                                 {adminFeeQty}
@@ -7306,9 +7299,6 @@ export function CreateInvoiceWorkbench({
                                   <span className="text-[8.5px] px-1 py-0.2 rounded font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
                                     10% GST
                                   </span>
-                                </div>
-                                <div className="text-[9px] text-slate-500 leading-tight">
-                                  {fuelSurchargePercent.toFixed(2)}% on subtotal (${(isSecureCashParent ? linkedFuelSurchargeBaseSubtotal : fuelSurchargeBaseSubtotal).toFixed(2)})
                                 </div>
                               </td>
                               <td className="py-1.5 px-1.5 text-center font-semibold text-slate-800 align-top tabular-nums">

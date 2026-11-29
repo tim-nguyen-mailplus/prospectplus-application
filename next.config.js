@@ -30,10 +30,48 @@ function loadPublicEnvFromAppHosting() {
 
 const appHostingPublicEnv = loadPublicEnvFromAppHosting();
 
+const BUILD_ID =
+  process.env.NEXT_PUBLIC_BUILD_ID ||
+  process.env.GITHUB_SHA ||
+  process.env.COMMIT_SHA ||
+  `build-${Date.now()}`;
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   env: {
     ...appHostingPublicEnv,
+    NEXT_PUBLIC_BUILD_ID: BUILD_ID,
+  },
+  async headers() {
+    return [
+      {
+        source: '/_next/static/:path*',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=31536000, immutable',
+          },
+        ],
+      },
+      {
+        source: '/api/version',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'no-store, no-cache, must-revalidate, max-age=0',
+          },
+        ],
+      },
+      {
+        source: '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|webp|svg|ico|woff|woff2)$).*)',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'no-cache, must-revalidate',
+          },
+        ],
+      },
+    ];
   },
   skipTrailingSlashRedirect: true,
   typescript: {
