@@ -141,6 +141,7 @@ export interface FilterState {
   invoiceType: string;
   partnerProgram: string;
   invoiceSource: 'all' | InvoiceOriginKey;
+  createdInProspectPlus: 'all' | 'yes' | 'no';
   invoiceCreatedFrom: string;
   invoiceCreatedTo: string;
 }
@@ -154,6 +155,7 @@ const DEFAULT_FILTERS: FilterState = {
   invoiceType: 'all',
   partnerProgram: 'all',
   invoiceSource: 'all',
+  createdInProspectPlus: 'all',
   invoiceCreatedFrom: '',
   invoiceCreatedTo: '',
 };
@@ -163,6 +165,12 @@ const VALID_INVOICE_SOURCES: ReadonlyArray<FilterState['invoiceSource']> = [
   'prospectplus_app',
   'imported',
   'netsuite_sync',
+];
+
+const VALID_CREATED_IN_PROSPECT_PLUS: ReadonlyArray<FilterState['createdInProspectPlus']> = [
+  'all',
+  'yes',
+  'no',
 ];
 
 const VALID_INVOICE_STATUSES: ReadonlyArray<FilterState['invoiceStatus']> = [
@@ -244,6 +252,16 @@ export function readPersistedInvoicingState(
     ? (rawInvoiceSource as FilterState['invoiceSource'])
     : 'all';
 
+  const rawCreatedInProspectPlus =
+    searchParams?.get('createdInProspectPlus') ?? storedFilters.createdInProspectPlus ?? 'all';
+  const createdInProspectPlus: FilterState['createdInProspectPlus'] =
+    !isFranchisee &&
+    VALID_CREATED_IN_PROSPECT_PLUS.includes(
+      rawCreatedInProspectPlus as FilterState['createdInProspectPlus']
+    )
+      ? (rawCreatedInProspectPlus as FilterState['createdInProspectPlus'])
+      : 'all';
+
   const rawCreatedFrom = searchParams?.get('invoiceCreatedFrom') ?? storedFilters.invoiceCreatedFrom ?? '';
   const invoiceCreatedFrom =
     !isFranchisee && typeof rawCreatedFrom === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawCreatedFrom.trim())
@@ -275,6 +293,7 @@ export function readPersistedInvoicingState(
       invoiceType,
       partnerProgram,
       invoiceSource,
+      createdInProspectPlus,
       invoiceCreatedFrom,
       invoiceCreatedTo,
     },
@@ -330,6 +349,9 @@ export function buildCustomerInvoicingQueryString(
     }
     if (filters.invoiceSource && filters.invoiceSource !== 'all') {
       params.set('invoiceSource', filters.invoiceSource);
+    }
+    if (filters.createdInProspectPlus && filters.createdInProspectPlus !== 'all') {
+      params.set('createdInProspectPlus', filters.createdInProspectPlus);
     }
     if (filters.invoiceCreatedFrom && filters.invoiceCreatedFrom.trim() !== '') {
       params.set('invoiceCreatedFrom', filters.invoiceCreatedFrom.trim());
@@ -730,6 +752,7 @@ export function CustomerInvoicingClient() {
           filters: {
             ...prev.filters,
             customerId: 'all',
+            createdInProspectPlus: 'all',
           },
         }));
       }
@@ -1042,6 +1065,7 @@ export function CustomerInvoicingClient() {
         if (
           activeFilters.invoiceStatus !== 'all' ||
           activeFilters.invoiceType !== 'all' ||
+          (!isFranchisee && activeFilters.createdInProspectPlus !== 'all') ||
           activeFilters.invoiceCreatedFrom !== '' ||
           activeFilters.invoiceCreatedTo !== ''
         ) {
@@ -1087,10 +1111,25 @@ export function CustomerInvoicingClient() {
     fetchCompanies();
   }, [fetchCompanies]);
 
+  // Companies eligible for the selected billing month (excludes pre-month Lost Customers & uninvoiced NP - accounts)
+  const monthEligibleCompanies = useMemo(() => {
+    const eligible = companies.filter((c) =>
+      isEligibleCustomerForBillingMonth(c, selectedMonth)
+    );
+    const npIds = eligible.filter((c) => isNpPrefixedCustomer(c)).map((c) => c.id);
+    if (npIds.length === 0) return eligible;
+    const { monthInvoicesMap: npInvoicesMap } = resolveInvoicesForMonthFromGrouped(
+      groupedInvoices,
+      npIds,
+      selectedMonth
+    );
+    return eligible.filter((c) => !isNpPrefixedCustomer(c) || Boolean(npInvoicesMap[c.id]));
+  }, [companies, selectedMonth, groupedInvoices]);
+
   // Unique sorted list of franchisees
   const uniqueFranchisees = useMemo(() => {
     const counts: Record<string, number> = {};
-    companies.forEach((c) => {
+    monthEligibleCompanies.forEach((c) => {
       const f = resolveFranchiseeDisplayName(c.franchisee, c, franchisees) || (c.franchisee || '').trim();
       if (f) {
         counts[f] = (counts[f] || 0) + 1;
@@ -1100,7 +1139,7 @@ export function CustomerInvoicingClient() {
     return Object.entries(counts)
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-  }, [companies, franchisees]);
+  }, [monthEligibleCompanies, franchisees]);
 
   // Active franchisee name for completion tracking
   const activeFranchiseeName = useMemo(() => {
@@ -1394,6 +1433,19 @@ export function CustomerInvoicingClient() {
         return resolveInvoiceOrigin(monthInv).key === filters.invoiceSource;
       });
     }
+    if (!isFranchisee && filters.createdInProspectPlus !== 'all') {
+      const wantProspectPlus = filters.createdInProspectPlus === 'yes';
+      list = list.filter((c) => {
+        if (filters.invoiceType !== 'all') {
+          return getMatchingMonthInvoicesForType(c.id, filters.invoiceType).some(
+            (inv) => (resolveInvoiceOrigin(inv).key === 'prospectplus_app') === wantProspectPlus
+          );
+        }
+        const monthInv = monthInvoicesMap[c.id];
+        if (!monthInv) return false;
+        return (resolveInvoiceOrigin(monthInv).key === 'prospectplus_app') === wantProspectPlus;
+      });
+    }
     if (
       canSeeInvoiceCreationDate &&
       (filters.invoiceCreatedFrom.trim() !== '' || filters.invoiceCreatedTo.trim() !== '')
@@ -1421,8 +1473,10 @@ export function CustomerInvoicingClient() {
     filters.invoiceType,
     filters.partnerProgram,
     filters.invoiceSource,
+    filters.createdInProspectPlus,
     filters.invoiceCreatedFrom,
     filters.invoiceCreatedTo,
+    isFranchisee,
     canSeeInvoiceCreationDate,
     getMatchingMonthInvoicesForType,
     monthInvoicesMap,
@@ -2196,6 +2250,7 @@ export function CustomerInvoicingClient() {
         invoiceType: 'all',
         partnerProgram: 'all',
         invoiceSource: 'all',
+        createdInProspectPlus: 'all',
         invoiceCreatedFrom: '',
         invoiceCreatedTo: '',
       },
@@ -2213,6 +2268,7 @@ export function CustomerInvoicingClient() {
     filters.invoiceType !== 'all' ||
     filters.partnerProgram !== 'all' ||
     filters.invoiceSource !== 'all' ||
+    (!isFranchisee && filters.createdInProspectPlus !== 'all') ||
     (canSeeInvoiceCreationDate &&
       (filters.invoiceCreatedFrom.trim() !== '' || filters.invoiceCreatedTo.trim() !== ''));
 
@@ -3511,8 +3567,8 @@ export function CustomerInvoicingClient() {
               >
                 <SearchableSelectItem value="all" className="font-semibold text-slate-700 text-xs">
                   {isFranchisee
-                    ? `${activeFranchiseeName} (${franchiseeScopedCompanies.length})`
-                    : `All Franchisees (${companies.length})`}
+                    ? `${activeFranchiseeName} (${visibleFranchiseeScopedCompanies.length})`
+                    : `All Franchisees (${monthEligibleCompanies.length})`}
                 </SearchableSelectItem>
                 {!isFranchisee &&
                   draftInvoicingState.filters.franchisee !== 'all' &&
@@ -3753,6 +3809,42 @@ export function CustomerInvoicingClient() {
                 </div>
               </>
             )}
+
+            {/* 8. Created in Prospect+ App Filter (Non-Franchisee users only) */}
+            {!isFranchisee && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                  <Sparkles className="h-3.5 w-3.5 text-slate-400" />
+                  Created in Prospect+ App
+                </label>
+                <SearchableSelect
+                  value={draftInvoicingState.filters.createdInProspectPlus}
+                  onValueChange={(val) => {
+                    setDraftInvoicingState((prev) => ({
+                      ...prev,
+                      filters: {
+                        ...prev.filters,
+                        createdInProspectPlus: (val as FilterState['createdInProspectPlus']) || 'all',
+                      },
+                    }));
+                  }}
+                  placeholder="All Invoices"
+                  searchPlaceholder="Search option..."
+                  triggerClassName="w-full h-9 bg-white border-slate-200 text-xs"
+                  aria-label="Filter by Created in Prospect+ App"
+                >
+                  <SearchableSelectItem value="all" className="text-xs font-semibold">
+                    All Invoices
+                  </SearchableSelectItem>
+                  <SearchableSelectItem value="yes" className="text-xs">
+                    Yes — Created in Prospect+ App
+                  </SearchableSelectItem>
+                  <SearchableSelectItem value="no" className="text-xs">
+                    No — Not Created in Prospect+ App
+                  </SearchableSelectItem>
+                </SearchableSelect>
+              </div>
+            )}
           </div>
 
           {/* Active Filter Pills Strip */}
@@ -3931,6 +4023,31 @@ export function CustomerInvoicingClient() {
                     }}
                     className="hover:bg-sky-200/60 rounded-full p-0.5"
                     aria-label="Remove invoice source filter"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              )}
+              {!isFranchisee && filters.createdInProspectPlus !== 'all' && (
+                <Badge
+                  variant="secondary"
+                  className="bg-sky-50 text-[#095c7b] border border-sky-200 text-xs font-medium gap-1.5 pr-1.5"
+                >
+                  <span>
+                    Prospect+ App:{' '}
+                    {filters.createdInProspectPlus === 'yes' ? 'Yes' : 'No'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      applyFilters((prev) => ({
+                        ...prev,
+                        filters: { ...prev.filters, createdInProspectPlus: 'all' },
+                      }));
+                      setCurrentPage(1);
+                    }}
+                    className="hover:bg-sky-200/60 rounded-full p-0.5"
+                    aria-label="Remove Created in Prospect+ App filter"
                   >
                     <X className="h-3 w-3" />
                   </button>

@@ -38,8 +38,11 @@ function normalizeService(s: any): ServiceSelection {
 
   let frequency: any = s.frequency;
   if (typeof frequency === 'string') {
-    if (['adhoc', 'ad-hoc', 'ad hoc'].includes(frequency.trim().toLowerCase())) {
+    const lower = frequency.trim().toLowerCase();
+    if (['adhoc', 'ad-hoc', 'ad hoc'].includes(lower)) {
       frequency = 'Adhoc';
+    } else if (/fortnight|bi-?weekly/i.test(lower)) {
+      frequency = frequency.trim();
     } else {
       frequency = [frequency];
     }
@@ -58,6 +61,7 @@ function normalizeService(s: any): ServiceSelection {
 
   if (s.id !== undefined) normalized.id = String(s.id);
   if (s.rate !== undefined && !isNaN(Number(s.rate))) normalized.rate = Number(s.rate);
+  if (s.rateType === 'monthly' || s.rateType === 'per_service') normalized.rateType = s.rateType;
   if (s.quantity !== undefined && !isNaN(Number(s.quantity))) normalized.quantity = Number(s.quantity);
   if (s.startDate !== undefined) normalized.startDate = String(s.startDate);
   if (s.trialStartDate !== undefined) normalized.trialStartDate = String(s.trialStartDate);

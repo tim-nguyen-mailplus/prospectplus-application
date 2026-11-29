@@ -5,7 +5,7 @@ import {
   updateCustomerInvoiceInNetSuite,
   UpdateCustomerInvoicePayload,
 } from '@/services/netsuite-invoice-proxy';
-import { normalizeFrequencyDays } from '@/lib/australian-state-holidays';
+import { isFortnightlyFrequency, normalizeFrequencyDays } from '@/lib/australian-state-holidays';
 import { ALLOWED_CUSTOMER_INVOICING_EMAILS } from '@/lib/constants';
 import {
   canCreateCustomerInvoice,
@@ -407,6 +407,7 @@ async function handleInvoiceUpdate(req: NextRequest) {
         rateNum: safeRate,
         itemDetails: String(l.itemDetails || '').trim(),
         frequency: l.frequency || '',
+        rateType: l.rateType === 'monthly' || l.rateType === 'per_service' ? l.rateType : undefined,
         updateRateMovingForward: l.updateRateMovingForward,
         gstApplicable: l.gstApplicable ?? catalogMatch?.gstApplicable ?? 'Yes',
       };
@@ -621,6 +622,7 @@ async function handleInvoiceUpdate(req: NextRequest) {
         totalAmount: l.amountNum,
         itemDetails: l.itemDetails || '',
         ...(l.frequency ? { frequency: l.frequency } : {}),
+        ...(l.rateType === 'monthly' || l.rateType === 'per_service' ? { rateType: l.rateType } : {}),
         gstApplicable: isGst ? 'Yes' : 'No',
         gstAmount: isGst ? Number((l.amountNum * 0.1).toFixed(2)) : 0,
       };
@@ -827,11 +829,16 @@ async function handleInvoiceUpdate(req: NextRequest) {
 
             let freqValue: any = undefined;
             if (freqRaw !== undefined && freqRaw !== null && String(freqRaw).trim() !== '') {
-              const norm = normalizeFrequencyDays(freqRaw);
-              if (norm === 'Adhoc') {
-                freqValue = 'Adhoc';
-              } else if (Array.isArray(norm) && norm.length > 0) {
-                freqValue = norm;
+              if (isFortnightlyFrequency(freqRaw)) {
+                const norm = normalizeFrequencyDays(freqRaw);
+                freqValue = Array.isArray(norm) && norm.length > 0 ? `Fortnightly (${norm.join(',')})` : 'Fortnightly';
+              } else {
+                const norm = normalizeFrequencyDays(freqRaw);
+                if (norm === 'Adhoc') {
+                  freqValue = 'Adhoc';
+                } else if (Array.isArray(norm) && norm.length > 0) {
+                  freqValue = norm;
+                }
               }
             }
 
@@ -840,6 +847,8 @@ async function handleInvoiceUpdate(req: NextRequest) {
             );
             const shouldUpdateRate =
               l.updateRateMovingForward !== false && body.updateServiceRatesMovingForward !== false;
+            const resolvedRateType =
+              l.rateType === 'monthly' || l.rateType === 'per_service' ? l.rateType : undefined;
 
             if (existingIdx >= 0) {
               list[existingIdx] = {
@@ -853,12 +862,14 @@ async function handleInvoiceUpdate(req: NextRequest) {
                   shouldUpdateRate && !isNaN(rateNum) && rateNum > 0
                     ? rateNum
                     : list[existingIdx].rate,
+                ...(shouldUpdateRate && resolvedRateType ? { rateType: resolvedRateType } : {}),
               };
             } else {
               list.push({
                 name: canonicalCode,
                 frequency: freqValue || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
                 rate: shouldUpdateRate && !isNaN(rateNum) && rateNum > 0 ? rateNum : 0,
+                ...(shouldUpdateRate && resolvedRateType ? { rateType: resolvedRateType } : {}),
                 startDate: nowIso.split('T')[0],
               });
             }

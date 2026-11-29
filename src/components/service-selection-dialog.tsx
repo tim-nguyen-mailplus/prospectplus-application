@@ -2173,10 +2173,14 @@ export function ServiceSelectionDialog({
 
       const serviceSelections = (values.selectedServices || []).map(serviceName => {
         const desc = (values.descriptions?.[serviceName] || values.serviceDetails?.[serviceName] || '').trim();
+        const priorMatch = Array.isArray(lead.services)
+          ? lead.services.find((ps: any) => String(ps?.name || '').trim().toLowerCase() === String(serviceName).trim().toLowerCase())
+          : undefined;
         const svc: any = {
           name: serviceName as any,
           frequency: (values.frequencies[serviceName] || 'Adhoc') as "Adhoc" | ("Mon" | "Tue" | "Wed" | "Thu" | "Fri")[],
           rate: values.rates?.[serviceName] !== undefined && values.rates?.[serviceName] !== null && (values.rates?.[serviceName] as any) !== '' ? Number(values.rates[serviceName]) : 0,
+          ...(priorMatch?.rateType ? { rateType: priorMatch.rateType } : {}),
           ...(desc ? { description: desc, details: desc } : {}),
         };
         if (mode === 'Free Trial') {

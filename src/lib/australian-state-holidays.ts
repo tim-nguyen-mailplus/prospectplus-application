@@ -324,6 +324,17 @@ export function normalizeFrequencyDays(freq: any): ('Mon' | 'Tue' | 'Wed' | 'Thu
 }
 
 /**
+ * Returns true if the frequency represents a fortnightly (bi-weekly) cadence.
+ */
+export function isFortnightlyFrequency(freq: any): boolean {
+  if (!freq) return false;
+  if (Array.isArray(freq)) {
+    return freq.some((f) => typeof f === 'string' && /fortnight|bi-?weekly/i.test(f));
+  }
+  return typeof freq === 'string' && /fortnight|bi-?weekly/i.test(freq);
+}
+
+/**
  * Calculates the exact billable quantity for a service in a date range,
  * based on its frequency and the customer's state public holidays.
  */
@@ -347,10 +358,11 @@ export function calculateServiceWorkingDays(
   }
 
   const state = normalizeState(rawState);
+  const isFortnightly = isFortnightlyFrequency(frequency);
   const normalizedFreq = normalizeFrequencyDays(frequency);
 
-  // If Adhoc or no frequency specified, default to 0 (user enters frequency or quantity manually)
-  if (normalizedFreq === 'Adhoc' || (Array.isArray(normalizedFreq) && normalizedFreq.length === 0)) {
+  // If Adhoc or no frequency specified (unless Fortnightly), default to 0 (user enters frequency or quantity manually)
+  if (normalizedFreq === 'Adhoc' || (!isFortnightly && Array.isArray(normalizedFreq) && normalizedFreq.length === 0)) {
     return {
       billableDaysCount: 0,
       totalDaysInPeriod: 0,
@@ -411,6 +423,27 @@ export function calculateServiceWorkingDays(
     }
 
     curr = addDays(curr, 1);
+  }
+
+  if (isFortnightly) {
+    if (Array.isArray(normalizedFreq) && normalizedFreq.length > 0) {
+      const fortnightlyDays = matchingDays.filter((_, idx) => idx % 2 === 0);
+      return {
+        billableDaysCount: fortnightlyDays.length,
+        totalDaysInPeriod: totalDays,
+        totalWeekdaysInPeriod: totalWeekdays,
+        excludedHolidays,
+        matchingDays: fortnightlyDays
+      };
+    }
+    // Plain 'Fortnightly' without a specific weekday defaults to 2 per full month (1 if <= 14 days)
+    return {
+      billableDaysCount: totalDays <= 14 ? 1 : 2,
+      totalDaysInPeriod: totalDays,
+      totalWeekdaysInPeriod: totalWeekdays,
+      excludedHolidays: [],
+      matchingDays: []
+    };
   }
 
   return {

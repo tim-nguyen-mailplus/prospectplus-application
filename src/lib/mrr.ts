@@ -45,10 +45,17 @@ export function calculateMonthlyValue(lead: Lead | any, ignoreStatusCheck: boole
       }
       if (!rate || isNaN(rate)) continue;
 
+      if (service.rateType === 'monthly') {
+        totalMonthlyValue += rate * 1;
+        continue;
+      }
+
       const freq = service.frequency;
 
       const isAdhocVal = (val: any) =>
         typeof val === 'string' && ['adhoc', 'ad-hoc', 'ad hoc', 'one-off'].includes(val.trim().toLowerCase());
+      const isFortnightlyVal = (val: any) =>
+        typeof val === 'string' && /fortnight|bi-?weekly/i.test(val);
 
       if (isAdhocVal(freq)) {
         totalMonthlyValue += rate * 1;
@@ -61,10 +68,14 @@ export function calculateMonthlyValue(lead: Lead | any, ignoreStatusCheck: boole
           totalMonthlyValue += rate * 1;
           continue;
         }
+        const hasFortnightly = freq.some(f => isFortnightlyVal(f));
         let daysCount = 0;
         for (const item of freq) {
           if (typeof item === 'string') {
-            if (item.includes(',')) {
+            if (isFortnightlyVal(item)) {
+              const weekdayMatches = item.match(/\b(mon|tue|wed|thu|fri)\b/gi);
+              daysCount += weekdayMatches ? weekdayMatches.length : 0;
+            } else if (item.includes(',')) {
               daysCount += item.split(',').filter(d => d.trim().length > 0).length;
             } else if (item.trim().length > 0) {
               daysCount += 1;
@@ -73,7 +84,10 @@ export function calculateMonthlyValue(lead: Lead | any, ignoreStatusCheck: boole
             daysCount += item;
           }
         }
-        if (daysCount > 0) {
+        if (hasFortnightly) {
+          const effectiveDays = daysCount > 0 ? daysCount : 1;
+          totalMonthlyValue += rate * effectiveDays * 0.5 * 4.33;
+        } else if (daysCount > 0) {
           totalMonthlyValue += rate * daysCount * 4.33;
         }
         continue;
@@ -81,6 +95,12 @@ export function calculateMonthlyValue(lead: Lead | any, ignoreStatusCheck: boole
 
       if (typeof freq === 'string') {
         const lower = freq.trim().toLowerCase();
+        if (isFortnightlyVal(lower)) {
+          const weekdayMatches = lower.match(/\b(mon|tue|wed|thu|fri)\b/g);
+          const effectiveDays = weekdayMatches ? weekdayMatches.length : 1;
+          totalMonthlyValue += rate * effectiveDays * 0.5 * 4.33;
+          continue;
+        }
         const digitMatch = lower.match(/\b([1-7])\s*days?\b/) || lower.match(/^([1-7])\s*days?(\s*\/\s*week)?$/);
         if (digitMatch) {
           const daysCount = parseInt(digitMatch[1], 10);

@@ -22,6 +22,7 @@ import { collection, query, where, getDocs } from 'firebase/firestore';
 import { updateLeadServices, updateLeadDetails } from '@/services/firebase';
 import type { Lead, ServiceSelection } from '@/lib/types';
 import { deduplicateCompanyServices, areSameServiceItem } from '@/lib/invoice-services-catalog';
+import { isFortnightlyFrequency, normalizeFrequencyDays } from '@/lib/australian-state-holidays';
 import { isBankingServiceSelected, isH2hServiceSelected, getNearbyBanks, saveOrUpdateTaggedAddress, normalizeState } from '@/lib/bank-utils';
 import { GoogleAddressInput } from './google-address-input';
 
@@ -185,8 +186,9 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
   const handleFrequencyChange = (index: number, day: 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri', checked: boolean) => {
     const updated = [...configuredServices];
     const service = updated[index];
-    
-    let currentFreq = Array.isArray(service.frequency) ? [...service.frequency] : [];
+    const wasFortnightly = isFortnightlyFrequency(service.frequency);
+    const norm = normalizeFrequencyDays(service.frequency);
+    let currentFreq = Array.isArray(norm) ? [...norm] : [];
     if (checked) {
       if (!currentFreq.includes(day)) {
         currentFreq.push(day);
@@ -194,12 +196,14 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
     } else {
       currentFreq = currentFreq.filter(d => d !== day);
     }
-    
+
     // Sort to keep Mon-Fri order
     const dayOrder = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5 };
     currentFreq.sort((a, b) => dayOrder[a] - dayOrder[b]);
 
-    service.frequency = currentFreq;
+    service.frequency = wasFortnightly
+      ? (currentFreq.length > 0 ? `Fortnightly (${currentFreq.join(',')})` : 'Fortnightly')
+      : currentFreq;
     setConfiguredServices(updated);
   };
 
@@ -211,6 +215,25 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
     } else {
       service.frequency = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
     }
+    setConfiguredServices(updated);
+  };
+
+  const handleFortnightlyToggle = (index: number, isFortnightly: boolean) => {
+    const updated = [...configuredServices];
+    const service = updated[index];
+    const norm = normalizeFrequencyDays(service.frequency);
+    const days = Array.isArray(norm) ? norm : [];
+    if (isFortnightly) {
+      service.frequency = days.length > 0 ? `Fortnightly (${days.join(',')})` : 'Fortnightly';
+    } else {
+      service.frequency = days.length > 0 ? days : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+    }
+    setConfiguredServices(updated);
+  };
+
+  const handleRateTypeChange = (index: number, rateType: 'per_service' | 'monthly') => {
+    const updated = [...configuredServices];
+    updated[index].rateType = rateType;
     setConfiguredServices(updated);
   };
 
@@ -373,6 +396,10 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
                   <div className="space-y-3">
                     {configuredServices.map((svc, idx) => {
                       const isAdhoc = svc.frequency === 'Adhoc';
+                      const isFortnightly = isFortnightlyFrequency(svc.frequency);
+                      const normDays = normalizeFrequencyDays(svc.frequency);
+                      const freqList = Array.isArray(normDays) ? normDays : [];
+                      const isMonthlyRate = svc.rateType === 'monthly';
                       return (
                         <div key={idx} className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3 hover:border-slate-300 transition-colors">
                           <div className="flex justify-between items-center pb-2 border-b">
@@ -403,22 +430,31 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
                                 </div>
 
                                 {!isAdhoc && (
-                                  <div className="flex flex-wrap gap-2 pt-1">
-                                    {DAYS.map(day => {
-                                      const freqList = Array.isArray(svc.frequency) ? svc.frequency : [];
-                                      const isChecked = freqList.includes(day);
-                                      return (
-                                        <div key={day} className="flex items-center gap-1.5 border border-slate-100 bg-slate-50 px-2 py-1 rounded-md">
-                                          <Checkbox
-                                            id={`day-${day}-${idx}`}
-                                            checked={isChecked}
-                                            onCheckedChange={(checked) => handleFrequencyChange(idx, day, !!checked)}
-                                          />
-                                          <Label htmlFor={`day-${day}-${idx}`} className="text-[11px] font-semibold text-slate-600">{day}</Label>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
+                                  <>
+                                    <div className="flex items-center gap-2">
+                                      <Checkbox
+                                        id={`fortnightly-${idx}`}
+                                        checked={isFortnightly}
+                                        onCheckedChange={(checked) => handleFortnightlyToggle(idx, !!checked)}
+                                      />
+                                      <Label htmlFor={`fortnightly-${idx}`} className="text-xs font-semibold text-slate-700">Fortnightly (Every 2 Weeks)</Label>
+                                    </div>
+                                    <div className="flex flex-wrap gap-2 pt-1">
+                                      {DAYS.map(day => {
+                                        const isChecked = freqList.includes(day);
+                                        return (
+                                          <div key={day} className="flex items-center gap-1.5 border border-slate-100 bg-slate-50 px-2 py-1 rounded-md">
+                                            <Checkbox
+                                              id={`day-${day}-${idx}`}
+                                              checked={isChecked}
+                                              onCheckedChange={(checked) => handleFrequencyChange(idx, day, !!checked)}
+                                            />
+                                            <Label htmlFor={`day-${day}-${idx}`} className="text-[11px] font-semibold text-slate-600">{day}</Label>
+                                          </div>
+                                        );
+                                      })}
+                                    </div>
+                                  </>
                                 )}
                               </div>
                             </div>
@@ -437,6 +473,33 @@ export function ManageServicesDialog({ isOpen, onOpenChange, lead, onSuccess }: 
                                   className="h-8 text-xs max-w-[120px]"
                                 />
                               </div>
+                              <div className="flex items-center gap-1.5 pt-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRateTypeChange(idx, 'per_service')}
+                                  className={`px-2 py-1 rounded text-[10px] font-semibold border transition-colors ${!isMonthlyRate
+                                    ? 'bg-slate-800 text-white border-slate-800'
+                                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                    }`}
+                                >
+                                  Per Service
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRateTypeChange(idx, 'monthly')}
+                                  className={`px-2 py-1 rounded text-[10px] font-semibold border transition-colors ${isMonthlyRate
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                                    }`}
+                                >
+                                  Monthly Rate (Qty 1)
+                                </button>
+                              </div>
+                              {isMonthlyRate && (
+                                <p className="text-[10px] text-indigo-700 font-medium">
+                                  Billed as qty 1/month regardless of pickup days.
+                                </p>
+                              )}
                             </div>
 
                             {/* Start Date */}

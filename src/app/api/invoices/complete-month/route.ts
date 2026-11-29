@@ -3,6 +3,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import { Lead, ServiceSelection } from '@/lib/types';
+import { calculateMonthlyValue } from '@/lib/mrr';
 import {
   sendInvoicingCompletionEmail,
   sendSalesFollowupInvoicingEmail,
@@ -95,25 +96,7 @@ function sanitizeDocKey(val: string): string {
 }
 
 function calculateServicesMRR(services: ServiceSelection[]): number {
-  if (!services || !Array.isArray(services)) return 0;
-  let mrr = 0;
-  for (const s of services) {
-    if (!s) continue;
-    const rateNum = typeof s.rate === 'number' ? s.rate : parseFloat(String(s.rate || 0));
-    if (!rateNum || isNaN(rateNum)) continue;
-    if (s.frequency === 'Adhoc') {
-      mrr += rateNum * 1;
-    } else if (Array.isArray(s.frequency)) {
-      const days = s.frequency.length;
-      if (days > 0) mrr += rateNum * days * 4.33;
-    } else if (typeof s.frequency === 'string') {
-      const freqStr = String(s.frequency);
-      const match = freqStr.match(/\d+/);
-      const days = match ? parseInt(match[0], 10) : 5;
-      mrr += rateNum * days * 4.33;
-    }
-  }
-  return Math.round(mrr * 100) / 100;
+  return calculateMonthlyValue({ services, customerStatus: 'Won' }, true);
 }
 
 const cleanServices = (list: any[]) => {
@@ -125,6 +108,9 @@ const cleanServices = (list: any[]) => {
         name: s.name || '',
         frequency: s.frequency || 'Adhoc',
       };
+      if (s.rateType === 'monthly' || s.rateType === 'per_service') {
+        res.rateType = s.rateType;
+      }
       const rateNum = typeof s.rate === 'number' ? s.rate : parseFloat(String(s.rate || 0));
       if (!isNaN(rateNum)) res.rate = rateNum;
       if (s.quantity !== undefined && s.quantity !== null) res.quantity = Number(s.quantity) || 1;

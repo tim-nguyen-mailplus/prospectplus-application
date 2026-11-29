@@ -30,7 +30,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { Lead, Invoice, Franchisee } from '@/lib/types';
 import { isFranchiseeRole, isSignedOrWonCompany, canFranchiseeAccessLead } from '@/lib/lead-permissions';
 import { isEligibleCustomerForBillingMonth, buildCustomerQueueItem } from '@/lib/service-period-proration';
-import { isEligibleForCustomerInvoicingList } from '@/lib/special-customer-utils';
+import { isEligibleForCustomerInvoicingList, isNpPrefixedCustomer } from '@/lib/special-customer-utils';
 import { buildFranchiseeLookup, resolveFranchiseeDisplayName } from '@/lib/franchisee-resolver';
 import {
   getCompaniesFromFirebase,
@@ -314,10 +314,23 @@ export function CompleteMonthlyInvoicingPageClient() {
     return () => controller.abort();
   }, [loading, isFranchisee, companies.length, billingMonth]);
 
+  // Companies eligible for the active billingMonth (excludes pre-month Lost Customers)
+  const billingMonthEligibleCompanies = useMemo(() => {
+    const eligible = companies.filter((c) => isEligibleCustomerForBillingMonth(c, billingMonth));
+    const npIds = eligible.filter((c) => isNpPrefixedCustomer(c)).map((c) => c.id);
+    if (npIds.length === 0) return eligible;
+    const { monthInvoicesMap: npInvoicesMap } = resolveInvoicesForMonthFromGrouped(
+      groupedInvoices,
+      npIds,
+      billingMonth
+    );
+    return eligible.filter((c) => !isNpPrefixedCustomer(c) || Boolean(npInvoicesMap[c.id]));
+  }, [companies, billingMonth, groupedInvoices]);
+
   // Alphabetically sorted unique franchisees for Admin selector
   const uniqueFranchisees = useMemo(() => {
     const counts: Record<string, number> = {};
-    companies.forEach((c) => {
+    billingMonthEligibleCompanies.forEach((c) => {
       const f =
         resolveFranchiseeDisplayName(c.franchisee, c, franchisees) || (c.franchisee || '').trim();
       if (f) {
@@ -327,17 +340,17 @@ export function CompleteMonthlyInvoicingPageClient() {
     return Object.entries(counts)
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-  }, [companies, franchisees]);
+  }, [billingMonthEligibleCompanies, franchisees]);
 
   const franchiseeSelectOptions = useMemo<SearchableSelectOption[]>(() => {
     return [
-      { value: 'all', label: `All Territories (${companies.length})` },
+      { value: 'all', label: `All Territories (${billingMonthEligibleCompanies.length})` },
       ...uniqueFranchisees.map((f) => ({
         value: f.name,
         label: `${f.name} (${f.count})`,
       })),
     ];
-  }, [uniqueFranchisees, companies.length]);
+  }, [uniqueFranchisees, billingMonthEligibleCompanies.length]);
 
   const activeFranchiseeName = useMemo(() => {
     if (isFranchisee) {
@@ -369,8 +382,8 @@ export function CompleteMonthlyInvoicingPageClient() {
     if (isFranchisee) {
       const targetName = (userFranchisee || resolvedFranchiseeName || '').trim().toLowerCase();
       const targetId = String(userFranchiseeId || '').trim().toLowerCase();
-      if (!targetName && !targetId) return companies;
-      return companies.filter((c) => {
+      if (!targetName && !targetId) return billingMonthEligibleCompanies;
+      return billingMonthEligibleCompanies.filter((c) => {
         const cName = String(c.franchisee || '').trim().toLowerCase();
         const cId = String(
           c.franchisee_id || (c as any).franchiseeId || (c as any).franchiseeInternalId || ''
@@ -382,12 +395,12 @@ export function CompleteMonthlyInvoicingPageClient() {
         return targetName ? cName === targetName : true;
       });
     }
-    if (selectedAdminFranchisee === 'all') return companies;
-    return companies.filter((c) =>
+    if (selectedAdminFranchisee === 'all') return billingMonthEligibleCompanies;
+    return billingMonthEligibleCompanies.filter((c) =>
       franchiseeLookup.matchesFilter(c as any, [selectedAdminFranchisee])
     );
   }, [
-    companies,
+    billingMonthEligibleCompanies,
     isFranchisee,
     userFranchisee,
     resolvedFranchiseeName,

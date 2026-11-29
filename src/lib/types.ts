@@ -540,6 +540,7 @@ export interface InvoiceTemplateLine {
     itemType: 'service' | 'extra';
     isFixedRate: boolean;
     frequency: string;
+    rateType?: 'per_service' | 'monthly';
     qty: number;
     rate: number;
     amount: number;
@@ -587,6 +588,8 @@ export interface ServiceSelection {
     name: string;
     frequency: ('Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri')[] | 'Adhoc' | string;
     rate?: number;
+    /** Billing basis: 'per_service' (default, multiplied by billable days) or 'monthly' (flat monthly rate, qty = 1). */
+    rateType?: 'per_service' | 'monthly';
     quantity?: number;
     trialStartDate?: string;
     trialEndDate?: string;

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
 import { getFirestore } from 'firebase-admin/firestore';
 import { createCustomerInvoiceInNetSuite, CreateCustomerInvoicePayload } from '@/services/netsuite-invoice-proxy';
-import { normalizeFrequencyDays } from '@/lib/australian-state-holidays';
+import { isFortnightlyFrequency, normalizeFrequencyDays } from '@/lib/australian-state-holidays';
 import { ALLOWED_CUSTOMER_INVOICING_EMAILS } from '@/lib/constants';
 import {
   canCreateCustomerInvoice,
@@ -654,6 +654,7 @@ export async function POST(req: NextRequest) {
         totalAmount: totalAmt,
         itemDetails: l.itemDetails || '',
         ...(l.frequency ? { frequency: l.frequency } : {}),
+        ...(l.rateType === 'monthly' || l.rateType === 'per_service' ? { rateType: l.rateType } : {}),
         gstApplicable: isGst ? 'Yes' : 'No',
         gstAmount: isGst ? Number((totalAmt * 0.10).toFixed(2)) : 0
       };
@@ -926,30 +927,39 @@ export async function POST(req: NextRequest) {
 
           let freqValue: any = undefined;
           if (freqRaw !== undefined && freqRaw !== null && String(freqRaw).trim() !== '') {
-            const norm = normalizeFrequencyDays(freqRaw);
-            if (norm === 'Adhoc') {
-              freqValue = 'Adhoc';
-            } else if (Array.isArray(norm) && norm.length > 0) {
-              freqValue = norm;
+            if (isFortnightlyFrequency(freqRaw)) {
+              const norm = normalizeFrequencyDays(freqRaw);
+              freqValue = Array.isArray(norm) && norm.length > 0 ? `Fortnightly (${norm.join(',')})` : 'Fortnightly';
+            } else {
+              const norm = normalizeFrequencyDays(freqRaw);
+              if (norm === 'Adhoc') {
+                freqValue = 'Adhoc';
+              } else if (Array.isArray(norm) && norm.length > 0) {
+                freqValue = norm;
+              }
             }
           }
 
           const existingIdx = list.findIndex(s => areSameServiceItem(s, l, firestoreServices));
           const shouldUpdateRate =
             l.updateRateMovingForward !== false && body.updateServiceRatesMovingForward !== false;
+          const resolvedRateType =
+            l.rateType === 'monthly' || l.rateType === 'per_service' ? l.rateType : undefined;
 
           if (existingIdx >= 0) {
             list[existingIdx] = {
               ...list[existingIdx],
               name: canonicalCode || list[existingIdx].name,
               frequency: freqValue !== undefined ? freqValue : list[existingIdx].frequency,
-              rate: shouldUpdateRate && !isNaN(rateNum) && rateNum > 0 ? rateNum : list[existingIdx].rate
+              rate: shouldUpdateRate && !isNaN(rateNum) && rateNum > 0 ? rateNum : list[existingIdx].rate,
+              ...(shouldUpdateRate && resolvedRateType ? { rateType: resolvedRateType } : {}),
             };
           } else {
             list.push({
               name: canonicalCode,
               frequency: freqValue || ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'],
               rate: shouldUpdateRate && !isNaN(rateNum) && rateNum > 0 ? rateNum : 0,
+              ...(shouldUpdateRate && resolvedRateType ? { rateType: resolvedRateType } : {}),
               startDate: nowIso.split('T')[0]
             });
           }

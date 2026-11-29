@@ -114,6 +114,7 @@ import {
   calculateServiceWorkingDays,
   normalizeState,
   normalizeFrequencyDays,
+  isFortnightlyFrequency,
   ServiceFrequencyCalculation
 } from '@/lib/australian-state-holidays';
 import {
@@ -194,7 +195,8 @@ interface InvoiceLineDraft {
   displayName?: string;
   itemType: 'service' | 'extra';
   isFixedRate: boolean;
-  frequency: string; // e.g. "Mon,Wed,Fri" or "Daily" or "Adhoc"
+  frequency: string; // e.g. "Mon,Wed,Fri" or "Daily" or "Fortnightly" or "Adhoc"
+  rateType?: 'per_service' | 'monthly';
   qty: number;
   rate: number;
   amount: number;
@@ -889,6 +891,9 @@ export function CreateInvoiceWorkbench({
       ''
     ).trim()
   );
+  const [livePricingNotes, setLivePricingNotes] = useState<string>(
+    String(company.pricingNotes || (company as any)?.pricing_notes || '').trim()
+  );
   const [isEditingAddress, setIsEditingAddress] = useState<boolean>(false);
 
   // Line items state
@@ -1328,6 +1333,7 @@ export function CreateInvoiceWorkbench({
       prev.map(item => {
         if (item.id !== lineId) return item;
 
+        const wasFortnightly = isFortnightlyFrequency(item.frequency);
         const currentNorm = normalizeFrequencyDays(item.frequency);
         const currentDays: string[] = Array.isArray(currentNorm) ? [...currentNorm] : [];
 
@@ -1339,7 +1345,20 @@ export function CreateInvoiceWorkbench({
           nextDays = [...currentDays, dayToToggle].sort((a, b) => order.indexOf(a) - order.indexOf(b));
         }
 
-        const nextFreq = nextDays.length > 0 ? nextDays.join(',') : '';
+        const nextFreq = wasFortnightly
+          ? (nextDays.length > 0 ? `Fortnightly (${nextDays.join(',')})` : 'Fortnightly')
+          : (nextDays.length > 0 ? nextDays.join(',') : '');
+
+        if (item.rateType === 'monthly') {
+          return {
+            ...item,
+            frequency: nextFreq,
+            qty: item.qty > 0 ? item.qty : 1,
+            amount: Number(((item.qty > 0 ? item.qty : 1) * item.rate).toFixed(2)),
+            isAutoCalculated: false,
+            calcBreakdown: undefined
+          };
+        }
 
         let newQty = 0;
         let calc: ServiceFrequencyCalculation | undefined;
@@ -1688,10 +1707,30 @@ export function CreateInvoiceWorkbench({
     const matched = combinedServices.find((s: any) => areSameServiceItem(s, serviceItem, catalogItems));
     if (!matched || matched.frequency === undefined || matched.frequency === null) return null;
 
+    if (isFortnightlyFrequency(matched.frequency)) {
+      const norm = normalizeFrequencyDays(matched.frequency);
+      if (Array.isArray(norm) && norm.length > 0) {
+        return `Fortnightly (${norm.join(',')})`;
+      }
+      return 'Fortnightly';
+    }
     const norm = normalizeFrequencyDays(matched.frequency);
     if (norm === 'Adhoc') return 'Adhoc';
     if (Array.isArray(norm) && norm.length > 0) return norm.join(',');
     return null;
+  }, [liveCompanyServices, company.services, linkedCompany?.services, catalogItems]);
+
+  // Resolve the company's billing rateType ('per_service' | 'monthly') for a service
+  const getCompanyServiceRateType = useCallback((serviceItem: ServiceCatalogItem | string): 'per_service' | 'monthly' => {
+    const primaryServices = Array.isArray(liveCompanyServices) && liveCompanyServices.length > 0
+      ? liveCompanyServices
+      : (Array.isArray(company.services) ? company.services : []);
+    const linkedServices = Array.isArray(linkedCompany?.services) ? linkedCompany.services : [];
+    const combinedServices = [...primaryServices, ...linkedServices];
+    if (combinedServices.length === 0) return 'per_service';
+
+    const matched = combinedServices.find((s: any) => areSameServiceItem(s, serviceItem, catalogItems));
+    return (matched as any)?.rateType === 'monthly' ? 'monthly' : 'per_service';
   }, [liveCompanyServices, company.services, linkedCompany?.services, catalogItems]);
 
   const companyCancellationYmd = useMemo(
@@ -1736,13 +1775,14 @@ export function CreateInvoiceWorkbench({
 
         const isExtra = cat?.itemType === 'extra';
         const isFixed = isExtra ? (cat?.isFixedRate ?? false) : false;
+        const isMonthlyRate = !isExtra && (s as any).rateType === 'monthly';
         const companyRate = s.rate != null && !isNaN(Number(s.rate)) && Number(s.rate) > 0 ? Number(s.rate) : 0;
         const rate = isFixed ? (cat?.defaultRate || 0) : companyRate;
 
         const segStart = seg.segmentStartDate || sStart;
         const segEnd = seg.segmentEndDate || sEnd;
-        const calc = (!isExtra && freq && !isAdhocFreq) ? calculateServiceWorkingDays(segStart, segEnd, freq, effectiveState) : undefined;
-        const computedQty = isExtra ? 1 : (calc ? calc.billableDaysCount : 0);
+        const calc = (!isExtra && !isMonthlyRate && freq && !isAdhocFreq) ? calculateServiceWorkingDays(segStart, segEnd, freq, effectiveState) : undefined;
+        const computedQty = (isExtra || isMonthlyRate) ? 1 : (calc ? calc.billableDaysCount : 0);
         const computedAmount = Number((computedQty * rate).toFixed(2));
 
         const resolvedItemId = String(
@@ -1784,11 +1824,12 @@ export function CreateInvoiceWorkbench({
           itemType: isExtra ? 'extra' : 'service',
           isFixedRate: isFixed,
           frequency: isExtra ? 'Adhoc' : (isAdhocFreq ? 'Adhoc' : freq),
+          rateType: isMonthlyRate ? 'monthly' : 'per_service',
           qty: computedQty,
           rate: rate,
           amount: computedAmount,
           itemDetails: '',
-          isAutoCalculated: !isExtra && Boolean(freq) && !isAdhocFreq,
+          isAutoCalculated: !isExtra && !isMonthlyRate && Boolean(freq) && !isAdhocFreq,
           calcBreakdown: calc,
           billingTarget,
           gstApplicable: cat?.gstApplicable ?? 'Yes',
@@ -1926,12 +1967,20 @@ export function CreateInvoiceWorkbench({
 
         const isAdhocFreq = normalizeFrequencyDays(l.frequency) === 'Adhoc';
         const resolvedFrequency = isAdhocFreq ? 'Adhoc' : (l.frequency || '');
+        const resolvedRateType: 'per_service' | 'monthly' =
+          resolvedItemType === 'service' &&
+          (l.rateType === 'monthly' || getCompanyServiceRateType(resolvedCode || resolvedItemName) === 'monthly')
+            ? 'monthly'
+            : 'per_service';
 
         let qty = l.qty || 0;
         let amount = l.amount || 0;
         let calc: ServiceFrequencyCalculation | undefined;
 
-        if (l.isAutoCalculated && resolvedFrequency && !isAdhocFreq && resolvedItemType === 'service') {
+        if (resolvedRateType === 'monthly') {
+          qty = qty > 0 ? qty : 1;
+          amount = Number((qty * resolvedRate).toFixed(2));
+        } else if (l.isAutoCalculated && resolvedFrequency && !isAdhocFreq && resolvedItemType === 'service') {
           calc = calculateServiceWorkingDays(sStart, sEnd, resolvedFrequency, effectiveState);
           qty = calc.billableDaysCount;
           amount = Number((qty * resolvedRate).toFixed(2));
@@ -1953,11 +2002,12 @@ export function CreateInvoiceWorkbench({
           itemType: resolvedItemType,
           isFixedRate: resolvedItemType === 'extra' ? Boolean(l.isFixedRate) : false,
           frequency: resolvedFrequency,
+          rateType: resolvedRateType,
           qty,
           rate: resolvedRate,
           amount,
           itemDetails: l.itemDetails || '',
-          isAutoCalculated: Boolean(l.isAutoCalculated) && !isAdhocFreq,
+          isAutoCalculated: resolvedRateType === 'monthly' ? false : (Boolean(l.isAutoCalculated) && !isAdhocFreq),
           calcBreakdown: calc,
           billingTarget: target,
           gstApplicable: l.gstApplicable ?? (cat?.gstApplicable ?? 'Yes')
@@ -1988,13 +2038,14 @@ export function CreateInvoiceWorkbench({
         const freq = isAdhocFreq
           ? 'Adhoc'
           : (Array.isArray(normFreq) && normFreq.length > 0 ? normFreq.join(',') : String(s.frequency || ''));
+        const isMonthlyRate = (s as any).rateType === 'monthly';
         const rate = s.rate != null && !isNaN(Number(s.rate)) && Number(s.rate) > 0 ? Number(s.rate) : 0;
         const segStart = seg.segmentStartDate || sStart;
         const segEnd = seg.segmentEndDate || sEnd;
-        const calc = (freq && !isAdhocFreq)
+        const calc = (!isMonthlyRate && freq && !isAdhocFreq)
           ? calculateServiceWorkingDays(segStart, segEnd, freq, effectiveState)
           : undefined;
-        const qty = calc ? calc.billableDaysCount : 0;
+        const qty = isMonthlyRate ? 1 : (calc ? calc.billableDaysCount : 0);
         const resolvedItemId = String(cat?.netsuiteItemId || cat?.itemId || (s as any).itemId || '').trim();
         const resolvedItemName = String(cat?.netsuiteItemName || cat?.itemName || s.name || '').trim();
         const resolvedCode = String(cat?.code || (s as any).code || s.name || '').trim();
@@ -2018,11 +2069,12 @@ export function CreateInvoiceWorkbench({
           itemType: 'service',
           isFixedRate: false,
           frequency: freq,
+          rateType: isMonthlyRate ? 'monthly' : 'per_service',
           qty,
           rate,
           amount: Number((qty * rate).toFixed(2)),
           itemDetails: matchingTmplLine?.itemDetails || '',
-          isAutoCalculated: Boolean(freq) && !isAdhocFreq,
+          isAutoCalculated: !isMonthlyRate && Boolean(freq) && !isAdhocFreq,
           calcBreakdown: calc,
           billingTarget: target,
           gstApplicable: cat?.gstApplicable ?? 'Yes',
@@ -2074,6 +2126,9 @@ export function CreateInvoiceWorkbench({
     initializedDialogKeyRef.current = dialogInitKey;
     setRateDecisionByLineId({});
     setIsRateDiffDialogOpen(false);
+    setLivePricingNotes(
+      String(company.pricingNotes || (company as any)?.pricing_notes || '').trim()
+    );
 
     // 1. Resolve NetSuite Customer ID (Same value as companyId / company.id)
     const resolvedCustomerId =
@@ -2206,6 +2261,10 @@ export function CreateInvoiceWorkbench({
               liveData?.maapBankAccountNo;
             if (liveMaap !== undefined && liveMaap !== null && String(liveMaap).trim() !== '') {
               setLiveMaapBankAcctNo(String(liveMaap).trim());
+            }
+            const fetchedPricingNotes = liveData?.pricingNotes ?? liveData?.pricing_notes;
+            if (fetchedPricingNotes !== undefined && fetchedPricingNotes !== null) {
+              setLivePricingNotes(String(fetchedPricingNotes).trim());
             }
           }
         } catch (e) {
@@ -2498,6 +2557,10 @@ export function CreateInvoiceWorkbench({
           it.frequency ||
           (!isExtra ? getCompanyServiceFrequency(resolvedCode || resolvedItemName) : null) ||
           (isExtra ? 'Adhoc' : 'Mon,Tue,Wed,Thu,Fri');
+        const resolvedRateType: 'per_service' | 'monthly' =
+          !isExtra && (it.rateType === 'monthly' || getCompanyServiceRateType(resolvedCode || resolvedItemName) === 'monthly')
+            ? 'monthly'
+            : 'per_service';
 
         return {
           id: `line-existing-${idx}-${resolvedItemId || resolvedCode}`,
@@ -2508,6 +2571,7 @@ export function CreateInvoiceWorkbench({
           itemType: isExtra ? 'extra' : 'service',
           isFixedRate: isFixed,
           frequency: normalizeFrequencyDays(resolvedFreq) === 'Adhoc' ? 'Adhoc' : resolvedFreq,
+          rateType: resolvedRateType,
           qty: isNaN(qty) ? 1 : qty,
           rate: isNaN(rate) ? 0 : rate,
           amount: isNaN(amount) ? 0 : amount,
@@ -2671,12 +2735,16 @@ export function CreateInvoiceWorkbench({
         const companyFreq = !isExtra ? getCompanyServiceFrequency(catalogItem) : null;
         const defaultFreq = companyFreq || catalogItem.defaultFrequency || (isExtra ? 'Adhoc' : 'Mon,Tue,Wed,Thu,Fri');
         const isAdhocFreq = normalizeFrequencyDays(defaultFreq) === 'Adhoc';
+        const companyRateType = !isExtra ? getCompanyServiceRateType(catalogItem) : 'per_service';
+        const isMonthlyRate = !isExtra && companyRateType === 'monthly';
 
         let newQty = item.qty;
         let calc: ServiceFrequencyCalculation | undefined;
 
         if (!isExtra) {
-          if (isAdhocFreq) {
+          if (isMonthlyRate) {
+            newQty = 1;
+          } else if (isAdhocFreq) {
             newQty = 0;
           } else {
             calc = calculateServiceWorkingDays(startDateStr, endDateStr, defaultFreq, customerState);
@@ -2709,10 +2777,11 @@ export function CreateInvoiceWorkbench({
           itemType: catalogItem.itemType,
           isFixedRate: isFixed,
           frequency: isAdhocFreq ? 'Adhoc' : defaultFreq,
+          rateType: companyRateType,
           qty: newQty,
           rate: rate,
           amount: amount,
-          isAutoCalculated: !isExtra && !isAdhocFreq,
+          isAutoCalculated: !isExtra && !isMonthlyRate && !isAdhocFreq,
           calcBreakdown: calc,
           billingTarget,
           gstApplicable: catalogItem.gstApplicable ?? 'Yes'
@@ -2764,10 +2833,48 @@ export function CreateInvoiceWorkbench({
           }
         }
 
+        if (field === 'rateType' && updated.itemType === 'service') {
+          const nextRateType: 'per_service' | 'monthly' = value === 'monthly' ? 'monthly' : 'per_service';
+          updated.rateType = nextRateType;
+          if (nextRateType === 'monthly') {
+            updated.qty = 1;
+            updated.amount = Number((1 * updated.rate).toFixed(2));
+            updated.calcBreakdown = undefined;
+            updated.isAutoCalculated = false;
+          } else {
+            const normFreq = normalizeFrequencyDays(updated.frequency);
+            const isAdhoc = normFreq === 'Adhoc';
+            if (!isAdhoc && String(updated.frequency || '').trim().length > 0) {
+              const calc = calculateServiceWorkingDays(
+                updated.segmentStartDate || startDateStr,
+                updated.segmentEndDate || endDateStr,
+                updated.frequency,
+                customerState
+              );
+              updated.qty = calc.billableDaysCount;
+              updated.amount = Number((calc.billableDaysCount * updated.rate).toFixed(2));
+              updated.calcBreakdown = calc;
+              updated.isAutoCalculated = true;
+            } else {
+              updated.qty = 0;
+              updated.amount = 0;
+              updated.calcBreakdown = undefined;
+              updated.isAutoCalculated = false;
+            }
+          }
+        }
+
         if (field === 'frequency') {
           if (updated.itemType === 'service') {
             const normFreq = normalizeFrequencyDays(value);
-            if (normFreq === 'Adhoc') {
+            if (updated.rateType === 'monthly') {
+              updated.frequency = normFreq === 'Adhoc' ? 'Adhoc' : value;
+              const preservedQty = updated.qty > 0 ? updated.qty : 1;
+              updated.qty = preservedQty;
+              updated.amount = Number((preservedQty * updated.rate).toFixed(2));
+              updated.calcBreakdown = undefined;
+              updated.isAutoCalculated = false;
+            } else if (normFreq === 'Adhoc') {
               updated.frequency = 'Adhoc';
               const preservedQty = !item.isAutoCalculated && item.qty > 0 ? item.qty : 0;
               updated.qty = preservedQty;
@@ -2810,7 +2917,9 @@ export function CreateInvoiceWorkbench({
     const companyFreq = getCompanyServiceFrequency(selected);
     const resolvedFreq = companyFreq || selected.defaultFrequency || 'Mon,Tue,Wed,Thu,Fri';
     const isAdhocFreq = normalizeFrequencyDays(resolvedFreq) === 'Adhoc';
-    const calc = isAdhocFreq
+    const companyRateType = getCompanyServiceRateType(selected);
+    const isMonthlyRate = companyRateType === 'monthly';
+    const calc = (isAdhocFreq || isMonthlyRate)
       ? undefined
       : calculateServiceWorkingDays(
         startDateStr,
@@ -2833,7 +2942,7 @@ export function CreateInvoiceWorkbench({
 
     const companyRate = getCompanyServiceRate(selected);
     const resolvedRate = companyRate !== null ? companyRate : 0;
-    const resolvedQty = calc ? calc.billableDaysCount : 0;
+    const resolvedQty = isMonthlyRate ? 1 : (calc ? calc.billableDaysCount : 0);
 
     const newLine: InvoiceLineDraft = {
       id: `line-srv-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
@@ -2844,11 +2953,12 @@ export function CreateInvoiceWorkbench({
       itemType: 'service',
       isFixedRate: false,
       frequency: isAdhocFreq ? 'Adhoc' : resolvedFreq,
+      rateType: companyRateType,
       qty: resolvedQty,
       rate: resolvedRate,
       amount: Number((resolvedQty * resolvedRate).toFixed(2)),
       itemDetails: '',
-      isAutoCalculated: !isAdhocFreq,
+      isAutoCalculated: !isAdhocFreq && !isMonthlyRate,
       calcBreakdown: calc,
       billingTarget: target,
       gstApplicable: selected.gstApplicable ?? 'Yes'
@@ -3128,6 +3238,7 @@ export function CreateInvoiceWorkbench({
             itemType: l.itemType,
             isFixedRate: l.isFixedRate,
             frequency: l.frequency || '',
+            rateType: l.rateType || 'per_service',
             qty: l.qty || 0,
             rate: templateRate,
             amount: Number(((l.qty || 0) * templateRate).toFixed(2)),
@@ -3437,6 +3548,7 @@ export function CreateInvoiceWorkbench({
             rate: Number(l.rate || 0).toFixed(2),
             itemDetails: l.itemDetails || '',
             frequency: l.frequency || '',
+            rateType: l.rateType || 'per_service',
             isHistoricalSegment: Boolean(l.isHistoricalSegment),
             updateRateMovingForward: (l.isHistoricalSegment || l.isFutureScheduled) ? false : shouldUpdateLineRateMovingForward(l.id),
             gstApplicable: l.gstApplicable ?? 'Yes',
@@ -3519,11 +3631,13 @@ export function CreateInvoiceWorkbench({
               if (canonicalCode) match.name = canonicalCode as any;
               if (freqVal && (freqVal === 'Adhoc' || freqVal.length > 0)) match.frequency = freqVal as any;
               if (shouldUpdateRate && l.rate > 0) match.rate = l.rate;
+              if (shouldUpdateRate && l.rateType) (match as any).rateType = l.rateType;
             } else if (canonicalCode) {
               updatedServices.push({
                 name: canonicalCode as any,
                 frequency: (freqVal && (freqVal === 'Adhoc' || freqVal.length > 0) ? freqVal : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']) as any,
-                rate: shouldUpdateRate ? l.rate : 0
+                rate: shouldUpdateRate ? l.rate : 0,
+                ...(shouldUpdateRate && l.rateType ? { rateType: l.rateType } : {}),
               });
             }
           });
@@ -3667,6 +3781,7 @@ export function CreateInvoiceWorkbench({
                 rate: Number(l.rate || 0).toFixed(2),
                 itemDetails: l.itemDetails || '',
                 frequency: l.frequency || '',
+                rateType: l.rateType || 'per_service',
                 isHistoricalSegment: Boolean(l.isHistoricalSegment),
                 updateRateMovingForward: (l.isHistoricalSegment || l.isFutureScheduled) ? false : shouldUpdateLineRateMovingForward(l.id),
                 gstApplicable: l.gstApplicable ?? 'Yes'
@@ -3751,6 +3866,7 @@ export function CreateInvoiceWorkbench({
                 rate: Number(l.rate || 0).toFixed(2),
                 itemDetails: l.itemDetails || '',
                 frequency: l.frequency || '',
+                rateType: l.rateType || 'per_service',
                 isHistoricalSegment: Boolean(l.isHistoricalSegment),
                 updateRateMovingForward: (l.isHistoricalSegment || l.isFutureScheduled) ? false : shouldUpdateLineRateMovingForward(l.id),
                 gstApplicable: l.gstApplicable ?? 'Yes'
@@ -3802,11 +3918,13 @@ export function CreateInvoiceWorkbench({
               if (canonicalCode) match.name = canonicalCode as any;
               match.frequency = freqVal as any;
               if (shouldUpdateRate) match.rate = l.rate;
+              if (shouldUpdateRate && l.rateType) (match as any).rateType = l.rateType;
             } else if (canonicalCode) {
               updatedServices.push({
                 name: canonicalCode as any,
                 frequency: freqVal as any,
-                rate: shouldUpdateRate ? l.rate : 0
+                rate: shouldUpdateRate ? l.rate : 0,
+                ...(shouldUpdateRate && l.rateType ? { rateType: l.rateType } : {}),
               });
             }
           });
@@ -3847,6 +3965,7 @@ export function CreateInvoiceWorkbench({
                   itemType: l.itemType,
                   isFixedRate: l.isFixedRate,
                   frequency: l.frequency || '',
+                  rateType: l.rateType || 'per_service',
                   qty: l.qty || 0,
                   rate: templateRate,
                   amount: templateAmount,
@@ -3956,6 +4075,7 @@ export function CreateInvoiceWorkbench({
             rate: Number(l.rate || 0).toFixed(2),
             itemDetails: l.itemDetails || '',
             frequency: l.frequency || '',
+            rateType: l.rateType || 'per_service',
             isHistoricalSegment: Boolean(l.isHistoricalSegment),
             updateRateMovingForward: (l.isHistoricalSegment || l.isFutureScheduled) ? false : shouldUpdateLineRateMovingForward(l.id),
             gstApplicable: l.gstApplicable ?? 'Yes'
@@ -4099,6 +4219,7 @@ export function CreateInvoiceWorkbench({
                 itemType: l.itemType,
                 isFixedRate: l.isFixedRate,
                 frequency: l.frequency || '',
+                rateType: l.rateType || 'per_service',
                 qty: l.qty || 0,
                 rate: templateRate,
                 amount: templateAmount,
@@ -5323,6 +5444,16 @@ export function CreateInvoiceWorkbench({
                           <Calendar className="w-3.5 h-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
                           <span>1 Day (Wed)</span>
                         </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => {
+                            const selectedDays = Array.isArray(norm) && norm.length > 0 ? norm.join(',') : '';
+                            updateLine(line.id, 'frequency', selectedDays ? `Fortnightly (${selectedDays})` : 'Fortnightly');
+                          }}
+                          className="gap-2"
+                        >
+                          <Calendar className="w-3.5 h-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
+                          <span>Fortnightly</span>
+                        </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => updateLine(line.id, 'frequency', 'Adhoc')} className="gap-2">
                           <Calendar className="w-3.5 h-3.5 text-[#095c7b] shrink-0" aria-hidden="true" />
                           <span>Adhoc</span>
@@ -5335,7 +5466,32 @@ export function CreateInvoiceWorkbench({
                       </DropdownMenuContent>
                     </DropdownMenu>
 
-                    {line.calcBreakdown && line.calcBreakdown.excludedHolidays.length > 0 && (
+                    {isFortnightlyFrequency(line.frequency) && (
+                      <Badge
+                        variant="outline"
+                        className="bg-sky-50 text-sky-800 border-sky-200 text-[10px] font-semibold px-1.5 py-0.5"
+                      >
+                        Fortnightly
+                      </Badge>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => updateLine(line.id, 'rateType', line.rateType === 'monthly' ? 'per_service' : 'monthly')}
+                      title={
+                        line.rateType === 'monthly'
+                          ? 'Flat monthly rate (count = 1/month regardless of pickup frequency). Click to switch to Per Service.'
+                          : 'Per-service rate (count = billable days in period). Click to switch to Monthly Rate.'
+                      }
+                      className={`h-6 px-2 rounded-md text-[10px] font-bold transition-all flex items-center gap-1 border ${line.rateType === 'monthly'
+                        ? 'bg-indigo-600 text-white border-indigo-700 shadow-xs hover:bg-indigo-700'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                    >
+                      <span>{line.rateType === 'monthly' ? 'Monthly Rate (Qty 1)' : 'Per Service'}</span>
+                    </button>
+
+                    {line.rateType !== 'monthly' && line.calcBreakdown && line.calcBreakdown.excludedHolidays.length > 0 && (
                       <div
                         className="text-[10px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-md inline-flex items-center gap-1 truncate max-w-full"
                         title={line.calcBreakdown.excludedHolidays.map(h => `${h.name} (${h.date})`).join(', ')}
@@ -5358,7 +5514,7 @@ export function CreateInvoiceWorkbench({
                   {/* Days / Qty */}
                   <div className="flex flex-col items-center">
                     <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">
-                      {isService ? 'Days' : 'Qty'}
+                      {isService ? (line.rateType === 'monthly' ? 'Months' : 'Days') : 'Qty'}
                     </span>
                     <LineQtyInput
                       value={line.qty}
@@ -6239,6 +6395,35 @@ export function CreateInvoiceWorkbench({
                   Billing period and invoice date are automatically defaulted and locked to the monthly cycle.
                 </span>
               </div>
+            )}
+          </div>
+
+          {/* Card 2.5: Pricing Notes (Read-Only) */}
+          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-2.5">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wide">
+                <FileText className="w-4 h-4 text-[#095c7b]" />
+                Pricing Notes
+              </div>
+              <Badge
+                variant="outline"
+                className="text-[10px] bg-slate-50 text-slate-500 border-slate-200 gap-1 font-medium"
+                title="Pricing notes are read-only while creating an invoice"
+              >
+                <Lock className="w-2.5 h-2.5 text-slate-400" />
+                View Only
+              </Badge>
+            </div>
+            {livePricingNotes ? (
+              <div className="rounded-lg border border-amber-200/80 bg-amber-50/50 p-3">
+                <p className="text-xs whitespace-pre-wrap text-slate-800 leading-relaxed font-sans select-text">
+                  {livePricingNotes}
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-slate-400 italic py-0.5">
+                No pricing notes recorded for this customer.
+              </p>
             )}
           </div>
 
