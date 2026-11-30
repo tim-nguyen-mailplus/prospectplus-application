@@ -56,6 +56,8 @@ function isServiceInvoiceType(typeVal?: any): boolean {
     raw === 'mp products' ||
     raw === 'mp product' ||
     raw.includes('mp products') ||
+    raw === 'mp shop' ||
+    raw.includes('mp shop') ||
     raw.includes('product') ||
     raw.includes('adhoc') ||
     raw.includes('consumable')

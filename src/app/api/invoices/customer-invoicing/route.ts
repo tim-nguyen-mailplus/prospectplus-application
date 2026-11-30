@@ -528,6 +528,16 @@ function isMpProductsInvoice(invData: any): boolean {
   );
 }
 
+function isMpShopInvoice(invData: any): boolean {
+  if (!invData) return false;
+  const rawType = String(
+    invData.invoiceType || invData.type || invData.invoice_type || ''
+  )
+    .trim()
+    .toLowerCase();
+  return rawType === 'mp shop' || rawType.includes('mp shop');
+}
+
 function hasExcludedCustomerInvoicingLineItems(invData: any): boolean {
   if (!invData || typeof invData !== 'object') return false;
   const lineItems = getInvoiceLineItems(invData);
@@ -578,6 +588,7 @@ function hasExcludedCustomerInvoicingLineItems(invData: any): boolean {
 function isExcludedCustomerInvoicingInvoice(invData: any): boolean {
   if (!invData) return true;
   if (isMpProductsInvoice(invData)) return true;
+  if (isMpShopInvoice(invData)) return true;
   if (hasExcludedCustomerInvoicingLineItems(invData)) return true;
   return false;
 }
@@ -880,7 +891,7 @@ export async function GET(request: NextRequest) {
             matchedDocsByCompany[parentCompanyId].push({ docId: docSnap.id, rawData });
           }
 
-          if (!isMpProductsInvoice(rawData)) {
+          if (!isMpProductsInvoice(rawData) && !isMpShopInvoice(rawData)) {
             const ts = parseInvoiceTimestamp(rawData);
             const prevLatest = latestByCompany[parentCompanyId];
             if (!prevLatest || ts > prevLatest.ts) {

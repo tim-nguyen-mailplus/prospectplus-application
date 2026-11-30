@@ -5209,6 +5209,16 @@ function isMpProductsInvoice(invData: any): boolean {
     );
 }
 
+function isMpShopInvoice(invData: any): boolean {
+    if (!invData) return false;
+    const rawType = String(
+        invData.invoiceType || invData.type || invData.invoice_type || ''
+    )
+        .trim()
+        .toLowerCase();
+    return rawType === 'mp shop' || rawType.includes('mp shop');
+}
+
 const EXCLUDED_CUSTOMER_INVOICING_LINE_ITEMS = new Set([
     'resource',
     'resources',
@@ -5274,6 +5284,7 @@ function hasExcludedCustomerInvoicingLineItems(invData: any): boolean {
 function isExcludedCustomerInvoicingInvoice(invData: any): boolean {
     if (!invData) return true;
     if (isMpProductsInvoice(invData)) return true;
+    if (isMpShopInvoice(invData)) return true;
     if (hasExcludedCustomerInvoicingLineItems(invData)) return true;
     return false;
 }
@@ -5683,6 +5694,7 @@ export {
     computeIsAiEnriched,
     extractInvoiceYearMonth,
     isMpProductsInvoice,
+    isMpShopInvoice,
     hasExcludedCustomerInvoicingLineItems,
     isExcludedCustomerInvoicingInvoice,
     mapDocToInvoice,
