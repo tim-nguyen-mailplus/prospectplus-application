@@ -7,6 +7,7 @@ import {
   mergeFranchiseeCompletions,
   enrichRowsWithCsCancellationStatus,
   computeCompletionSummary,
+  getDefaultCompletionBillingMonth,
   getSortedFranchiseeNames,
   type RawCompletionDoc,
   type RawCsCancellationRecord,
@@ -57,20 +58,6 @@ async function isAuthorizedRequest(req: NextRequest): Promise<boolean> {
   }
 }
 
-function getDefaultBillingMonth(): string {
-  const now = new Date();
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Australia/Sydney',
-    year: 'numeric',
-    month: '2-digit',
-  }).formatToParts(now);
-  const year = parts.find((p) => p.type === 'year')?.value || String(now.getFullYear());
-  const month =
-    parts.find((p) => p.type === 'month')?.value ||
-    String(now.getMonth() + 1).padStart(2, '0');
-  return `${year}-${month}`;
-}
-
 function toIsoOrNull(val: unknown): string | null {
   if (!val) return null;
   if (typeof val === 'string') return val;
@@ -116,7 +103,7 @@ export async function GET(req: NextRequest) {
     const rawMonth = (searchParams.get('billingMonth') || '').trim();
     const billingMonth = /^\d{4}-\d{2}$/.test(rawMonth)
       ? rawMonth
-      : getDefaultBillingMonth();
+      : getDefaultCompletionBillingMonth().yearMonth;
 
     const db = getFirestore(adminApp);
 

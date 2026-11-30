@@ -4,6 +4,7 @@ import { adminApp } from '@/lib/firebase-admin';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import {
+  getDefaultCompletionBillingMonth,
   mergeFranchiseeCompletions,
   type RawCompletionDoc,
   type RawFranchiseeDoc,
@@ -55,20 +56,6 @@ async function isAuthorizedRequest(req: NextRequest): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-function getDefaultBillingMonth(): string {
-  const now = new Date();
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Australia/Sydney',
-    year: 'numeric',
-    month: '2-digit',
-  }).formatToParts(now);
-  const year = parts.find((p) => p.type === 'year')?.value || String(now.getFullYear());
-  const month =
-    parts.find((p) => p.type === 'month')?.value ||
-    String(now.getMonth() + 1).padStart(2, '0');
-  return `${year}-${month}`;
 }
 
 const INVOICE_SELECT_FIELDS = [
@@ -133,7 +120,7 @@ export async function GET(req: NextRequest) {
     const rawMonth = (searchParams.get('billingMonth') || '').trim();
     const billingMonth = /^\d{4}-\d{2}$/.test(rawMonth)
       ? rawMonth
-      : getDefaultBillingMonth();
+      : getDefaultCompletionBillingMonth().yearMonth;
     const franchiseeFilter = (searchParams.get('franchisee') || 'all').trim();
 
     const [yr, mo] = billingMonth.split('-');

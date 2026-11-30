@@ -40,6 +40,7 @@ export interface CompletedFranchiseeInvoiceExportItem {
   companyId: string;
   customerName: string;
   linkedFranchisee: string;
+  partnerProgram: CustomerPartnerChannel;
   createdAt: string;
   invoiceDate: string;
   invoiceType: string;
@@ -759,14 +760,33 @@ export function scopeCompletedFranchiseeInvoicesForExport(params: {
   invoices: RawExportableInvoice[];
   companies: RawReportingCompany[];
   franchiseeFilter?: string;
+  partnerPrograms?: string[];
+  invoiceTypes?: string[];
 }): CompletedFranchiseeInvoiceExportItem[] {
-  const { completionRows, invoices, companies, franchiseeFilter } = params;
+  const {
+    completionRows,
+    invoices,
+    companies,
+    franchiseeFilter,
+    partnerPrograms,
+    invoiceTypes,
+  } = params;
   const targetFranchisee =
     franchiseeFilter && franchiseeFilter !== 'all' ? norm(franchiseeFilter) : null;
+  const targetPartners =
+    Array.isArray(partnerPrograms) && partnerPrograms.length > 0
+      ? new Set(partnerPrograms.map((p) => norm(p)).filter(Boolean))
+      : null;
+  const targetInvoiceTypes =
+    Array.isArray(invoiceTypes) && invoiceTypes.length > 0
+      ? new Set(invoiceTypes.map((t) => norm(normalizeInvoiceType(t))).filter(Boolean))
+      : null;
 
   const companyFranchiseeMap = new Map<string, string>();
   const companyNameMap = new Map<string, string>();
+  const companyPartnerMap = new Map<string, CustomerPartnerChannel>();
   for (const c of companies) {
+    companyPartnerMap.set(c.id, resolveCustomerPartnerChannel(c as any));
     if (c.franchisee) {
       companyFranchiseeMap.set(c.id, String(c.franchisee).trim());
     }
@@ -780,6 +800,17 @@ export function scopeCompletedFranchiseeInvoicesForExport(params: {
   const items: CompletedFranchiseeInvoiceExportItem[] = [];
   for (const inv of invoices) {
     if (!isInvoiceFromCompletedFranchisee(inv, lookup, companyFranchiseeMap, targetFranchisee)) {
+      continue;
+    }
+
+    const partnerProgram: CustomerPartnerChannel =
+      inv.partnerChannel || companyPartnerMap.get(inv.companyId) || 'Standard (BAU)';
+    if (targetPartners && !targetPartners.has(norm(partnerProgram))) {
+      continue;
+    }
+
+    const normalizedType = normalizeInvoiceType(inv.invoiceType);
+    if (targetInvoiceTypes && !targetInvoiceTypes.has(norm(normalizedType))) {
       continue;
     }
 
@@ -804,9 +835,10 @@ export function scopeCompletedFranchiseeInvoicesForExport(params: {
       companyId: inv.companyId,
       customerName,
       linkedFranchisee,
+      partnerProgram,
       createdAt: String(inv.createdAt || '').trim(),
       invoiceDate: String(inv.invoiceDate || '').trim(),
-      invoiceType: normalizeInvoiceType(inv.invoiceType),
+      invoiceType: normalizedType,
       status: String(inv.status || '').trim() || 'Sent',
       totalAmountIncGst: round2(Number(inv.totalAmountIncGst || 0)),
       totalAmountExGst: round2(Number(inv.totalAmountExGst || 0)),
@@ -850,6 +882,7 @@ export function buildCompletedFranchiseeInvoicesCsv(
     'Invoice ID',
     'Customer Name',
     'Linked Franchisee',
+    'Partner Program',
     'Invoice Creation Date',
     'Invoice Date',
     'Invoice Type',
@@ -872,6 +905,7 @@ export function buildCompletedFranchiseeInvoicesCsv(
           inv.invoiceId,
           inv.customerName,
           inv.linkedFranchisee,
+          inv.partnerProgram,
           inv.createdAt,
           inv.invoiceDate,
           inv.invoiceType,
@@ -896,6 +930,7 @@ export function buildCompletedFranchiseeInvoicesCsv(
           inv.invoiceId,
           inv.customerName,
           inv.linkedFranchisee,
+          inv.partnerProgram,
           inv.createdAt,
           inv.invoiceDate,
           inv.invoiceType,

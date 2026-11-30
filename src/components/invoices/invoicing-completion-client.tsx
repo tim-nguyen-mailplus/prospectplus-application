@@ -9,6 +9,7 @@ import { useStagedFilters } from '@/hooks/use-staged-filters';
 import { PageHeader } from '@/components/ui/page-header';
 import { ApplyFiltersButton, onFilterKeyDown } from '@/components/ui/apply-filters-button';
 import { SearchableSelect } from '@/components/ui/searchable-select';
+import { MultiSelectCombobox } from '@/components/ui/multi-select-combobox';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -60,6 +61,8 @@ import {
   buildCompletionCsv,
   canUndoInvoicingCompletion,
   filterCompletionRows,
+  getCurrentAustraliaBillingMonth,
+  getDefaultCompletionBillingMonth,
   sortCompletionRows,
   type CompletionFilterState,
   type CompletionSortColumn,
@@ -80,23 +83,9 @@ import {
 } from '@/components/invoices/invoicing-customer-exception-lists';
 import { useToast } from '@/hooks/use-toast';
 
-function getCurrentBillingMonth(): string {
-  const now = new Date();
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Australia/Sydney',
-    year: 'numeric',
-    month: '2-digit',
-  }).formatToParts(now);
-  const year = parts.find((p) => p.type === 'year')?.value || String(now.getFullYear());
-  const month =
-    parts.find((p) => p.type === 'month')?.value ||
-    String(now.getMonth() + 1).padStart(2, '0');
-  return `${year}-${month}`;
-}
-
 function buildRecentMonthOptions(count = 14): Array<{ value: string; label: string }> {
   const options: Array<{ value: string; label: string }> = [];
-  const current = getCurrentBillingMonth();
+  const current = getCurrentAustraliaBillingMonth();
   const [startYear, startMonth] = current.split('-').map(Number);
 
   for (let i = 0; i < count; i++) {
@@ -172,17 +161,17 @@ export function InvoicingCompletionClient() {
     [userProfile, isSuperAdmin]
   );
 
-  const defaultMonth = useMemo(() => getCurrentBillingMonth(), []);
+  const defaultMonthInfo = useMemo(() => getDefaultCompletionBillingMonth(), []);
   const monthOptions = useMemo(() => buildRecentMonthOptions(14), []);
 
   const initialFilters = useMemo<CompletionFilterState>(
     () => ({
-      billingMonth: defaultMonth,
+      billingMonth: defaultMonthInfo.yearMonth,
       status: 'completed',
       franchisee: 'all',
       search: '',
     }),
-    [defaultMonth]
+    [defaultMonthInfo.yearMonth]
   );
 
   const {
@@ -215,6 +204,9 @@ export function InvoicingCompletionClient() {
   const [undoReason, setUndoReason] = useState<string>('');
   const [isUndoing, setIsUndoing] = useState<boolean>(false);
   const [isExportingInvoices, setIsExportingInvoices] = useState<boolean>(false);
+  const [exportInvoicesDialogOpen, setExportInvoicesDialogOpen] = useState<boolean>(false);
+  const [selectedExportPartnerPrograms, setSelectedExportPartnerPrograms] = useState<string[]>([]);
+  const [selectedExportInvoiceTypes, setSelectedExportInvoiceTypes] = useState<string[]>([]);
 
   const fetchCompletions = useCallback(
     async (billingMonth: string) => {
@@ -503,6 +495,43 @@ export function InvoicingCompletionClient() {
     );
   };
 
+  const partnerProgramExportOptions = useMemo(() => {
+    const names = new Set<string>([
+      'Secure Cash',
+      'NeoPost',
+      'Iron Mountain',
+      'Dashback',
+      'Standard (BAU)',
+    ]);
+    for (const p of report?.partnerPrograms || []) {
+      if (p.partnerProgram) names.add(p.partnerProgram);
+    }
+    return Array.from(names)
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+      .map((name) => ({ value: name, label: name }));
+  }, [report?.partnerPrograms]);
+
+  const invoiceTypeExportOptions = useMemo(() => {
+    const types = new Set<string>(['Service', 'MP Products', 'Standard']);
+    for (const t of report?.invoiceTypes || []) {
+      if (t.invoiceType) types.add(t.invoiceType);
+    }
+    return Array.from(types)
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))
+      .map((name) => ({ value: name, label: name }));
+  }, [report?.invoiceTypes]);
+
+  const handleOpenExportInvoicesDialog = () => {
+    if (summary.completedCount === 0) {
+      toast({
+        title: 'No Completed Franchisees',
+        description: 'No franchisees have completed invoicing for this billing month yet.',
+      });
+      return;
+    }
+    setExportInvoicesDialogOpen(true);
+  };
+
   const handleExportCompletedInvoicesCsv = async () => {
     if (!user) return;
     if (summary.completedCount === 0) {
@@ -516,9 +545,17 @@ export function InvoicingCompletionClient() {
     const exportType = 'Completed Franchisees Invoices CSV';
     const grant = exportAccess.getApprovedGrant(exportType);
     if (!exportAccess.canExport && !grant) {
+      const partnerSummary =
+        selectedExportPartnerPrograms.length > 0
+          ? selectedExportPartnerPrograms.join(', ')
+          : 'All';
+      const typeSummary =
+        selectedExportInvoiceTypes.length > 0
+          ? selectedExportInvoiceTypes.join(', ')
+          : 'All';
       exportAccess.openExportRequest(
         exportType,
-        `Month: ${appliedFilters.billingMonth}, Franchisee: ${appliedFilters.franchisee}`
+        `Month: ${appliedFilters.billingMonth}, Franchisee: ${appliedFilters.franchisee}, Partner Programs: ${partnerSummary}, Invoice Types: ${typeSummary}`
       );
       return;
     }
@@ -531,6 +568,12 @@ export function InvoicingCompletionClient() {
       });
       if (appliedFilters.franchisee && appliedFilters.franchisee !== 'all') {
         params.set('franchisee', appliedFilters.franchisee);
+      }
+      if (selectedExportPartnerPrograms.length > 0) {
+        params.set('partnerPrograms', selectedExportPartnerPrograms.join(','));
+      }
+      if (selectedExportInvoiceTypes.length > 0) {
+        params.set('invoiceTypes', selectedExportInvoiceTypes.join(','));
       }
 
       const res = await fetch(
@@ -552,7 +595,7 @@ export function InvoicingCompletionClient() {
       if (invoices.length === 0) {
         toast({
           title: 'No Invoices to Export',
-          description: 'No invoices were found for completed franchisees matching the current filters.',
+          description: 'No invoices were found for completed franchisees matching the selected filters.',
         });
         return;
       }
@@ -579,6 +622,7 @@ export function InvoicingCompletionClient() {
         void exportAccess.consumeGrant(grant.id);
       }
 
+      setExportInvoicesDialogOpen(false);
       const lineCount = Number(data.lineItemCount || 0);
       toast({
         title: 'Invoices Exported',
@@ -605,7 +649,19 @@ export function InvoicingCompletionClient() {
       <div className="mx-auto max-w-[1440px] space-y-6">
         <PageHeader
           title="Monthly Invoicing Completion"
-          description={`Franchisees that have completed customer invoicing, reconciliation, and partner/type reporting for ${selectedMonthLabel}.`}
+          description={
+            <>
+              Franchisees that have completed customer invoicing, reconciliation, and partner/type reporting for{' '}
+              {selectedMonthLabel}.
+              {defaultMonthInfo.isFirstTwoWeeksRule &&
+                appliedFilters.billingMonth === defaultMonthInfo.yearMonth && (
+                  <span className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-amber-200/80 bg-amber-50/90 px-2.5 py-0.5 text-xs font-medium text-amber-900">
+                    <Clock className="h-3.5 w-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                    Auto-selected previous month (first 2 weeks of month)
+                  </span>
+                )}
+            </>
+          }
           actions={
             <>
               <div
@@ -651,7 +707,7 @@ export function InvoicingCompletionClient() {
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handleExportCompletedInvoicesCsv}
+                onClick={handleOpenExportInvoicesDialog}
                 disabled={isLoading || isExportingInvoices || summary.completedCount === 0}
                 title="Export line-item CSV of all invoices for franchisees that completed invoicing this month"
                 className="bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
@@ -1577,6 +1633,109 @@ export function InvoicingCompletionClient() {
                 <>
                   <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
                   Undo Completion
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Export Completed Franchisees Invoices Dialog */}
+      <Dialog
+        open={exportInvoicesDialogOpen}
+        onOpenChange={(open) => {
+          if (!isExportingInvoices) {
+            setExportInvoicesDialogOpen(open);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-lg bg-white">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base font-semibold text-slate-900">
+              <FileSpreadsheet className="h-4 w-4 text-[#095c7b]" />
+              Export Completed Franchisees Invoices
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600">
+              Export line-item invoice details for franchisees that completed invoicing for{' '}
+              <strong className="text-slate-800">{selectedMonthLabel}</strong>
+              {appliedFilters.franchisee !== 'all'
+                ? ` (${appliedFilters.franchisee})`
+                : ` (${summary.completedCount} completed ${
+                    summary.completedCount === 1 ? 'franchisee' : 'franchisees'
+                  })`}
+              .
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Partner Programs
+              </Label>
+              <MultiSelectCombobox
+                options={partnerProgramExportOptions}
+                selected={selectedExportPartnerPrograms}
+                onSelectedChange={setSelectedExportPartnerPrograms}
+                placeholder="All Partner Programs"
+                searchPlaceholder="Search partner program..."
+                emptyMessage="No partner programs found."
+                showBulkActions={true}
+                sortAlphabetically={true}
+              />
+              <p className="text-[11px] text-slate-500">
+                Leave empty to include all partner programs.
+              </p>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Invoice Types
+              </Label>
+              <MultiSelectCombobox
+                options={invoiceTypeExportOptions}
+                selected={selectedExportInvoiceTypes}
+                onSelectedChange={setSelectedExportInvoiceTypes}
+                placeholder="All Invoice Types"
+                searchPlaceholder="Search invoice type..."
+                emptyMessage="No invoice types found."
+                showBulkActions={true}
+                sortAlphabetically={true}
+              />
+              <p className="text-[11px] text-slate-500">
+                Leave empty to include all invoice types.
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isExportingInvoices}
+              onClick={() => setExportInvoicesDialogOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isExportingInvoices}
+              onClick={handleExportCompletedInvoicesCsv}
+              className="bg-[#095c7b] hover:bg-[#07475f] text-white"
+            >
+              {isExportingInvoices ? (
+                <>
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  Exporting…
+                </>
+              ) : (
+                <>
+                  <Download className="mr-1.5 h-3.5 w-3.5" />
+                  {exportAccess.canExport ||
+                  exportAccess.getApprovedGrant('Completed Franchisees Invoices CSV')
+                    ? 'Export CSV'
+                    : 'Request Export'}
                 </>
               )}
             </Button>

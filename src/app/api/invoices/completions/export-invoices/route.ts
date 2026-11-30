@@ -5,6 +5,7 @@ import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 import { EXCLUDED_ACCOUNTING_UIDS } from '@/lib/lead-permissions';
 import { getInvoiceLineItems } from '@/lib/utils';
 import {
+  getDefaultCompletionBillingMonth,
   mergeFranchiseeCompletions,
   type RawCompletionDoc,
   type RawFranchiseeDoc,
@@ -56,20 +57,6 @@ async function isAuthorizedRequest(req: NextRequest): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-function getDefaultBillingMonth(): string {
-  const now = new Date();
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Australia/Sydney',
-    year: 'numeric',
-    month: '2-digit',
-  }).formatToParts(now);
-  const year = parts.find((p) => p.type === 'year')?.value || String(now.getFullYear());
-  const month =
-    parts.find((p) => p.type === 'month')?.value ||
-    String(now.getMonth() + 1).padStart(2, '0');
-  return `${year}-${month}`;
 }
 
 function parseMoney(val: unknown): number {
@@ -163,7 +150,27 @@ const INVOICE_EXPORT_SELECT_FIELDS = [
   'fuelSurchargePercent',
 ];
 
-const COMPANY_SELECT_FIELDS = ['companyName', 'company', 'name', 'franchisee', 'franchiseeId'];
+const COMPANY_SELECT_FIELDS = [
+  'companyName',
+  'company',
+  'name',
+  'franchisee',
+  'franchiseeId',
+  'customerSource',
+  'campaign',
+  'partnerProgram',
+  'leadSource',
+  'promoCode',
+  'notes',
+];
+
+function parseMultiParam(raw: string | null): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -179,8 +186,10 @@ export async function GET(req: NextRequest) {
     const rawMonth = (searchParams.get('billingMonth') || '').trim();
     const billingMonth = /^\d{4}-\d{2}$/.test(rawMonth)
       ? rawMonth
-      : getDefaultBillingMonth();
+      : getDefaultCompletionBillingMonth().yearMonth;
     const franchiseeFilter = (searchParams.get('franchisee') || 'all').trim();
+    const partnerPrograms = parseMultiParam(searchParams.get('partnerPrograms'));
+    const invoiceTypes = parseMultiParam(searchParams.get('invoiceTypes'));
 
     const [yr, mo] = billingMonth.split('-');
     const unpaddedMo = String(parseInt(mo, 10));
@@ -286,6 +295,12 @@ export async function GET(req: NextRequest) {
           companyName: data.companyName || data.company || data.name || undefined,
           franchisee: data.franchisee || undefined,
           franchiseeId: data.franchiseeId || undefined,
+          customerSource: data.customerSource || undefined,
+          campaign: data.campaign || undefined,
+          partnerProgram: data.partnerProgram || undefined,
+          leadSource: data.leadSource || undefined,
+          promoCode: data.promoCode || undefined,
+          notes: data.notes || undefined,
         });
       }
     }
@@ -297,6 +312,12 @@ export async function GET(req: NextRequest) {
           companyName: data.companyName || data.company || data.name || undefined,
           franchisee: data.franchisee || undefined,
           franchiseeId: data.franchiseeId || undefined,
+          customerSource: data.customerSource || undefined,
+          campaign: data.campaign || undefined,
+          partnerProgram: data.partnerProgram || undefined,
+          leadSource: data.leadSource || undefined,
+          promoCode: data.promoCode || undefined,
+          notes: data.notes || undefined,
         });
       }
     }
@@ -369,6 +390,8 @@ export async function GET(req: NextRequest) {
       invoices: Array.from(invoiceByKey.values()).map((x) => x.inv),
       companies: Array.from(companyMap.values()),
       franchiseeFilter,
+      partnerPrograms,
+      invoiceTypes,
     });
 
     const lineItemCount = invoices.reduce(

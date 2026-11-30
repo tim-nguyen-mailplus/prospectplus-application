@@ -830,3 +830,53 @@ export function buildCompletionDocId(franchiseeName: string, billingMonth: strin
     .replace(/[^a-z0-9_-]/g, '_');
   return `${sanitized}_${billingMonth.trim()}`;
 }
+
+function getAustraliaSydneyDateParts(now: Date = new Date()): {
+  year: number;
+  month: number;
+  day: number;
+} {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Australia/Sydney',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const year = Number(parts.find((p) => p.type === 'year')?.value || now.getFullYear());
+  const month = Number(parts.find((p) => p.type === 'month')?.value || now.getMonth() + 1);
+  const day = Number(parts.find((p) => p.type === 'day')?.value || now.getDate());
+  return { year, month, day };
+}
+
+/**
+ * Returns the current calendar billing month (`YYYY-MM`) in Australia/Sydney time.
+ */
+export function getCurrentAustraliaBillingMonth(now: Date = new Date()): string {
+  const { year, month } = getAustraliaSydneyDateParts(now);
+  return `${year}-${String(month).padStart(2, '0')}`;
+}
+
+/**
+ * Default Billing Month Rule for Monthly Invoicing Completion:
+ * During the first 2 weeks of a new month (day <= 14 in Australia/Sydney),
+ * default to the previous month. From day 15 onwards, default to the current month.
+ */
+export function getDefaultCompletionBillingMonth(now: Date = new Date()): {
+  yearMonth: string;
+  isFirstTwoWeeksRule: boolean;
+} {
+  const { year, month, day } = getAustraliaSydneyDateParts(now);
+  const isFirstTwoWeeksRule = day <= 14;
+  if (isFirstTwoWeeksRule) {
+    const prevYear = month === 1 ? year - 1 : year;
+    const prevMonth = month === 1 ? 12 : month - 1;
+    return {
+      yearMonth: `${prevYear}-${String(prevMonth).padStart(2, '0')}`,
+      isFirstTwoWeeksRule: true,
+    };
+  }
+  return {
+    yearMonth: `${year}-${String(month).padStart(2, '0')}`,
+    isFirstTwoWeeksRule: false,
+  };
+}

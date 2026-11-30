@@ -11,6 +11,8 @@ import {
   buildCompletionCsv,
   canUndoInvoicingCompletion,
   buildCompletionDocId,
+  getCurrentAustraliaBillingMonth,
+  getDefaultCompletionBillingMonth,
   type RawCompletionDoc,
   type RawFranchiseeDoc,
 } from './invoicing-completion-utils';
@@ -284,5 +286,33 @@ describe('invoicing-completion-utils', () => {
   it('builds deterministic completion doc IDs', () => {
     assert.equal(buildCompletionDocId('Sydney CBD', '2026-11'), 'sydney_cbd_2026-11');
     assert.equal(buildCompletionDocId('  Melbourne / East  ', '2026-12'), 'melbourne___east_2026-12');
+  });
+
+  it('defaults to the previous month during the first 2 weeks (days 1-14 in Australia/Sydney)', () => {
+    // 2026-12-01 06:30 AEDT (+11:00)
+    assert.deepEqual(
+      getDefaultCompletionBillingMonth(new Date('2026-12-01T06:30:00+11:00')),
+      { yearMonth: '2026-11', isFirstTwoWeeksRule: true }
+    );
+    // 2026-12-14 23:59 AEDT (+11:00)
+    assert.deepEqual(
+      getDefaultCompletionBillingMonth(new Date('2026-12-14T23:59:00+11:00')),
+      { yearMonth: '2026-11', isFirstTwoWeeksRule: true }
+    );
+    // 2026-12-15 00:01 AEDT (+11:00) -> switches to current month
+    assert.deepEqual(
+      getDefaultCompletionBillingMonth(new Date('2026-12-15T00:01:00+11:00')),
+      { yearMonth: '2026-12', isFirstTwoWeeksRule: false }
+    );
+    // January rollover: 2027-01-05 AEDT -> previous month is 2026-12
+    assert.deepEqual(
+      getDefaultCompletionBillingMonth(new Date('2027-01-05T10:00:00+11:00')),
+      { yearMonth: '2026-12', isFirstTwoWeeksRule: true }
+    );
+    // Current calendar month helper still returns 2026-12 on 2026-12-01
+    assert.equal(
+      getCurrentAustraliaBillingMonth(new Date('2026-12-01T06:30:00+11:00')),
+      '2026-12'
+    );
   });
 });

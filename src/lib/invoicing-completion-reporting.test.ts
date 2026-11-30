@@ -184,6 +184,7 @@ describe('invoicing-completion-reporting', () => {
         companyId: 'c1',
         companyName: 'Acme Logistics',
         franchisee: 'Sydney CBD',
+        partnerChannel: 'Secure Cash' as const,
         createdAt: '2026-11-30 10:15',
         invoiceDate: '2026-11-30',
         invoiceType: 'Service',
@@ -194,6 +195,20 @@ describe('invoicing-completion-reporting', () => {
           { service: 'Mail Collection', itemName: 'Mail Collection', qty: 20, rate: 10, totalAmount: 200 },
           { service: 'Account Administration Fee', itemName: 'Account Administration Fee', qty: 1, rate: 100, totalAmount: 100 },
         ],
+      },
+      {
+        id: 'doc1b',
+        invoiceNumber: 'INV-1001B',
+        companyId: 'c2',
+        companyName: 'Beta Products',
+        franchisee: 'Sydney CBD',
+        createdAt: '2026-11-30 10:30',
+        invoiceDate: '2026-11-30',
+        invoiceType: 'MP Products',
+        status: 'Sent',
+        totalAmountIncGst: 55,
+        totalAmountExGst: 50,
+        lineItems: [{ service: 'Satchel Pack', itemName: 'Satchel Pack', qty: 5, rate: 10, totalAmount: 50 }],
       },
       {
         id: 'doc2',
@@ -225,25 +240,35 @@ describe('invoicing-completion-reporting', () => {
       },
     ];
 
-    const scoped = scopeCompletedFranchiseeInvoicesForExport({
+    const scopedAll = scopeCompletedFranchiseeInvoicesForExport({
       completionRows,
       invoices: exportableInvoices,
       companies,
     });
+    assert.equal(scopedAll.length, 2);
 
-    assert.equal(scoped.length, 1);
-    assert.equal(scoped[0].invoiceId, 'INV-1001');
-    assert.equal(scoped[0].customerName, 'Acme Logistics');
-    assert.equal(scoped[0].linkedFranchisee, 'Sydney CBD');
-    assert.equal(scoped[0].createdAt, '2026-11-30 10:15');
-    assert.equal(scoped[0].lineItems.length, 2);
+    const scopedFiltered = scopeCompletedFranchiseeInvoicesForExport({
+      completionRows,
+      invoices: exportableInvoices,
+      companies,
+      partnerPrograms: ['Secure Cash'],
+      invoiceTypes: ['Service'],
+    });
 
-    const csv = buildCompletedFranchiseeInvoicesCsv(scoped);
+    assert.equal(scopedFiltered.length, 1);
+    assert.equal(scopedFiltered[0].invoiceId, 'INV-1001');
+    assert.equal(scopedFiltered[0].customerName, 'Acme Logistics');
+    assert.equal(scopedFiltered[0].linkedFranchisee, 'Sydney CBD');
+    assert.equal(scopedFiltered[0].partnerProgram, 'Secure Cash');
+    assert.equal(scopedFiltered[0].createdAt, '2026-11-30 10:15');
+    assert.equal(scopedFiltered[0].lineItems.length, 2);
+
+    const csv = buildCompletedFranchiseeInvoicesCsv(scopedFiltered);
     const lines = csv.split('\n');
     assert.equal(lines.length, 3); // header + 2 line items
-    assert.ok(lines[0].includes('Invoice ID,Customer Name,Linked Franchisee,Invoice Creation Date'));
+    assert.ok(lines[0].includes('Invoice ID,Customer Name,Linked Franchisee,Partner Program,Invoice Creation Date'));
     assert.ok(lines[0].includes('Qty,Rate,Amount,Invoice Subtotal (Ex GST),Invoice Total Amount (Inc GST)'));
-    assert.ok(lines[1].includes('INV-1001,Acme Logistics,Sydney CBD,2026-11-30 10:15,2026-11-30,Service,Sent,1,Mail Collection,20,10.00,200.00,300.00,330.00'));
-    assert.ok(lines[2].includes('INV-1001,Acme Logistics,Sydney CBD,2026-11-30 10:15,2026-11-30,Service,Sent,2,Account Administration Fee,1,100.00,100.00,300.00,330.00'));
+    assert.ok(lines[1].includes('INV-1001,Acme Logistics,Sydney CBD,Secure Cash,2026-11-30 10:15,2026-11-30,Service,Sent,1,Mail Collection,20,10.00,200.00,300.00,330.00'));
+    assert.ok(lines[2].includes('INV-1001,Acme Logistics,Sydney CBD,Secure Cash,2026-11-30 10:15,2026-11-30,Service,Sent,2,Account Administration Fee,1,100.00,100.00,300.00,330.00'));
   });
 });
