@@ -9,6 +9,8 @@ import {
   sortCompletionRows,
   getSortedFranchiseeNames,
   buildCompletionCsv,
+  canUndoInvoicingCompletion,
+  buildCompletionDocId,
   type RawCompletionDoc,
   type RawFranchiseeDoc,
 } from './invoicing-completion-utils';
@@ -262,5 +264,25 @@ describe('invoicing-completion-utils', () => {
       inProgress: 1,
       finalized: 1,
     });
+  });
+
+  it('allows only admins, superadmins, and finance managers to undo completion', () => {
+    assert.equal(canUndoInvoicingCompletion({ role: 'Admin' }), true);
+    assert.equal(canUndoInvoicingCompletion({ role: 'superadmin' }), true);
+    assert.equal(canUndoInvoicingCompletion({ activeRole: 'Super Admin' }), true);
+    assert.equal(canUndoInvoicingCompletion({ activeRole: 'Finance Manager' }), true);
+    assert.equal(canUndoInvoicingCompletion({ role: 'finance_manager' }), true);
+    assert.equal(canUndoInvoicingCompletion({ assignedRoles: ['User', 'Finance Manager'] }), true);
+    assert.equal(canUndoInvoicingCompletion(null, true), true);
+
+    assert.equal(canUndoInvoicingCompletion({ role: 'Finance' }), false);
+    assert.equal(canUndoInvoicingCompletion({ role: 'Franchisee' }), false);
+    assert.equal(canUndoInvoicingCompletion({ role: 'Debt Management' }), false);
+    assert.equal(canUndoInvoicingCompletion(null, false), false);
+  });
+
+  it('builds deterministic completion doc IDs', () => {
+    assert.equal(buildCompletionDocId('Sydney CBD', '2026-11'), 'sydney_cbd_2026-11');
+    assert.equal(buildCompletionDocId('  Melbourne / East  ', '2026-12'), 'melbourne___east_2026-12');
   });
 });

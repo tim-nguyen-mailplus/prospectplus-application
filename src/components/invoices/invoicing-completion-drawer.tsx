@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   CalendarOff,
   PhoneCall,
+  RotateCcw,
 } from 'lucide-react';
 import type {
   CancellationCsStage,
@@ -32,6 +33,8 @@ interface InvoicingCompletionDrawerProps {
   row: FranchiseeCompletionRow | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  canUndo?: boolean;
+  onRequestUndo?: (row: FranchiseeCompletionRow) => void;
 }
 
 function formatAud(amount: number): string {
@@ -245,11 +248,11 @@ function CancellationPipelineGroup({
                       ? isSaved
                         ? 'bg-emerald-600 text-white'
                         : isCancelled
-                        ? 'bg-rose-600 text-white'
-                        : 'bg-[#095c7b] text-white'
+                          ? 'bg-rose-600 text-white'
+                          : 'bg-[#095c7b] text-white'
                       : isCurrent
-                      ? 'bg-[#095c7b] text-white ring-2 ring-[#095c7b]/20'
-                      : 'bg-slate-200 text-slate-500';
+                        ? 'bg-[#095c7b] text-white ring-2 ring-[#095c7b]/20'
+                        : 'bg-slate-200 text-slate-500';
 
                     const stepText =
                       s.step === 3 && currentStep === 3
@@ -267,20 +270,18 @@ function CancellationPipelineGroup({
                             {isDone ? '✓' : s.step}
                           </span>
                           <span
-                            className={`text-[11px] truncate ${
-                              isDone || isCurrent
+                            className={`text-[11px] truncate ${isDone || isCurrent
                                 ? 'font-semibold text-slate-800'
                                 : 'font-normal text-slate-400'
-                            }`}
+                              }`}
                           >
                             {stepText}
                           </span>
                         </div>
                         {sIdx < steps.length - 1 && (
                           <div
-                            className={`h-0.5 flex-1 rounded-full ${
-                              currentStep > s.step ? 'bg-[#095c7b]' : 'bg-slate-200'
-                            }`}
+                            className={`h-0.5 flex-1 rounded-full ${currentStep > s.step ? 'bg-[#095c7b]' : 'bg-slate-200'
+                              }`}
                           />
                         )}
                       </React.Fragment>
@@ -329,6 +330,8 @@ export function InvoicingCompletionDrawer({
   row,
   open,
   onOpenChange,
+  canUndo = false,
+  onRequestUndo,
 }: InvoicingCompletionDrawerProps) {
   if (!row) return null;
 
@@ -485,7 +488,7 @@ export function InvoicingCompletionDrawer({
           )}
         </div>
 
-        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/70 flex items-center justify-between gap-3">
+        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-3">
           <Button
             variant="outline"
             size="sm"
@@ -493,16 +496,30 @@ export function InvoicingCompletionDrawer({
           >
             Close
           </Button>
-          <Button
-            asChild
-            size="sm"
-            className="bg-[#095c7b] hover:bg-[#07475f] text-white"
-          >
-            <Link href={customerInvoicingHref}>
-              Open Customer Invoicing
-              <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
-            </Link>
-          </Button>
+          <div className="flex items-center gap-2">
+            {canUndo && row.isCompleted && onRequestUndo && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onRequestUndo(row)}
+                className="border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+              >
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                Undo Completion
+              </Button>
+            )}
+            <Button
+              asChild
+              size="sm"
+              className="bg-[#095c7b] hover:bg-[#07475f] text-white"
+            >
+              <Link href={customerInvoicingHref}>
+                Open Customer Invoicing
+                <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+              </Link>
+            </Button>
+          </div>
         </div>
       </SheetContent>
     </Sheet>

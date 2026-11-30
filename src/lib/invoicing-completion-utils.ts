@@ -776,3 +776,57 @@ export function buildCompletionCsv(rows: FranchiseeCompletionRow[]): string {
 
   return lines.join('\n');
 }
+
+export const UNDO_COMPLETION_ALLOWED_ROLES = new Set([
+  'admin',
+  'superadmin',
+  'super admin',
+  'super_admin',
+  'super user',
+  'finance manager',
+  'finance_manager',
+  'finanace manager',
+]);
+
+/**
+ * Checks whether a user (via their profile role(s) or superadmin flag) is permitted
+ * to undo monthly invoicing completion for a franchisee.
+ * Restricted to Admins, Superadmins, and Finance Managers.
+ */
+export function canUndoInvoicingCompletion(
+  userProfile?: {
+    role?: unknown;
+    activeRole?: unknown;
+    assignedRoles?: unknown;
+    isSuperAdmin?: unknown;
+  } | null,
+  isSuperAdmin = false
+): boolean {
+  if (isSuperAdmin || userProfile?.isSuperAdmin === true) {
+    return true;
+  }
+  if (!userProfile) return false;
+
+  const primaryRole = String(userProfile.activeRole || userProfile.role || '')
+    .toLowerCase()
+    .trim();
+  if (primaryRole && UNDO_COMPLETION_ALLOWED_ROLES.has(primaryRole)) {
+    return true;
+  }
+
+  const assignedRoles = Array.isArray(userProfile.assignedRoles)
+    ? userProfile.assignedRoles.map((r) => String(r).toLowerCase().trim())
+    : [];
+  return assignedRoles.some((r) => UNDO_COMPLETION_ALLOWED_ROLES.has(r));
+}
+
+/**
+ * Builds the deterministic Firestore document ID for `franchisee_invoicing_completions`.
+ */
+export function buildCompletionDocId(franchiseeName: string, billingMonth: string): string {
+  const sanitized = String(franchiseeName || 'all')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '_');
+  return `${sanitized}_${billingMonth.trim()}`;
+}

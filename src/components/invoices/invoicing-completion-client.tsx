@@ -12,7 +12,17 @@ import { SearchableSelect } from '@/components/ui/searchable-select';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   Table,
   TableBody,
@@ -36,9 +46,11 @@ import {
   ExternalLink,
   Eye,
   FileSpreadsheet,
+  Loader2,
   Lock,
   Percent,
   RefreshCw,
+  RotateCcw,
   Search,
   Store,
   Users,
@@ -46,6 +58,7 @@ import {
 } from 'lucide-react';
 import {
   buildCompletionCsv,
+  canUndoInvoicingCompletion,
   filterCompletionRows,
   sortCompletionRows,
   type CompletionFilterState,
@@ -146,9 +159,14 @@ const DEFAULT_DESC_COLUMNS = new Set<CompletionSortColumn>([
 ]);
 
 export function InvoicingCompletionClient() {
-  const { user } = useAuth();
+  const { user, userProfile, isSuperAdmin } = useAuth();
   const { toast } = useToast();
   const exportAccess = useExportAccess('finance_invoicing_debt', 'Monthly Invoicing Completion');
+
+  const canUndoCompletion = useMemo(
+    () => canUndoInvoicingCompletion(userProfile, isSuperAdmin),
+    [userProfile, isSuperAdmin]
+  );
 
   const defaultMonth = useMemo(() => getCurrentBillingMonth(), []);
   const monthOptions = useMemo(() => buildRecentMonthOptions(14), []);
@@ -189,6 +207,9 @@ export function InvoicingCompletionClient() {
   const [reportErrorMsg, setReportErrorMsg] = useState<string | null>(null);
   const [sortColumn, setSortColumn] = useState<CompletionSortColumn>('completedAt');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
+  const [undoTargetRow, setUndoTargetRow] = useState<FranchiseeCompletionRow | null>(null);
+  const [undoReason, setUndoReason] = useState<string>('');
+  const [isUndoing, setIsUndoing] = useState<boolean>(false);
 
   const fetchCompletions = useCallback(
     async (billingMonth: string) => {
@@ -254,6 +275,71 @@ export function InvoicingCompletionClient() {
     },
     [user]
   );
+
+  const openUndoDialog = useCallback((row: FranchiseeCompletionRow) => {
+    setUndoReason('');
+    setUndoTargetRow(row);
+  }, []);
+
+  const handleConfirmUndo = useCallback(async () => {
+    if (!user || !undoTargetRow) return;
+    setIsUndoing(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/invoices/completions/undo', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          franchiseeName: undoTargetRow.franchiseeName,
+          billingMonth: undoTargetRow.billingMonth,
+          reason: undoReason.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to undo invoicing completion.');
+      }
+
+      const unlockedCount = Number(data.unlockedInvoicesCount || 0);
+      toast({
+        title: 'Invoice Completion Undone',
+        description: `${undoTargetRow.franchiseeName} (${undoTargetRow.billingMonthLabel}) has been reopened. ${unlockedCount} ${unlockedCount === 1 ? 'invoice' : 'invoices'} unlocked.`,
+      });
+
+      if (selectedRow?.key === undoTargetRow.key) {
+        setDrawerOpen(false);
+        setSelectedRow(null);
+      }
+      setUndoTargetRow(null);
+      setUndoReason('');
+
+      await Promise.all([
+        fetchCompletions(appliedFilters.billingMonth),
+        fetchReport(appliedFilters.billingMonth, appliedFilters.franchisee),
+      ]);
+    } catch (err: any) {
+      toast({
+        variant: 'destructive',
+        title: 'Undo Failed',
+        description: err?.message || 'Could not undo invoicing completion.',
+      });
+    } finally {
+      setIsUndoing(false);
+    }
+  }, [
+    user,
+    undoTargetRow,
+    undoReason,
+    toast,
+    selectedRow,
+    fetchCompletions,
+    fetchReport,
+    appliedFilters.billingMonth,
+    appliedFilters.franchisee,
+  ]);
 
   useEffect(() => {
     fetchCompletions(appliedFilters.billingMonth);
@@ -432,22 +518,20 @@ export function InvoicingCompletionClient() {
                 <button
                   type="button"
                   onClick={() => setGstMode('inc')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                    gstMode === 'inc'
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${gstMode === 'inc'
                       ? 'bg-[#095c7b] text-white shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                    }`}
                 >
                   Inc GST
                 </button>
                 <button
                   type="button"
                   onClick={() => setGstMode('ex')}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                    gstMode === 'ex'
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${gstMode === 'ex'
                       ? 'bg-[#095c7b] text-white shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
-                  }`}
+                    }`}
                 >
                   Ex GST
                 </button>
@@ -582,11 +666,10 @@ export function InvoicingCompletionClient() {
               </div>
               <div className="mt-2.5 flex items-baseline gap-1.5">
                 <span
-                  className={`text-2xl font-semibold tracking-tight tabular-nums ${
-                    !isLoading && summary.totalCancelledCount > 0
+                  className={`text-2xl font-semibold tracking-tight tabular-nums ${!isLoading && summary.totalCancelledCount > 0
                       ? 'text-amber-800'
                       : 'text-slate-900'
-                  }`}
+                    }`}
                 >
                   {isLoading ? '—' : summary.totalCancelledCount.toLocaleString()}
                 </span>
@@ -630,10 +713,10 @@ export function InvoicingCompletionClient() {
                   {isLoading
                     ? '—'
                     : formatAud(
-                        gstMode === 'inc'
-                          ? summary.totalInvoicedAmount
-                          : report?.totals.totalValueExGst ?? summary.totalInvoicedAmount / 1.1
-                      )}
+                      gstMode === 'inc'
+                        ? summary.totalInvoicedAmount
+                        : report?.totals.totalValueExGst ?? summary.totalInvoicedAmount / 1.1
+                    )}
                 </span>
               </div>
             </div>
@@ -737,8 +820,8 @@ export function InvoicingCompletionClient() {
                 {appliedFilters.status === 'completed'
                   ? 'Completed Franchisees'
                   : appliedFilters.status === 'pending'
-                  ? 'Pending Franchisees'
-                  : 'All Franchisees'}
+                    ? 'Pending Franchisees'
+                    : 'All Franchisees'}
               </h2>
               <Badge variant="outline" className="text-xs tabular-nums bg-white">
                 {isLoading ? '…' : sortedRows.length}
@@ -1049,14 +1132,14 @@ export function InvoicingCompletionClient() {
                         <TableCell className="text-right tabular-nums text-sm text-slate-700">
                           {row.isCompleted
                             ? (
-                                row.customersNotInvoiced ??
-                                Math.max(
-                                  0,
-                                  row.totalSignedCustomers -
-                                    (row.customersInvoicedEffective ?? row.invoicedCustomersCount) -
-                                    row.cancelledCount
-                                )
-                              ).toLocaleString()
+                              row.customersNotInvoiced ??
+                              Math.max(
+                                0,
+                                row.totalSignedCustomers -
+                                (row.customersInvoicedEffective ?? row.invoicedCustomersCount) -
+                                row.cancelledCount
+                              )
+                            ).toLocaleString()
                             : '—'}
                         </TableCell>
                         <TableCell className="text-right tabular-nums">
@@ -1163,27 +1246,45 @@ export function InvoicingCompletionClient() {
                         <TableCell className="text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                           {row.isCompleted
                             ? formatAud(
-                                gstMode === 'inc'
-                                  ? row.totalInvoicedAmount
-                                  : row.totalValueExGst ?? row.totalInvoicedAmount / 1.1
-                              )
+                              gstMode === 'inc'
+                                ? row.totalInvoicedAmount
+                                : row.totalValueExGst ?? row.totalInvoicedAmount / 1.1
+                            )
                             : '—'}
                         </TableCell>
                         <TableCell className="text-right">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedRow(row);
-                              setDrawerOpen(true);
-                            }}
-                            className="h-8 text-xs border-slate-200 text-[#095c7b] hover:bg-slate-50"
-                          >
-                            <Eye className="mr-1.5 h-3.5 w-3.5" />
-                            Details
-                          </Button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            {canUndoCompletion && row.isCompleted && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openUndoDialog(row);
+                                }}
+                                title={`Undo invoicing completion for ${row.franchiseeName}`}
+                                className="h-8 text-xs border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800"
+                              >
+                                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                                Undo
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedRow(row);
+                                setDrawerOpen(true);
+                              }}
+                              className="h-8 text-xs border-slate-200 text-[#095c7b] hover:bg-slate-50"
+                            >
+                              <Eye className="mr-1.5 h-3.5 w-3.5" />
+                              Details
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))
@@ -1273,7 +1374,97 @@ export function InvoicingCompletionClient() {
         row={selectedRow}
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
+        canUndo={canUndoCompletion}
+        onRequestUndo={openUndoDialog}
       />
+
+      <Dialog
+        open={Boolean(undoTargetRow)}
+        onOpenChange={(open) => {
+          if (!open && !isUndoing) {
+            setUndoTargetRow(null);
+            setUndoReason('');
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-[460px] bg-white">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-slate-900">
+              <RotateCcw className="h-4 w-4 text-rose-600" />
+              Undo Invoice Completion
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-600 pt-1">
+              Are you sure you want to undo monthly invoicing completion for{' '}
+              <span className="font-semibold text-slate-900">
+                {undoTargetRow?.franchiseeName}
+              </span>{' '}
+              ({undoTargetRow?.billingMonthLabel})?
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-900 space-y-1">
+              <p className="font-semibold">What this will do:</p>
+              <ul className="list-disc pl-4 space-y-0.5 text-amber-800">
+                <li>Remove the completion record so the franchisee returns to Pending.</li>
+                <li>Unlock all invoices for this territory in {undoTargetRow?.billingMonthLabel} so they can be edited or new invoices created.</li>
+                <li>Record this action in the audit log.</li>
+              </ul>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="undo-completion-reason" className="text-xs font-semibold text-slate-700">
+                Reason (optional)
+              </Label>
+              <Textarea
+                id="undo-completion-reason"
+                value={undoReason}
+                onChange={(e) => setUndoReason(e.target.value)}
+                placeholder="e.g. Franchisee needs to add a missed customer invoice before month-end close..."
+                rows={3}
+                maxLength={500}
+                disabled={isUndoing}
+                className="text-xs resize-none"
+              />
+            </div>
+          </div>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isUndoing}
+              onClick={() => {
+                setUndoTargetRow(null);
+                setUndoReason('');
+              }}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={isUndoing}
+              onClick={handleConfirmUndo}
+            >
+              {isUndoing ? (
+                <>
+                  <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                  Undoing...
+                </>
+              ) : (
+                <>
+                  <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                  Undo Completion
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <ExportRequestDialog {...exportAccess.dialogProps} />
     </div>
   );
