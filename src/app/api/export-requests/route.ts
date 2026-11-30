@@ -9,6 +9,8 @@ import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 export const dynamic = 'force-dynamic';
 
 const db = getFirestore(adminApp);
+const FALLBACK_SUPERADMIN_EMAIL = 'ankith.ravindran@mailplus.com.au';
+const FALLBACK_SUPERADMIN_NAME = 'Ankith Ravindran';
 
 function escapeHtml(value: string): string {
   return String(value || '')
@@ -125,43 +127,36 @@ export async function POST(req: NextRequest) {
     }
 
     const requesterData = requesterSnap.data() as Partial<UserProfile>;
-    const managerId = String(requesterData.managerId || '').trim();
-    if (!managerId) {
-      return NextResponse.json(
-        {
-          success: false,
-          error:
-            'No manager is assigned to your user profile. Please contact an administrator to assign a manager or request an export.',
-        },
-        { status: 400 }
-      );
+    let managerId = String(requesterData.managerId || '').trim();
+    let managerEmail = '';
+    let managerName = '';
+
+    if (managerId) {
+      const managerSnap = await db.collection('users').doc(managerId).get();
+      if (managerSnap.exists) {
+        const managerData = managerSnap.data() as Partial<UserProfile>;
+        managerEmail = String(managerData.email || '').trim();
+        managerName = String(
+          managerData.displayName || managerData.name || requesterData.managerName || managerEmail || 'Manager'
+        ).trim();
+      }
     }
 
-    const managerSnap = await db.collection('users').doc(managerId).get();
-    if (!managerSnap.exists) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Assigned manager profile could not be found. Please contact an administrator.',
-        },
-        { status: 404 }
-      );
-    }
+    if (!managerId || !managerEmail) {
+      const fallbackSnap = await db
+        .collection('users')
+        .where('email', '==', FALLBACK_SUPERADMIN_EMAIL)
+        .limit(1)
+        .get()
+        .catch(() => null);
+      const fallbackDoc = fallbackSnap && !fallbackSnap.empty ? fallbackSnap.docs[0] : null;
+      const fallbackData = fallbackDoc ? (fallbackDoc.data() as Partial<UserProfile>) : null;
 
-    const managerData = managerSnap.data() as Partial<UserProfile>;
-    const managerEmail = String(managerData.email || '').trim();
-    const managerName = String(
-      managerData.displayName || managerData.name || requesterData.managerName || managerEmail || 'Manager'
-    ).trim();
-
-    if (!managerEmail) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Your assigned manager does not have an email address configured.',
-        },
-        { status: 400 }
-      );
+      managerId = fallbackDoc?.id || SUPER_ADMIN_UIDS[0] || 'superadmin';
+      managerEmail = FALLBACK_SUPERADMIN_EMAIL;
+      managerName = String(
+        fallbackData?.displayName || fallbackData?.name || FALLBACK_SUPERADMIN_NAME
+      ).trim();
     }
 
     const requesterName = String(
@@ -205,7 +200,8 @@ export async function POST(req: NextRequest) {
       process.env.NEXT_PUBLIC_APP_URL ||
       'https://prospectplus.com.au';
     const baseUrl = origin.replace(/\/$/, '');
-    const approveUrl = `${baseUrl}/api/export-requests/action?action=approve&requestId=${encodeURIComponent(requestId)}&token=${encodeURIComponent(approvalToken)}`;
+    const approveOnceUrl = `${baseUrl}/api/export-requests/action?action=approve&scope=one_time&requestId=${encodeURIComponent(requestId)}&token=${encodeURIComponent(approvalToken)}`;
+    const approvePermanentUrl = `${baseUrl}/api/export-requests/action?action=approve&scope=permanent&requestId=${encodeURIComponent(requestId)}&token=${encodeURIComponent(approvalToken)}`;
     const rejectUrl = `${baseUrl}/api/export-requests/action?action=reject&requestId=${encodeURIComponent(requestId)}&token=${encodeURIComponent(approvalToken)}`;
     const queueUrl = `${baseUrl}/export-requests`;
 
@@ -245,17 +241,21 @@ export async function POST(req: NextRequest) {
             <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 20px;">
               <tr>
                 <td align="center" style="padding: 6px 0;">
-                  <a href="${approveUrl}" style="display: inline-block; background-color: #095c7b; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 24px; border-radius: 8px; margin-right: 10px;">
-                    Approve Export (Single Use)
+                  <a href="${approveOnceUrl}" style="display: inline-block; background-color: #095c7b; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 20px; border-radius: 8px; margin: 4px;">
+                    Approve Once (24h)
                   </a>
-                  <a href="${rejectUrl}" style="display: inline-block; background-color: #ffffff; color: #dc2626; border: 1px solid #fca5a5; text-decoration: none; font-weight: 600; font-size: 14px; padding: 11px 20px; border-radius: 8px;">
+                  <a href="${approvePermanentUrl}" style="display: inline-block; background-color: #047857; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 20px; border-radius: 8px; margin: 4px;">
+                    Grant Ongoing Access
+                  </a>
+                  <a href="${rejectUrl}" style="display: inline-block; background-color: #ffffff; color: #dc2626; border: 1px solid #fca5a5; text-decoration: none; font-weight: 600; font-size: 14px; padding: 11px 18px; border-radius: 8px; margin: 4px;">
                     Decline Request
                   </a>
                 </td>
               </tr>
             </table>
             <p style="margin: 0; font-size: 12px; color: #64748b; text-align: center;">
-              Approving grants <strong>${escapeHtml(requesterName)}</strong> a single-use export valid for 24 hours.
+              <strong>Approve Once</strong> grants <strong>${escapeHtml(requesterName)}</strong> a single-use export valid for 24 hours.
+              <strong>Grant Ongoing Access</strong> allows them to export reports in this area without needing future approvals.
               You can also manage all requests in the <a href="${queueUrl}" style="color: #095c7b; text-decoration: underline;">Export Requests Inbox</a>.
             </p>
           </td>

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminApp } from '@/lib/firebase-admin';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { sendPhysicalEmail } from '@/lib/email-dispatcher';
-import type { ExportRequest, UserProfile } from '@/lib/types';
+import type { ExportApprovalScope, ExportRequest, UserProfile } from '@/lib/types';
 import { SUPER_ADMIN_UIDS } from '@/lib/constants';
 
 export const dynamic = 'force-dynamic';
@@ -42,12 +42,21 @@ function isAdminOrSuperAdminProfile(userProfile?: Partial<UserProfile> | null, u
 async function processDecision(params: {
   requestId: string;
   action: 'approve' | 'reject';
+  approvalScope?: ExportApprovalScope;
   actorUid?: string;
   actorName?: string;
   rejectionReason?: string;
   baseUrl: string;
 }) {
-  const { requestId, action, actorUid, actorName, rejectionReason, baseUrl } = params;
+  const {
+    requestId,
+    action,
+    approvalScope = 'one_time',
+    actorUid,
+    actorName,
+    rejectionReason,
+    baseUrl,
+  } = params;
   const reqRef = db.collection('exportRequests').doc(requestId);
   const reqSnap = await reqRef.get();
 
@@ -69,17 +78,39 @@ async function processDecision(params: {
   const expiresAtIso = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
 
   if (action === 'approve') {
-    await reqRef.update({
+    const isPermanent = approvalScope === 'permanent';
+    const requestUpdate: Record<string, any> = {
       status: 'approved',
+      approvalScope,
       approvedAt: nowIso,
-      expiresAt: expiresAtIso,
       updatedAt: nowIso,
       actionedByUid: actorUid || reqData.managerId,
       actionedByName: actorName || reqData.managerName,
-    });
+    };
+    if (!isPermanent) {
+      requestUpdate.expiresAt = expiresAtIso;
+    }
+
+    await reqRef.update(requestUpdate);
+
+    if (isPermanent && reqData.requesterUid && reqData.domain) {
+      await db
+        .collection('users')
+        .doc(reqData.requesterUid)
+        .set(
+          {
+            grantedExportDomains: FieldValue.arrayUnion(reqData.domain),
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+    }
 
     if (reqData.requesterEmail) {
       const targetUrl = `${baseUrl}${reqData.pagePath || '/'}`;
+      const scopeSummary = isPermanent
+        ? `This approval grants you <strong>ongoing export access</strong> for <strong>${escapeHtml(reqData.pageName)}</strong> and related reports in this area. You can export directly at any time without requesting approval.`
+        : `This approval grants <strong>1 export download</strong> and is valid for 24 hours.`;
       const html = `<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /></head>
@@ -96,14 +127,14 @@ async function processDecision(params: {
         <tr>
           <td style="padding: 32px 28px; color: #2d3748; line-height: 1.6;">
             <h2 style="margin: 0 0 12px; font-size: 20px; font-weight: 700; color: #095c7b;">
-              Export Request Approved
+              ${isPermanent ? 'Ongoing Export Access Granted' : 'Export Request Approved'}
             </h2>
             <p style="margin: 0 0 20px; font-size: 14px; color: #4a5568;">
               Hi ${escapeHtml(reqData.requesterName)},<br /><br />
               <strong>${escapeHtml(actorName || reqData.managerName)}</strong> has approved your export request for <strong>${escapeHtml(reqData.pageName)}</strong> (${escapeHtml(reqData.exportType)}).
             </p>
             <p style="margin: 0 0 24px; font-size: 13px; color: #475569;">
-              This approval grants <strong>1 export download</strong> and is valid for 24 hours.
+              ${scopeSummary}
             </p>
             <table width="100%" border="0" cellspacing="0" cellpadding="0" style="margin-bottom: 20px;">
               <tr>
@@ -131,14 +162,16 @@ async function processDecision(params: {
 </html>`;
       await sendPhysicalEmail({
         to: reqData.requesterEmail,
-        subject: `Export Approved: ${reqData.pageName} (${reqData.exportType})`,
+        subject: isPermanent
+          ? `Ongoing Export Access Granted: ${reqData.pageName}`
+          : `Export Approved: ${reqData.pageName} (${reqData.exportType})`,
         html,
         trackingCategory: 'system',
         skipTracking: true,
       }).catch((err) => console.error('Failed to email requester approval:', err));
     }
 
-    return { ok: true, status: 'approved', reqData };
+    return { ok: true, status: 'approved', approvalScope, reqData };
   }
 
   await reqRef.update({
@@ -203,6 +236,8 @@ async function processDecision(params: {
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const action = (searchParams.get('action') || '').trim();
+  const approvalScope: ExportApprovalScope =
+    searchParams.get('scope') === 'permanent' ? 'permanent' : 'one_time';
   const requestId = (searchParams.get('requestId') || '').trim();
   const token = (searchParams.get('token') || '').trim();
   const origin =
@@ -228,6 +263,7 @@ export async function GET(req: NextRequest) {
     const result = await processDecision({
       requestId,
       action,
+      approvalScope,
       actorUid: reqData.managerId,
       actorName: reqData.managerName,
       baseUrl,
@@ -240,7 +276,7 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.redirect(
-      `${baseUrl}/export-requests?actionResult=${encodeURIComponent(result.status || action)}&requestId=${encodeURIComponent(requestId)}`
+      `${baseUrl}/export-requests?actionResult=${encodeURIComponent(result.status || action)}&scope=${encodeURIComponent(result.approvalScope || approvalScope)}&requestId=${encodeURIComponent(requestId)}`
     );
   } catch (error: any) {
     console.error('Error handling email export decision:', error);
@@ -253,7 +289,9 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { requestId, action, actorUid, rejectionReason } = body || {};
+    const { requestId, action, actorUid, rejectionReason, approvalScope: rawScope } = body || {};
+    const approvalScope: ExportApprovalScope =
+      rawScope === 'permanent' ? 'permanent' : 'one_time';
 
     if (!requestId || !actorUid || (action !== 'approve' && action !== 'reject')) {
       return NextResponse.json(
@@ -294,6 +332,7 @@ export async function POST(req: NextRequest) {
     const result = await processDecision({
       requestId: String(requestId),
       action,
+      approvalScope,
       actorUid: String(actorUid),
       actorName,
       rejectionReason,
@@ -304,7 +343,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: result.error }, { status: result.httpStatus || 400 });
     }
 
-    return NextResponse.json({ success: true, status: result.status });
+    return NextResponse.json({
+      success: true,
+      status: result.status,
+      approvalScope: result.approvalScope,
+    });
   } catch (error: any) {
     console.error('Error actioning export request:', error);
     return NextResponse.json(

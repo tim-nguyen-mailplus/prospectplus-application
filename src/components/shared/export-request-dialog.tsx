@@ -81,8 +81,8 @@ export function ExportRestrictedBanner({
             </>
           ) : (
             <>
-              No manager is currently assigned to your user profile — please contact your system
-              administrator to assign a manager before requesting an export.
+              No manager is assigned to your profile — clicking an export button will send your
+              request to the SuperAdmin (<strong>Ankith Ravindran</strong>).
             </>
           )}
         </div>
@@ -131,7 +131,7 @@ export function ExportRequestDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!requesterUid || !managerId) return;
+    if (!requesterUid) return;
     setSubmitting(true);
     try {
       const res = await fetch('/api/export-requests', {
@@ -195,24 +195,14 @@ export function ExportRequestDialog({
               </div>
             )}
             <div>
-              <span className="font-semibold text-slate-900">Manager:</span>{' '}
+              <span className="font-semibold text-slate-900">Approver:</span>{' '}
               {managerId ? (
                 <span>{managerName || 'Assigned Manager'}</span>
               ) : (
-                <span className="text-rose-700 font-medium">Not assigned on profile</span>
+                <span>Ankith Ravindran (SuperAdmin — ankith.ravindran@mailplus.com.au)</span>
               )}
             </div>
           </div>
-
-          {!managerId && (
-            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs text-rose-800 flex items-start gap-2">
-              <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>
-                No manager is configured on your user profile. Please ask an administrator to assign
-                your manager in Settings before requesting an export.
-              </span>
-            </div>
-          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="export-request-notes">Reason / Notes (optional)</Label>
@@ -221,7 +211,7 @@ export function ExportRequestDialog({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Briefly explain why you need this export..."
-              disabled={!managerId || submitting}
+              disabled={submitting}
               className="focus-visible:ring-2 focus-visible:ring-[#095c7b]"
             />
           </div>
@@ -237,7 +227,7 @@ export function ExportRequestDialog({
             </Button>
             <Button
               type="submit"
-              disabled={!managerId || !requesterUid || submitting}
+              disabled={!requesterUid || submitting}
               className="bg-[#095c7b] hover:bg-[#07475f] text-white focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-2"
             >
               {submitting ? (
@@ -245,7 +235,7 @@ export function ExportRequestDialog({
               ) : (
                 <Send className="h-4 w-4 mr-1.5" aria-hidden="true" />
               )}
-              Send Request to Manager
+              {managerId ? 'Send Request to Manager' : 'Send Request to SuperAdmin'}
             </Button>
           </DialogFooter>
         </form>

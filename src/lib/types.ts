@@ -713,6 +713,7 @@ export interface UserProfile {
   pinnedPaths?: string[]
   userOnboardingStates?: Record<string, boolean>
   accessibleSharedMailboxes?: string[]
+  grantedExportDomains?: string[]
   leaveProfile?: {
     isOnLeave: boolean;
     backupAmName?: string;
@@ -2349,6 +2350,8 @@ export interface TelephonySettings {
 
 export type ExportRequestStatus = 'pending' | 'approved' | 'rejected' | 'consumed' | 'expired';
 
+export type ExportApprovalScope = 'one_time' | 'permanent';
+
 export interface ExportRequest {
   id: string;
   requesterUid: string;
@@ -2365,6 +2368,7 @@ export interface ExportRequest {
   filtersSummary?: string;
   notes?: string;
   status: ExportRequestStatus;
+  approvalScope?: ExportApprovalScope;
   approvalToken?: string;
   createdAt: string;
   updatedAt?: string;

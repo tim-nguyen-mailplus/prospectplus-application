@@ -1958,6 +1958,13 @@ export function canExportForDomain(
 ): boolean {
   if (!userProfile && !isSuperAdmin) return false;
 
+  if (
+    Array.isArray(userProfile?.grantedExportDomains) &&
+    userProfile.grantedExportDomains.includes(domain)
+  ) {
+    return true;
+  }
+
   const allowedRoles = EXPORT_DOMAIN_ALLOWED_ROLES[domain];
   const uid = String(userProfile?.uid || fallbackUid || '').trim();
   const isExplicitSuperAdmin =

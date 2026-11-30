@@ -2119,6 +2119,9 @@ export default function CancellationReportingClient() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    if (grant) {
+      await exportAccess.consumeGrant(grant.id);
+    }
   };
 
   if (!isAuthorized) {

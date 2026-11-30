@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-import type { ExportRequest, ExportRequestStatus } from '@/lib/types';
+import type { ExportApprovalScope, ExportRequest, ExportRequestStatus } from '@/lib/types';
 import {
   CheckCircle2,
   Clock,
@@ -80,6 +80,7 @@ export default function ExportRequestsClient() {
   const [declineReason, setDeclineReason] = useState('');
 
   const actionResult = searchParams.get('actionResult');
+  const actionScope = searchParams.get('scope');
   const actionError = searchParams.get('actionError');
 
   const fetchAll = useCallback(async () => {
@@ -122,7 +123,8 @@ export default function ExportRequestsClient() {
   const handleDecision = async (
     request: ExportRequest,
     action: 'approve' | 'reject',
-    rejectionReason?: string
+    rejectionReason?: string,
+    approvalScope: ExportApprovalScope = 'one_time'
   ) => {
     if (!user?.uid) return;
     setActioningId(request.id);
@@ -133,6 +135,7 @@ export default function ExportRequestsClient() {
         body: JSON.stringify({
           requestId: request.id,
           action,
+          approvalScope,
           actorUid: user.uid,
           rejectionReason,
         }),
@@ -142,11 +145,19 @@ export default function ExportRequestsClient() {
         throw new Error(json?.error || 'Could not update request.');
       }
 
+      const isPermanent = action === 'approve' && approvalScope === 'permanent';
       toast({
-        title: action === 'approve' ? 'Export Request Approved' : 'Export Request Declined',
+        title:
+          action === 'approve'
+            ? isPermanent
+              ? 'Ongoing Export Access Granted'
+              : 'Export Request Approved'
+            : 'Export Request Declined',
         description:
           action === 'approve'
-            ? `${request.requesterName} can now download ${request.exportType} once within 24 hours.`
+            ? isPermanent
+              ? `${request.requesterName} can now export ${request.pageName} and related reports at any time.`
+              : `${request.requesterName} can now download ${request.exportType} once within 24 hours.`
             : `${request.requesterName} has been notified.`,
       });
       setDeclineTarget(null);
@@ -194,7 +205,13 @@ export default function ExportRequestsClient() {
         >
           <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
           <span>
-            Export request was <strong>{actionResult}</strong>. The requester has been notified by email.
+            Export request was <strong>{actionResult}</strong>
+            {actionResult === 'approved' && actionScope === 'permanent'
+              ? ' (ongoing export access granted)'
+              : actionResult === 'approved'
+                ? ' (single-use, valid 24 hours)'
+                : ''}
+            . The requester has been notified by email.
           </span>
         </div>
       )}
@@ -293,12 +310,12 @@ export default function ExportRequestsClient() {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
                           <Button
                             type="button"
                             size="sm"
                             disabled={isBusy}
-                            onClick={() => handleDecision(req, 'approve')}
+                            onClick={() => handleDecision(req, 'approve', undefined, 'one_time')}
                             className="bg-[#095c7b] hover:bg-[#07475f] text-white focus-visible:ring-2 focus-visible:ring-[#095c7b] focus-visible:ring-offset-2"
                           >
                             {isBusy ? (
@@ -307,6 +324,20 @@ export default function ExportRequestsClient() {
                               <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
                             )}
                             Approve (1x)
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={isBusy}
+                            onClick={() => handleDecision(req, 'approve', undefined, 'permanent')}
+                            className="bg-emerald-700 hover:bg-emerald-800 text-white focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <ShieldCheck className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+                            )}
+                            Always Allow
                           </Button>
                           <Button
                             type="button"
@@ -366,7 +397,9 @@ export default function ExportRequestsClient() {
                             <span
                               className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border whitespace-nowrap ${badge.className}`}
                             >
-                              {badge.label}
+                              {req.status === 'approved' && req.approvalScope === 'permanent'
+                                ? 'Ongoing Access'
+                                : badge.label}
                             </span>
                           </div>
                           {req.filtersSummary && (
@@ -377,7 +410,7 @@ export default function ExportRequestsClient() {
                           )}
                           <div className="text-[11px] text-slate-400">
                             Manager: {req.managerName} • Requested {formatDateTime(req.createdAt)}
-                            {req.status === 'approved' && req.expiresAt
+                            {req.status === 'approved' && req.approvalScope !== 'permanent' && req.expiresAt
                               ? ` • Expires ${formatDateTime(req.expiresAt)}`
                               : ''}
                           </div>
@@ -430,7 +463,9 @@ export default function ExportRequestsClient() {
                             <span
                               className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium border whitespace-nowrap ${badge.className}`}
                             >
-                              {badge.label}
+                              {req.status === 'approved' && req.approvalScope === 'permanent'
+                                ? 'Ongoing Access'
+                                : badge.label}
                             </span>
                           </div>
                           <div className="text-[11px] text-slate-400">

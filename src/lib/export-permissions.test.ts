@@ -148,4 +148,12 @@ for (const d of allDomains) {
   assert.equal(canExportForDomain(d, null, false), false);
 }
 
+// 10. Manager-granted ongoing export access (`grantedExportDomains`)
+const grantedUser = makeUser('Customer Success', {
+  grantedExportDomains: ['account_management_customer_success'],
+});
+assert.equal(canExportForDomain('account_management_customer_success', grantedUser), true);
+assert.equal(canExportForDomain('sales_leads_reporting', grantedUser), false);
+assert.equal(canExportForDomain('finance_invoicing_debt', grantedUser), false);
+
 console.log('✅ All export permission domain matrix tests passed!');
