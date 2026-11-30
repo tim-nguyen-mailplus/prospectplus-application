@@ -188,6 +188,7 @@ export async function GET(req: NextRequest) {
       ? rawMonth
       : getDefaultCompletionBillingMonth().yearMonth;
     const franchiseeFilter = (searchParams.get('franchisee') || 'all').trim();
+    const franchiseesFilter = parseMultiParam(searchParams.get('franchisees'));
     const partnerPrograms = parseMultiParam(searchParams.get('partnerPrograms'));
     const invoiceTypes = parseMultiParam(searchParams.get('invoiceTypes'));
 
@@ -390,6 +391,7 @@ export async function GET(req: NextRequest) {
       invoices: Array.from(invoiceByKey.values()).map((x) => x.inv),
       companies: Array.from(companyMap.values()),
       franchiseeFilter,
+      franchisees: franchiseesFilter,
       partnerPrograms,
       invoiceTypes,
     });

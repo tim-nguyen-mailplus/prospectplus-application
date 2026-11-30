@@ -210,7 +210,7 @@ function isInvoiceFromCompletedFranchisee(
   inv: RawReportingInvoice,
   lookup: ReturnType<typeof buildCompletedFranchiseeLookup>,
   companyFranchiseeMap: Map<string, string>,
-  targetFranchisee: string | null
+  targetFranchisee: string | Set<string> | null
 ): boolean {
   if (isExcludedInvoiceStatus(inv.status)) return false;
   if (isMpShopInvoiceType(inv.invoiceType)) return false;
@@ -225,7 +225,11 @@ function isInvoiceFromCompletedFranchisee(
     (invFranchName && lookup.completedFranchiseeNames.has(invFranchName)) ||
     (invFranchId && lookup.completedFranchiseeIds.has(invFranchId));
   if (!isFromCompleted) return false;
-  if (targetFranchisee && invFranchName !== targetFranchisee) {
+  if (targetFranchisee instanceof Set) {
+    if (targetFranchisee.size > 0 && !targetFranchisee.has(invFranchName)) {
+      return false;
+    }
+  } else if (targetFranchisee && invFranchName !== targetFranchisee) {
     return false;
   }
   return true;
@@ -760,6 +764,7 @@ export function scopeCompletedFranchiseeInvoicesForExport(params: {
   invoices: RawExportableInvoice[];
   companies: RawReportingCompany[];
   franchiseeFilter?: string;
+  franchisees?: string[];
   partnerPrograms?: string[];
   invoiceTypes?: string[];
 }): CompletedFranchiseeInvoiceExportItem[] {
@@ -768,11 +773,16 @@ export function scopeCompletedFranchiseeInvoicesForExport(params: {
     invoices,
     companies,
     franchiseeFilter,
+    franchisees,
     partnerPrograms,
     invoiceTypes,
   } = params;
-  const targetFranchisee =
-    franchiseeFilter && franchiseeFilter !== 'all' ? norm(franchiseeFilter) : null;
+  const targetFranchisees: string | Set<string> | null =
+    Array.isArray(franchisees) && franchisees.length > 0
+      ? new Set(franchisees.map((f) => norm(f)).filter((f) => Boolean(f) && f !== 'all'))
+      : franchiseeFilter && franchiseeFilter !== 'all'
+        ? norm(franchiseeFilter)
+        : null;
   const targetPartners =
     Array.isArray(partnerPrograms) && partnerPrograms.length > 0
       ? new Set(partnerPrograms.map((p) => norm(p)).filter(Boolean))
@@ -799,7 +809,7 @@ export function scopeCompletedFranchiseeInvoicesForExport(params: {
 
   const items: CompletedFranchiseeInvoiceExportItem[] = [];
   for (const inv of invoices) {
-    if (!isInvoiceFromCompletedFranchisee(inv, lookup, companyFranchiseeMap, targetFranchisee)) {
+    if (!isInvoiceFromCompletedFranchisee(inv, lookup, companyFranchiseeMap, targetFranchisees)) {
       continue;
     }
 

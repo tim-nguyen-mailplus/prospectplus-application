@@ -205,6 +205,7 @@ export function InvoicingCompletionClient() {
   const [isUndoing, setIsUndoing] = useState<boolean>(false);
   const [isExportingInvoices, setIsExportingInvoices] = useState<boolean>(false);
   const [exportInvoicesDialogOpen, setExportInvoicesDialogOpen] = useState<boolean>(false);
+  const [selectedExportFranchisees, setSelectedExportFranchisees] = useState<string[]>([]);
   const [selectedExportPartnerPrograms, setSelectedExportPartnerPrograms] = useState<string[]>([]);
   const [selectedExportInvoiceTypes, setSelectedExportInvoiceTypes] = useState<string[]>([]);
 
@@ -495,6 +496,18 @@ export function InvoicingCompletionClient() {
     );
   };
 
+  const completedFranchiseeExportOptions = useMemo(() => {
+    const names = new Set<string>();
+    for (const r of rows) {
+      if (r.isCompleted && r.franchiseeName) {
+        names.add(r.franchiseeName.trim());
+      }
+    }
+    return Array.from(names)
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+      .map((name) => ({ value: name, label: name }));
+  }, [rows]);
+
   const partnerProgramExportOptions = useMemo(() => {
     const names = new Set<string>([
       'Secure Cash',
@@ -529,6 +542,11 @@ export function InvoicingCompletionClient() {
       });
       return;
     }
+    if (appliedFilters.franchisee && appliedFilters.franchisee !== 'all') {
+      setSelectedExportFranchisees([appliedFilters.franchisee]);
+    } else {
+      setSelectedExportFranchisees([]);
+    }
     setExportInvoicesDialogOpen(true);
   };
 
@@ -545,6 +563,10 @@ export function InvoicingCompletionClient() {
     const exportType = 'Completed Franchisees Invoices CSV';
     const grant = exportAccess.getApprovedGrant(exportType);
     if (!exportAccess.canExport && !grant) {
+      const franchiseeSummary =
+        selectedExportFranchisees.length > 0
+          ? selectedExportFranchisees.join(', ')
+          : 'All Completed Franchisees';
       const partnerSummary =
         selectedExportPartnerPrograms.length > 0
           ? selectedExportPartnerPrograms.join(', ')
@@ -555,7 +577,7 @@ export function InvoicingCompletionClient() {
           : 'All';
       exportAccess.openExportRequest(
         exportType,
-        `Month: ${appliedFilters.billingMonth}, Franchisee: ${appliedFilters.franchisee}, Partner Programs: ${partnerSummary}, Invoice Types: ${typeSummary}`
+        `Month: ${appliedFilters.billingMonth}, Franchisees: ${franchiseeSummary}, Partner Programs: ${partnerSummary}, Invoice Types: ${typeSummary}`
       );
       return;
     }
@@ -566,8 +588,8 @@ export function InvoicingCompletionClient() {
       const params = new URLSearchParams({
         billingMonth: appliedFilters.billingMonth,
       });
-      if (appliedFilters.franchisee && appliedFilters.franchisee !== 'all') {
-        params.set('franchisee', appliedFilters.franchisee);
+      if (selectedExportFranchisees.length > 0) {
+        params.set('franchisees', selectedExportFranchisees.join(','));
       }
       if (selectedExportPartnerPrograms.length > 0) {
         params.set('partnerPrograms', selectedExportPartnerPrograms.join(','));
@@ -606,9 +628,11 @@ export function InvoicingCompletionClient() {
       const link = document.createElement('a');
       link.href = url;
       const franchiseeSlug =
-        appliedFilters.franchisee && appliedFilters.franchisee !== 'all'
-          ? `-${appliedFilters.franchisee.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
-          : '';
+        selectedExportFranchisees.length === 1
+          ? `-${selectedExportFranchisees[0].toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+          : selectedExportFranchisees.length > 1
+            ? `-${selectedExportFranchisees.length}-franchisees`
+            : '';
       link.setAttribute(
         'download',
         `completed-franchisees-invoices-${appliedFilters.billingMonth}${franchiseeSlug}.csv`
@@ -1668,6 +1692,25 @@ export function InvoicingCompletionClient() {
           </DialogHeader>
 
           <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold text-slate-700">
+                Completed Franchisees
+              </Label>
+              <MultiSelectCombobox
+                options={completedFranchiseeExportOptions}
+                selected={selectedExportFranchisees}
+                onSelectedChange={setSelectedExportFranchisees}
+                placeholder="All Completed Franchisees"
+                searchPlaceholder="Search completed franchisee..."
+                emptyMessage="No completed franchisees found."
+                showBulkActions={true}
+                sortAlphabetically={true}
+              />
+              <p className="text-[11px] text-slate-500">
+                Leave empty to include all completed franchisees for {selectedMonthLabel}.
+              </p>
+            </div>
+
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold text-slate-700">
                 Partner Programs

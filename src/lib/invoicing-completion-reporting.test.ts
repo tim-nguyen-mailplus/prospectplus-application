@@ -247,6 +247,22 @@ describe('invoicing-completion-reporting', () => {
     });
     assert.equal(scopedAll.length, 2);
 
+    const scopedByFranchisees = scopeCompletedFranchiseeInvoicesForExport({
+      completionRows,
+      invoices: exportableInvoices,
+      companies,
+      franchisees: ['Sydney CBD', 'Brisbane North'],
+    });
+    assert.equal(scopedByFranchisees.length, 2); // Brisbane North is still excluded because it's not completed
+
+    const scopedNoMatchFranchisee = scopeCompletedFranchiseeInvoicesForExport({
+      completionRows,
+      invoices: exportableInvoices,
+      companies,
+      franchisees: ['Melbourne East'],
+    });
+    assert.equal(scopedNoMatchFranchisee.length, 0);
+
     const scopedFiltered = scopeCompletedFranchiseeInvoicesForExport({
       completionRows,
       invoices: exportableInvoices,
