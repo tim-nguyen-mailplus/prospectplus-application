@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateBillableLineItemsTotal,
+  validateCogsLineItemMemos,
   validateInvoiceLineItemsTotal,
 } from './invoice-line-validation';
 
@@ -49,4 +50,31 @@ test('validateInvoiceLineItemsTotal accepts positive billable line items total',
   assert.equal(result.valid, true);
   assert.equal(result.billableLineCount, 2);
   assert.equal(result.billableLinesTotal, 25);
+});
+
+test('validateCogsLineItemMemos rejects COGS (GST) and COGS (No GST) lines without a memo', () => {
+  const result = validateCogsLineItemMemos([
+    { id: '1', itemName: 'AMPO', amount: '50.00', itemDetails: '' },
+    { id: '2', itemName: 'COGS (GST)', amount: '100.00', itemDetails: '   ' },
+    { id: '3', itemName: 'COGS (No GST)', amount: '200.00' },
+  ]);
+
+  assert.equal(result.valid, false);
+  assert.equal(result.missingMemoLines.length, 2);
+  assert.deepEqual(
+    result.missingMemoLines.map((l) => l.itemName),
+    ['COGS (GST)', 'COGS (No GST)']
+  );
+  assert.match(result.error || '', /COGS \(GST\) and COGS \(No GST\)/);
+});
+
+test('validateCogsLineItemMemos accepts COGS lines when non-empty memos are provided', () => {
+  const result = validateCogsLineItemMemos([
+    { id: '1', itemName: 'COGS (GST)', amount: '100.00', itemDetails: 'Courier on-charge' },
+    { id: '2', itemName: 'COGS (no GST)', amount: '200.00', itemDetails: 'Australia Post pass-through' },
+    { id: '3', itemName: 'AMPO', amount: '50.00', itemDetails: '' },
+  ]);
+
+  assert.equal(result.valid, true);
+  assert.equal(result.missingMemoLines.length, 0);
 });

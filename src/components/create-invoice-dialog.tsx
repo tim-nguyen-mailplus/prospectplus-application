@@ -131,6 +131,7 @@ import {
   SECURE_CASH_PARENT_ALLOWED_SERVICES,
   ServiceCatalogItem,
   isLineGstApplied,
+  isCogsLineItem,
   isFuelSurchargeExemptLineItem,
   calculateFuelSurchargeBaseSubtotal,
   calculateFuelSurchargeAmount
@@ -155,6 +156,7 @@ import {
 import { isSignedOrWonCompany, isLostCustomerOrLead, canEditCompanyInvoicingAndFuelRules, isFranchiseeRole as checkIsFranchiseeRole } from '@/lib/lead-permissions';
 import {
   calculateBillableLineItemsTotal,
+  validateCogsLineItemMemos,
   validateInvoiceLineItemsTotal,
 } from '@/lib/invoice-line-validation';
 import { format, startOfMonth, endOfMonth, subMonths, addDays } from 'date-fns';
@@ -3219,11 +3221,21 @@ export function CreateInvoiceWorkbench({
     linkedLinesSubtotal,
   ]);
 
+  const cogsMemoValidation = useMemo(() => {
+    if (isEditingExistingInvoice) {
+      return { valid: true, missingMemoLines: [] as Array<{ id?: string; itemName: string }>, error: undefined };
+    }
+    return validateCogsLineItemMemos(lines);
+  }, [isEditingExistingInvoice, lines]);
+
+  const hasMissingCogsMemo = !cogsMemoValidation.valid;
+
   const isSubmitDisabled =
     submitting ||
     (isSecureCashParent ? (parentLines.length === 0 && linkedLines.length === 0) : lines.length === 0) ||
     isZeroBillableLinesTotal ||
-    hasZeroSecureCashSplit;
+    hasZeroSecureCashSplit ||
+    hasMissingCogsMemo;
 
   const adminFeeTotal = useMemo(() => {
     if (!includeAdminFee) return 0;
@@ -3629,6 +3641,17 @@ export function CreateInvoiceWorkbench({
       const lineValidation = validateInvoiceLineItemsTotal(lines);
       if (!lineValidation.valid || hasZeroSecureCashSplit) {
         setIsZeroLineTotalDialogOpen(true);
+        return;
+      }
+
+      const memoValidation = validateCogsLineItemMemos(lines);
+      if (!memoValidation.valid) {
+        setErrorMessage(memoValidation.error || 'Memo is required for COGS line items.');
+        toast({
+          title: 'Memo Required',
+          description: memoValidation.error || 'Please enter a memo for all COGS (GST) and COGS (No GST) line items.',
+          variant: 'destructive',
+        });
         return;
       }
     }
@@ -4453,6 +4476,17 @@ export function CreateInvoiceWorkbench({
       const lineValidation = validateInvoiceLineItemsTotal(lines);
       if (!lineValidation.valid || hasZeroSecureCashSplit) {
         setIsZeroLineTotalDialogOpen(true);
+        return;
+      }
+
+      const memoValidation = validateCogsLineItemMemos(lines);
+      if (!memoValidation.valid) {
+        setErrorMessage(memoValidation.error || 'Memo is required for COGS line items.');
+        toast({
+          title: 'Memo Required',
+          description: memoValidation.error || 'Please enter a memo for all COGS (GST) and COGS (No GST) line items.',
+          variant: 'destructive',
+        });
         return;
       }
     }
@@ -5336,8 +5370,11 @@ export function CreateInvoiceWorkbench({
           const rateDiffInfo = isService ? getLineRateDiffFromCompany(line) : { isDifferent: false, companyRate: null, invoiceRate: 0, existsOnCompany: false };
           const lineRateDecision = rateDecisionByLineId[line.id];
           const hasMemoText = Boolean(line.itemDetails && line.itemDetails.trim().length > 0);
-          const isMemoExpanded =
-            expandedMemoRowIds[line.id] !== undefined
+          const isMemoRequired = !isEditingExistingInvoice && isCogsLineItem(line);
+          const isMemoMissing = isMemoRequired && !hasMemoText;
+          const isMemoExpanded = isMemoRequired
+            ? true
+            : expandedMemoRowIds[line.id] !== undefined
               ? expandedMemoRowIds[line.id]
               : hasMemoText;
 
@@ -5496,28 +5533,35 @@ export function CreateInvoiceWorkbench({
                   )}
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      if (isMemoRequired) return;
                       setExpandedMemoRowIds((prev) => ({
                         ...prev,
                         [line.id]: !isMemoExpanded,
-                      }))
-                    }
+                      }));
+                    }}
                     title={
-                      hasMemoText && !isMemoExpanded
-                        ? `Memo: ${line.itemDetails}`
-                        : isMemoExpanded
-                          ? 'Hide memo field'
-                          : 'Add optional line memo or description'
+                      isMemoRequired
+                        ? isMemoMissing
+                          ? 'Memo is required for COGS line items'
+                          : `Memo: ${line.itemDetails}`
+                        : hasMemoText && !isMemoExpanded
+                          ? `Memo: ${line.itemDetails}`
+                          : isMemoExpanded
+                            ? 'Hide memo field'
+                            : 'Add optional line memo or description'
                     }
-                    className={`h-6 px-2 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 border transition-colors ${isMemoExpanded || hasMemoText
-                      ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 hover:bg-[#095c7b]/15'
-                      : 'bg-slate-50 text-slate-500 border-slate-200/80 hover:text-[#095c7b] hover:border-slate-300 hover:bg-slate-100'
+                    className={`h-6 px-2 rounded-md text-[10px] font-semibold inline-flex items-center gap-1 border transition-colors ${isMemoMissing
+                      ? 'bg-red-50 text-red-700 border-red-300'
+                      : isMemoExpanded || hasMemoText
+                        ? 'bg-[#095c7b]/10 text-[#095c7b] border-[#095c7b]/25 hover:bg-[#095c7b]/15'
+                        : 'bg-slate-50 text-slate-500 border-slate-200/80 hover:text-[#095c7b] hover:border-slate-300 hover:bg-slate-100'
                       }`}
                   >
                     {isMemoExpanded || hasMemoText ? (
                       <>
                         <FileText className="w-3 h-3 shrink-0" />
-                        <span>Memo</span>
+                        <span>{isMemoRequired ? 'Memo *' : 'Memo'}</span>
                         {hasMemoText && !isMemoExpanded && (
                           <span className="w-1.5 h-1.5 rounded-full bg-[#095c7b]" />
                         )}
@@ -5806,30 +5850,45 @@ export function CreateInvoiceWorkbench({
                 </div>
               )}
 
-              {/* Collapsible Memo Input Row (only shown when toggled open or when memo text exists) */}
+              {/* Collapsible Memo Input Row (always visible for COGS items, or when toggled open / memo text exists) */}
               {isMemoExpanded && (
-                <div className="relative flex items-center pt-1">
-                  <FileText className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 mt-0.5 pointer-events-none" />
-                  <Input
-                    value={line.itemDetails || ''}
-                    onChange={e => updateLine(line.id, 'itemDetails', e.target.value)}
-                    placeholder="Optional line memo or description..."
-                    autoFocus={Boolean(expandedMemoRowIds[line.id] && !line.itemDetails)}
-                    className="h-7 pl-7 pr-7 text-xs bg-slate-50/70 border-slate-200 placeholder:text-slate-400 focus:bg-white rounded-lg"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (line.itemDetails) {
-                        updateLine(line.id, 'itemDetails', '');
-                      }
-                      setExpandedMemoRowIds(prev => ({ ...prev, [line.id]: false }));
-                    }}
-                    title={line.itemDetails ? 'Clear & hide memo' : 'Hide memo'}
-                    className="absolute right-1.5 top-1/2 -translate-y-1/2 mt-0.5 text-slate-400 hover:text-slate-600 text-xs leading-none px-1.5 py-0.5 rounded hover:bg-slate-200/60 transition-colors"
-                  >
-                    ×
-                  </button>
+                <div className="pt-1">
+                  <div className="relative flex items-center">
+                    <FileText className={`w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${isMemoMissing ? 'text-red-400' : 'text-slate-400'}`} />
+                    <Input
+                      value={line.itemDetails || ''}
+                      onChange={e => updateLine(line.id, 'itemDetails', e.target.value)}
+                      placeholder={isMemoRequired ? 'Memo is required for COGS line items...' : 'Optional line memo or description...'}
+                      autoFocus={Boolean(expandedMemoRowIds[line.id] && !line.itemDetails)}
+                      aria-required={isMemoRequired}
+                      className={`h-7 pl-7 pr-7 text-xs rounded-lg focus:bg-white ${isMemoMissing
+                        ? 'bg-red-50/40 border-red-300 placeholder:text-red-400 focus-visible:ring-red-400'
+                        : 'bg-slate-50/70 border-slate-200 placeholder:text-slate-400'
+                        }`}
+                    />
+                    {(!isMemoRequired || Boolean(line.itemDetails)) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (line.itemDetails) {
+                            updateLine(line.id, 'itemDetails', '');
+                          }
+                          if (!isMemoRequired) {
+                            setExpandedMemoRowIds(prev => ({ ...prev, [line.id]: false }));
+                          }
+                        }}
+                        title={isMemoRequired ? 'Clear memo' : (line.itemDetails ? 'Clear & hide memo' : 'Hide memo')}
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs leading-none px-1.5 py-0.5 rounded hover:bg-slate-200/60 transition-colors"
+                      >
+                        ×
+                      </button>
+                    )}
+                  </div>
+                  {isMemoMissing && (
+                    <p className="text-[10px] font-medium text-red-600 mt-1 pl-1">
+                      Memo is required for COGS (GST) and COGS (No GST) line items.
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -7955,6 +8014,15 @@ export function CreateInvoiceWorkbench({
                   <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
                   <span>
                     Line items total is $0.00. Increase a line item amount above $0.00 to enable invoice submission.
+                  </span>
+                </div>
+              )}
+
+              {hasMissingCogsMemo && (
+                <div className="flex items-start gap-1.5 text-[11px] text-red-800 bg-red-50 border border-red-200 rounded p-2 text-left leading-snug">
+                  <AlertCircle className="w-3.5 h-3.5 text-red-600 shrink-0 mt-0.5" />
+                  <span>
+                    {cogsMemoValidation.error}
                   </span>
                 </div>
               )}

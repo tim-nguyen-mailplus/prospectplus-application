@@ -1,4 +1,5 @@
 import { isAccountAdminFeeLineItem, isFuelSurchargeLineItem } from '@/lib/utils';
+import { isCogsLineItem } from '@/lib/invoice-services-catalog';
 
 export interface BillableLineItemsSummary {
   billableLines: any[];
@@ -80,5 +81,47 @@ export function validateInvoiceLineItemsTotal(lines: any[]): InvoiceLineValidati
     valid: true,
     billableLineCount,
     billableLinesTotal,
+  };
+}
+
+export interface CogsMemoValidationResult {
+  valid: boolean;
+  missingMemoLines: Array<{ id?: string; itemName: string }>;
+  error?: string;
+}
+
+/**
+ * Validates that every COGS (GST) and COGS (No GST) line item has a non-empty Memo (`itemDetails`).
+ */
+export function validateCogsLineItemMemos(lines: any[]): CogsMemoValidationResult {
+  const safeLines = Array.isArray(lines) ? lines : [];
+  const missingMemoLines: Array<{ id?: string; itemName: string }> = [];
+
+  for (const line of safeLines) {
+    if (!isCogsLineItem(line)) continue;
+    const memo = String(line?.itemDetails ?? '').trim();
+    if (!memo) {
+      const itemName = String(
+        line?.itemName || line?.service || line?.displayName || line?.itemCode || line?.code || 'COGS'
+      ).trim();
+      missingMemoLines.push({
+        ...(line?.id !== undefined ? { id: String(line.id) } : {}),
+        itemName,
+      });
+    }
+  }
+
+  if (missingMemoLines.length > 0) {
+    const uniqueNames = Array.from(new Set(missingMemoLines.map((l) => l.itemName)));
+    return {
+      valid: false,
+      missingMemoLines,
+      error: `Memo is required for ${uniqueNames.join(' and ')} line ${missingMemoLines.length === 1 ? 'item' : 'items'}. Please enter a memo before creating the invoice.`,
+    };
+  }
+
+  return {
+    valid: true,
+    missingMemoLines: [],
   };
 }

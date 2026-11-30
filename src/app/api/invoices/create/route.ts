@@ -17,7 +17,7 @@ import { calculateMonthlyValue } from '@/lib/mrr';
 import { canAccessCustomerInvoicing, isFranchiseeRole, isLostCustomerOrLead } from '@/lib/lead-permissions';
 import { isDashbackCustomer, isNpPrefixedCustomer } from '@/lib/special-customer-utils';
 import { getInvoiceLineItems } from '@/lib/utils';
-import { validateInvoiceLineItemsTotal } from '@/lib/invoice-line-validation';
+import { validateCogsLineItemMemos, validateInvoiceLineItemsTotal } from '@/lib/invoice-line-validation';
 import { syncFranchiseeBillAndLedgerForInvoice } from '@/lib/accounting-server';
 import { markCapturedExtrasAsInvoiced } from '@/lib/captured-extras-server';
 
@@ -313,6 +313,14 @@ export async function POST(req: NextRequest) {
     if (!lineValidation.valid) {
       return NextResponse.json(
         { success: false, error: lineValidation.error },
+        { status: 400 }
+      );
+    }
+
+    const cogsMemoValidation = validateCogsLineItemMemos(lines);
+    if (!cogsMemoValidation.valid) {
+      return NextResponse.json(
+        { success: false, error: cogsMemoValidation.error },
         { status: 400 }
       );
     }

@@ -504,9 +504,9 @@ export function isLineGstApplied(item?: { gstApplicable?: 'Yes' | 'No' | boolean
 const FUEL_EXEMPT_COGS_PATTERN = /^cogs\s*\(\s*(?:no\s*)?gst\s*\)$/i;
 
 /**
- * Returns true if a line item is exempt from fuel surcharge (e.g. "COGS (No GST)" or "COGS (GST)").
+ * Returns true if a line item is a COGS line item ("COGS (No GST)" or "COGS (GST)").
  */
-export function isFuelSurchargeExemptLineItem(
+export function isCogsLineItem(
   item?: {
     itemName?: string;
     service?: string;
@@ -531,6 +531,23 @@ export function isFuelSurchargeExemptLineItem(
     const trimmed = String(c ?? '').trim();
     return trimmed.length > 0 && FUEL_EXEMPT_COGS_PATTERN.test(trimmed);
   });
+}
+
+/**
+ * Returns true if a line item is exempt from fuel surcharge (e.g. "COGS (No GST)" or "COGS (GST)").
+ */
+export function isFuelSurchargeExemptLineItem(
+  item?: {
+    itemName?: string;
+    service?: string;
+    itemCode?: string;
+    code?: string;
+    displayName?: string;
+    netsuiteItemName?: string;
+    name?: string;
+  } | null
+): boolean {
+  return isCogsLineItem(item);
 }
 
 /**
